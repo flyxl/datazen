@@ -1,5 +1,3 @@
-//! One bounded latest-request slot and one supervising thread. Regexp compile,
-//! search and expansion run only in a newly isolated child, never on Rune.
 use crossbeam_queue::ArrayQueue;
 use datazen_regex_worker as worker;
 use datazen_ui_api::native_query_regex as ui;
@@ -151,7 +149,6 @@ impl<J: Job> Drop for Supervisor<J> {
         self.inner.stopped.store(true, Ordering::Release);
         drop(self.inner.next.pop());
         self.runner.thread().unpark();
-        // Drop detaches instead of joining a child launch/reap on the UI thread.
     }
 }
 fn run(req: &ui::Request) -> Result<ui::Outcome, ui::Error> {

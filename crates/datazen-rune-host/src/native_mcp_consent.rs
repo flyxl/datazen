@@ -1,4 +1,3 @@
-//! Default-off launch permission for the capability-only Native MCP service.
 use crate::startup_diagnostics_consent::{DefaultProfile, ProfileAnchor};
 use rustix::fs::{openat, unlinkat, AtFlags, Mode, OFlags};
 use rustix::io::Errno;
@@ -63,8 +62,6 @@ pub fn configure(enable: bool) -> Result<(), ()> {
     configure_inner(enable, false)
 }
 
-/// An explicit Settings action is stale if the on-disk state is already the
-/// intended target. CLI enable/disable remain idempotent.
 pub(crate) fn configure_change(enable: bool) -> Result<(), ()> {
     configure_inner(enable, true)
 }

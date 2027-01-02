@@ -1,14 +1,8 @@
-//! Shared view helpers for the AI context settings section.
 
 use super::*;
 use crate::ui::field::FieldFrame;
 use crate::ui::layout::Flexible;
 
-/// A textarea: the raw multi-line input with React's `textarea` chrome
-/// (`min-h w-full resize-y rounded border bg-surface px-2 py-1.5`). Plain
-/// Return breaks the line, as a textarea does (Rune's input submits on
-/// Return and breaks on Shift+Return by default, so the submit inserts the
-/// newline).
 pub(super) fn textarea<S: 'static>(
     key: &str,
     edit: &TextEdit,
@@ -37,8 +31,6 @@ pub(super) fn textarea<S: 'static>(
     field
 }
 
-/// React's section heading: 13/600 muted, with the SettingHint "?" trigger
-/// riding the existing tooltip base while settingsUi.tsx is unported.
 pub(super) fn section_title(
     k: &Kit,
     layer: &mut Vec<El>,
@@ -70,9 +62,6 @@ pub(super) fn section_title(
     heading
 }
 
-/// `{bytes} / {max} bytes`, muted or danger, with the over-limit hint
-/// appended when `suffix_on_over` (the two page counters append it; the
-/// editor's content counter does not).
 pub(super) fn counter_line(
     key: &str,
     bytes: usize,
@@ -92,8 +81,6 @@ pub(super) fn counter_line(
     })
 }
 
-/// One template row: name (plus the default badge) and the types · bytes
-/// sub-line on the left, edit and delete icon buttons on the right.
 pub(super) fn template_row<S: 'static>(
     _root: &str,
     template: &PromptTemplateVm,
@@ -134,9 +121,6 @@ pub(super) fn template_row<S: 'static>(
         .child(k.muted_text("·", TEXT_10))
         .child(
             text(format!("{bytes} / {MAX_TEMPLATE_BYTES} bytes"))
-                // React's `{bytes} / {MAX_TEMPLATE_BYTES} bytes` span: keyed so
-                // the runtime row's counter is observable (the sub-line group
-                // itself carries no text).
                 .key(format!("ai-template-row-{id}-count"))
                 .font(TEXT_10)
                 .color(if bytes > MAX_TEMPLATE_BYTES {
@@ -175,8 +159,6 @@ pub(super) fn template_row<S: 'static>(
         .child(delete.build_keyed(k, format!("ai-template-row-{id}-delete")))
 }
 
-/// The inline template editor: name, database types, content, byte counter,
-/// the default checkbox, the rejection line and the cancel/confirm footer.
 pub(super) fn editor_box<'a, S: 'static>(
     _root: &str,
     state: &AiContextState,

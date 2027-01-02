@@ -1,6 +1,3 @@
-//! Rendering halves of the document connection view. Every branch is driven by
-//! the host-owned VM from `document_connection_view.rs`; no state or IPC lives
-//! in this module. Keys mirror the React structure (see the main module docs).
 
 use crate::ui::prelude::*;
 use std::rc::Rc;
@@ -17,7 +14,6 @@ use super::{DocAction, DocTab, DocumentViewVm};
 
 type ActionFn<S> = Rc<dyn Fn(&mut S, DocAction) + 'static>;
 
-/// Compose the whole view (header + active tab body) into `layer`.
 pub fn build_body<S: 'static>(
     vm: &DocumentViewVm,
     on_action: Option<ActionFn<S>>,
@@ -43,7 +39,6 @@ pub(crate) fn build_body_with_filter<S: 'static>(
         .min_h(0.0)
         .gap(0.0);
 
-    // Header: refresh, two tabs and the connection name.
     let refresh = button::small("", ButtonVariant::Ghost)
         .icon(&ICON_REFRESH)
         .build_keyed(k, "doc-view-refresh")
@@ -142,7 +137,6 @@ fn build_documents<S: 'static>(
         .flex_height()
         .min_w(0.0);
 
-    // Sidebar: databases, collection search and collections.
     let mut sidebar = col()
         .key("doc-view-sidebar")
         .w(224.0)
@@ -223,7 +217,6 @@ fn build_documents<S: 'static>(
     }
     root = root.child(sidebar);
 
-    // Main column.
     let mut main = layout::pane("doc-view-main").min_w(0.0);
     if let (Some(db), Some(collection)) = (vm.selected_db.as_ref(), vm.selected_collection.as_ref())
     {

@@ -1,11 +1,7 @@
-//! Construct the real live adapter and hand off its one FIFO worker.
 use super::worker_resources::WorkerResources;
 use super::*;
 
 impl LiveAdapter {
-    /// The live host's adapter: connections from the file store, sessions
-    /// through the drivers the host's registry assembles — the sqlite
-    /// factory, linked in by this crate, admitted at construction.
     pub fn new(repository: Arc<dyn ConnectionRepository>) -> Self {
         let data_dir = crate::default_connections_path()
             .parent()
@@ -14,8 +10,6 @@ impl LiveAdapter {
         Self::with_data_dir(repository, &data_dir)
     }
 
-    /// The same adapter with an explicit data directory: the runtime's
-    /// result artifacts land under `data_dir/result-artifacts`.
     pub fn with_file_repository(
         repository: Arc<crate::FileConnectionRepository>,
         data_dir: &Path,
@@ -26,11 +20,6 @@ impl LiveAdapter {
         adapter
     }
 
-    /// Attach only to the already-open native file adapter after GUI startup
-    /// has qualified the exact existing default profile. Recheck the original
-    /// connections snapshot after the separate path-based repository open;
-    /// this does not pin arbitrary repository reads or promise protection
-    /// against a same-UID transient ABA swap between those checks.
     #[cfg(target_os = "linux")]
     pub fn with_startup_diagnostics(
         mut self,
@@ -38,9 +27,6 @@ impl LiveAdapter {
     ) -> Self {
         #[cfg(all(target_os = "linux", feature = "native-settings-locale-entry-witness"))]
         {
-            // A consuming reattachment is a new explicit authority decision.
-            // Retire the old mailbox and ticket even if the supplied anchor
-            // below is rejected. Dropping the worker bars late delivery.
             let request = self.general_locale_request.take();
             if let Some(worker) = self.general_locale_worker.take() {
                 if let Some((_, owner, _)) = request {
@@ -64,8 +50,6 @@ impl LiveAdapter {
             }
             #[cfg(all(target_os = "linux", feature = "native-settings-locale-entry-witness"))]
             {
-                // Use only the already accepted original launch anchor. A
-                // failure never opens a different path or renews authority.
                 self.general_locale_worker =
                     native_locale_refresh::worker::GeneralLocaleWorker::launch(&self, &anchor);
             }
@@ -96,13 +80,10 @@ impl LiveAdapter {
         let (job_tx, job_rx) = tokio::sync::mpsc::unbounded_channel::<HostJob>();
         let (answer_tx, answer_rx) = std::sync::mpsc::channel::<HostAnswer>();
         let registry = Arc::new(host_registry());
-        // Resolve the admitted driver metadata at startup, not on a form press.
         let drivers = Arc::new(futures_executor::block_on(
             driver_catalog::DriverCatalog::load(&registry),
         ));
         let worker_drivers = Arc::clone(&drivers);
-        // N5: the execution runtime over the three host parts, sharing the
-        // one repository with the adapter's connection use case.
         let monitor_policy = Arc::new(std::sync::OnceLock::new());
         let (runtime, backend, profiles) = crate::backend::assemble_runtime_with_monitor(
             Arc::clone(&registry),
@@ -117,8 +98,6 @@ impl LiveAdapter {
             Arc::new(crate::native_mcp_client::NativeMcpClientManager::new());
         let native_mcp_clients = Arc::clone(&worker_native_mcp_clients);
         let service = Arc::new(ConnectionService::new(Arc::clone(&repository)));
-        // N8: the settings use case over the settings file, with the
-        // document cached for memory-speed reads.
         let loaded_settings = crate::settings::FileSettingsRepository::open(
             &crate::settings::settings_path(data_dir),
         )
@@ -141,7 +120,6 @@ impl LiveAdapter {
             .as_ref()
             .is_ok_and(serde_json::Value::is_object);
         #[cfg(feature = "native-sql-formatter")]
-        // Don't start a formatter from the fallback for unreadable settings.
         let native_sql_formatter = format_settings_valid
             .then(live_sql_format::LiveSqlFormatter::launch)
             .flatten();
@@ -160,7 +138,6 @@ impl LiveAdapter {
                     Arc::clone(&settings_document),
                 )
             });
-        // N9: the history use case over the two history files.
         let query_history = Arc::new(crate::history::FileQueryHistory::open_for_native_startup(
             &data_dir.join("query-history.json"),
         ));
@@ -173,9 +150,6 @@ impl LiveAdapter {
             )),
         );
         let worker_history = history.clone();
-        // N13: the workflow registry over the workflow file, and the
-        // dashboard rows' file store — no builtin workflows ship with the
-        // native host; an empty registry is the honest start.
         let workflow_store = Arc::new(
             crate::dashboards::FileWorkflowStore::open(&data_dir.join("workflows.json"))
                 .expect("the workflow store opens"),
@@ -207,22 +181,18 @@ impl LiveAdapter {
                 answer_tx.clone(),
             )
         });
-        // T3: the snippets' file store.
         let snippets = Arc::new(
             crate::snippets::FileSnippets::open(&data_dir.join("snippets.json"))
                 .expect("the snippets store opens"),
         );
         #[cfg(unix)]
         let worker_snippets = Arc::clone(&snippets);
-        // T6: the favorites' file store — a favorites root directory of
-        // self-describing .sql files.
         let favorites = Arc::new(
             crate::favorites::FileFavorites::open(&data_dir.join("favorites"))
                 .expect("the favorites store opens"),
         );
         #[cfg(target_os = "linux")]
         let worker_favorites = Arc::clone(&favorites);
-        // T7: parsed imports waiting on their confirm.
         let import_stash = Mutex::new(std::collections::HashMap::new());
         let sync_runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()

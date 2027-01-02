@@ -1,4 +1,3 @@
-//! Dashboard editing and presentation.
 
 pub(super) fn labels(key: &str) -> Option<super::Labels> {
     Some(match key {

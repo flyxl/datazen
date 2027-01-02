@@ -17,8 +17,6 @@ pub(crate) fn query_font_family(family: datazen_ui_api::EditorFontFamily) -> run
     }
 }
 
-// Expand an unambiguous saved name only in an otherwise empty document.
-// Store values are literal SQL, including dollar signs and braces.
 fn expand_saved_snippet(state: &mut crate::AppState) -> bool {
     let draft = &state.sql;
     let range = draft.selection().main();
@@ -54,9 +52,6 @@ pub(super) fn focused_query_canvas_key(
     ev: &KeyEvent,
     tx: &mut Tx,
 ) -> bool {
-    // The active snippet owns Tab before ordinary completion. Preserve Rune
-    // focus traversal when no snippet stop, prefix or completion applies.
-    // This focused callback runs before Rune traverses, unlike the app fallback.
     if ev.key == Key::Tab
         && (ev.mods == rune::Mods::default()
             || ev.mods
@@ -82,8 +77,6 @@ pub(super) fn focused_query_canvas_key(
         return true;
     }
 
-    // Rune would otherwise turn ordinary Space on this focusable non-TextEdit
-    // into a button press before the usual application input path sees it.
     if super::query_canvas_focused(tx)
         && state.active == crate::types::Section::Workspace
         && crate::views::query_selected(state)
@@ -93,8 +86,6 @@ pub(super) fn focused_query_canvas_key(
         && !ev.mods.alt
         && !ev.mods.logo
     {
-        // Don't turn an IME's composition-space into a document edit or a
-        // generic press; Commit still reaches the existing IME handler.
         if state.sql.composition().is_some() {
             return true;
         }
@@ -105,7 +96,6 @@ pub(super) fn focused_query_canvas_key(
     super::goto_line::open_key(state, ev, tx) || super::find_dock::canvas_key(state, ev, tx)
 }
 
-/// The completion list, drawn in the canvas below the caret line.
 pub(super) fn completion_list(
     editor: &SqlEditor,
     ink: rune::Color,
@@ -222,9 +212,6 @@ fn line_row_with_style(
 ) -> El {
     let mut row = row().key(format!("sql-line-{index}")).h(18.0);
     let Some(editor) = editor else {
-        // A fresh read-only block has no visible selection, caret or IME.
-        // Preserve the same line key, empty-line geometry and clipped spans
-        // without allocating the editor's per-line selection edges.
         return if line.is_empty() {
             row
         } else {
@@ -336,7 +323,6 @@ fn caret(main: bool, dark: bool) -> El {
     }
 }
 
-/// Split a document into `(byte_offset, line)` pairs for row rendering.
 pub fn split_lines(doc: &str) -> Vec<(usize, &str)> {
     let mut out = Vec::new();
     let mut start = 0;

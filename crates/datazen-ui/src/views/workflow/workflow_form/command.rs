@@ -1,4 +1,3 @@
-//! Command selection and schema-driven input controls.
 use super::{draft::schema_properties, *};
 use crate::ui::field::FieldFrame;
 use crate::ui::typography::KitText;
@@ -40,7 +39,6 @@ pub(super) fn command_fields<S: 'static>(
                 slots.open,
                 slots.set_open,
                 move |s, value| {
-                    // Read the live connection at selection time, before borrowing the draft mutably.
                     let draft = (slots.draft)(s);
                     if let Some(step) = draft.steps.get(i) {
                         let connection = effective_connection(draft, step);
@@ -62,8 +60,6 @@ pub(super) fn command_fields<S: 'static>(
             .h(INPUT_H),
     );
     if let Some(definition) = &definition {
-        // React renders the description line only when the description is
-        // present, with the risk suffix inside it.
         if let Some(description) = &definition.description {
             let risk = definition
                 .metadata
@@ -80,10 +76,6 @@ pub(super) fn command_fields<S: 'static>(
     card.child(select_col)
         .child(command_input_editor(slots, s, k, dark, i, step, definition))
 }
-/// The command-input editor: schema-driven fields (boolean → checkbox,
-/// `sql` → the SQL frame, array/object → JSON text area, number → numeric
-/// coercion, string → text field) with the raw-JSON fallback when the schema
-/// has no properties.
 fn command_input_editor<S: 'static>(
     slots: WorkflowFormSlots<S>,
     s: &S,
@@ -159,9 +151,6 @@ fn command_input_editor<S: 'static>(
         }
 
         if matches!(field_type, Some("array") | Some("object")) {
-            // JSON text area: the seed is the current value's serialization;
-            // a parse writes back into the draft (invalid text keeps editing,
-            // see the module doc).
             let entry_key = format!("step{i}.{field_name}");
             let entry = input_edit_view(s, slots, &entry_key, || {
                 seed_json_text(step.input.get(&field_name))
@@ -176,7 +165,6 @@ fn command_input_editor<S: 'static>(
                             .on_edit(move |s: &mut S| input_edit_at(s, slots, &edit_key))
                             .on_change(move |s: &mut S, _tx| {
                                 let text = input_edit_text(s, slots, &entry_key);
-                                // React inserts whatever parses.
                                 if let Ok(parsed) = serde_json::from_str::<Value>(text) {
                                     let draft = (slots.draft_mut)(s);
                                     if let Some(step) = draft.steps.get_mut(i) {
@@ -193,7 +181,6 @@ fn command_input_editor<S: 'static>(
             continue;
         }
 
-        // number / integer / string / unspecified scalar fields.
         let is_number = matches!(field_type, Some("number") | Some("integer"));
         let entry_key = format!("step{i}.{field_name}");
         let entry = input_edit_view(s, slots, &entry_key, || match step.input.get(&field_name) {
@@ -232,7 +219,6 @@ fn command_input_editor<S: 'static>(
     }
 
     if raw_input {
-        // The raw JSON fallback over the whole input object.
         let entry_key = format!("step{i}.raw");
         let entry = input_edit_view(s, slots, &entry_key, || {
             serde_json::to_string_pretty(&step.input).unwrap_or_default()
@@ -244,7 +230,6 @@ fn command_input_editor<S: 'static>(
                 .on_edit(move |s: &mut S| input_edit_at(s, slots, &edit_key))
                 .on_change(move |s: &mut S, _tx| {
                     let text = input_edit_text(s, slots, &entry_key);
-                    // React accepts objects only.
                     if let Ok(Value::Object(map)) = serde_json::from_str::<Value>(text) {
                         let draft = (slots.draft_mut)(s);
                         if let Some(step) = draft.steps.get_mut(i) {
@@ -261,10 +246,6 @@ fn command_input_editor<S: 'static>(
     editor
 }
 
-/// React's numeric coercion `Number(value) || raw` on the command-input
-/// number fields: a parseable float becomes its number, anything else keeps
-/// the raw string (React's `NaN` poison is not reproduced — see the module
-/// doc's JSON notes; the save path re-coerces).
 fn coerce_number(text: &str) -> Value {
     if text.is_empty() {
         return Value::String(text.to_owned());

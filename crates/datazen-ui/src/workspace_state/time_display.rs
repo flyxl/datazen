@@ -1,5 +1,3 @@
-//! The optional Time Display read is separate from ordinary Refresh. No
-//! compatibility metadata requests, fallbacks, or renderer setters occur here.
 use datazen_ui_api::{
     native_navigator_objects::Attachment,
     native_table_time_display::{Ack, Candidate, Delivery, Owner},
@@ -108,9 +106,6 @@ impl AppState {
         self.desktop.retire_native_table_time_display(candidate);
     }
 
-    /// Route transitions retire a pending receipt even if its tab happens to
-    /// be selected again before the worker responds. Actual delivery also
-    /// checks the full owner independently.
     fn retire_stale_table_time_display(&mut self) -> bool {
         let stale = self
             .time_display_read
@@ -124,9 +119,6 @@ impl AppState {
                         .native_table_time_display_context()
                         .is_some_and(|current| current != candidate.owner.context)
             });
-        // A protected verification in progress can temporarily provide no
-        // snapshot. That does not authorize paint or installation; wait for
-        // exact confirmation, an affirmative mismatch, or the deadline.
         if stale {
             self.retire_table_time_display_route();
         }
@@ -267,9 +259,6 @@ impl AppState {
                 read_generation: self.next_available_table_read_generation()?,
                 catalog_database: request.owner.database.clone(),
                 catalog_schema: request.owner.schema.clone(),
-                // Requested origin, not inferred from the raw seed's visible
-                // schema. The host must affirm actual physical main + absent
-                // namespace during the isolated read.
                 physical_database: "main".into(),
                 physical_namespace: None,
                 table: request.owner.table.clone(),
@@ -300,8 +289,6 @@ impl AppState {
             return;
         }
         self.time_display_read.scoped_failed = false;
-        // The dedicated button has no stock retry/fallback: an unsupported or
-        // unqualified specialized read must not send another operation.
         if !self
             .desktop
             .begin_native_table_time_display(candidate.clone())
@@ -309,8 +296,6 @@ impl AppState {
             self.time_display_read.scoped_failed = true;
             return;
         }
-        // Reserve a unique wire generation without replacing the published
-        // raw page/owner. Only an accepted scoped read advances the raw page.
         self.time_display_read.last_reserved = candidate.owner.read_generation;
         self.table_loading = Some(candidate.owner.read_generation);
         self.time_display_read.scoped_pending = Some(ScopedRead {
@@ -401,8 +386,6 @@ impl AppState {
         self.withdraw_table_time_display(candidate);
     }
 
-    /// A legacy/raw reply must not satisfy the scoped read even if it happens
-    /// to carry the reserved wire generation.
     pub(super) fn reject_untyped_time_display(&mut self, generation: u32) -> bool {
         let Some(candidate) = self.take_expected_time_display(generation) else {
             return self
@@ -447,8 +430,6 @@ impl AppState {
             return self.reject_time_display(candidate);
         };
 
-        // The exact page passed all local checks. Enqueue a one-shot ACK,
-        // but keep every part of the page private until worker commitment.
         let ack = Ack {
             owner: candidate.owner.clone(),
             ticket: proof.ticket,

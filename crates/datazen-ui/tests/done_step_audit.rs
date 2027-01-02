@@ -1,24 +1,3 @@
-//! Independent audit for T177 (the DoneStep Rune port).
-//!
-//! Tester-written: the coder's module is treated as a black box and every
-//! assertion below comes from re-reading
-//! `packages/frontend/src/windows/onboarding/steps/DoneStep.tsx` (plus
-//! the `connectionSummary` / `importedCount` helpers of
-//! `wizardState.ts` it composes and the wizard's
-//! `{state.step === 's3' && <DoneStep state={state} onOpen={handleOpen}
-//! />}` mount): the S3-only mount, the centered 64px green check well
-//! with its 28px check glyph and 8px green ring, the heading / subtitle
-//! pack entries and rhythm, the 480px summary card with its three rows
-//! (the connection row's value following `connectionSummary(state)` —
-//! the imported / updated count split, the created connection's name, or
-//! the not-configured line — the AI row's configured-label split, the
-//! fixed storage row), the skipped rows' muted check ink, the 112px label
-//! cells and elided mono value cells, the sample-entry hint (💡 plus the
-//! `nextHint` pack entry with its `<b>` segments stripped and bolded),
-//! and the open button — the journey's only exit. Runtime evidence comes
-//! from `Runtime::elements()` with the step mounted exactly as production
-//! mounts it — as the wizard's S3 seat inside the T072 window — never
-//! from a value the component reports about itself.
 
 use rune::{Cx, El, Env, Runtime};
 
@@ -31,12 +10,9 @@ use datazen_ui::views::onboarding::steps::done_step::{
 };
 use datazen_ui::views::onboarding::steps::import_step::ImportSummary;
 
-/// The default onboarding window (960×720 — the T021/T072 audits' default).
 const W: f32 = 960.0;
 const H: f32 = 720.0;
 
-/// The wizard's content column: the 264pt brand sidebar plus the 36pt
-/// content padding on each side (the T021/T072 chrome).
 const CONTENT_CENTER_X: f32 = 352.0 + 48.0 + 412.0 / 2.0;
 
 #[derive(Clone)]
@@ -52,8 +28,6 @@ struct Scene {
 }
 
 fn base() -> Scene {
-    // React's fresh journey at S3: `INITIAL_STATE`'s halves (the manual
-    // entry, nothing configured) — the skip path's done screen.
     Scene {
         step: Step::S3,
         entry: Entry::Manual,
@@ -67,8 +41,6 @@ fn base() -> Scene {
 }
 
 fn view(s: &Scene, _cx: &mut Cx<Scene>) -> El {
-    // The step over the wizard state's feed-ins, exactly as the host
-    // builds it at the S3 seat (T114's `done` slot + `on_open` seam).
     let mut step = DoneStep::<Scene>::new()
         .entry(s.entry)
         .ai_configured(s.ai_configured)
@@ -82,9 +54,6 @@ fn view(s: &Scene, _cx: &mut Cx<Scene>) -> El {
     if let Some(label) = &s.ai_label {
         step = step.ai_label(label.clone());
     }
-    // The production mounting: the wizard's S3 seat inside the T072
-    // window (the seat itself gates on the step, exactly as React's
-    // conditional).
     let wizard = OnboardingWizard::<Scene>::new().step(s.step).done(step.build(s.dark));
     OnboardingWindow::<Scene>::new().wizard(wizard.build()).build(s.dark)
 }
@@ -118,8 +87,6 @@ fn text_of(rt: &Runtime<Scene>, key: &str) -> String {
     maybe(rt, key).and_then(|e| e.text).unwrap_or_default()
 }
 
-/// The first text element under the element keyed `key` (the kit button's
-/// label — the manual-step audit's `text_under`).
 fn text_under(rt: &Runtime<Scene>, key: &str) -> String {
     let Some(el) = maybe(rt, key) else {
         return String::new();
@@ -132,7 +99,6 @@ fn text_under(rt: &Runtime<Scene>, key: &str) -> String {
         .unwrap_or_default()
 }
 
-/// The icon element under the element keyed `key` (the well's glyph).
 fn icon_under(rt: &Runtime<Scene>, key: &str) -> Option<rune::ElementInfo> {
     let el = maybe(rt, key)?;
     let prefix = el.path;
@@ -141,16 +107,12 @@ fn icon_under(rt: &Runtime<Scene>, key: &str) -> Option<rune::ElementInfo> {
         .find(|e| !e.exiting && e.role == "icon" && e.path.starts_with(&prefix))
 }
 
-/// Advance the clock past the kit's enter/hover motion (~0.4s) so freshly
-/// mounted parts read their full geometry (the sibling audits' helper).
 fn settle(rt: &mut Runtime<Scene>) {
     for _ in 0..24 {
         rt.frame(1.0 / 60.0);
     }
 }
 
-/// Click the element keyed `key` (pointer move first — hit-testing follows
-/// the pointer; the T107 lesson).
 fn press(rt: &mut Runtime<Scene>, key: &str) {
     let (x, y) = rt.find(key).unwrap_or_else(|| panic!("{key} is laid out"));
     rt.pointer_move(x, y);
@@ -160,8 +122,6 @@ fn press(rt: &mut Runtime<Scene>, key: &str) {
     settle(rt);
 }
 
-/// Channel-wise colour equality with a small tolerance (any solving the
-/// paint pipeline performs stays inside it).
 fn same_color(a: rune::Color, b: rune::Color) -> bool {
     (a.r - b.r).abs() < 0.01
         && (a.g - b.g).abs() < 0.01
@@ -169,17 +129,11 @@ fn same_color(a: rune::Color, b: rune::Color) -> bool {
         && (a.a - b.a).abs() < 0.01
 }
 
-/// The translated `nextHint` with its `<b>`/`</b>` tags stripped — what
-/// the port's rich hint must show after the 💡 prefix (the manual-step
-/// audit's `plain_subtitle`).
 fn plain_next_hint() -> String {
     t("onboarding.s3.nextHint").replace("<b>", "").replace("</b>", "")
 }
 
-// ---- the wizard's S3 mount ------------------------------------------------------
 
-/// React: `{state.step === 's3' && <DoneStep … />}` — the step exists
-/// only on S3, inside the wizard's done seat.
 #[test]
 fn the_step_renders_only_on_s3() {
     for step in [Step::S0, Step::S1, Step::S2] {
@@ -201,11 +155,7 @@ fn the_step_renders_only_on_s3() {
     }
 }
 
-// ---- the centered column -----------------------------------------------------------
 
-/// The done column centers its children (`flex flex-col items-center`):
-/// the check well, the title block, the capped summary card and the open
-/// button all share the content column's center line.
 #[test]
 fn the_done_column_centers_its_children() {
     for dark in [true, false] {
@@ -223,7 +173,6 @@ fn the_done_column_centers_its_children() {
                 el.rect[0] + el.rect[2] / 2.0
             );
         }
-        // The card fits its standard-width column.
         let card = maybe(&rt, "onboarding-step-s3-summary").expect("the summary card");
         assert!(
             (card.rect[2] - 412.0).abs() < 0.5,
@@ -233,9 +182,6 @@ fn the_done_column_centers_its_children() {
     }
 }
 
-/// The check well: the 64px (48pt) `rounded-full` green-bordered well
-/// with the 28px (21pt) check glyph in the green ink, above the heading
-/// at the root's gap-6 (18pt) rhythm.
 #[test]
 fn the_check_well_and_the_header_pack() {
     for dark in [true, false] {
@@ -249,9 +195,6 @@ fn the_check_well_and_the_header_pack() {
             well.rect[2],
             well.rect[3]
         );
-        // rounded-full paints as a circle: the radius covers at least half
-        // the side (the sample-step dot's sibling form; ElementInfo reports
-        // the specified 999, the renderer clamps it).
         assert!(
             well.radius >= well.rect[2] / 2.0,
             "dark={dark}: rounded-full covers half the side, got {} for {}",
@@ -271,7 +214,6 @@ fn the_check_well_and_the_header_pack() {
             glyph.rect[3]
         );
         assert_eq!(glyph.text_color, Some(k.c.success.fg), "dark={dark}: text-green");
-        // The header pack and rhythm.
         assert_eq!(text_of(&rt, "onboarding-step-s3-title"), t("onboarding.s3.title"));
         assert_eq!(
             text_of(&rt, "onboarding-step-s3-subtitle"),
@@ -292,17 +234,11 @@ fn the_check_well_and_the_header_pack() {
     }
 }
 
-// ---- the summary rows ---------------------------------------------------------------
 
-/// The three rows carry the wizard state's values, in React's order
-/// (connection / AI / storage), with the fixed labels, the 112px label
-/// cells and the mono value cells — and the skipped rows' check ink
-/// muted, the others green.
 #[test]
 fn the_summary_rows_carry_the_react_values() {
     for dark in [true, false] {
         let k = kit(dark);
-        // The skip path: nothing configured.
         {
             let mut rt = rt(Scene { dark, ..base() });
             settle(&mut rt);
@@ -321,7 +257,6 @@ fn the_summary_rows_carry_the_react_values() {
                 t("onboarding.s3.storageValue"),
                 "the storage row is fixed"
             );
-            // Both skipped rows: the muted check ink (text-fg-muted).
             for row in ["onboarding-summary-connection", "onboarding-summary-ai"] {
                 assert_eq!(
                     maybe(&rt, &format!("{row}-check")).expect("the check").text_color,
@@ -335,7 +270,6 @@ fn the_summary_rows_carry_the_react_values() {
                 "dark={dark}: the storage row is never skipped — the green ink"
             );
         }
-        // The import path: the imported entry, then the updated one.
         {
             let mut rt = rt(Scene {
                 entry: Entry::Import,
@@ -370,8 +304,6 @@ fn the_summary_rows_carry_the_react_values() {
                 "imported == 0 reads the updated entry"
             );
         }
-        // The created-connection path (manual / sample) and the
-        // configured AI label.
         {
             let mut rt = rt(Scene {
                 connection_name: Some("Warehouse".to_owned()),
@@ -398,7 +330,6 @@ fn the_summary_rows_carry_the_react_values() {
                 );
             }
         }
-        // The labels and the cell layout.
         {
             let mut rt = rt(Scene { dark, ..base() });
             settle(&mut rt);
@@ -422,8 +353,6 @@ fn the_summary_rows_carry_the_react_values() {
                 value.rect[0] > label.rect[0] + label.rect[2],
                 "dark={dark}: the value cell follows the label cell"
             );
-            // React's order: connection, then AI, then storage — stacked
-            // with no gaps (the rows carry only their bottom borders).
             let rows = ["onboarding-summary-connection", "onboarding-summary-ai", "onboarding-summary-storage"];
             for pair in rows.windows(2) {
                 let top = maybe(&rt, pair[0]).expect("a row");
@@ -440,19 +369,13 @@ fn the_summary_rows_carry_the_react_values() {
     }
 }
 
-// ---- the sample hint -----------------------------------------------------------------
 
-/// React: `state.entry === 'sample'` — the 💡 hint renders only on the
-/// sample entry, carrying the `nextHint` pack entry with its `<b>`
-/// segments stripped (the port bolds them as spans instead).
 #[test]
 fn the_sample_hint_gates_on_the_sample_entry() {
-    // The manual and import entries show no hint.
     for entry in [Entry::Manual, Entry::Import] {
         let rt = rt(Scene { entry, ..base() });
         assert!(!has(&rt, "onboarding-step-s3-hint"), "{entry:?} shows no hint");
     }
-    // The sample entry shows it.
     let mut rt = rt(Scene { entry: Entry::Sample, ..base() });
     settle(&mut rt);
     let hint = maybe(&rt, "onboarding-step-s3-hint").expect("the sample hint");
@@ -462,10 +385,7 @@ fn the_sample_hint_gates_on_the_sample_entry() {
     assert!(!rendered.contains("<b>"), "the raw tags never reach the screen");
 }
 
-// ---- the open button -------------------------------------------------------------------
 
-/// React: the primary button labelled `openBtn` — the journey's only
-/// exit, firing `onOpen` (the host's `handleOpen`) once per press.
 #[test]
 fn the_open_button_fires_the_open_action() {
     for dark in [true, false] {
@@ -482,12 +402,7 @@ fn the_open_button_fires_the_open_action() {
     }
 }
 
-// ---- the summary seam --------------------------------------------------------------------
 
-/// React `connectionSummary` / `importedCount` (`wizardState.ts`): the
-/// import entry with a non-zero written count reports its counts and
-/// source; else a created connection reports its name; else nothing was
-/// configured. Re-importing only overwrites still counts.
 #[test]
 fn the_connection_summary_follows_the_wizard_state() {
     let imported = ImportSummary {
@@ -497,7 +412,6 @@ fn the_connection_summary_follows_the_wizard_state() {
     };
     assert_eq!(imported_count(Some(&imported)), 5, "new plus replaced");
     assert_eq!(imported_count(None), 0, "no import, no count");
-    // The import path with a written count.
     assert_eq!(
         connection_summary(Entry::Import, Some(&imported), None),
         ConnectionSummary::Imported {
@@ -506,15 +420,12 @@ fn the_connection_summary_follows_the_wizard_state() {
             source: "DBeaver".to_owned(),
         }
     );
-    // An overwrite-only re-import still counts (written > 0).
     let reimport = ImportSummary { imported: 0, overwritten: 4, source: "Navicat".to_owned() };
     assert_eq!(
         connection_summary(Entry::Import, Some(&reimport), Some("Old")),
         ConnectionSummary::Imported { imported: 0, overwritten: 4, source: "Navicat".to_owned() },
         "the import summary wins over a stale connection name"
     );
-    // The import entry that wrote NOTHING falls through to the created
-    // connection (or none), exactly as React's early-return chain.
     let empty = ImportSummary { imported: 0, overwritten: 0, source: String::new() };
     assert_eq!(
         connection_summary(Entry::Import, Some(&empty), Some("Warehouse")),
@@ -524,7 +435,6 @@ fn the_connection_summary_follows_the_wizard_state() {
         connection_summary(Entry::Import, Some(&empty), None),
         ConnectionSummary::None
     );
-    // The manual / sample paths read the created connection.
     assert_eq!(
         connection_summary(Entry::Manual, Some(&imported), Some("Warehouse")),
         ConnectionSummary::Connection { name: "Warehouse".to_owned() },
@@ -537,11 +447,7 @@ fn the_connection_summary_follows_the_wizard_state() {
     assert_eq!(connection_summary(Entry::Manual, None, None), ConnectionSummary::None);
 }
 
-// ---- the geometry guard --------------------------------------------------------------------
 
-/// Nothing renders outside the window horizontally, in either theme, in
-/// the widest states (the imported summary, the sample hint, the long
-/// created-connection name).
 #[test]
 fn every_part_stays_inside_the_window_horizontally() {
     for dark in [true, false] {

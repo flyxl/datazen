@@ -1,11 +1,8 @@
-//! The stock CodeEditor respects the shared preference in both parked SQL drafts.
 use datazen_ui::{sql_editor::SqlEditor, AppState};
 use datazen_ui_api::{DesktopAdapter, WorkspaceApi};
 use rune::{Env, Key, KeyEvent, Mods, Runtime};
 use std::{cell::Cell, rc::Rc};
 
-// Only preference storage in this fixture is substituted. Query mount,
-// input routing, shape reads, selection and layout are production code.
 struct SoftWrapPolicy(Rc<Cell<Option<bool>>>);
 
 datazen_ui_api::default_desktop_ports!(SoftWrapPolicy, except PreferencesPort);
@@ -57,7 +54,6 @@ fn enabled_state() -> AppState {
 
 #[test]
 fn regular_native_entry_applies_editor_soft_wrap_to_both_live_drafts() {
-    // Debug builds construct the full desktop state before the first frame.
     std::thread::Builder::new()
         .stack_size(16 * 1024 * 1024)
         .spawn(check_live_query_drafts)

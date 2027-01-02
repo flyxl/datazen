@@ -6,7 +6,6 @@ fn tabs_with_running_query() -> (AppState, [u32; 4]) {
     state.query_generation = 8;
     state.query_loading = Some(8);
     state.native_query = Some(NativeQuery::new(8, tabs[1], "SELECT 1".into()));
-    // Model an accepted stop request independently of the UI confirmation.
     state.native_query.as_mut().unwrap().stop_requested = true;
     (state, tabs)
 }

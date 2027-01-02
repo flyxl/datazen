@@ -1,4 +1,3 @@
-//! Mounted Native settings against a disposable real settings document.
 use std::{fs, path::Path, sync::Arc};
 
 use datazen_rune_host::{FileConnectionRepository, LiveAdapter};
@@ -108,7 +107,6 @@ fn light_settings_projects_names_only_and_drops_stale_content_on_invalid_reload(
         assert!(rt.find("mcp-client-inventory-unavailable").is_none());
         assert_eq!(fs::read(&path).unwrap(), b"{}");
 
-        // A deep link must use the same validation as a click in Settings.
         rt.state.leave_settings();
         fs::write(&path, FIXTURE).unwrap();
         rt.state.open_settings(Some("mcpClient"));

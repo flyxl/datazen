@@ -1,4 +1,3 @@
-//! Shared field inference, recommendations and transforms for native result charts.
 use super::{
     chart_canvas::{ChartConfig, ChartField, ChartValue},
     chart_view::{

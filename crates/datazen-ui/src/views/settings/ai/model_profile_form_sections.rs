@@ -1,8 +1,3 @@
-//! The two tab bodies of
-//! `packages/frontend/src/windows/settings/ai/ModelProfileForm.tsx` (the
-//! basic-configuration and safety-gate panels), split out of
-//! [`super::model_profile_form`] for the file-size rule. The module doc,
-//! slot table and key/delta tables live there.
 
 use crate::ui::prelude::*;
 
@@ -22,7 +17,6 @@ use crate::views::settings::ai::use_model_profile_draft::{
 };
 
 impl<'a, S: 'static> ModelProfileForm<'a, S> {
-    // ---- tab 1: basic configuration -------------------------------------------
 
     pub(super) fn basic_tab(&self, s: &S, k: &Kit, layer: &mut Vec<El>) -> El {
         let draft = (self.slots.draft)(s);
@@ -41,8 +35,6 @@ impl<'a, S: 'static> ModelProfileForm<'a, S> {
             k,
         ));
 
-        // Provider picker: labels are the normalized display names, values
-        // the provider literals.
         let on_provider_change = self.slots.on_provider_change;
         let choices = providers
             .iter()
@@ -134,7 +126,6 @@ impl<'a, S: 'static> ModelProfileForm<'a, S> {
             );
             tab = tab.child(self.setting_row(t("settings.ai.endpoint"), endpoint, k));
 
-            // Fetch models + the manual-input checkbox (only with options).
             let remote_models = (self.slots.remote_models)(s);
             let on_fetch = self.slots.on_fetch_models;
             if on_fetch.is_some() || self.show_disabled_catalog_actions {
@@ -166,8 +157,6 @@ impl<'a, S: 'static> ModelProfileForm<'a, S> {
                 tab = tab.child(fetch_row);
             }
 
-            // Model: the select while options exist and the manual toggle is
-            // off; the free-text input otherwise.
             let model_control = if draft.manual_model_input || remote_models.is_empty() {
                 self.text_field(
                     format!("{}-model", self.key),
@@ -213,7 +202,6 @@ impl<'a, S: 'static> ModelProfileForm<'a, S> {
             tab = tab.child(self.setting_row(t("settings.ai.maxTokens"), max_tokens, k));
         }
 
-        // The default toggle (React's raw-English hint, kept verbatim).
         tab = tab.child(self.toggle_row(
             format!("{}-default", self.key),
             t("settings.ai.setDefault"),
@@ -230,7 +218,6 @@ impl<'a, S: 'static> ModelProfileForm<'a, S> {
         tab
     }
 
-    // ---- tab 2: safety gate ---------------------------------------------------
 
     pub(super) fn safety_tab(&self, s: &S, k: &Kit, layer: &mut Vec<El>) -> El {
         let draft = (self.slots.draft)(s);
@@ -238,7 +225,6 @@ impl<'a, S: 'static> ModelProfileForm<'a, S> {
         let dark = k.dark;
         let mut tab = layout::stack(format!("{}-safety", self.key), 16.0).py(4.0);
 
-        // The three preset buttons.
         let presets = layout::full_row(format!("{}-presets", self.key))
             .gap(8.0)
             .child(self.preset_button(
@@ -441,7 +427,6 @@ impl<'a, S: 'static> ModelProfileForm<'a, S> {
         tab
     }
 
-    /// One safety-preset button: icon + label stacked in a tinted border box.
     fn preset_button(
         &self,
         k: &Kit,

@@ -1,59 +1,3 @@
-//! T063: `components/export/ExportColumnPicker.tsx` ported to Rune.
-//!
-//! The one column picker of both export dialogs (DBR-06: the grid
-//! `DataExportDialog` and the table-level `ExportDialog` share one list,
-//! one display order, one set of actions). The list preserves the
-//! caller's display order — the export writes the columns in exactly
-//! this order — and "Reset to Default" restores the default selection
-//! (every column), so a cleared or half-picked list has one obvious way
-//! back instead of being re-toggled by hand.
-//!
-//! The picker itself is stateless: the host owns the columns and the
-//! selection in its `S` (React's `columns` / `selected` props and the
-//! four callbacks become function pointers into `S`, the same shape as
-//! `QueryArtifactExport`). Production consumers are the actual navigator
-//! and DataTable export dialogs.
-//!
-//! ## Keys (prefix defaults to `export-column-picker`)
-//!
-//! | part | key |
-//! |------|-----|
-//! | root | `<prefix>` |
-//! | header label | `<prefix>-label` |
-//! | select-all | `<prefix>-select-all` |
-//! | select-all label | `<prefix>-select-all-label` |
-//! | clear-all | `<prefix>-clear-all` |
-//! | clear-all label | `<prefix>-clear-all-label` |
-//! | reset-to-default | `<prefix>-reset-default` |
-//! | reset-to-default label | `<prefix>-reset-default-label` |
-//! | list | `<prefix>-list` |
-//! | one row | `<prefix>-column-<name>` |
-//! | row checkbox | `<prefix>-column-<name>-checkbox` |
-//! | row name | `<prefix>-column-<name>-name` |
-//! | row PK chip | `<prefix>-column-<name>-pk` |
-//! | row PK chip text | `<prefix>-column-<name>-pk-text` |
-//! | row type label | `<prefix>-column-<name>-type` |
-//!
-//! ## Deliberate deviations
-//!
-//! * **The row text does not toggle the PK chip or the type label.**
-//!   React wraps the whole row in a `<label>`, so clicking anywhere —
-//!   name, PK chip, type — toggles the checkbox. Here the checkbox box
-//!   and the name text toggle (both call `on_toggle`); the PK chip and
-//!   the type label are plain text, because one press handler on the
-//!   row would double-fire together with the checkbox's own toggle.
-//! * **The actions are never disabled.** React's three buttons are
-//!   always clickable; the batch-export table picker (a sibling
-//!   component, not this one) disables select-all when everything is
-//!   already selected, but this picker does not.
-//! * **The type label colour comes from `data_type_color`.** React
-//!   paints it with `dataTypeTextClass` (a `--dt-*` CSS class); the
-//!   port maps the same family through the kit tokens, as
-//!   `support/data_type_colors.rs` does for cells.
-//! * **The PK chip is hand-built.** React is `bg-accent/15` with 10pt
-//!   medium accent text; the kit `Badge` renders a larger chip, so the
-//!   row builds the small chip directly (accent fill at 15%, 10pt
-//!   medium, `text_accent`).
 
 use crate::ui::prelude::*;
 use rune::ScrollSpec;
@@ -61,10 +5,6 @@ use rune::ScrollSpec;
 use crate::support::data_type_colors::data_type_color;
 use crate::ui::toggle::Checkbox;
 
-/// React `ExportColumnPickerColumn`: one row of the list. `type` is
-/// spelled `col_type` (`type` is a Rust keyword); the type label is
-/// greyed next to the name when known, and `is_primary_key` shows the
-/// PK chip.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ExportColumnPickerColumn {
     pub name: String,
@@ -74,7 +14,6 @@ pub struct ExportColumnPickerColumn {
 }
 
 impl ExportColumnPickerColumn {
-    /// A column with no known type and no PK mark.
     pub fn new(name: impl Into<String>) -> Self {
         Self {
             name: name.into(),
@@ -84,37 +23,28 @@ impl ExportColumnPickerColumn {
         }
     }
 
-    /// A caller may provide its own stable choice identity instead of the label.
     pub(crate) fn with_identity(mut self, identity: impl Into<String>) -> Self {
         self.identity = Some(identity.into());
         self
     }
 
-    /// The column's data-type label, shown greyed next to the name.
     pub fn with_type(mut self, col_type: impl Into<String>) -> Self {
         self.col_type = Some(col_type.into());
         self
     }
 
-    /// Marks the column as a primary key (shows the PK chip).
     pub fn primary_key(mut self) -> Self {
         self.is_primary_key = true;
         self
     }
 }
 
-/// React's `selected.has(name)` on the app's `S`.
 pub type IsSelectedFn<S> = fn(&S, &str) -> bool;
 
-/// React's `onToggle(name)` on the app's `S`.
 pub type ToggleColumnFn<S> = fn(&mut S, String);
 
-/// One of React's `onSelectAll` / `onClearAll` / `onResetDefault` on the
-/// app's `S`.
 pub type PickerActionFn<S> = fn(&mut S);
 
-/// The picker. Columns are given in display order; the export writes
-/// them in exactly this order.
 pub struct ExportColumnPicker<S: 'static> {
     key: String,
     columns: Vec<ExportColumnPickerColumn>,
@@ -146,14 +76,9 @@ impl<S: 'static> ExportColumnPicker<S> {
     }
 
     crate::ui::setters! {
-        /// Override the key prefix (two pickers in one dialog need distinct
-        /// keys; the default is one fixed string).
         pub key: impl Into<String> => Into::into;
     }
 
-    /// Builds the picker: the header (`export.selectColumns` label plus
-    /// the three action buttons) over the scrolling checkbox list
-    /// (`max-h-40`, bordered, `bg-surface`).
     pub fn build(self, s: &S, dark: bool) -> El {
         let k = kit(dark);
         layout::flexible_column(self.key.clone())
@@ -161,10 +86,6 @@ impl<S: 'static> ExportColumnPicker<S> {
             .child(self.list(s, &k, dark))
     }
 
-    /// React's header: the label left, the three actions right
-    /// (`flex items-center justify-between`, `gap-3` between actions).
-    /// The actions are tiny text buttons (`text-xs text-accent`), like
-    /// the select-all / clear-all rows in `batch_export_parts.rs`.
     fn header(&self, k: &Kit) -> El {
         let select_all = self.on_select_all;
         let clear_all = self.on_clear_all;
@@ -209,10 +130,6 @@ impl<S: 'static> ExportColumnPicker<S> {
             )
     }
 
-    /// React's list: `max-h-40 overflow-y-auto rounded-md border
-    /// border-edge bg-surface p-2`, one row per column in display order.
-    /// An empty column list renders the empty box, as React does (no
-    /// empty-state text).
     fn list(&self, s: &S, k: &Kit, dark: bool) -> El {
         let mut list = layout::flexible_column(format!("{}-list", self.key))
             .max_h(160.0)
@@ -225,11 +142,6 @@ impl<S: 'static> ExportColumnPicker<S> {
         list
     }
 
-    /// One row: the checkbox, the name, the PK chip when the column is
-    /// a key, and the type label when known (`flex items-center gap-2
-    /// rounded px-1 py-0.5 hover:bg-surface-raised`). The checkbox box
-    /// and the name both toggle; the chip and the type label do not
-    /// (see the module docs).
     fn row(&self, s: &S, k: &Kit, col: &ExportColumnPickerColumn, dark: bool) -> El {
         let identity = col.identity.as_deref().unwrap_or(&col.name);
         let base = format!("{}-column-{identity}", self.key);

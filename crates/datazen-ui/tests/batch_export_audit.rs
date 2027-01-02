@@ -1,12 +1,3 @@
-//! T016 independent audit of the BatchExportDialog port.
-//!
-//! This is a *tester* file: it does not fix product code. It adds rect-based
-//! geometry, key-uniqueness, i18n, modal/focus, callback-boundary and static
-//! cohesion coverage that the coder's own tests leave open, and it pins two
-//! fidelity defects that are reported to the requester (see `TEST_FAILED`
-//! findings in the handoff). All observations come from the runtime's own
-//! element list / a headless probe scene — never from a value the component
-//! reports about itself.
 
 use rune::{col, row, text, Cx, El, Env, Key, KeyEvent, Mods, Runtime};
 
@@ -20,8 +11,6 @@ const KEY: &str = "batch-export-dialog";
 const MAIN_SRC: &str = include_str!("../src/components/connection/batch_export_dialog.rs");
 const PARTS_SRC: &str = include_str!("../src/components/connection/batch_export_parts.rs");
 
-/// Every `t()` key the component asks for; used to prove none is echoed and all
-/// resolve to a real catalogue entry.
 const USED_KEYS: &[&str] = &[
     "batchExport.title",
     "batchExport.selectTables",
@@ -48,9 +37,6 @@ const USED_KEYS: &[&str] = &[
     "common.dataOnly",
 ];
 
-// ---------------------------------------------------------------------------
-// Probe scene (mirrors how a real host owns the VM in app state `S`).
-// ---------------------------------------------------------------------------
 
 #[derive(Clone)]
 struct Scene {
@@ -69,8 +55,6 @@ struct Scene {
     cancels: usize,
 }
 
-/// A lightweight stand-in so the test does not need to import the private
-/// `ExportRequest` type; fields mirror it exactly.
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct ExportRequestAlias {
     selected_tables: Vec<String>,
@@ -219,9 +203,6 @@ fn assert_unique_keys(rt: &Runtime<Scene>, label: &str) {
     assert!(dupes.is_empty(), "{label}: duplicate keys {dupes:?}");
 }
 
-// ---------------------------------------------------------------------------
-// Modal shell + focus return (task asks for Esc / focus-return coverage).
-// ---------------------------------------------------------------------------
 
 #[derive(Clone)]
 struct FocusScene {
@@ -298,7 +279,6 @@ fn escape_returns_focus_to_the_control_that_opened_the_dialog() {
     tab_to_focus(&mut rt, "audit-open");
     assert_eq!(focused_key(&rt).as_deref(), Some("audit-open"));
 
-    // Space presses the focused trigger, opening the modal.
     rt.key(KeyEvent {
         key: Key::Text(" ".into()),
         mods: Mods::default(),
@@ -331,9 +311,6 @@ fn escape_focus(rt: &mut Runtime<FocusScene>) {
     rt.frame(0.0);
 }
 
-// ---------------------------------------------------------------------------
-// Callback boundary honesty: no fabricated exporter state, exact-once firing.
-// ---------------------------------------------------------------------------
 
 #[test]
 fn pressing_export_emits_one_request_and_fabricates_no_success() {
@@ -341,8 +318,6 @@ fn pressing_export_emits_one_request_and_fabricates_no_success() {
     press(&mut rt, &format!("{KEY}-footer-export"));
     assert_eq!(rt.state.exports.len(), 1, "the export callback fires exactly once");
     assert_eq!(rt.state.exports[0].selected_tables, vec!["users".to_string()]);
-    // The dialog is a pure view: it never pretends the export finished. Status
-    // must come back from the host; with no host write the form stays put.
     assert!(has(&rt, &format!("{KEY}-form")), "no fake success/exporting state");
     assert!(!has(&rt, &format!("{KEY}-success")));
     assert!(!has(&rt, &format!("{KEY}-spinner")));
@@ -350,7 +325,6 @@ fn pressing_export_emits_one_request_and_fabricates_no_success() {
 
 #[test]
 fn cancel_export_is_gated_by_desktop_and_export_override() {
-    // Default (desktop, no override): the control exists but is disabled while not exporting.
     let rt = runtime(Scene::default(), (1440.0, 816.0));
     assert!(has(&rt, &format!("{KEY}-footer-cancel-export")));
     assert!(
@@ -358,22 +332,17 @@ fn cancel_export_is_gated_by_desktop_and_export_override() {
         "cancel-export is disabled until an export is running"
     );
 
-    // Web hides it.
     let mut web = Scene::default();
     web.vm.is_desktop = false;
     let rt = runtime(web, (1440.0, 816.0));
     assert!(!has(&rt, &format!("{KEY}-footer-cancel-export")));
 
-    // An onExport override hides it too (React: `IS_DESKTOP_BUILD && !onExport`).
     let mut overridden = Scene::default();
     overridden.vm.has_export_override = true;
     let rt = runtime(overridden, (1440.0, 816.0));
     assert!(!has(&rt, &format!("{KEY}-footer-cancel-export")));
 }
 
-// ---------------------------------------------------------------------------
-// i18n: exact keys, all resolve, no key echo in any state.
-// ---------------------------------------------------------------------------
 
 #[test]
 fn every_key_the_component_asks_for_resolves_to_a_translation() {
@@ -403,9 +372,6 @@ fn no_rendered_state_echoes_an_i18n_key_literal() {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Unique / stable keys across rows and every dialog state.
-// ---------------------------------------------------------------------------
 
 #[test]
 fn table_rows_have_unique_stable_keys_and_no_state_duplicates_keys() {
@@ -417,14 +383,11 @@ fn table_rows_have_unique_stable_keys_and_no_state_duplicates_keys() {
         assert!(has(&rt, &k), "row key mounted: {k}");
         assert!(seen.insert(k.clone()), "row key duplicated: {k}");
     }
-    // The same VM re-rendered must produce the same row keys (stability).
     let rt2 = runtime(Scene::default(), (1440.0, 816.0));
     for name in rows {
         assert!(has(&rt2, &format!("{KEY}-table-{name}")), "row key stable: {name}");
     }
 
-    // Cover every state, including the ones the coder test omitted (aborted,
-    // locked, error, format-open).
     let mut locked = Scene::default();
     locked.vm.capability = DataExportCapability::LoadedOnly;
     let mut errored = Scene::default();
@@ -445,9 +408,6 @@ fn table_rows_have_unique_stable_keys_and_no_state_duplicates_keys() {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Geometry: rect-based, at both sizes and themes, across every state.
-// ---------------------------------------------------------------------------
 
 #[test]
 fn no_state_overflows_either_window_in_either_theme() {
@@ -487,16 +447,11 @@ fn no_state_overflows_either_window_in_either_theme() {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Static structure: genuine cohesion split, token/icon discipline.
-// ---------------------------------------------------------------------------
 
 #[test]
 fn the_split_is_a_genuine_cohesion_split_within_the_line_budget() {
     assert!(MAIN_SRC.lines().count() <= 800, "main dialog exceeds 800 lines");
     assert!(PARTS_SRC.lines().count() <= 800, "parts module exceeds 800 lines");
-    // Each sub-structure declared in `parts` must be *constructed by* the main
-    // dialog's form() — otherwise the split is dead code dodging review.
     for name in ["TableSelection", "ModeOptions", "FormatSelector", "OutputOptions"] {
         assert!(
             PARTS_SRC.contains(&format!("pub struct {name}")),
@@ -525,9 +480,6 @@ fn the_two_component_files_use_kit_tokens_and_registry_icons_only() {
     );
 }
 
-// ---------------------------------------------------------------------------
-// VM helper behaviour (React predicates) and honest states.
-// ---------------------------------------------------------------------------
 
 #[test]
 fn reset_on_open_restores_react_defaults() {
@@ -589,14 +541,7 @@ fn vm_predicates_match_react() {
     assert!(!empty.all_selected(), "an empty table list is not 'all selected'");
 }
 
-// ---------------------------------------------------------------------------
-// FIDELITY DEFECT PROBES (these are expected to FAIL on the audited commit;
-// they are the reproduction evidence handed back to the requester).
-// ---------------------------------------------------------------------------
 
-/// D1: React's Select shows `selectedOption.label` ("CSV") for the current
-/// value "csv". The port passes the raw value as `current`, so the trigger
-/// shows "csv" and no option is highlighted as selected when the list opens.
 #[test]
 fn d1_format_trigger_shows_the_selected_label_not_the_raw_value() {
     let mut rt = runtime(Scene::default(), (1440.0, 816.0));
@@ -616,9 +561,6 @@ fn d1_format_trigger_shows_the_selected_label_not_the_raw_value() {
     );
 }
 
-/// D2: `all_selected()` promises "every table selected" but only compares
-/// lengths. A duplicated Vec entry can make it claim all-selected while a real
-/// table is missing, wrongly disabling the select-all control.
 #[test]
 fn d2_all_selected_requires_every_table_to_be_selected() {
     let vm = BatchExportVm {

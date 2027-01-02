@@ -1,4 +1,3 @@
-//! Bounded native views and guarded edits for aggregate values.
 use super::ENGINE;
 use datazen_driver_api::{ConnectionHandle, DatabaseDriver};
 use datazen_driver_bundle::key_value::{
@@ -68,7 +67,6 @@ pub(super) async fn preview(
                 let score = score.as_f64()?;
                 (editable(member) && score.is_finite()).then_some((member, score))
             });
-            // Keep the score edits ahead of the removals.
             for (member, score) in members.clone() {
                 edits.push((
                     format!("Edit score: {}", clip(member)),
@@ -147,8 +145,6 @@ pub(super) async fn list_page(
     list_response(&data, offset).ok_or_else(|| format!("{ENGINE} returned an invalid List page."))
 }
 
-// SCAN COUNT is a hint; the presentation budget still applies even when
-// the provider returns more than requested. Do not use these rows for writes.
 pub(super) const DISPLAY_ROWS: usize = 16;
 const DISPLAY_FIELDS: usize = 16;
 const DISPLAY_CELL_CHARS: usize = 128;
@@ -160,8 +156,6 @@ pub(super) fn display_cell(value: &str) -> String {
 fn display_rows(kind: Collection, data: &Value) -> Option<KvCollectionPreview> {
     use KvCollectionPreview::{List, Set, Stream, ZSet};
     let rows = kind.rows(data)?.iter().take(DISPLAY_ROWS);
-    // A present empty array is a legitimate empty preview. Malformed rows
-    // are not silently omitted or coerced: keep the prior summary instead.
     Some(match kind {
         Collection::List => List(
             rows.enumerate()

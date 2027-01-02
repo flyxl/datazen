@@ -1,37 +1,20 @@
-//! The host's SQL favorites (T6): one self-describing `.sql` file per
-//! favorite under the favorites root, the same file format the desktop app
-//! reads and writes (`crates/datazen-desktop/src/store/favorites`): a
-//! contiguous `-- key: value` front-matter block at the top, the statement
-//! below it, so the file stays runnable as-is. The id is the file name's
-//! stem — a ULID the store mints; a rename changes the `title` in the
-//! front-matter, never the file; a delete moves the bytes into `.trash/`.
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use datazen_ui_api::FavoriteSpec;
 
-/// Only this extension is read or written.
 const FAVORITE_EXTENSION: &str = "sql";
-/// Deleted favorites land here instead of being unlinked: a favorite is
-/// often the only copy of a query the user has.
 const TRASH_DIR: &str = ".trash";
-/// Bounds one walk of the favorites tree.
 const MAX_SCAN_DEPTH: usize = 16;
-/// Crockford base32: digits plus uppercase letters, minus `I`, `L`, `O`, `U`.
 const ALPHABET: &[u8; 32] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 
-/// The favorites store: the root directory is the truth; every write lands
-/// in a file, every read walks the tree.
 pub struct FileFavorites {
     root: PathBuf,
-    /// The last minted ULID, so ids inside one millisecond still increase.
     last_ulid: Mutex<[u8; 26]>,
 }
 
 impl FileFavorites {
-    /// Open (and create) the favorites root. An unreadable root is an error;
-    /// a fresh one is an empty store.
     pub fn open(root: &Path) -> Result<Self, String> {
         std::fs::create_dir_all(root).map_err(|error| {
             format!(
@@ -49,8 +32,6 @@ impl FileFavorites {
         &self.root
     }
 
-    /// Every favorite under the root, newest first (the ULID's high bits are
-    /// the creation time, so file name order is creation order).
     pub fn list(&self) -> Vec<FavoriteSpec> {
         let mut out = Vec::new();
         let mut skipped = Vec::new();
@@ -59,7 +40,6 @@ impl FileFavorites {
         out
     }
 
-    /// Save a new favorite and return its id.
     pub fn add(&self, connection: &str, title: &str, sql: &str) -> Result<String, String> {
         let title = title.trim();
         if title.is_empty() {
@@ -75,8 +55,6 @@ impl FileFavorites {
         Ok(id)
     }
 
-    /// Change a favorite's title. The file's name — its identity — does not
-    /// change; the front-matter does.
     pub fn rename(&self, id: &str, title: &str) -> Result<(), String> {
         let title = title.trim();
         if title.is_empty() {
@@ -92,8 +70,6 @@ impl FileFavorites {
         write_atomic(&path, file.as_bytes())
     }
 
-    /// Delete a favorite: the bytes move into `.trash/`, the panel stops
-    /// listing the entry.
     pub fn delete(&self, id: &str) -> Result<(), String> {
         let path = self.file_of(id)?;
         if !path.is_file() {
@@ -112,8 +88,6 @@ impl FileFavorites {
             .map_err(|error| format!("cannot move {}: {error}", path.display()))
     }
 
-    /// The file a favorite id names. The id is the only caller-influenced
-    /// path component, so it gets the desktop's strict allow-list.
     fn file_of(&self, id: &str) -> Result<PathBuf, String> {
         if !is_safe_stem(id) {
             return Err(format!("unsafe favorite id {id}"));
@@ -121,10 +95,6 @@ impl FileFavorites {
         Ok(self.root.join(format!("{id}.{FAVORITE_EXTENSION}")))
     }
 
-    /// Mint a ULID: the 48-bit millisecond timestamp in the high bits, 80
-    /// random bits below, monotonic inside one millisecond. The randomness
-    /// comes from a v4 UUID's bytes — the host already links the crate, and
-    /// the format is the desktop's.
     fn mint_ulid(&self) -> String {
         let now_ms = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -137,8 +107,6 @@ impl FileFavorites {
             let mut random = [0u8; 10];
             random.copy_from_slice(&uuid[..10]);
             let id = encode_ulid(now_ms, &random);
-            // Strictly greater than the last one issued in the same
-            // millisecond; a fresh millisecond always wins.
             let bytes = id.as_bytes().try_into().expect("26 characters");
             if bytes > *guard {
                 *guard = bytes;
@@ -148,8 +116,6 @@ impl FileFavorites {
     }
 }
 
-/// Encode timestamp and randomness as the canonical 26-character Crockford
-/// base32 ULID.
 fn encode_ulid(timestamp_ms: u64, randomness: &[u8; 10]) -> String {
     let mut out = String::with_capacity(26);
     let ts = u128::from(timestamp_ms);
@@ -166,9 +132,6 @@ fn encode_ulid(timestamp_ms: u64, randomness: &[u8; 10]) -> String {
     out
 }
 
-/// The desktop's id allow-list: ASCII alphanumerics plus `-` and `_`, length
-/// bounded — the app only mints ULIDs, the wider set keeps a hand-renamed
-/// file editable.
 fn is_safe_stem(stem: &str) -> bool {
     !stem.is_empty()
         && stem.len() <= 64
@@ -178,7 +141,6 @@ fn is_safe_stem(stem: &str) -> bool {
         && !stem.eq_ignore_ascii_case(TRASH_DIR)
 }
 
-/// One walk of the favorites tree. Unreadable files are skipped, not fatal.
 fn walk(dir: &Path, depth: usize, out: &mut Vec<FavoriteSpec>, skipped: &mut Vec<String>) {
     if depth > MAX_SCAN_DEPTH {
         skipped.push(dir.display().to_string());
@@ -192,7 +154,7 @@ fn walk(dir: &Path, depth: usize, out: &mut Vec<FavoriteSpec>, skipped: &mut Vec
         let path = entry.path();
         let name = entry.file_name().to_string_lossy().into_owned();
         if name.starts_with('.') {
-            continue; // `.trash` and dotfiles are not favorites
+            continue;
         }
         if path.is_dir() {
             walk(&path, depth + 1, out, skipped);
@@ -231,7 +193,6 @@ fn walk(dir: &Path, depth: usize, out: &mut Vec<FavoriteSpec>, skipped: &mut Vec
     }
 }
 
-/// A parsed `.sql` favorite: the front-matter fields plus the statement body.
 struct ParsedFavorite {
     fields: Vec<(String, String)>,
     body: String,
@@ -246,10 +207,6 @@ impl ParsedFavorite {
     }
 }
 
-/// Split a favorite file into its `-- key: value` block and its SQL body.
-/// The block is the contiguous run of metadata lines at the very top; the
-/// first line that is not one ends it. Values are escaped so they can never
-/// break out of their line.
 fn parse_file(content: &str) -> ParsedFavorite {
     let content = content.strip_prefix('\u{feff}').unwrap_or(content);
     let mut fields = Vec::new();
@@ -271,8 +228,6 @@ fn parse_file(content: &str) -> ParsedFavorite {
     ParsedFavorite { fields, body }
 }
 
-/// Render a favorite to its on-disk form: front-matter block, statement, one
-/// trailing newline.
 fn render_favorite(connection: &str, title: &str, sql: &str) -> String {
     let mut out = String::new();
     let mut line = |key: &str, value: &str| {
@@ -294,7 +249,6 @@ fn render_favorite(connection: &str, title: &str, sql: &str) -> String {
     out
 }
 
-/// Parse one `-- key: value` line; `None` means the line is not metadata.
 fn parse_metadata_line(line: &str) -> Option<(String, String)> {
     let trimmed = line.trim_end_matches(['\r', '\n']);
     let rest = trimmed.strip_prefix("--")?;
@@ -307,14 +261,12 @@ fn parse_metadata_line(line: &str) -> Option<(String, String)> {
     Some((key.to_string(), unescape_value(value.trim())))
 }
 
-/// Metadata keys are plain identifiers; anything else is user prose.
 fn is_metadata_key(key: &str) -> bool {
     let mut chars = key.chars();
     matches!(chars.next(), Some(c) if c.is_ascii_alphabetic() || c == '_')
         && chars.all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
 }
 
-/// Escape a value so it can never break out of its `-- key: value` line.
 fn escape_value(value: &str) -> String {
     let mut out = String::with_capacity(value.len());
     for ch in value.chars() {
@@ -328,7 +280,6 @@ fn escape_value(value: &str) -> String {
     out
 }
 
-/// The escape's inverse: a lone backslash is user text and stays verbatim.
 fn unescape_value(value: &str) -> String {
     let mut out = String::with_capacity(value.len());
     let mut chars = value.chars();
@@ -351,8 +302,6 @@ fn unescape_value(value: &str) -> String {
     out
 }
 
-/// Write `content` to `path` via a temp file and a rename, so a crash leaves
-/// either the old file or the new one, never a torn one.
 fn write_atomic(path: &Path, content: &[u8]) -> Result<(), String> {
     let temp = path.with_extension("sql.tmp");
     std::fs::write(&temp, content).map_err(|error| error.to_string())?;
@@ -362,6 +311,5 @@ fn write_atomic(path: &Path, content: &[u8]) -> Result<(), String> {
 #[cfg(test)]
 mod tests;
 
-// Opt-in toolbar reader. The existing settings/file-management rail is untouched.
 #[cfg(target_os = "linux")]
 pub(crate) mod toolbar_snapshot;

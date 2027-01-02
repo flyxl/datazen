@@ -1,4 +1,3 @@
-//! Expansion presentation; guarded actions live in expansion.rs.
 use super::*;
 
 pub(super) fn expanded_chart(
@@ -77,8 +76,6 @@ pub(super) fn expanded_retained(
     };
     let content =
         crate::ui::layout::full_column("dashboard-exact-retained-expanded-content").flex_pane();
-    // The captured Query Chart/Table already own their interior spacing.
-    // Keep the old margins for standalone Workflow tables and error notices.
     let content = if current && matches!(&open.body, RetainedBody::QueryChart(_)) {
         content
     } else {
@@ -131,8 +128,6 @@ fn expanded_query_chart(
         AxisConfigurator::<AppState>::new(&fields, &chart.config, None)
             .collapsed(open.config.axis_collapsed)
             .on_collapsed_tx(move |state, value, tx| {
-                // A queued key/pointer event may arrive after the board or
-                // data source changed. Never move focus on a stale overlay.
                 let Some(Expansion::Retained(open)) = &state.native_dashboard_selection.expanded
                 else {
                     return;
@@ -154,8 +149,6 @@ fn expanded_query_chart(
                 }
             })
             .on_change(move |state, config| {
-                // AxisConfigurator only emits after an option is chosen or
-                // a series/palette control is activated, never on mount/open.
                 state.commit_retained_chart_config(serial, &for_change, config);
             })
             .on_select_open(

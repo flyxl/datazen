@@ -1,4 +1,3 @@
-//! Native saved tunnel deletion after review of the exact reference set.
 use super::*;
 use crate::{store::try_catalog_write_lock, FileConnectionRepository};
 use datazen_ui_api::{NativeTunnelDeleteError as DeleteError, NativeTunnelDeleteReview};
@@ -58,8 +57,6 @@ impl NativeTunnelFile {
             return Err(DeleteError::Changed);
         }
 
-        // Stage the tunnel replacement before unbinding. Once unbound, a
-        // failure to publish leaves an unreferenced tunnel and can be retried.
         let mut remaining = rows.clone();
         remaining.remove(index);
         let mut stage =

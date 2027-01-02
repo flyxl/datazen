@@ -1,4 +1,3 @@
-//! Shared dashboard tile header controls.
 mod header;
 pub(in crate::views) use header::{card_header_shell, header_icon, view_segment};
 

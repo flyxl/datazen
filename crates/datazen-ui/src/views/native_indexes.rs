@@ -1,4 +1,3 @@
-//! Live ownership and submission for the migrated index dialogs.
 use super::indexes_view::{
     dialogs, IndexesAction, IndexesHostPort, IndexesIdentity, IndexesViewState,
 };
@@ -249,7 +248,6 @@ fn poll_review(state: &mut AppState, expected: &Owner, tx: &mut rune::Tx) -> boo
     if let Some(result) = crate::worker_reply::structure(&mut dialog.review_job, tx) {
         let requested = dialog.review_draft.take();
         changed = true;
-        // A reply to a previous edited draft may not change today's preview.
         if requested.as_ref().is_none_or(|draft| dialog.vm.matches_draft(table, draft)) {
             let result = result.and_then(|answer| {
                 let matches = match (&requested, &answer.reviewed) {
@@ -280,7 +278,6 @@ fn poll_review(state: &mut AppState, expected: &Owner, tx: &mut rune::Tx) -> boo
         return changed;
     }
 
-    // Text edits bypass the action reducer, so retire stale receipts here too.
     changed |= dialog.vm.retire_stale_review(table);
     let request = if dialog.vm.capabilities.is_none() {
         None

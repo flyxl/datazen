@@ -1,5 +1,3 @@
-//! Pure edge routing and column anchor geometry, shared by the canvas,
-//! the relation layout adapter and SVG export. No painting or event state.
 use super::{GraphAnchor, GraphEdge, GraphMetrics, GraphNode, GraphView};
 
 pub fn edge_points(view: &GraphView, edge: &GraphEdge) -> Option<Vec<[f32; 2]>> {

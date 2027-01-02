@@ -1,7 +1,4 @@
-//! Native local output choices, exact destination spelling, and bounded ER export.
 
-/// Validate the actual POSIX picker spelling before Path components can
-/// normalize a trailing slash or '/.'. The chosen leaf must not be rewritten.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub fn is_owned_binary_picker_destination(path: &std::path::Path) -> bool {
     use std::os::unix::ffi::OsStrExt;
@@ -12,7 +9,6 @@ pub fn is_owned_binary_picker_destination(path: &std::path::Path) -> bool {
         .all(|part| !part.is_empty() && part != b"." && part != b".." && !part.contains(&0))
 }
 
-/// Outcome of one explicitly chosen bounded binary export.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NativeBinaryFileSaveOutcome {
     Saved,
@@ -20,7 +16,6 @@ pub enum NativeBinaryFileSaveOutcome {
     PublishedDurabilityUnknown,
 }
 
-/// The file suffix is part of the confirmed local ER export intent.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NativeErExportFormat {
     Svg,

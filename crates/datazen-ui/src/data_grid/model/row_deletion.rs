@@ -1,4 +1,3 @@
-//! Staged deletions owned by the original rows of the loaded table page.
 use super::DataGrid;
 use datazen_ui_api::RowEdit;
 use std::collections::HashSet;
@@ -113,7 +112,6 @@ impl DataGrid {
     }
 }
 
-// A cell range already supplies its order. Explicit row selections are a set.
 fn delete_row_indices(
     covered: Option<&Vec<usize>>,
     selected_rows: &std::collections::HashSet<usize>,

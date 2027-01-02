@@ -1,4 +1,3 @@
-//! Query controls, validation, and transaction dialogs.
 
 pub mod execution_strategy_ask_modal;
 #[cfg(test)]

@@ -1,98 +1,4 @@
-//! `ChatBubble` — T009-S2, the second slice of T009 (`AiChatPanel`).
-//!
-//! Ported from `packages/frontend/src/components/ai/AiChatPanel.tsx`
-//! 992–1210 (`function ChatBubble`), reusing S1's `QuestionBlock`
-//! (`ai_chat_panel.rs`) for the questions block. The panel itself is a
-//! later slice: this file has no `aiStore` wiring and is not mounted in
-//! `app.rs`'s `Section` dispatch.
-//!
-//! | React source | Rune item |
-//! |---|---|
-//! | `AiChatMessage` (`types/ai.ts:446`) | [`AiChatMessage`] |
-//! | `AiMemoryReference` (`types/ai.ts:286`) | [`AiMemoryReference`] |
-//! | `ChatBubble` (992–1210) | [`ChatBubble`] + [`ChatBubbleState`] |
-//!
-//! # State ownership
-//!
-//! Like S1's `QuestionBlock`, the component is a pure render + event router:
-//! the caller owns a [`ChatBubbleState`] (reasoning open, tool collapsed,
-//! memory open, citation-focused item) and passes it in as `&state` each
-//! frame; presses call back into the caller, which drives the state machine.
-//! The pure predicates ([`ChatBubbleState::is_tool_bubble`],
-//! [`ChatBubbleState::is_pulsing`], …) are unit-testable without a runtime.
-//!
-//! # Key convention
-//!
-//! Keys are React's `data-testid` values verbatim where React has one:
-//! `tool-role-toggle`, `ai-memory-chip`, `ai-memory-expanded`,
-//! `ai-memory-item-{reference}`, `ai-memory-remember`,
-//! `chat-message-cancelled`. The bubble root (`chat-bubble`), the content
-//! placeholder (`chat-bubble-content-placeholder`), the reasoning toggle /
-//! text (`chat-bubble-reasoning`, `chat-bubble-reasoning-text`), the tool
-//! content (`chat-bubble-tool-content`) and the thinking spinner
-//! (`chat-bubble-thinking`, label at `chat-bubble-thinking-label`) have no
-//! React testid; their keys are internal and documented here so the panel
-//! slice can find them.
-//!
-//! # Deliberate boundaries
-//!
-//! * **Assistant content renders through `AiMessageContent` when the code
-//!   wiring is set (T167).** React renders assistant content through
-//!   `AiMessageContent` (`AiMessageContent.tsx`): GFM Markdown, fenced
-//!   SQL blocks via `AiCodeBlock`, and `[M1]`-style memory citations. The
-//!   port lives in [`super::ai_message_content`]; the bubble takes it
-//!   through [`ChatBubble::code_wiring`] and renders the caller-owned
-//!   code-block slot snapshot under `chat-bubble-content-ai`. An un-wired
-//!   bubble keeps the pre-T167 plain-text placeholder under
-//!   `chat-bubble-content-placeholder` exactly (no SQL rendering is faked
-//!   for callers that have not wired the state slots). The user role is
-//!   final: React renders user content as a plain `<pre>`, which is what
-//!   the bubble shows for it.
-//! * **Memory citations route through `on_cite_memory` (T167).** React
-//!   links `[M1]` inside the rendered Markdown and the bubble's click
-//!   handler expands the memory list and scrolls the item into view. The
-//!   port's citation link dispatches [`ChatBubble::on_cite_memory`], whose
-//!   caller drives [`ChatBubbleState::open_memory_citation`] (expand the
-//!   list + mark the item selected).
-//!   Rune has no DOM `scrollIntoView`/`focus()`; the selected item is
-//!   expressed with `focus_selected` (observed as `item_selected` on the
-//!   laid-out element) plus an accent wash fill, the same channel S1 uses
-//!   for a selected option button.
-//! * **Remember creates nothing.** The button only reports the message
-//!   through `on_remember`; memory creation / persistence is not this
-//!   slice's job and is not implemented here.
-//! * **`animate-pulse` is a real loop, not a static tint.** React pulses
-//!   the bubble while streaming with reasoning but no content yet; Rune
-//!   renders that with `LoopSpec::opacity(2.0, 0.0, 0.5, 1.0)` — the
-//!   Tailwind `pulse` keyframes (2s, opacity 1 → 0.5 → 1). The loop is
-//!   observed through the layout engine's reported `opacity` / `loop_phase`
-//!   on the laid-out element, not through the component's own report.
-//! * **Toggle buttons carry one icon.** React's toggles show a chevron
-//!   (direction) plus a semantic glyph (Wrench / Sparkles / BookOpen);
-//!   kit `Button` takes a single icon, so the semantic glyph is kept and
-//!   the open/closed state rides the button's `expanded` slot (a11y
-//!   `expanded` + ghost pressed fill while open) and the state word
-//!   (`chat.collapsed` / `chat.expanded`).
-//! * **No left-only borders.** React draws the expanded reasoning text
-//!   with a left rule and the memory section with a top rule; Rune has no
-//!   single-side border, so both render as indented blocks without the
-//!   rule. The geometry is unchanged.
-//! * **Content emptiness is JS truthiness, not trimming.** React gates on
-//!   `message.content` (a whitespace-only string is truthy) and on
-//!   `message.reasoning` (an empty string is falsy). Rune mirrors that
-//!   with `is_empty()` only — no `trim()` — so the S1-noted `trim`
-//!   divergence (Rust `trim` keeps U+FEFF, JS `trim` strips it) cannot
-//!   change any gate here.
-//! * **S1's divergences are inherited, not relitigated.** The multi-select
-//!   draft behaviour (typing free text then pressing an option replaces
-//!   the draft with the single selection instead of spreading the string
-//!   into a character array, as React would) lives in S1's
-//!   `QuestionBlockState` and is reused verbatim through the questions
-//!   wiring below.
 
-// The panel view (a later T009 slice) is the production consumer; until it
-// lands the component tests are the only callers, so the dead-code lint is
-// silenced here rather than in a crate-wide allow.
 
 use super::chat_actions::{activate, wire_button};
 use crate::ui::prelude::*;
@@ -106,7 +12,6 @@ use crate::components::ai::ai_code_block_state::AiCodeBlockState;
 use crate::icons::{ICON_BOOK_OPEN, ICON_SPARKLES, ICON_TOOLS};
 use crate::ui::spinner::{Spinner, SpinnerSize, SpinnerTone};
 
-/// React's `AiChatMessage` role (`types/ai.ts:446`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AiChatRole {
     System,
@@ -117,9 +22,6 @@ pub enum AiChatRole {
 
 pub use datazen_ui_api::AiMemoryReference;
 
-/// React's `AiChatMessage` (`types/ai.ts:446`): one chat turn. Only the
-/// fields `ChatBubble` reads are carried — `toolCalls`, `toolCallId`,
-/// `status` and `createdAt` belong to the panel / store slices.
 #[derive(Clone, Debug, PartialEq)]
 pub struct AiChatMessage {
     pub id: Option<String>,
@@ -153,24 +55,12 @@ impl AiChatMessage {
     }
 }
 
-/// The mutable state behind a [`ChatBubble`]: which collapsible sections are
-/// open, and which memory item a citation jump selected.
-///
-/// The caller owns one of these (in `AppState` once the panel lands; in the
-/// probe state in tests) and hands `&state` to the builder each frame.
-/// Behaviour mirrors `ChatBubble`'s React hooks exactly: `toolCollapsed`
-/// starts `true`, the other sections start closed, and a citation jump
-/// opens the memory list.
 #[derive(Clone, Debug)]
 pub struct ChatBubbleState {
     reasoning_open: bool,
     tool_collapsed: bool,
     memory_open: bool,
     memory_focused: Option<String>,
-    /// The `AiCodeBlock` state slots of this bubble's message content,
-    /// one per fenced code segment (T167). Seeded / kept in length with
-    /// the message by [`ChatBubbleState::sync_code_blocks`]; the panel
-    /// wiring owns the mutations the code-block events drive.
     code_blocks: Vec<AiCodeBlockState>,
 }
 
@@ -178,7 +68,6 @@ impl Default for ChatBubbleState {
     fn default() -> Self {
         Self {
             reasoning_open: false,
-            // React: `useState(true)`.
             tool_collapsed: true,
             memory_open: false,
             memory_focused: None,
@@ -188,25 +77,14 @@ impl Default for ChatBubbleState {
 }
 
 impl ChatBubbleState {
-    /// The code-block state slots (one per fenced code segment).
     pub fn code_blocks(&self) -> &[AiCodeBlockState] {
         &self.code_blocks
     }
 
-    /// The code-block state slots, mutable: the panel wiring routes the
-    /// `AiCodeBlock` events here (T167). A missing slot (a lagging seed)
-    /// makes the event a no-op, matching the conservative default the
-    /// render falls back to.
     pub fn code_blocks_mut(&mut self) -> &mut [AiCodeBlockState] {
         &mut self.code_blocks
     }
 
-    /// Brings the code-block slots in step with the message content:
-    /// grows to the fenced-code segment count (seeding each slot's
-    /// dialect from `sql_dialect`) and keeps existing slots otherwise —
-    /// a slot's fullscreen / dialect / copy feedback belongs to its
-    /// block alone (the `AiCodeBlock` docs), so slots are never reused
-    /// across a re-split.
     pub fn sync_code_blocks(&mut self, content: &str, sql_dialect: &str) {
         let needed = crate::components::ai::ai_message_content::parse_message_segments(content)
             .iter()
@@ -227,7 +105,6 @@ impl ChatBubbleState {
         pub reasoning_open: bool;
         pub tool_collapsed: bool;
         pub memory_open: bool;
-        /// The reference the last citation jump selected, if any.
         pub memory_focused: Option<&str> => as_deref;
     }
 
@@ -243,19 +120,11 @@ impl ChatBubbleState {
         self.memory_open = !self.memory_open;
     }
 
-    /// React's `handleMemoryCitationClick`, minus the DOM half: expand the
-    /// memory list and mark `reference` as the focused item. React also
-    /// scrolls the item into view and focuses it (`scrollIntoView` +
-    /// `focus()` after a tick); Rune has neither, so the selection is the
-    /// whole effect — the list renders the focused item selected, and a
-    /// reference with no matching item simply selects nothing.
     pub fn open_memory_citation(&mut self, reference: &str) {
         self.memory_open = true;
         self.memory_focused = Some(reference.to_string());
     }
 
-    /// React's `message.reasoning && …` gate: a missing or empty reasoning
-    /// string shows no reasoning section.
     pub fn has_reasoning(message: &AiChatMessage) -> bool {
         message
             .reasoning
@@ -263,27 +132,18 @@ impl ChatBubbleState {
             .is_some_and(|reasoning| !reasoning.is_empty())
     }
 
-    /// React's tool early return: a `tool` message with content renders
-    /// only the collapsible toggle + content, none of the normal bubble.
-    /// A tool message with empty content falls through to the normal path.
     pub fn is_tool_bubble(message: &AiChatMessage) -> bool {
         message.role == AiChatRole::Tool && !message.content.is_empty()
     }
 
-    /// React's `animate-pulse` gate: streaming, no content yet, but
-    /// reasoning is already arriving.
     pub fn is_pulsing(message: &AiChatMessage, is_streaming: bool) -> bool {
         is_streaming && message.content.is_empty() && Self::has_reasoning(message)
     }
 
-    /// React's `hasQuestions`: a non-user message that is not streaming and
-    /// carries questions.
     pub fn has_questions(message: &AiChatMessage, is_streaming: bool) -> bool {
         message.role != AiChatRole::User && !is_streaming && !message.questions.is_empty()
     }
 
-    /// React's remember-button gate: non-user, last assistant message, not
-    /// streaming, has content, and the caller supplied `onRemember`.
     pub fn show_remember(
         message: &AiChatMessage,
         is_streaming: bool,
@@ -298,13 +158,6 @@ impl ChatBubbleState {
     }
 }
 
-/// The questions wiring a [`ChatBubble`] forwards into S1's `QuestionBlock`:
-/// the block's state plus the three callbacks its builder needs. The
-/// bubble renders the block only when React would — see
-/// [`ChatBubbleState::has_questions`] plus `isLastAssistant` and a supplied
-/// submit — and the caller drives submit through
-/// [`QuestionBlockState::submit`], forwarding the formatted payload to
-/// `onAnswerQuestions`.
 pub struct ChatBubbleQuestions<'a, S: 'static> {
     state: &'a QuestionBlockState,
     on_toggle: Rc<dyn Fn(&mut S, &str, &str, bool)>,
@@ -312,11 +165,6 @@ pub struct ChatBubbleQuestions<'a, S: 'static> {
     on_submit: Rc<dyn Fn(&mut S)>,
 }
 
-/// `ChatBubble` (AiChatPanel.tsx:992–1210): one chat message with its
-/// reasoning section, memory chip + list, remember button, streaming
-/// placeholder, cancelled marker, and — for the last assistant message —
-/// S1's `QuestionBlock`. The caller owns the [`ChatBubbleState`] and wires
-/// the callbacks; the bubble itself keeps no state.
 pub struct ChatBubble<'a, S: 'static> {
     message: &'a AiChatMessage,
     state: &'a ChatBubbleState,
@@ -324,45 +172,21 @@ pub struct ChatBubble<'a, S: 'static> {
     is_last_assistant: bool,
     sql_dialect: Option<String>,
     questions: Option<ChatBubbleQuestions<'a, S>>,
-    /// T167: the `AiCodeBlock` event wiring for the message content's
-    /// code segments. Without it the assistant content stays the plain
-    /// placeholder (the panel wiring provides it in production).
     code_wiring: Option<AiMessageCodeWiring<S>>,
     callbacks: Callbacks<S>,
 }
 
 crate::ui::callback_group! {
     Callbacks<S> for ChatBubble<'_, S> {
-        /// `AiMessageContent`'s `onInsertSql` (T169). Stored only; nothing in
-        /// this slice renders SQL or calls it.
         on_insert_sql(&mut S, &str);
-        /// `AiMessageContent`'s `onRunCode` (T169). Stored only.
         on_run_code(&mut S, &str, &str);
-        /// `AiMessageContent`'s `onNewQuery` (T169). Stored only.
         on_new_query(&mut S, &str);
-        /// Called when the reasoning toggle is pressed; the caller drives
-        /// [`ChatBubbleState::toggle_reasoning`].
         on_toggle_reasoning(&mut S);
-        /// Called when the tool-role toggle is pressed; the caller drives
-        /// [`ChatBubbleState::toggle_tool`].
         on_toggle_tool(&mut S);
-        /// Called when the memory chip is pressed; the caller drives
-        /// [`ChatBubbleState::toggle_memory`].
         on_toggle_memory(&mut S);
-        /// Called with a memory `reference` when a `#memory-<reference>`
-        /// citation inside the content is activated; the caller drives
-        /// [`ChatBubbleState::open_memory_citation`]. No element calls this
-        /// yet — the placeholder content has no links (see the module docs).
         on_cite_memory(&mut S, &str);
-        /// Called with the message when the remember button is pressed; the
-        /// caller owns memory creation / persistence.
         on_remember(&mut S, &AiChatMessage);
-        /// The host's clipboard write starter for a code segment's copy
-        /// button (React's `navigator.clipboard`); without it the copy button
-        /// renders but does nothing.
         on_copy_code(&mut S, String, u64);
-        /// A markdown link press in the content (React's browser navigates
-        /// the `href`; the host opens it).
         on_open_link(&mut S, String);
     }
 }
@@ -392,21 +216,10 @@ impl<'a, S: 'static> ChatBubble<'a, S> {
     }
 
     crate::ui::setters! {
-        /// The SQL dialect for `AiMessageContent`'s code blocks (T169). Stored
-        /// only until that slice lands.
         pub sql_dialect: impl Into<String> => Into::into => Some;
-        /// T167: the `AiCodeBlock` event wiring for the content's code
-        /// segments (`AiMessageCodeWiring`). With this set, the assistant
-        /// content renders through `AiMessageContent` (the placeholder goes
-        /// away); without it the placeholder stays, so un-wired callers
-        /// keep the exact pre-T167 rendering.
         pub code_wiring: AiMessageCodeWiring<S> => Some;
     }
 
-    /// Wire S1's `QuestionBlock` under the bubble. The caller supplies the
-    /// block's state and the three callbacks its builder needs; submit
-    /// should drive [`QuestionBlockState::submit`] and forward the payload
-    /// to `onAnswerQuestions`.
     pub fn with_questions(
         mut self,
         state: &'a QuestionBlockState,
@@ -430,8 +243,6 @@ impl<'a, S: 'static> ChatBubble<'a, S> {
         self.build_message(dark, layer)
     }
 
-    /// React's tool early return: the toggle plus, when expanded, the tool
-    /// output in a muted box.
     fn build_tool(self, dark: bool) -> El {
         let k = kit(dark);
         let collapsed = self.state.tool_collapsed;
@@ -481,8 +292,6 @@ impl<'a, S: 'static> ChatBubble<'a, S> {
         let is_user = message.role == AiChatRole::User;
         let pulsing = ChatBubbleState::is_pulsing(message, self.is_streaming);
 
-        // The bubble body: hug its content inside a 90%-wide slot (React's
-        // `max-w-[90%]`), right-aligned for the user role.
         let mut body = col()
             .key("chat-bubble-body")
             .min_w(0.0)
@@ -491,10 +300,8 @@ impl<'a, S: 'static> ChatBubble<'a, S> {
             .py(8.0)
             .radius(k.radius.md)
             .fill(if is_user {
-                // React: `bg-accent/20`.
                 k.alpha(k.c.bg_accent, 0.20)
             } else {
-                // React: `bg-surface-alt`.
                 k.c.layer_01
             });
         if is_user {
@@ -505,7 +312,6 @@ impl<'a, S: 'static> ChatBubble<'a, S> {
             body = body.self_start();
         }
         if pulsing {
-            // Tailwind `animate-pulse`: 2s, opacity 1 → 0.5 → 1.
             body = body.looping(LoopSpec::opacity(2.0, 0.0, 0.5, 1.0));
         }
 
@@ -530,7 +336,6 @@ impl<'a, S: 'static> ChatBubble<'a, S> {
             body = body.child(self.remember_button(dark));
         }
 
-        // Streaming with reasoning but no content yet: the thinking spinner.
         if message.content.is_empty()
             && self.is_streaming
             && ChatBubbleState::has_reasoning(message)
@@ -583,7 +388,6 @@ impl<'a, S: 'static> ChatBubble<'a, S> {
         root
     }
 
-    /// The reasoning toggle + expanded reasoning text.
     fn reasoning_section(&self, dark: bool) -> El {
         let k = kit(dark);
         let open = self.state.reasoning_open;
@@ -602,8 +406,6 @@ impl<'a, S: 'static> ChatBubble<'a, S> {
             .gap(4.0)
             .child(toggle);
         if open {
-            // No single-side border in Rune: the text is indented instead
-            // of carrying React's left rule (see the module docs).
             let reasoning = self.message.reasoning.clone().unwrap_or_default();
             section = section.child(
                 col()
@@ -621,12 +423,6 @@ impl<'a, S: 'static> ChatBubble<'a, S> {
         section
     }
 
-    /// The message body. The user role is final (React renders a plain
-    /// `<pre>`); the assistant role renders through `AiMessageContent`
-    /// when the T167 code wiring is set — text segments as structured GFM
-    /// blocks, code segments as `AiCodeBlock`s with the wiring's event
-    /// routing and this state's slot snapshot — and stays the plain-text
-    /// placeholder for un-wired callers (the exact pre-T167 rendering).
     fn content_section(&self, dark: bool, layer: &mut Vec<El>) -> El {
         let k = kit(dark);
         let is_user = self.message.role == AiChatRole::User;
@@ -692,10 +488,6 @@ impl<'a, S: 'static> ChatBubble<'a, S> {
             .child(content)
     }
 
-    /// The memory chip + expanded memory list. The chip label formats
-    /// `chat.memory.used` (`已使用 {count} 条记忆`) — `t()` leaves the
-    /// `{count}` placeholder in place, so the caller formats it, exactly
-    /// as React's `t('…', { count })` does.
     fn memory_section(&self, dark: bool) -> El {
         let k = kit(dark);
         let open = self.state.memory_open;
@@ -710,8 +502,6 @@ impl<'a, S: 'static> ChatBubble<'a, S> {
                 .build_keyed(k, "ai-memory-chip"),
             &self.callbacks.on_toggle_memory,
         );
-        // No single-side top border in Rune (see the module docs); the
-        // section is spaced from the content above it by the body's gap.
         let mut section = col()
             .key("chat-bubble-memory-section")
             .min_w(0.0)
@@ -761,17 +551,10 @@ impl<'a, S: 'static> ChatBubble<'a, S> {
         section
     }
 
-    /// The remember button. Rendered only when
-    /// [`ChatBubbleState::show_remember`] holds; pressing it reports the
-    /// message through `on_remember` — creation / persistence is the
-    /// caller's job.
     fn remember_button(&self, dark: bool) -> El {
         let k = kit(dark);
         let label = t("chat.rememberThis").to_string();
         let label_text = label.clone();
-        // Unreachable through `build_message` — `show_remember` already
-        // requires the callback — but keep the fallback unkeyed so a
-        // future caller can never observe a phantom `ai-memory-remember`.
         let Some(on_remember) = &self.callbacks.on_remember else {
             return col().min_w(0.0);
         };

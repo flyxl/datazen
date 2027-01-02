@@ -1,72 +1,4 @@
-//! One row of the data-transfer column-mapping table.
-//!
-//! Ported from `ColumnMappingRow` in
-//! `packages/frontend/src/windows/data-transfer/ColumnMappingEditor.tsx`
-//! (T023-S1, React lines 442–524). The row model
-//! ([`TransferColumnMapping`]) and the editor's `targetOptions` helper
-//! (React lines 96–108, [`target_options`]) live here too, because the row
-//! consumes both and the editor shell (T023-S2) reuses them unchanged.
-//!
-//! ## Key convention
-//!
-//! React `data-testid` becomes the element key, verbatim where the id is
-//! already unique per row (it embeds the source column name):
-//!
-//! | part | key |
-//! |---|---|
-//! | root (caller-supplied; the probe passes `data-transfer-column-row`) | `<key>` |
-//! | source column cell | `<key>-source` |
-//! | source type cell | `<key>-source-type` |
-//! | target column cell | `<key>-target` |
-//! | target select wrapper | `data-transfer-target-select-{source}` |
-//! | target select field (kit derives `-trigger`/`-content`/`-scrim`) | `data-transfer-target-select-{source}-field` |
-//! | target column input (create-new) | `data-transfer-target-col-{source}` |
-//! | target native-type input | `data-transfer-target-type-{source}` |
-//! | skip cell | `<key>-skip-cell` |
-//! | skip checkbox | `data-transfer-skip-{source}` |
-//!
-//! React repeats the row testid `data-transfer-column-row` on every row; Rune
-//! keys must be unique among siblings, so the editor shell (T023-S2) passes a
-//! per-row root key and the shared `data-transfer-column-row` id is the probe's
-//! single-row key, not a contract the shell can keep.
-//!
-//! Open S2 decision (T023-S1 D3), resolved by T023-S2: `build` ends in
-//! `rune_kit::root`, which forces the row to full-window size and adds its
-//! own overlay layer — so the editor shell cannot stack rows as built.
-//! The resolution is [`ColumnMappingRow::build_inner`]: the row without its
-//! kit root, returning the row element plus the overlay layer its select
-//! listbox needs. The shell calls `build_inner` once per row, collects the
-//! layers, and calls `rune_kit::root` exactly once over the whole editor.
-//! `build` is unchanged behaviour — it is `build_inner` plus the root — so
-//! the S1 single-row probes still exercise the same layout. The inner row
-//! also carries `.w_full()`: inside a kit root that was already forced by
-//! `root`, and inside the shell's rows column it fills the table width.
-//!
-//! ## Documented deviations from React
-//!
-//! * **Text commits on submit, not per keystroke.** React's `Input onChange`
-//!   commits `{ targetColumn, skip }` on every keystroke. Rune edits go
-//!   through a `TextEdit` buffer owned by the host state; the row commits the
-//!   buffer on submit (Enter), reading the edit's display text — the same
-//!   on-edit-buffer / on-submit-commit shape as `AdminCreateDialog`. The
-//!   editor shell (T023-S2) owns the `TextEdit`s and re-seeds them from the
-//!   model, so a discarded edit cannot linger.
-//! * **Disabled text inputs** go through the new `TextField::disabled`
-//!   (kit `State::Disabled`, added with this slice — `ui/field.rs` had no
-//!   disabled input). The row additionally guards every commit handler with
-//!   `disabled`, mirroring React's `commit()` ("an inert editor is inert in
-//!   the handler, not only in the DOM").
-//! * **Source-type tooltip**: React's `title={sourceType}` becomes
-//!   `El::help`, the Rune hover text.
-//! * **Unmapped wash**: React `bg-amber-500/5` is `warning.fg` at 5% alpha,
-//!   the same token shape the export panel uses for its green wash.
-//! * **Input height**: React's `Input` defaults to `h-10` (40pt,
-//!   `packages/ui/src/Input.tsx:13`), so both row inputs are 40pt tall —
-//!   unlike the recordset editor's explicit `h-7` inputs (T023-S3).
 
-// The production consumer is the editor shell (T023-S2); until then the
-// component tests are the only callers, so the dead-code lint is silenced
-// here rather than in a crate-wide allow.
 
 use std::rc::Rc;
 
@@ -76,25 +8,14 @@ use rune::TextEdit;
 use crate::ui::select::Select;
 use crate::ui::toggle::Checkbox;
 
-/// React `TransferColumnMapping` (`commands/transfer.ts:21-27`).
-///
-/// `skip` is optional in TypeScript; here it is a plain bool (`false` when a
-/// mapping row is created without one — `normalizeColumnMappings` sets an
-/// explicit `skip: true` only for rows it synthesises, see T307).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct TransferColumnMapping {
     pub source_column: String,
     pub target_column: String,
     pub skip: bool,
-    /// Native target DDL type override (cross-dialect create-new).
     pub target_native_type: Option<String>,
 }
 
-/// React `Partial<TransferColumnMapping>` as the row reports it.
-///
-/// `target_native_type` is `Option<Option<String>>` because React
-/// distinguishes "leave it" (`None`) from "clear it" (`Some(None)`, an
-/// all-whitespace edit).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ColumnMappingPatch {
     pub target_column: Option<String>,
@@ -103,8 +24,6 @@ pub struct ColumnMappingPatch {
 }
 
 impl ColumnMappingPatch {
-    /// Apply the patch to a row, exactly as the editor's `updateMappings`
-    /// spreads `{ ...m, ...patch }` over the matching row.
     pub fn apply_to(&self, row: &mut TransferColumnMapping) {
         if let Some(target_column) = &self.target_column {
             row.target_column = target_column.clone();
@@ -118,7 +37,6 @@ impl ColumnMappingPatch {
     }
 }
 
-/// One `{ value, label }` React select option.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TargetOption {
     pub value: String,
@@ -134,12 +52,6 @@ impl TargetOption {
     }
 }
 
-/// React `ColumnMappingEditor.targetOptions` (lines 96–108): the target
-/// columns as options, the current value prepended when it is not among them,
-/// and the empty "pick a column" option first unless one is already there.
-///
-/// `pick_label` is the resolved `transfer.mapping.pickTargetColumn` text; the
-/// caller owns the key, as in `ExportSuccessPanel`.
 pub fn target_options(
     target_columns: &[String],
     current: &str,
@@ -158,16 +70,11 @@ pub fn target_options(
     options
 }
 
-/// React `ColumnMappingRow`'s `unmapped`: a live row with no target column.
-/// A skipped row is not unmapped — it is deliberately excluded.
 pub fn is_unmapped(row: &TransferColumnMapping) -> bool {
     !row.skip && row.target_column.trim().is_empty()
 }
 
 crate::state_macros::state_with_defaults! {
-    /// The controlled state of one row. Fields mirror `ColumnMappingRowProps`;
-    /// `target_select_open` is the kit-`Select` open flag the host owns, as in
-    /// `MigrationEndpointsBar`.
     #[derive(Clone, Debug)]
     pub struct ColumnMappingRowVm {
         pub row: TransferColumnMapping = TransferColumnMapping::default(),
@@ -186,8 +93,6 @@ type Change<S> = Rc<dyn Fn(&mut S, ColumnMappingPatch)>;
 type EditFn<S> = Rc<dyn for<'a> Fn(&'a mut S) -> &'a mut TextEdit>;
 type Action<S> = Rc<dyn Fn(&mut S)>;
 
-/// Builder for one mapping row. `S` is the host state that owns the row's
-/// `TextEdit` buffers and the select's open flag.
 pub struct ColumnMappingRow<'a, S: 'static> {
     key: String,
     vm: ColumnMappingRowVm,
@@ -218,24 +123,16 @@ impl<'a, S: 'static> ColumnMappingRow<'a, S> {
     }
 
     crate::ui::callbacks! {
-        /// React `onChange`: receives the patch for this row.
         on_change(&mut S, ColumnMappingPatch);
-        /// Route the target select's open/close to host state. Without it the
-        /// select builds but never opens (see `ui/select.rs`).
         on_toggle_select(&mut S);
         on_close_select(&mut S);
     }
 
     crate::ui::setters! {
-        /// The `TextEdit` the create-new target-column input displays. The
-        /// editor shell (T023-S2) seeds it from `row.target_column`.
         pub target_column_edit: &'a TextEdit => Some;
-        /// The `TextEdit` the target-native-type input displays, seeded from
-        /// `row.target_native_type`.
         pub target_native_type_edit: &'a TextEdit => Some;
     }
 
-    /// Where the create-new target-column input writes its keystrokes.
     pub fn on_target_column_edit(
         mut self,
         f: impl for<'b> Fn(&'b mut S) -> &'b mut TextEdit + 'static,
@@ -245,7 +142,6 @@ impl<'a, S: 'static> ColumnMappingRow<'a, S> {
         self
     }
 
-    /// Where the target-native-type input writes its keystrokes.
     pub fn on_target_native_type_edit(
         mut self,
         f: impl for<'b> Fn(&'b mut S) -> &'b mut TextEdit + 'static,
@@ -255,20 +151,11 @@ impl<'a, S: 'static> ColumnMappingRow<'a, S> {
         self
     }
 
-    /// React's row: `flex items-center gap-3 border-t border-edge px-3 py-1.5
-    /// text-sm`, with the amber wash while the row is unmapped.
-    ///
-    /// A single row on its own, exactly as the S1 probes mount it.
     pub fn build(self, dark: bool) -> El {
         let (root, layer) = self.build_inner(dark);
         rune_kit::root(root, layer)
     }
 
-    /// The same row without its kit root: the row element plus the overlay
-    /// layer (the target select's listbox) the caller must mount alongside
-    /// it. The editor shell (T023-S2) calls this once per row and roots the
-    /// whole editor once — stacking `build` outputs would nest N full-window
-    /// `kit-root`s, each forcing its row to window size.
     pub fn build_inner(mut self, dark: bool) -> (El, Vec<El>) {
         self.dark = dark;
         let k = kit(dark);
@@ -286,7 +173,6 @@ impl<'a, S: 'static> ColumnMappingRow<'a, S> {
             root = root.fill(k.alpha(k.c.warning.fg, 0.05));
         }
 
-        // `min-w-0 flex-1 truncate font-mono text-xs`.
         root = root.child(
             crate::ui::typography::code(k, source.clone())
                 .key(format!("{key}-source"))
@@ -295,8 +181,6 @@ impl<'a, S: 'static> ColumnMappingRow<'a, S> {
         );
 
         if vm.show_target_type {
-            // `w-28 shrink-0 truncate font-mono text-[11px] text-fg-muted`,
-            // `title={sourceType}`.
             let mut cell = text(vm.source_type.clone().unwrap_or_else(|| "—".to_owned()))
                 .key(format!("{key}-source-type"))
                 .font(TextStyle {
@@ -317,7 +201,6 @@ impl<'a, S: 'static> ColumnMappingRow<'a, S> {
             self.build_target_type_cell(k, &key, &source)
         });
 
-        // `flex w-16 shrink-0 justify-center`.
         let skip = vm.row.skip;
         let disabled = vm.disabled;
         let change = self.on_change.clone().unwrap_or_else(|| Rc::new(|_, _| {}));
@@ -342,8 +225,6 @@ impl<'a, S: 'static> ColumnMappingRow<'a, S> {
         (root, layer)
     }
 
-    /// The `min-w-0 flex-1` target cell: a text input when the target table is
-    /// being created, a select otherwise.
     fn build_target_cell(
         &self,
         k: &'static Kit,
@@ -360,10 +241,6 @@ impl<'a, S: 'static> ColumnMappingRow<'a, S> {
         cell
     }
 
-    /// React's create-new branch: `<Input value={row.targetColumn}
-    /// onChange={(e) => onChange({ targetColumn: e.target.value, skip:
-    /// !e.target.value.trim() })} />`. The commit happens on submit (see the
-    /// module docs); without an edit buffer the value renders as plain text.
     fn build_target_input(&self, k: &'static Kit, source: &str) -> El {
         let Some(edit) = self.target_column_edit else {
             debug_assert!(
@@ -391,12 +268,6 @@ impl<'a, S: 'static> ColumnMappingRow<'a, S> {
         )
     }
 
-    /// React's select branch: `<div
-    /// data-testid={data-transfer-target-select-{source}}><Select
-    /// value={row.targetColumn} options={targetOptions} onChange={(value) =>
-    /// onChange({ targetColumn: value, skip: !value.trim() })} /></div>`.
-    /// The select shows the option label for the current value and the
-    /// `transfer.mapping.pickTargetColumn` text while nothing is chosen.
     fn build_target_select(&self, k: &'static Kit, source: &str, layer: &mut Vec<El>) -> El {
         let vm = &self.vm;
         let mut select = Select::from_pairs(
@@ -437,10 +308,6 @@ impl<'a, S: 'static> ColumnMappingRow<'a, S> {
             .child(select.build(k, layer).h(37.0))
     }
 
-    /// React's `w-36 shrink-0` native-type cell: `<Input
-    /// placeholder="VARCHAR(255)" value={row.targetNativeType ?? ''}
-    /// onChange={(e) => onChange({ targetNativeType: e.target.value.trim() ?
-    /// e.target.value : undefined })} />`.
     fn build_target_type_cell(&self, k: &'static Kit, key: &str, source: &str) -> El {
         let mut cell = col().key(format!("{key}-target-type")).w(144.0);
         let Some(edit) = self.target_native_type_edit else {
@@ -476,17 +343,6 @@ impl<'a, S: 'static> ColumnMappingRow<'a, S> {
         cell
     }
 
-    /// One row text input. `is_target_column` selects the submit patch:
-    /// `{ targetColumn, skip }` for the target column,
-    /// `{ targetNativeType }` (cleared on blank) for the native type.
-    /// The field renders in the theme `build` was called with.
-    ///
-    /// No `.grow()` here, deliberately: the field sits inside a vertical
-    /// `col()` cell (`build_target_cell` / `build_target_type_cell`), so
-    /// `grow` would grow on the vertical axis and collapse the explicit
-    /// `height(40.0)` to the text line height (~15–18pt, T023-S1 D1). The
-    /// field still fills its cell width — the kit `TextInput` fills its
-    /// parent by default, and the `col()` cross axis stretches it.
     fn build_text_input(
         &self,
         key: String,

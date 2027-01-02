@@ -35,7 +35,6 @@ fn saved_workflow_profile_resolves_distinct_rust_dialects_without_a_query_sessio
     let saved = |id, engine: &str| {
         let mut config = crate::store::test_support::sqlite_config(id, None);
         config.database_type = engine.into();
-        // A synthetic legacy-credential fixture that must remain untouched.
         config.password = Some("synthetic pre-migration fixture".into());
         config
     };
@@ -47,7 +46,6 @@ fn saved_workflow_profile_resolves_distinct_rust_dialects_without_a_query_sessio
     fs::write(&path, &before).unwrap();
     let repository = FileConnectionRepository::open(&path).unwrap();
     let registry = DriverRegistry::with_factories(datazen_driver_bundle::factories()).unwrap();
-    // There is no adapter, runtime connection or active Query in this test.
     let mut formatter = WorkflowFormatter::launch().unwrap();
     let pg = WorkflowFormatGeneration(1);
     let mysql = WorkflowFormatGeneration(2);
@@ -71,7 +69,7 @@ fn saved_workflow_profile_resolves_distinct_rust_dialects_without_a_query_sessio
         mysql
     ))
     .is_none());
-    formatter.cancel(mysql); // mismatched generation cannot dismiss Pg
+    formatter.cancel(mysql);
     let reply = deliver(&mut formatter, &repository, &registry, &defaults, pg);
     assert_eq!(reply.generation, pg);
     assert_eq!(

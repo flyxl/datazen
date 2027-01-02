@@ -1,6 +1,3 @@
-//! Owner and failure audit for the production recent-history preview.
-//! The previous synthetic rerun/copy/relative-time fixture was never
-//! mounted. Keyboard history actions are tested in the actual global modal.
 
 #[path = "recent_queries/mounted.rs"]
 mod mounted;

@@ -1,5 +1,3 @@
-//! The explicit review/confirm protocol for the connection-scoped Query
-//! toolbar. This is independent of the global history and retention APIs.
 use std::fmt;
 
 #[derive(Clone, PartialEq, Eq)]
@@ -21,10 +19,7 @@ impl fmt::Debug for ToolbarHistoryClearOwner {
 
 #[derive(Clone, PartialEq, Eq)]
 pub enum ToolbarHistoryClearRequestedScope {
-    /// The exact selected DB. The host rejects a DB other than its
-    /// authoritative current database; no fallback or substitution.
     CurrentExactDb { database: String },
-    /// The user explicitly selected All databases for this connection.
     AllForConnection,
 }
 
@@ -37,8 +32,6 @@ impl fmt::Debug for ToolbarHistoryClearRequestedScope {
     }
 }
 
-/// Opaque process-local confirmation token. The worker alone owns the
-/// associated review proof and consumes it before attempting a write.
 #[derive(Clone, PartialEq, Eq)]
 pub struct ToolbarHistoryClearTicket([u8; 16]);
 

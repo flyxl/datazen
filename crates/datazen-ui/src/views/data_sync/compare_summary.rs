@@ -1,53 +1,10 @@
-//! T286: `windows/data-sync/CompareSummary.tsx` ported to Rune.
-//!
-//! The comparison summary strip: the title word, the five counter words
-//! (inserts green, updates accent, deletes red, unchanged muted,
-//! incompatible amber — the incompatible one only when non-zero), and the
-//! trailing action pair (copy-report with the timed "copied" word,
-//! explain-diff gated by the loading flag), each button mounted only when
-//! its callback is wired.
-//!
-//! ## What maps where
-//!
-//! | React | here |
-//! |---|---|
-//! | `useState(copied)` + `setTimeout(2000)` | the host's `copied` cell (a `copied_until` deadline the host compares against the frame clock, exactly the `CopyableError` precedent) + `tx.wake_after(2000ms)` on the copy press |
-//! | `handleCopyReport` (`onCopyReport(); setCopied(true)`) | the host's copy action; this component reports the press through [`CompareSummary::on_copy_report`] and the host flips its own cell |
-//!
-//! ## Keys
-//!
-//! | part | key |
-//! |---|---|
-//! | root (React test id) | `data-sync-summary` |
-//! | title span (internal) | `…-title` |
-//! | inserts span (internal) | `…-inserts` (green) |
-//! | updates span (internal) | `…-updates` (accent) |
-//! | deletes span (internal) | `…-deletes` (red) |
-//! | unchanged span (internal) | `…-unchanged` |
-//! | incompatible span (internal) | `…-incompatible` |
-//! | copy-report button (React test id) | `data-sync-copy-report` |
-//! | copied text | the button label flips to `common.copied` |
-//! | explain-diff button (React test id) | `data-sync-explain-diff` |
-//!
-//! ## Deviations
-//!
-//! * `text-green-600 dark:text-green-400` is the kit success/accent mapping
-//!   the crate already uses for counters — inserts map to the danger
-//!   complement the React classes name. No new color literals.
-//! * `bg-surface-alt/30` is a wash of the kit surface at 30% alpha.
-//! * `tabular-nums` has no Rune primitive; the counts are plain numerals.
 
-// The production consumers are the Data Sync result step (T247) and the
-// compare step's own summary slot; until then the component tests are the
-// only callers.
 
 use crate::ui::prelude::*;
 use std::rc::Rc;
 
 use crate::views::data_sync::mapping_view::CompareSummaryStats;
 
-/// The summary builder. `S` is the host state that owns the report and the
-/// explain-diff action.
 pub struct CompareSummary<S: 'static> {
     stats: CompareSummaryStats,
     copied: bool,
@@ -70,19 +27,13 @@ impl<S: 'static> CompareSummary<S> {
     }
 
     crate::ui::setters! {
-        /// The host's `copied` cell value for this frame.
         pub copied: bool;
-        /// `explainLoading` — the explain button's disabled flag.
         pub explain_loading: bool;
     }
 
     crate::ui::callbacks! {
-        /// `onCopyReport` — optional in React; wiring it mounts the button.
         on_copy_report(&mut S);
-        /// `onCopyReport` for native hosts that need the event transaction to
-        /// write the clipboard.
         on_copy_report_tx(&mut S, &mut Tx);
-        /// `onExplainDiff` — optional; wiring it mounts the button.
         on_explain_diff(&mut S);
     }
 
@@ -194,8 +145,6 @@ impl<S: 'static> CompareSummary<S> {
                         .on_press(move |s: &mut S| callback(s))
                         .build_keyed(&k, "data-sync-explain-diff")
                         .h(28.0)
-                        // React secondary small button: 8pt padding plus its
-                        // 1pt border; Rune paints that border inset.
                         .px(9.0),
                 );
             }
@@ -205,7 +154,6 @@ impl<S: 'static> CompareSummary<S> {
     }
 }
 
-/// `t(key, { count })`: the count word with the placeholder filled.
 fn count_of(key: &str, count: usize) -> String {
     t(key).replace("{count}", &count.to_string())
 }

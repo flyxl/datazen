@@ -1,4 +1,3 @@
-//! Embedded insert-only transfer mapping, review and execution lifecycle.
 use super::{MigrationStep, NativeTool, NativeTransferState};
 use crate::state_def::AppState;
 use datazen_ui_api::{

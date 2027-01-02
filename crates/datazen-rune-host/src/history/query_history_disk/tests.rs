@@ -60,8 +60,6 @@ fn reviewed_retention_rejects_changed_old_candidates_without_publishing() {
             assert_eq!(review.cutoff(), Some(cutoff));
             assert_eq!(review.count(), 1);
 
-            // Same SQL in the same scope edits the existing row and keeps
-            // its ID; a different SQL adds another strictly old candidate.
             peer.add(row(id, sql, "scope", at)).await.unwrap();
             let before = fs::read(&path).unwrap();
             let exact_before = crate::history_disk::revision(&fs::metadata(&path).unwrap());

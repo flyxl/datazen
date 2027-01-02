@@ -1,4 +1,3 @@
-//! Color presets used by the Rune SQL editor, preview and code blocks.
 mod presets;
 
 #[cfg(test)]

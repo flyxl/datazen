@@ -1,6 +1,3 @@
-//! The real Navigator object tab. The shared typed object carries its exact
-//! database identity; the host-owned definition receipt is read-only here.
-//! Writable object editing continues through the authorized SQL editor route.
 use crate::icons::{ICON_PLAY, ICON_REFRESH};
 use crate::ui::prelude::*;
 use crate::ui::spinner::{Spinner, SpinnerSize};
@@ -49,8 +46,6 @@ pub fn build_read_only<S: 'static>(
         .icon(&ICON_REFRESH)
         .build_keyed(k, "db-object-refresh")
         .on_press(on_refresh);
-    // The original read-only tab displays this disabled affordance. Do not
-    // allocate an unreachable Execute closure or emit a simulated command.
     let execute = crate::ui::button::small(t("query.execute"), ButtonVariant::Contrast)
         .icon(&ICON_PLAY)
         .disabled(true)

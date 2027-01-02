@@ -36,7 +36,7 @@ fn staged_creation_failure_preserves_original_empty_file_and_cache() {
     let result = store.create_first_board_using("Not committed", |store, candidate| {
         let (stage, replace) = store.stage_first_board(candidate)?;
         assert!(replace);
-        assert!(stage.as_file().metadata()?.len() > 0); // real written bytes
+        assert!(stage.as_file().metadata()?.len() > 0);
         Err(io::Error::other("injected failure after staging"))
     });
     assert_eq!(result, Err(DASHBOARD_UNAVAILABLE.into()));

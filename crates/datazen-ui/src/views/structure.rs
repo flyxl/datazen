@@ -1,4 +1,3 @@
-//! Loaded and read-only table metadata panels.
 mod connected_columns;
 mod panel;
 
@@ -19,7 +18,6 @@ use panel::{
 };
 use rune::{row, tok, El};
 
-/// A table tab shows the view switcher above either the data grid or the DDL.
 pub fn structure_notice(state: &AppState, table: &str) -> Option<String> {
     if state.selected_bound_table().is_some() {
         return match bound_structure_result(state) {
@@ -43,8 +41,6 @@ pub fn structure_notice(state: &AppState, table: &str) -> Option<String> {
     }
 }
 
-/// One thin notice row for a structure view (E1): the loading, error or
-/// not-loaded sentence in the list's own skin.
 pub fn notice_row(key: &str, sentence: &str, theme: tok::Theme) -> El {
     layout::full_row(key.to_owned())
         .h(28.0)
@@ -53,10 +49,7 @@ pub fn notice_row(key: &str, sentence: &str, theme: tok::Theme) -> El {
         .child(typography::secondary_label(theme, sentence.to_owned()))
 }
 
-/// The column list: name, type, nullability, primary key and default — one row per column, plus the
-/// drafts section. The official list is read-only; drafts are separate.
 pub fn columns_view(state: &AppState, title: &str, theme: tok::Theme, dark: bool) -> El {
-    // E1: the cache is the only read — the job's columns segment renders.
     let structure = state
         .structures
         .get(title)
@@ -140,7 +133,6 @@ fn table_structure<'a>(
     state.structures.get(title)?.data.as_ref()
 }
 
-/// Only the exact published structure result, never the bare-title cache.
 pub(crate) fn bound_columns_view(state: &AppState, theme: tok::Theme) -> El {
     match bound_structure_result(state) {
         Some(Ok(structure)) => read_only_column_rows(&structure.columns, theme),
@@ -149,7 +141,6 @@ pub(crate) fn bound_columns_view(state: &AppState, theme: tok::Theme) -> El {
     }
 }
 
-/// The content pane owns the maximum, not a fixed-size detached dialog.
 fn connected_index_scroll_height() -> f32 {
     let pane = rune::memo::layout_size("content-view-panes");
     let tabs = rune::memo::layout_size("table-view-switcher");
@@ -271,7 +262,6 @@ fn connected_index_rows(
     )
 }
 
-/// The index list: name, ordered columns, type, uniqueness and primary status.
 pub fn indexes_view(state: &AppState, title: &str, theme: tok::Theme, dark: bool) -> El {
     if let (Some(tab), Some(session)) = (
         state.tabs.selected(),
@@ -316,7 +306,6 @@ pub fn indexes_view(state: &AppState, title: &str, theme: tok::Theme, dark: bool
             return connected_index_rows(state, title, &structure.indexes, theme);
         }
     }
-    // Preserve legacy, bound, loading, and error presentation.
     let indexes = table_structure(state, title)
         .map(|data| data.indexes.as_slice())
         .unwrap_or_default();
@@ -372,8 +361,6 @@ fn connected_foreign_key_rows(
         .child(panel::summary("connected-fk-summary", title, count, theme))
         .child(panel::header("fks-header", "fk", &fields, theme));
     for (index, key) in keys.iter().enumerate() {
-        // Preserve the delivered order. An unknown reference is not evidence
-        // for any implicit parent key, nor for a fabricated target schema.
         let target_columns = if key.target_columns.is_empty() {
             "—".to_owned()
         } else {
@@ -434,7 +421,6 @@ pub fn foreign_keys_view(state: &AppState, title: &str, theme: tok::Theme) -> El
             );
         }
     }
-    // Legacy and loading/error routes retain their original presentation.
     let keys = table_structure(state, title)
         .map(|data| data.foreign_keys.as_slice())
         .unwrap_or_default();

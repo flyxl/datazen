@@ -1,4 +1,3 @@
-//! One exact-name picker for an already authorized file catalog, shared by all three tools.
 use std::{collections::HashSet, rc::Rc};
 
 use crate::{native_transfer_state::NativeTool, state_def::AppState};
@@ -28,8 +27,6 @@ pub(super) fn mount(state: &AppState, side: TransferSide, theme: tok::Theme) -> 
         .gap(2.0)
         .key(format!("{prefix}-{list_key}"))
         .scroll(ScrollSpec::default());
-    // This one leased catalog has one identity. Do not create duplicate
-    // controls for an identical literal in it; preserve first-seen order.
     let mut seen = HashSet::with_capacity(catalog.tables.len());
     for table in &catalog.tables {
         if !seen.insert(table.as_str()) {

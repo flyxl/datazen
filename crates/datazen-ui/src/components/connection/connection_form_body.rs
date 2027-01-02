@@ -1,34 +1,3 @@
-//! Port of `packages/frontend/src/components/connection/ConnectionFormBody.tsx`.
-//!
-//! The body of the new/edit connection form: a required name field, an optional
-//! database-type + group pair, the connection fields of the chosen form variant
-//! (standard / file / index), the clear-stored-credentials checkbox (edit only),
-//! the reused [`ConnectionAdvancedSettings`] accordion, and the test-result area
-//! (a green success banner or a copyable danger error).
-//!
-//! ## Structural boundary (later tasks)
-//!
-//! React's direct dependencies are separate migration tasks and are **not**
-//! imported here. They are represented by local, honest stand-ins so this file
-//! compiles standalone and keeps the React shape:
-//!
-//! - `ConnectionFormState` (`useConnectionForm`) → [`FormBodyVm`], a plain VM the
-//!   owner keeps in its `S`. Text inputs are bound through one
-//!   [`ConnectionFormBody::on_vm`] accessor; discrete interactions go through
-//!   [`ConnectionFormBody::on_action`].
-//! - `getDriverConnectionForm` / driver-validator forms → always `None`, so the
-//!   built-in variants render on the `else` branch, exactly like React.
-//! - The actual driver sidebar owns engine selection; there is no second selector.
-//! - The real shared Standard/File connection fields and Advanced component
-//!   borrow the owner's form and route edits through its accessors.
-//! - `Input` → [`TextField`]; `Label` → [`Label`];
-//!   `CopyableError` → [`CopyableError`]. `autoFocus` (window variant) has no
-//!   Rune equivalent and is documented as such.
-//!
-//! React `data-testid` values are kept verbatim (`new-conn-name`). Derived keys
-//! use the same `new-conn` prefix as `connection_advanced_settings.rs`.
-//! All colour/type/radius values come from `kit(dark)`; no colour literal or new
-//! glyph is authored here.
 
 use crate::ui::prelude::*;
 use std::rc::Rc;
@@ -51,8 +20,6 @@ use crate::ui::label::Label;
 use crate::ui::toggle::Checkbox;
 
 crate::state_macros::named_enum! {
-    /// React `form.formVariant` union (the three built-in variants; a driver form
-    /// is a separate extension point and is always `None` in this port).
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub enum FormVariant {
         File => "file",
@@ -72,7 +39,6 @@ impl FormVariant {
     }
 }
 
-/// The explicit demo modal's fallback when no linked driver inventory exists.
 pub const DEFAULT_DB_TYPES: [(&str, &str); 5] = [
     (DEFAULT_ENGINE, "PostgreSQL"),
     ("mysql", "MySQL"),
@@ -81,36 +47,27 @@ pub const DEFAULT_DB_TYPES: [(&str, &str); 5] = [
     ("mongodb", "MongoDB"),
 ];
 
-/// The owner's connection form state. Rendering borrows these real values
-/// and passes edit accessors back into the same owner.
 #[derive(Clone, Debug)]
 pub struct FormBodyVm {
     pub name: TextEdit,
     pub form_variant: FormVariant,
-    /// React `variant === 'window'`.
     pub is_window: bool,
     pub database_type: String,
-    /// Standard/file connection fields.
     pub host: TextEdit,
     pub port: TextEdit,
     pub database: TextEdit,
     pub username: TextEdit,
     pub password: TextEdit,
     pub has_username: bool,
-    /// `form.validationErrors` for the fields this component renders.
     pub host_error: String,
     pub port_error: String,
     pub database_error: String,
-    /// Edit-only clear-stored-credentials checkbox.
     pub is_editing: bool,
     pub supports_clear_credentials: bool,
     pub clear_stored_credentials: bool,
-    /// Test result area (`testResultRef` children).
     pub test_ok: String,
     pub test_err: String,
-    /// The advanced/tunnel accordion this body composes.
     pub advanced: AdvancedSettingsVm,
-    /// T193's `FileConnectionFields` state (replaces the local stand-in below).
     pub file_fields: FileFieldsState,
 }
 
@@ -141,14 +98,10 @@ impl Default for FormBodyVm {
     }
 }
 
-/// Every discrete interaction the widget asks the host to apply to `S`. Text
-/// input is routed directly through the [`ConnectionFormBody::on_vm`] accessor.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FormAction {
     DatabaseType(String),
     ClearStoredCredentials(bool),
-    /// `None` closes whichever of this component's selects is open.
-    /// Forwarded to the composed advanced/tunnel accordion.
     Advanced(AdvancedAction),
 }
 
@@ -156,24 +109,16 @@ type VmFn<S> = Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut FormBodyVm + 'static>;
 type EditFn<S> = Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut TextEdit + 'static>;
 type ActionFn<S> = Rc<dyn Fn(&mut S, FormAction) + 'static>;
 
-/// Derive a per-field `TextEdit` accessor from the whole-VM accessor.
 fn field_edit<S: 'static>(
     vm: Option<&VmFn<S>>,
     pick: for<'a> fn(&'a mut FormBodyVm) -> &'a mut TextEdit,
 ) -> Option<EditFn<S>> {
     vm.map(|vm| {
         let vm = vm.clone();
-        // Pin the derived accessor to `El::on_edit`'s higher-ranked signature
-        // before erasing it to a trait object (Rc<dyn Fn> alone does not carry
-        // the HRTB through a later `.on_edit` call).
         Rc::new(rune::edit_access(move |s: &mut S| pick(vm(s)))) as EditFn<S>
     })
 }
 
-/// A single-line field matching React's `<Input>` (with a red border when its
-/// validation error is present). With no `on_edit` accessor the field is
-/// disabled, so an unwired caller gets an honest inert field rather than a
-/// focusable dead control.
 fn input_field<S: 'static>(
     key: &str,
     value: &TextEdit,
@@ -204,8 +149,6 @@ fn input_field<S: 'static>(
     field.build(dark)
 }
 
-/// A visible label + field + optional validation error, mirroring each React
-/// `<div>` in the form grid.
 fn field_block(
     key: &str,
     label: &str,
@@ -237,15 +180,12 @@ fn field_block(
     block
 }
 
-/// Builder for the ported component. The caller owns `S`; this struct holds a
-/// VM snapshot plus the two ports back into `S`.
 pub struct ConnectionFormBody<'a, S: 'static> {
     vm: &'a FormBodyVm,
     is_window: bool,
     onboarding_width: Option<f32>,
     on_vm: Option<VmFn<S>>,
     on_action: Option<ActionFn<S>>,
-    /// T193 forwards FileConnectionFields presses to the host port.
     on_file_fields: Option<Rc<dyn Fn(&mut S, FileFieldsAction) + 'static>>,
 }
 
@@ -267,16 +207,11 @@ impl<'a, S: 'static> ConnectionFormBody<'a, S> {
     }
 
     crate::ui::callbacks! {
-        /// Accessor for the mutable VM in `S`. Without it every text field is
-        /// inert (see [`input_field`]).
         on_vm<'b>(&'b mut S) -> &'b mut FormBodyVm;
         on_action(&mut S, FormAction);
-        /// Forward `FileConnectionFields` presses (path browse and ADB flow) to the
-        /// host, which owns the injected [`crate::components::connection::file_connection_fields::FileFieldsPort`].
         on_file_fields(&mut S, FileFieldsAction);
     }
 
-    /// Builds the whole body, pushing any open select listboxes into `layer`.
     pub fn build(self, dark: bool, layer: &mut Vec<El>) -> El {
         let ConnectionFormBody {
             vm,
@@ -294,9 +229,6 @@ impl<'a, S: 'static> ConnectionFormBody<'a, S> {
         let username_edit = field_edit(on_vm.as_ref(), |vm| &mut vm.username);
         let password_edit = field_edit(on_vm.as_ref(), |vm| &mut vm.password);
 
-        // React line 35: `grid grid-cols-1 gap-3 md:grid-cols-2`. Rune has no
-        // CSS grid; a wrapping row with two-column-friendly min widths keeps
-        // the same structure and stays inside the minimum window.
         let name_field = input_field(
             "new-conn-name",
             &vm.name,
@@ -308,7 +240,6 @@ impl<'a, S: 'static> ConnectionFormBody<'a, S> {
         );
         let mut grid = layout::stack("connection-form-body-grid", 12.0);
 
-        // React line 36: the name block is `md:col-span-2`.
         grid = grid.child(
             layout::full_column("new-conn-name-block")
                 .gap(if onboarding_width.is_some() { 2.0 } else { 4.0 })
@@ -324,7 +255,6 @@ impl<'a, S: 'static> ConnectionFormBody<'a, S> {
                 }),
         );
 
-        // React lines 77-94: the chosen form-variant fields.
         let host_placeholder = if is_window {
             "prod-db.example.com"
         } else {
@@ -351,10 +281,6 @@ impl<'a, S: 'static> ConnectionFormBody<'a, S> {
             .flex_wrap();
         match vm.form_variant {
             FormVariant::File => {
-                // T193 owns the real FileConnectionFields port; the former local
-                // stand-in (path field only) is removed in favour of the full
-                // component (path + ADB pull flow). Same `new-conn-db-file-path`
-                // keys, so the existing form tests keep their targets.
                 let mut file_fields = FileConnectionFields::<S>::new(
                     &vm.file_fields,
                     &vm.database,
@@ -377,9 +303,6 @@ impl<'a, S: 'static> ConnectionFormBody<'a, S> {
                 fields = fields.child(file_fields.build(dark, layer));
             }
             FormVariant::Index => {
-                // React `IndexConnectionFields` is passed as `databaseField`
-                // into `StandardConnectionFields` (host/port/user/password).
-                // T281 replaces T103's local stand-in with the real port.
                 let standard = StandardConnectionFields::new(
                     standard_value.clone(),
                     host_edit.clone(),
@@ -423,7 +346,6 @@ impl<'a, S: 'static> ConnectionFormBody<'a, S> {
 
         let mut root = layout::flexible_stack("connection-form-body", 12.0).child(grid);
 
-        // React lines 97-110: edit-only clear-stored-credentials checkbox.
         if vm.is_editing && vm.supports_clear_credentials {
             root = root.child(
                 Checkbox::new(
@@ -440,7 +362,6 @@ impl<'a, S: 'static> ConnectionFormBody<'a, S> {
             );
         }
 
-        // React line 112: the advanced/tunnel accordion (reused verbatim).
         let mut advanced_layer: Vec<El> = Vec::new();
         let advanced_action = on_action.clone();
         let advanced = ConnectionAdvancedSettings::<S>::new(&vm.advanced)
@@ -453,7 +374,6 @@ impl<'a, S: 'static> ConnectionFormBody<'a, S> {
         root = root.child(advanced);
         layer.extend(advanced_layer);
 
-        // React lines 114-127: the `testResultRef` area.
         let mut result = layout::flexible_stack("new-conn-test-result", 8.0);
         if !vm.test_ok.is_empty() {
             let message = format!("{}{}", t("newConn.testSuccess"), vm.test_ok);
@@ -483,14 +403,7 @@ impl<'a, S: 'static> ConnectionFormBody<'a, S> {
     }
 }
 
-/// `IndexConnectionFields` stand-in: a numeric database index, clamped to
-/// `0..=15` like React. The clamp lives in the VM's edit path in production;
-/// here it is only a placeholder node value, so it is left to the caller.
 fn index_field<S: 'static>(edit: Option<&EditFn<S>>, value: &TextEdit, dark: bool) -> El {
-    // React `IndexConnectionFields` renders a `Label` above its numeric input.
-    // Return a full `field_block` so the localized `newConn.databaseIndex` label
-    // is carried into `StandardConnectionFields` as the `databaseField` prop
-    // instead of a bare, unlabelled input.
     field_block(
         "new-conn-database-index",
         t("newConn.databaseIndex"),
@@ -508,9 +421,3 @@ fn index_field<S: 'static>(edit: Option<&EditFn<S>>, value: &TextEdit, dark: boo
         dark,
     )
 }
-
-// Leftover L1 (removal stage: when `views/connections.rs` is rewritten to mount
-// this port): provide `FormBodyVm` from the connection dialog's `AppState`
-// slice, bind `on_vm` to that slice, and translate `FormAction` into the host's
-// form mutations. Until then the component is not mounted in production and the
-// stand-ins above are documented rather than pretending to be the real deps.

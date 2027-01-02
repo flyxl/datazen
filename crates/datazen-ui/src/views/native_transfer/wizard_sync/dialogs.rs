@@ -133,7 +133,6 @@ pub(super) fn mount_error(
 }
 
 pub(super) fn scrollable_dialog(key: &str, title: &str, content_key: &str, height: f32) -> Dialog {
-    // Keep the footer within the window when a long error or explanation needs scrolling.
     dialog(key, title)
         .body_max_height((height * 0.7).min(height - 150.0).max(40.0))
         .body_scrollbar::<AppState>(content_key)

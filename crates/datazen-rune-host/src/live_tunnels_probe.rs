@@ -1,4 +1,3 @@
-//! Saved tunnel probes over the shared tunnel use case. The worker alone reads credentials.
 use super::*;
 use crate::store::{open_delete_store_file, try_catalog_write_lock};
 use datazen::shared::error::PortError;
@@ -171,7 +170,6 @@ impl KnownHostsRepository for KnownHosts {
     fn save(&self, entries: &HashMap<String, KnownHostEntry>) -> Result<(), PortError> {
         let persist = || {
             let mut expected = self.snapshot.lock().ok()?;
-            // Detect a writer that doesn't use this host's sidecar.
             if read_known_hosts(&self.path).ok()? != *expected {
                 return None;
             }

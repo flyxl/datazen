@@ -1,4 +1,3 @@
-//! Sync progress and database-transfer verdicts for the mounted migration wizard.
 use crate::components::migration::{
     migration_job_verdict_panel::{
         CancelDisposition, CommitBoundary, MigrationJobVerdict, UncertaintyReason, VerdictSeverity,
@@ -9,17 +8,10 @@ use datazen_ui_api::JobState;
 
 pub type JobProgress = Progress;
 
-/// React `isMigrationJobInFlight` (`lib/migrationJobVerdict.ts:151-153`):
-/// true while the Job is still queued or running.
 pub fn is_migration_job_in_flight(state: &JobState) -> bool {
     state.is_active()
 }
 
-/// React `MigrationJobVerdictInput` (`lib/migrationJobVerdict.ts:73-92`).
-/// `state` is the closed five-state enum of the Job wire; the effect
-/// outcome stays the raw wire string because every React consumer of it
-/// takes `EffectOutcome | string | null` and matches on the literal
-/// spellings.
 pub struct MigrationJobVerdictInput<'a> {
     pub state: JobState,
     pub effect_outcome: Option<&'a str>,
@@ -32,10 +24,6 @@ pub struct MigrationJobVerdictInput<'a> {
     pub unknown_rows: Option<u64>,
 }
 
-/// React `deriveCancelDisposition` (`lib/migrationJobVerdict.ts:162-187`),
-/// line for line. The `cancelled` / `partial` booleans the old command
-/// returned are not inputs on purpose: they cannot distinguish "cancelled
-/// before writing" from "cancelled after committing".
 fn derive_cancel_disposition(
     effect_outcome: Option<&str>,
     cancel_requested: bool,
@@ -50,14 +38,10 @@ fn derive_cancel_disposition(
     }
     let committed = boundaries.map_or(0, |list| list.len()) > 0;
     match effect_outcome {
-        // The write finished before the cancel landed; reporting this as
-        // "cancelled" would be the exact lie the cancel model forbids.
         Some("completed") => CancelDisposition::SettledCompleted,
         Some("rolledBack") => CancelDisposition::SettledRolledBack,
         Some("partiallyApplied") => CancelDisposition::SettledPartially,
         Some("unknown") => CancelDisposition::SettledUnknown,
-        // `notStarted`, an absent outcome, or an unknown string. A
-        // committed boundary still contradicts "nothing happened".
         _ => {
             if committed {
                 CancelDisposition::SettledPartially
@@ -68,9 +52,6 @@ fn derive_cancel_disposition(
     }
 }
 
-/// React `deriveUncertainty` (`lib/migrationJobVerdict.ts:193-241`), line
-/// for line. Recovery adjudication: anything other than
-/// `resumeAfterVerify` means the backend refuses to certify the write.
 fn derive_uncertainty(
     effect_outcome: Option<&str>,
     recovery_verdict: Option<&str>,
@@ -88,9 +69,6 @@ fn derive_uncertainty(
     if recovery_verdict == Some("reject") {
         return UncertaintyReason::RecoveryRejected;
     }
-    // Only explicit backend proofs may clear the fence. A restart before
-    // dispatch and a confirmed no-write/rollback outcome both require zero
-    // committed or unknown rows and no commit boundaries.
     if recovery_verdict == Some("notExecuted") {
         let restart_before_dispatch = effect_outcome == Some("notStarted")
             && recovery_reason == Some("notDispatchedAfterRestart");
@@ -105,17 +83,11 @@ fn derive_uncertainty(
             return UncertaintyReason::RecoveryRejected;
         }
     }
-    // A recorded reason is the fail-closed evidence even when the verdict
-    // itself stays optimistic; "no checkpoint was recorded" is the
-    // canonical one (`/no checkpoint/i`).
     if let Some(reason) = recovery_reason {
         if reason.to_lowercase().contains("no checkpoint") {
             return UncertaintyReason::NoCheckpoint;
         }
     }
-    // Rows without a boundary behind them are an evidence gap, checked
-    // before the per-boundary count because a structurally empty list
-    // would otherwise make this unreachable.
     if has_unbacked_commit {
         return UncertaintyReason::MissingEvidence;
     }
@@ -125,10 +97,6 @@ fn derive_uncertainty(
     UncertaintyReason::None
 }
 
-/// React `pickSeverity` (`lib/migrationJobVerdict.ts:303-330`), line for
-/// line — including its final quirk: the `none` / default arm returns
-/// `'partial'` for *both* branches of
-/// `input.state === 'succeeded' ? 'partial' : 'partial'`.
 fn pick_severity(
     in_flight: bool,
     uncertainty: UncertaintyReason,
@@ -137,8 +105,6 @@ fn pick_severity(
     cancel_disposition: CancelDisposition,
     has_error: bool,
 ) -> VerdictSeverity {
-    // Uncertainty outranks everything: an undecided verdict must never be
-    // presented as a clean one.
     if uncertainty != UncertaintyReason::None {
         return VerdictSeverity::Uncertain;
     }
@@ -154,18 +120,14 @@ fn pick_severity(
     match cancel_disposition {
         CancelDisposition::NotStarted => VerdictSeverity::Failed,
         CancelDisposition::SettledRolledBack => VerdictSeverity::Failed,
-        // Completed on its own merits; `completed` above already returned 'ok'.
         CancelDisposition::SettledCompleted => VerdictSeverity::Ok,
         CancelDisposition::SettledPartially => VerdictSeverity::Partial,
         CancelDisposition::SettledUnknown => VerdictSeverity::Uncertain,
         CancelDisposition::RequestedInFlight => VerdictSeverity::Partial,
-        // React's `case 'none': default:` — both ternary arms are 'partial'.
         CancelDisposition::None => VerdictSeverity::Partial,
     }
 }
 
-/// React `deriveMigrationJobVerdict` (`lib/migrationJobVerdict.ts:241-278`),
-/// line for line: folds the raw Job verdict into the state a user is shown.
 pub fn derive_migration_job_verdict(input: &MigrationJobVerdictInput<'_>) -> MigrationJobVerdict {
     let boundaries = input.commit_boundaries.unwrap_or(&[]);
     let verified_boundaries = boundaries
@@ -185,19 +147,12 @@ pub fn derive_migration_job_verdict(input: &MigrationJobVerdictInput<'_>) -> Mig
         input.recovery_verdict,
         input.recovery_reason,
         unverified_boundaries,
-        // A commit is only trustworthy when a boundary backs it. Rows with
-        // no boundary at all are strictly worse than a boundary missing its
-        // `EVIDENCE_*` markers, and both must fail closed.
         boundaries.is_empty()
             && (input.committed_rows.unwrap_or(0) > 0 || input.unknown_rows.unwrap_or(0) > 0),
         !boundaries.is_empty()
             || input.committed_rows.unwrap_or(0) > 0
             || input.unknown_rows.unwrap_or(0) > 0,
     );
-    // "Completed" means finished *and* certifiable. An `effectOutcome` of
-    // `completed` alone is the backend's progress flag, not proof — letting
-    // it pass while uncertainty is open is how an unverifiable write gets
-    // presented as a clean success.
     let completed = input.effect_outcome == Some("completed")
         && unverified_boundaries == 0
         && !in_flight

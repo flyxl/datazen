@@ -1,19 +1,3 @@
-//! Port of `packages/frontend/src/components/connection/SaveTunnelDialog.tsx`.
-//!
-//! Names the current inline tunnel configuration and promotes it to a reusable
-//! entity. React owns `name` / `submitting`, awaits an injected `onSubmit` and
-//! shows a boxed `ErrorBanner` when the host reports a failure. Rune keeps the
-//! values in [`SaveTunnelVm`] inside `S` and reports the two intents through
-//! [`SaveTunnelAction`] to the injected host callback — no fake IPC or thread.
-//!
-//! Reopening always starts from a clean form (React's effect on `[open]`);
-//! [`SaveTunnelVm::open`] is the explicit equivalent.
-//!
-//! ## Keys (React `data-testid` preserved)
-//!
-//! `save-tunnel-dialog` (panel), `save-tunnel-name`, `save-tunnel-error`,
-//! `save-tunnel-cancel`, `save-tunnel-confirm`. The error banner keeps the
-//! `alert` role and boxed danger surface from `ui::banner`.
 
 use crate::ui::prelude::*;
 use std::rc::Rc;
@@ -25,16 +9,12 @@ use crate::ui::dialog::{focused_enter, Dialog};
 
 use super::shared::Label;
 
-/// The dialog's observable state.
 #[derive(Clone, Debug)]
 pub struct SaveTunnelVm {
     pub open: bool,
     pub name: TextEdit,
-    /// Local in-flight flag, set while the host persists.
     pub submitting: bool,
-    /// Host's `busy` prop.
     pub busy: bool,
-    /// Host's `error` prop (already formatted).
     pub error: String,
 }
 
@@ -51,7 +31,6 @@ impl Default for SaveTunnelVm {
 }
 
 impl SaveTunnelVm {
-    /// React's effect: every open starts from an empty name and idle state.
     pub fn open(&mut self) {
         self.open = true;
         self.name.replace_text(String::new());
@@ -64,23 +43,18 @@ impl SaveTunnelVm {
         self.submitting = false;
     }
 
-    /// React's `pending = busy || submitting`.
     pub fn pending(&self) -> bool {
         self.busy || self.submitting
     }
 
-    /// React's `trimmed`; the guard and the submitted value both use it.
     pub fn trimmed(&self) -> String {
         self.name.text.trim().to_owned()
     }
 }
 
-/// The two user intents. The host performs the save and feeds the answer back
-/// via [`SaveTunnelVm::submitting`] / [`SaveTunnelVm::error`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SaveTunnelAction {
     Close,
-    /// The trimmed tunnel name was submitted.
     Submit(String),
 }
 
@@ -127,7 +101,6 @@ fn footer_button<S: 'static>(
     }
 }
 
-/// Builder for the ported dialog.
 pub struct SaveTunnelDialog<'a, S: 'static> {
     vm: &'a SaveTunnelVm,
     on_vm: Option<Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut SaveTunnelVm>>,

@@ -1,9 +1,3 @@
-//! T418 independent audit (tester, not coder).
-//!
-//! Precise probes of branches the shipped 5 tests do not pin: a host-supplied
-//! CLI command being copied, re-copy re-timing the deadline, the bar-keyed
-//! copied marker, badge-cap boundaries, an exact 2000ms wake pin, and a
-//! non-vacuous `visible`-rect geometry channel.
 
 use std::cell::RefCell;
 
@@ -124,7 +118,6 @@ fn feedback_wake_is_exactly_2000ms() {
     let until = rt.state.home_copied_until.expect("deadline");
     let wake = rt.wake_deadline().expect("real wake");
     assert!((wake - until).abs() <= 1e-6, "wake must equal the recorded deadline");
-    // The press handler runs after click()'s 1/60s frame advance.
     assert!(
         (wake - before - 2.0 - 1.0 / 60.0).abs() <= 0.01,
         "feedback must be exactly 2000ms after the press: wake={wake} before={before}"

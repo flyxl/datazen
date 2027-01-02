@@ -1,49 +1,3 @@
-//! Port of `packages/frontend/src/components/history/historyQuery.ts`.
-//!
-//! Pure helpers behind the global query-history dialog: the query-state
-//! defaults, the range cut, the `get_query_history_page` argument bag,
-//! the client-side status filter, the truncation honesty reports and the
-//! `.sql` export builder. Kept free of the tree and of the adapter so
-//! the decision the UI actually gets wrong — "is what I'm showing the
-//! whole truth, or a slice of it?" — stays a plain function a test can
-//! pin without a DOM.
-//!
-//! ## What maps where
-//!
-//! - `HistoryQueryState` / `HistoryRange` / `HistorySort` / the status
-//!   union live in `history_filter_bar` (T056's vocabulary, the shapes
-//!   React imports from `../../types`); this module is the helpers file
-//!   only.
-//! - `new Date(now.getTime() - days * 86_400_000).toISOString()` becomes
-//!   [`crate::support::formatters::iso_from_epoch_millis`] (the same
-//!   `YYYY-MM-DDTHH:MM:SS.sssZ` JS emits), with `now` as epoch
-//!   milliseconds. `today` is the last 24h, not the local calendar day —
-//!   the column is stamped in UTC, so a calendar-midnight cut would
-//!   silently drop this morning's queries for anyone off UTC (the React
-//!   doc note, kept verbatim in behavior).
-//! - `buildHistoryArgs`' record becomes a JSON object: the `'all'`
-//!   sentinel the backend must not receive drops to `null`, blank-trimmed
-//!   strings drop to `null`, `since` is `null` when unbounded, and
-//!   `order` carries the sort spelling (`recent`/`oldest`/`slowest`).
-//! - `applyStatusFilter` is generic over the row: the dialog filters its
-//!   `GlobalHistoryEntry` rows through a `success` accessor — the status
-//!   filter is the one predicate the backend has no column for, so it
-//!   stays client-side (and can shrink the page below the backend's own
-//!   `limit`, which is a different thing from the server having
-//!   truncated).
-//! - `isTruncated` / `truncationNotice` take the page's
-//!   `(entries_len, total)` pair: the dialog's carried copy delegates
-//!   here now (its private `truncation` was this file's helper, kept
-//!   until the task landed).
-//! - `buildSqlExport`'s `sql.trimEnd().replace(/;?\s*$/, ';')` is
-//!   trim-end plus "append `;` unless the trimmed text already ends with
-//!   one" — the regex normalizes at most the single trailing
-//!   semicolon-or-whitespace run (`SELECT 1 ;;` survives as `;;`,
-//!   `SELECT 1 ;` keeps its space: the JS match is anchored at the very
-//!   end).
-//!
-//! Known deltas: none behavioural — every branch is the React file's
-//! verbatim, pinned by the React test's cases.
 
 use crate::components::history::history_entry_card::HistoryEntryVm;
 use crate::components::history::history_filter_bar::{
@@ -52,7 +6,6 @@ use crate::components::history::history_filter_bar::{
 use crate::support::formatters::iso_from_epoch_millis;
 use std::fmt::Write;
 
-/// React `RANGE_DAYS` (the `all` arm is unbounded).
 fn range_days(range: HistoryRange) -> Option<i64> {
     match range {
         HistoryRange::All => None,
@@ -63,14 +16,10 @@ fn range_days(range: HistoryRange) -> Option<i64> {
     }
 }
 
-/// React `rangeSinceIso`: the range's lower bound as RFC3339, or `None`
-/// for unbounded.
 pub fn range_since_iso(range: HistoryRange, now_ms: i64) -> Option<String> {
     range_days(range).map(|days| iso_from_epoch_millis(now_ms - days * 86_400_000))
 }
 
-/// React `buildHistoryArgs`: the `get_query_history_page` argument bag,
-/// sentinels and blanks dropped to `null`.
 pub fn build_history_args(state: &HistoryQueryState, limit: i64, now_ms: i64) -> serde_json::Value {
     let search = state.search.trim();
     let database = state.database.trim();
@@ -86,8 +35,6 @@ pub fn build_history_args(state: &HistoryQueryState, limit: i64, now_ms: i64) ->
     })
 }
 
-/// React `applyStatusFilter`: keep only successes / only failures /
-/// everything. Generic over the row type; `success_of` reads the flag.
 pub fn apply_status_filter<'a, T>(
     entries: &'a [T],
     status: HistoryStatus,
@@ -107,28 +54,18 @@ pub(crate) fn status_matches(status: HistoryStatus, success: impl FnOnce() -> bo
     }
 }
 
-/// React `isTruncated`: the backend had more matches than it returned.
-/// The dialog must not present a truncated page as a complete list — a
-/// user who searched for a query that fell outside the window would
-/// otherwise see "no matches" and conclude the query was never run.
 pub fn is_truncated(entries_len: usize, total: usize) -> bool {
     total > entries_len
 }
 
-/// React `truncationNotice`: the honest count line, or `None` when
-/// nothing is being hidden.
 pub fn truncation_notice(entries_len: usize, total: usize) -> Option<(usize, usize)> {
     is_truncated(entries_len, total).then_some((entries_len, total))
 }
 
-/// React `buildSqlExport`: render selected history rows as one `.sql`
-/// file, retaining the existing order and trailing statement normalization.
 pub fn build_sql_export(entries: &[HistoryEntryVm], connection_name: Option<&str>) -> String {
     build_sql_export_from_rows(entries, connection_name).1
 }
 
-/// Read the same retained entries directly; count and serialize in one pass.
-/// `String` writes are infallible and do not retain a second formatted SQL copy.
 pub(crate) fn build_sql_export_from_rows<'a>(
     entries: impl IntoIterator<Item = &'a HistoryEntryVm>,
     connection_name: Option<&str>,
@@ -158,7 +95,6 @@ pub(crate) fn build_sql_export_from_rows<'a>(
             let _ = write!(output, ", {rows} rows");
         }
         output.push('\n');
-        // React's trimEnd + optional terminal semicolon stays byte-for-byte.
         let sql = e.sql.trim_end();
         output.push_str(sql);
         if !sql.ends_with(';') {
@@ -169,7 +105,6 @@ pub(crate) fn build_sql_export_from_rows<'a>(
     (count, output)
 }
 
-/// React `exportFileName`: the export dialog's default file name.
 pub fn export_file_name(count: usize) -> String {
     if count == 1 {
         "query.sql".to_owned()
@@ -199,7 +134,6 @@ pub mod tests {
         }
     }
 
-    /// 2026-06-15T12:00:00Z (the React test's NOW).
     const NOW_MS: i64 = 1_781_524_800_000;
 
     #[test]
@@ -259,7 +193,6 @@ pub mod tests {
         assert_eq!(args["limit"], serde_json::json!(50));
         assert_eq!(args["order"], serde_json::json!("slowest"));
         assert_eq!(args["since"], serde_json::json!("2026-06-08T12:00:00.000Z"));
-        // Whitespace-only search drops to null.
         let blank = HistoryQueryState {
             search: "   ".to_owned(),
             ..HistoryQueryState::default()
@@ -330,22 +263,16 @@ pub mod tests {
         assert!(sql.find("SELECT 1").unwrap_or(0) < sql.find("SELECT 2").unwrap_or(0));
         assert!(sql.contains("SELECT 1;"));
         assert!(sql.contains("2026-01-02"));
-        // Exactly the trailing run: a missing semicolon is appended, an
-        // existing one is not doubled, trailing whitespace goes first.
         assert!(build_sql_export(&[entry("SELECT 1;")], None).contains("SELECT 1;\n"));
         assert!(build_sql_export(&[entry("SELECT 1")], None).contains("SELECT 1;\n"));
         assert!(!build_sql_export(&[entry("SELECT 1;   ")], None).contains("SELECT 1;;"));
-        // The inner `;?` only matches the very end: ` ;` keeps its space.
         assert!(build_sql_export(&[entry("SELECT 1 ;")], None).contains("SELECT 1 ;"));
-        // A failed statement is marked, not dropped.
         let mut failed = entry("SELECT bad");
         failed.record.success = false;
         assert!(build_sql_export(&[failed], None).contains("FAILED"));
-        // No database falls back to the named placeholder.
         let mut no_db = entry("SELECT 1");
         no_db.record.database = Some(String::new());
         assert!(build_sql_export(&[no_db], None).contains("default"));
-        // No connection name: the header line is the first entry's.
         assert!(build_sql_export(&[entry("SELECT 1")], None).starts_with("-- 2026-01-01"));
     }
 

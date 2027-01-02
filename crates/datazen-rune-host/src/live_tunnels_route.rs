@@ -1,4 +1,3 @@
-//! Own a shared forwarder for the lifetime of a Native SQL connection.
 use datazen_driver_api::{ConnectionConfig, DatabaseDriver, DriverCategory, TunnelKind};
 use std::{borrow::Cow, path::Path};
 
@@ -40,8 +39,6 @@ pub(super) fn requires_forwarding(config: &ConnectionConfig) -> bool {
         }
 }
 
-/// Retain the original endpoint on direct routes. A forwarder owns the temporary
-/// loopback endpoint; only that case may need a copy of the profile.
 pub(crate) async fn open<'a>(
     data: &Path,
     config: Cow<'a, ConnectionConfig>,

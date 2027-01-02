@@ -1,9 +1,3 @@
-//! T217 independent audit (tester, not coder).
-//!
-//! Precise probes of branches the shipped 5 tests do not pin: the HTTP field
-//! placeholders and the secure password, choosing HTTP from HTTPS and a close
-//! without a choice, i18n key resolution, and a non-vacuous `visible`-rect
-//! geometry observation at both sizes and palettes.
 
 use rune::{col, Cx, El, Env, Key, KeyEvent, Mods, Runtime, TextEdit};
 
@@ -67,8 +61,6 @@ fn click<S>(rt: &mut Runtime<S>, key: &str) {
     rt.frame(1.0 / 60.0);
 }
 
-// 1. React fixes host/port/timeout placeholders (surfaced as the input's
-//    accessible name); password is type="password" so its text is hidden.
 #[test]
 fn http_placeholders_and_the_secure_password_match_react() {
     let mut scene = AuditScene::default();
@@ -86,8 +78,6 @@ fn http_placeholders_and_the_secure_password_match_react() {
     );
 }
 
-// 2. Choosing HTTP from an HTTPS current value emits Http; closing the listbox
-//    without a choice does not emit anything but does clear the open flag.
 #[test]
 fn scheme_can_be_switched_back_to_http_and_closed_without_a_choice() {
     let mut scene = AuditScene::default();
@@ -100,7 +90,6 @@ fn scheme_can_be_switched_back_to_http_and_closed_without_a_choice() {
     assert_eq!(rt.state.schemes, vec![HttpProxyScheme::Http], "choosing HTTP reports Http");
     assert!(!rt.state.http.scheme_open);
 
-    // Reopen, then dismiss with Escape rather than choosing.
     click(&mut rt, "new-conn-http-proxy-scheme-trigger");
     assert!(rt.state.http.scheme_open);
     rt.key(KeyEvent { key: Key::Escape, mods: Mods::default() });
@@ -123,8 +112,6 @@ fn every_i18n_key_both_groups_use_resolves_without_echoing() {
     }
 }
 
-// 5. Non-vacuous geometry: with every string filled to a long value, all
-//    visible rects stay inside both windows at both palettes.
 #[test]
 fn filled_fields_stay_inside_both_windows_and_palettes_via_visible_rects() {
     let long = "x".repeat(120);

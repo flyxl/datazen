@@ -1,6 +1,3 @@
-//! Independent retest for the two T016 audit fixes (D1 format label, D2
-//! all-selected membership). Pure VM cases plus an observation-only runtime
-//! probe — never reads a value the component reports about itself.
 
 use rune::{col, Cx, El, Env, Runtime};
 
@@ -10,9 +7,6 @@ use datazen_ui::components::connection::batch_export_dialog::BatchExportDialog;
 const KEY: &str = "batch-export-dialog";
 const PARTS_SRC: &str = include_str!("../src/components/connection/batch_export_parts.rs");
 
-// ---------------------------------------------------------------------------
-// D1: runtime observation of the format trigger + listbox selection.
-// ---------------------------------------------------------------------------
 
 #[derive(Clone)]
 struct Scene {
@@ -80,11 +74,9 @@ fn press(rt: &mut Runtime<Scene>, key: &str) {
 fn d1_closed_trigger_shows_label_and_open_listbox_highlights_current_option() {
     let mut rt = runtime();
 
-    // Closed trigger: React shows the option label "CSV", never the raw "csv".
     assert!(has_text(&rt, "CSV"), "closed trigger shows the 'CSV' label");
     assert!(!has_text(&rt, "csv"), "raw 'csv' value must not be displayed");
 
-    // Open listbox: the current option reports itself as selected.
     press(&mut rt, &format!("{KEY}-format-field-trigger"));
     assert!(
         element(&rt, "option0").item_selected,
@@ -100,13 +92,9 @@ fn d1_product_source_passes_the_label_to_current() {
     );
 }
 
-// ---------------------------------------------------------------------------
-// D2: all_selected() membership semantics.
-// ---------------------------------------------------------------------------
 
 #[test]
 fn d2_all_selected_membership_cases() {
-    // Duplicated selection: two slots filled but one real table missing -> false.
     let dup = BatchExportVm {
         tables: vec!["users".into(), "orders".into()],
         selected: vec!["users".into(), "users".into()],
@@ -114,7 +102,6 @@ fn d2_all_selected_membership_cases() {
     };
     assert!(!dup.all_selected(), "duplicated selection is not all-selected");
 
-    // All distinct and present -> true.
     let all = BatchExportVm {
         tables: vec!["users".into(), "orders".into()],
         selected: vec!["users".into(), "orders".into()],
@@ -122,12 +109,9 @@ fn d2_all_selected_membership_cases() {
     };
     assert!(all.all_selected(), "all distinct tables selected -> true");
 
-    // Empty table list -> false (documented React behavior; coder's
-    // vm_predicates_match_react already asserts this on BatchExportVm::default()).
     let empty = BatchExportVm::default();
     assert!(!empty.all_selected(), "empty table list is not all-selected");
 
-    // Partial selection -> false.
     let partial = BatchExportVm {
         tables: vec!["users".into(), "orders".into(), "products".into()],
         selected: vec!["users".into()],

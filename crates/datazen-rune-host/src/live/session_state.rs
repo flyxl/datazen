@@ -1,48 +1,32 @@
-//! Current attachment state and exact editor/session ownership checks.
 use super::*;
 
-/// The open live session, shared between the adapter and the worker. N4's
-/// reads and N6's commits run over the same session.
 #[derive(Default)]
 pub(super) struct LiveSession {
     pub(super) _tunnel: Option<crate::live_tunnels::route::Lease>,
     pub(super) kv_config: Option<[u8; 32]>,
     pub(super) generation: u32,
-    // A retained handle keeps its original epoch across foreground activations.
     pub(super) kv_epoch: Option<u32>,
     pub(super) kv_state: native_kv::KvSessionState,
     pub(super) driver: Option<Arc<dyn DatabaseDriver>>,
     pub(super) handle: Option<ConnectionHandle>,
     pub(super) database: Option<String>,
-    /// The configured database passed the live catalog check, or the catalog
-    /// offered exactly one namespace; a multi-database fallback is not a choice.
     pub(super) dashboard_save_database_verified: bool,
     pub(super) workspace_sql_file_services: std::collections::HashMap<String, String>,
-    /// Databases successfully visible to this SQL handle. Membership alone
-    /// does not grant an editor permission to switch away from its attachment.
     pub(super) catalog_databases: Vec<String>,
     pub(super) opened_file_identity: Option<String>,
-    // Immutable provenance for this open. Never refresh from the current
-    // profile on a report click, including after an object-filter save.
     #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report"))]
     pub(super) opened_report_profile: Option<Arc<crate::store::saved_delete::SavedDeleteTicket>>,
     #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report"))]
     pub(super) retained_report_source:
         Option<Arc<dyn datazen_driver_api::retained_report::RetainedReportSource>>,
-    /// Present only when this exact connection admitted cross-database queries.
     pub(super) query_database_owner: Option<datazen_ui_api::NativeQueryDatabase>,
     pub(super) table_targets: LiveTableTargets,
-    /// Runtime session shared by the table transaction toolbar and its reads/writes.
     pub(super) table_transaction_session: Option<live_table_transaction::ManualSession>,
-    /// The connection id the session was opened for (N4's read context).
     pub(super) connection: Option<String>,
-    /// The connection's read-only flag, as opened (N6's commit facts).
     pub(super) read_only: bool,
     pub(super) object_filter: Option<datazen_ui_api::native_saved_object_filter::BoundedPrefs>,
 }
 
-/// An ordinary query explicitly targeted by the live editor. Carry the
-/// session generation through the worker queue, even when names repeat.
 pub(super) struct ScopedQuery {
     pub(super) target: datazen_ui_api::NativeQueryDatabase,
     pub(super) session_generation: u32,
@@ -65,8 +49,6 @@ impl ScopedQuery {
     }
 }
 
-// Observation only: do not change the historical default-database route
-// or infer an editor owner from a later live session.
 pub(super) fn query_block_owner_matches(
     live: &LiveSession,
     reason: &datazen_ui_api::NativeQueryBlockReason,

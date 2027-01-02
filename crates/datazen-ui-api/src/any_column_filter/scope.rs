@@ -1,4 +1,3 @@
-//! Cell families searchable under each any-column scope.
 
 use crate::cell_types::CellType;
 use crate::cell_types::CellType::{Date, DateTime, Enum, Number, Text, Time, Unknown};
@@ -10,12 +9,10 @@ use crate::cell_types::{
 };
 use std::collections::BTreeSet;
 
-/// React `BASE_SEARCHABLE_CELL_TYPES`: text/enum/unknown always match.
 pub fn base_searchable_cell_types() -> BTreeSet<CellType> {
     [Text, Enum, Unknown].into_iter().collect()
 }
 
-/// React `ValueSearchTypeGroup` — the driver-declared extra groups.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ValueSearchTypeGroup {
     Number,
@@ -23,7 +20,6 @@ pub enum ValueSearchTypeGroup {
 }
 
 impl ValueSearchTypeGroup {
-    /// The exact React literal.
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Number => "number",
@@ -32,7 +28,6 @@ impl ValueSearchTypeGroup {
     }
 }
 
-/// React `ValueSearchTypeScope` — the four scopes the dialog offers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ValueSearchTypeScope {
     Text,
@@ -41,10 +36,6 @@ pub enum ValueSearchTypeScope {
     TextNumberDatetime,
 }
 
-/// React `cellTypesForScope(scope)`: the base set plus the named groups'
-/// cell types. `number` adds `number`; `datetime` adds `date`/`time`/
-/// `datetime`. The scope string is parsed by substring in React; this
-/// enum is the closed twin, so each variant names its exact contents.
 pub fn cell_types_for_scope(scope: ValueSearchTypeScope) -> BTreeSet<CellType> {
     let mut types = base_searchable_cell_types();
     if matches!(

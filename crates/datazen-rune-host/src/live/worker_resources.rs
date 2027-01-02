@@ -1,4 +1,3 @@
-//! One-use constructor handoff of the existing worker's owned captures.
 use super::*;
 
 pub(super) struct WorkerResources {

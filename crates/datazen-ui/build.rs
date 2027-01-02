@@ -1,13 +1,3 @@
-//! Generates the native translation tables from the React locale packs.
-//!
-//! The React frontend is the single source of truth for translated strings:
-//! `packages/frontend/src/locales/{zh-CN,en}/*.ts`. Copying those strings by hand
-//! would drift, and committing the generated table would hide the drift, so the
-//! table is rebuilt into `OUT_DIR` whenever a locale pack changes.
-//!
-//! Only the value side of each `'key': 'value'` pair is read; the packs are
-//! plain object literals with no interpolation of their own (placeholders such
-//! as `{count}` stay in the string and are substituted by the caller).
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -75,11 +65,6 @@ fn write_locale(locales: &Path, name: &str, generated: &mut String) {
     generated.push_str("];\n");
 }
 
-/// Drops `//` and `/* */` comments while leaving string literals untouched.
-///
-/// The packs are annotated with prose comments (`// DBR-04: the panel's mode
-/// row`), and an apostrophe in one of those would otherwise start a bogus
-/// literal and swallow the entries after it.
 fn strip_comments(source: &str) -> String {
     let mut out = String::with_capacity(source.len());
     let mut chars = source.chars().peekable();
@@ -127,10 +112,6 @@ fn strip_comments(source: &str) -> String {
     out
 }
 
-/// Every `'key': 'value'` pair in `source`, unescaped.
-///
-/// Keys and values may be single- or double-quoted, and a value may start on the
-/// line after its key. Comments and any other text are skipped.
 fn parse_pairs(source: &str) -> Vec<(String, String)> {
     let bytes = source.as_bytes();
     let mut pairs = Vec::new();
@@ -170,8 +151,6 @@ fn parse_pairs(source: &str) -> Vec<(String, String)> {
     pairs
 }
 
-/// Reads the quoted run starting at `start`, returning the unescaped text and
-/// the index just past the closing quote.
 fn read_quoted(bytes: &[u8], start: usize) -> Option<(String, usize)> {
     let quote = *bytes.get(start)?;
     if quote != b'\'' && quote != b'"' {
@@ -195,7 +174,6 @@ fn read_quoted(bytes: &[u8], start: usize) -> Option<(String, usize)> {
         if ch == quote {
             return Some((text, i + 1));
         }
-        // Copy UTF-8 runs verbatim: the packs are mostly Chinese text.
         let rest = std::str::from_utf8(&bytes[i..]).ok()?;
         let scalar = rest.chars().next()?;
         text.push(scalar);
@@ -204,8 +182,6 @@ fn read_quoted(bytes: &[u8], start: usize) -> Option<(String, usize)> {
     None
 }
 
-/// A dotted key such as `common.save`; anything else (`index.ts` imports, prose)
-/// is not a dictionary entry.
 fn is_translation_key(key: &str) -> bool {
     !key.is_empty()
         && key.contains('.')

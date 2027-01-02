@@ -1,4 +1,3 @@
-//! Render the native host's connection-scoped history without doing IO during a frame.
 use crate::query_history_state::HistoryMenu;
 use crate::state_def::AppState;
 use crate::support::formatters::{format_last_connected, parse_zoned_instant};
@@ -18,8 +17,6 @@ fn toolbar_metadata(entry: &ToolbarQueryHistoryEntry) -> Vec<String> {
         parts.push(t("query.historyRows").replace("{count}", &rows.to_string()));
     }
     let time = &entry.record.executed_at;
-    // The adapter emits RFC3339. Never let the legacy formatter's raw-string
-    // fallback echo an unexpected path, message or unbounded text.
     if time.len() <= 40
         && time
             .bytes()
@@ -37,8 +34,6 @@ pub(super) fn panel(state: &AppState, theme: tok::Theme, dark: bool) -> El {
     panel_with_search_mode(state, theme, dark, state.uses_toolbar_history_search())
 }
 
-/// Only a completed authoritative reply can establish the absence of
-/// history on this connection (not a no-match search or pending/error).
 pub(super) fn confirmed_empty(state: &AppState, host_search: bool) -> bool {
     if host_search {
         matches!(state.current_toolbar_history_search(), Some(Ok(page)) if page.connection_total == 0)
@@ -263,7 +258,6 @@ fn panel_with_search_mode(
     with_truncation_notice(panel).child(list)
 }
 
-/// Look up the clicked database identity at dispatch; never use the list index or display text.
 fn select(state: &mut AppState, tx: &mut Tx, epoch: u64, copy: bool) {
     if state.query_history.row_epoch != epoch {
         return;
@@ -287,7 +281,6 @@ fn select(state: &mut AppState, tx: &mut Tx, epoch: u64, copy: bool) {
     state.apply_toolbar_history(&owner, &connection, generation, &id, tx);
 }
 
-/// Rune can deliver a saved dismissal after another popup has taken ownership.
 fn dismiss(state: &mut AppState, epoch: u64) {
     if state.query_history.row_epoch == epoch && state.active_history_menu().is_some() {
         state.query_history.row_menu = None;

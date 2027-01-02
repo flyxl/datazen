@@ -1,8 +1,3 @@
-//! T106: the filter editor shell (`components/FilterEditor.tsx`) — the
-//! collapsed summary row, the mode row, the Any Column / Raw SQL panes,
-//! the structured pane's logic row and the chip list — renders its React
-//! structure, commits the same actions, and stays inside the two window
-//! sizes.
 
 use rune::{col, Cx, El, Env, Runtime, TextEdit};
 
@@ -20,7 +15,6 @@ const MIN: (f32, f32) = (960.0, 640.0);
 const DESIGN: (f32, f32) = (1440.0, 816.0);
 const PAD: f32 = 24.0;
 
-/// The probe state: the panel props plus every callback's recorder.
 #[derive(Default)]
 struct Probe {
     columns: Vec<FilterColumn>,
@@ -28,13 +22,10 @@ struct Probe {
     applied_logic: Option<FilterConnector>,
     draft: Vec<FilterCondition>,
     draft_logic: Option<FilterConnector>,
-    /// Closed by default so every test opens it explicitly.
     open: Option<bool>,
     loading: bool,
     apply_error: Option<String>,
     mode: Option<FilterPanelMode>,
-    /// Wire the DBR-04 channels: the mode row appears and both panes are
-    /// reachable (React renders them only when the caller offers them).
     wire_modes: bool,
     any_searchable: usize,
     any_skipped: usize,
@@ -44,7 +35,6 @@ struct Probe {
     preview_sql: bool,
     export_filtered: bool,
 
-    // The recorders.
     open_changes: Vec<bool>,
     logic_changes: Vec<FilterConnector>,
     changes: Vec<(usize, FilterCondition)>,
@@ -59,17 +49,14 @@ struct Probe {
     raw_applies: Vec<String>,
 }
 
-/// One `column eq value` condition, the shape most lists are made of.
 fn cond(column: &str, value: &str) -> FilterCondition {
     FilterCondition::new(column, "eq", FilterValue::Single(value.to_owned()))
 }
 
-/// One condition carrying a connector of its own.
 fn cond_with_connector(column: &str, value: &str, connector: FilterConnector) -> FilterCondition {
     cond(column, value).connector(Some(connector))
 }
 
-/// The default columns: a text `name` and a numeric `age`.
 fn default_columns() -> Vec<FilterColumn> {
     vec![
         FilterColumn {
@@ -200,7 +187,6 @@ fn a_raw_applied_panel_stays_up_with_the_raw_badge() {
     let summary = element_text(&rt, "summary").unwrap_or_default();
     let expected = t("filter.rawAppliedSummary").replacen("{predicate}", "id > 5", 1);
     assert_eq!(summary, expected, "the summary quotes the predicate");
-    // The badge counts one channel: the clear button is offered.
     assert!(rt.find("filter-clear").is_some(), "a badge is clearable");
     assert!(
         rt.find("filter-add-closed").is_some(),
@@ -245,8 +231,6 @@ fn the_collapsed_summary_joins_each_condition_with_the_connector_in_effect() {
 
 #[test]
 fn the_closed_add_adds_the_first_column_with_its_default_operator() {
-    // The closed add renders only on a panel that is up at all: React
-    // returns null when closed with nothing applied, drafted or raw.
     let mut rt = runtime(
         Probe {
             columns: default_columns(),
@@ -567,7 +551,6 @@ fn incomplete_conditions_are_marked_and_block_apply() {
 
 #[test]
 fn apply_presses_only_when_dirty_and_clears_the_expanded_row() {
-    // Dirty: the draft has one more condition than the applied list.
     let mut editor_state = FilterEditorState::default();
     editor_state.editing_index = Some(0);
     let probe = Probe {
@@ -586,7 +569,6 @@ fn apply_presses_only_when_dirty_and_clears_the_expanded_row() {
         "React clears the editing row on Apply"
     );
 
-    // Not dirty: the draft equals the applied list.
     let probe = Probe {
         columns: default_columns(),
         applied: vec![cond("name", "alice")],
@@ -760,12 +742,10 @@ fn the_header_row_is_32pt_and_everything_stays_inside_both_window_sizes() {
     }
 }
 
-// ---- the pure model computations (no runtime needed) -----------------------
 
 #[test]
 fn the_summary_text_has_the_three_react_shapes() {
     let columns: Vec<FilterColumn> = Vec::new();
-    // No active: nothing applied.
     let quiet: FilterEditor<'_, Probe> = FilterEditor::new(
         &columns,
         &[],
@@ -776,7 +756,6 @@ fn the_summary_text_has_the_three_react_shapes() {
     );
     assert_eq!(quiet.summary_text(), t("filter.noActive"));
 
-    // Raw applied with no conditions: the predicate is quoted.
     let raw: FilterEditor<'_, Probe> = FilterEditor::new(
         &columns,
         &[],
@@ -791,7 +770,6 @@ fn the_summary_text_has_the_three_react_shapes() {
         t("filter.rawAppliedSummary").replacen("{predicate}", "id > 5", 1)
     );
 
-    // Mixed list: each condition joins with the connector in effect.
     let mixed_conditions = vec![
         cond("name", "alice"),
         cond_with_connector("age", "30", FilterConnector::Or),
@@ -826,7 +804,6 @@ fn default_operator_and_the_shared_set_follow_the_react_tables() {
         "eq",
         "unknown falls back to eq"
     );
-    // The hints path takes precedence over the type string.
     let hints = CellTypeHints::default();
     assert_eq!(
         default_operator_for_column(Some("custom"), Some(&hints)),
@@ -843,9 +820,6 @@ fn default_operator_and_the_shared_set_follow_the_react_tables() {
 
 #[test]
 fn per_condition_logic_ignores_the_first_conditions_connector() {
-    // The first condition's own connector is meaningless: only the rows
-    // after the first decide whether the request-wide row disables and
-    // the reset is offered.
     let first_only = Probe {
         columns: default_columns(),
         draft: vec![cond_with_connector("name", "alice", FilterConnector::Or)],

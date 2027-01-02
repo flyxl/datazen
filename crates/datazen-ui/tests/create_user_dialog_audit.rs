@@ -1,10 +1,3 @@
-//! T286 independent audit (tester, not coder).
-//!
-//! Precise probes of branches the shipped 12 tests do not pin: select-all
-//! toggling off, a failed grant keeping the form, success-text substitution,
-//! reset preserving host facts, guards clearing a prior error, the no-grant-step
-//! branch, and non-vacuous `visible`-rect geometry. Temporary probes check the
-//! grant step's database Select default and openability.
 
 use std::rc::Rc;
 

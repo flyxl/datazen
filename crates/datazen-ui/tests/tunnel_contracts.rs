@@ -1,7 +1,3 @@
-//! T318: `tunnelFieldContracts` ports.
-//!
-//! The React tester pins contract completeness, defaults, normalization and the
-//! no-op tab fill; those cases are mirrored here.
 
 use datazen_ui::components::connection::tunnel_field_contracts::TunnelFieldChoice;
 use datazen_ui::components::connection::ssh_tunnel_fields::{
@@ -14,12 +10,9 @@ use datazen_ui::components::connection::tunnel_field_contracts::{
 };
 use datazen_ui::components::connection::websocket_tunnel_fields::WsMode as PortWsMode;
 
-// ---- React tester: contract completeness ------------------------------------
 
 #[test]
 fn all_three_value_contracts_have_the_pinned_fields_and_defaults() {
-    // React's `contractCompleteness` is a type-level assertion; Rust pins the
-    // same fact by constructing each value and checking its defaults.
     let ssh = SshTunnelFieldsValue::default();
     let http = HttpProxyTunnelFieldsValue::default();
     let ws = WebSocketTunnelFieldsValue::default();
@@ -37,7 +30,6 @@ fn all_three_value_contracts_have_the_pinned_fields_and_defaults() {
     assert_eq!(ws.timeout.text, "30", "WebSocket timeout default");
     assert_eq!(ws.mode, WsMode::DatazenV1, "WebSocket mode default");
 
-    // The settings editor must still be able to drive the form-track fields.
     assert_eq!(FORM_TRACK_FIELDS.len(), 12);
     let pinned = [
         "supports_ssh", "enabled", "set_enabled", "jump_enabled", "set_jump_enabled",
@@ -45,8 +37,6 @@ fn all_three_value_contracts_have_the_pinned_fields_and_defaults() {
         "jump_key_path", "jump_passphrase",
     ];
     assert_eq!(FORM_TRACK_FIELDS, pinned, "React FORM_TRACK_FIELDS, snake_cased");
-    // The nine value fields really live on the contract (the other three are
-    // host ports). Constructing a non-default value proves each is writable.
     let _edited = SshTunnelFieldsValue {
         enabled: true,
         port: rune::TextEdit::new("2222".to_owned()),
@@ -64,9 +54,6 @@ fn all_three_value_contracts_have_the_pinned_fields_and_defaults() {
 
 #[test]
 fn contract_modules_keep_the_no_escape_hatch_rule() {
-    // React's tester scans the four files for `any` / `@ts-ignore` / `unknown`
-    // casts. The Rune parity rule is no bare unwrap/expect, no unsafe and no
-    // fake async in the pure contract and hook modules.
     for (name, source) in [
         ("tunnel_field_contracts", include_str!("../src/components/connection/tunnel_field_contracts.rs")),
     ] {
@@ -88,7 +75,6 @@ fn field_ports_re_export_the_contract_without_duplicating_it() {
         assert!(!source.contains("pub enum HttpProxyScheme"), "{name} has no local scheme enum");
         assert!(!source.contains("pub enum WsMode"), "{name} has no local WS enum");
     }
-    // The re-exported names are the same types, not look-alikes.
     let from_contract = SshAuthMethod::PrivateKey;
     let from_port: PortSshAuthMethod = from_contract;
     assert_eq!(from_port, PortSshAuthMethod::PrivateKey);
@@ -101,11 +87,9 @@ fn field_ports_re_export_the_contract_without_duplicating_it() {
     let _alias_check: SshFieldsState = SshTunnelFieldsValue::default();
 }
 
-// ---- Enum normalization and validation --------------------------------------
 
 #[test]
 fn enum_normalization_matches_the_react_onchange_rules() {
-    // The field's loose selection decoder must not loosen stored or host data.
     for (value, auth) in [("password", SshAuthMethod::Password), ("private_key", SshAuthMethod::PrivateKey), ("agent", SshAuthMethod::Agent)] {
         assert_eq!(serde_json::to_string(&auth).unwrap(), format!("\"{value}\""));
         assert_eq!(serde_json::from_str::<datazen_ui_api::SshAuthMethod>(&format!("\"{value}\"")).unwrap(), auth);

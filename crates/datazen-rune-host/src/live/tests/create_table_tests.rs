@@ -110,8 +110,6 @@ fn preview_create_table_checks_live_scope_and_leaves_sqlite_unchanged() {
         assert_eq!(error, "The table plan changed. Review the SQL again.");
         assert_eq!(std::fs::read(&source).unwrap(), before);
     }
-    // Display descriptions do not authorize SQL; the reviewed statement
-    // order, exact SQL, risk and warnings remain the execution identity.
     let mut reviewed = preview;
     reviewed.statements[0].summary = "Create table (localized label)".into();
     adapter

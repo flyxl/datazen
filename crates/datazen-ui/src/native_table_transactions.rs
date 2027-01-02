@@ -1,4 +1,3 @@
-//! Native table transaction controls backed by the live host's Runtime session.
 
 use std::rc::Rc;
 

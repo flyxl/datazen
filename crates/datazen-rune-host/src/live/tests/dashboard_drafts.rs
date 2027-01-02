@@ -345,7 +345,6 @@ fn basic_selected_sql_drawer_mounted_saves_only_selected_and_reopens_idle() {
         }
         assert!(rt.find("widget-editor-drawer-panel").is_none());
         unchanged();
-        // Exact Add opener regains focus; Enter reopens B without a click.
         rt.key(KeyEvent {
             key: Key::Enter,
             mods: Mods::default(),

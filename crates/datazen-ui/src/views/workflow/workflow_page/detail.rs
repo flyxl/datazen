@@ -8,15 +8,9 @@ use crate::views::workflow::step_result_utils::{
 };
 use rune::{Color, ScrollSpec};
 
-/// The chart's sampling threshold (React `rows.length > 1000`).
 const SAMPLE_LIMIT: usize = 1000;
 
-// ── the step detail view ─────────────────────────────────────────────────────
 
-/// React's `StepDetailView` — the header (id, type, status, connection, time,
-/// rows), the executed SQL, the step error, the AI step's result text, and the
-/// table/chart body with its view-mode toggle (rendered only when the step's
-/// result is chartable).
 pub(super) fn step_detail_view(
     state: &AppState,
     step: &StepExecutionResult,
@@ -28,14 +22,11 @@ pub(super) fn step_detail_view(
     let chartable = result.as_ref().is_some_and(StepRows::is_chartable);
     let has_data = result.as_ref().is_some_and(|result| !result.is_empty());
     let rows_count = result.as_ref().map_or(0, StepRows::rows_count);
-    // An empty error string is not an error in the original step pane.
-    // Use the same test for displaying an error and hiding the empty hint.
     let step_error = step.error.as_deref().filter(|error| !error.is_empty());
     let chart_mode = state.workflow_step_is_chart(&step.step_id);
 
     let mut view = col().key("workflow-step-detail").flex_height();
 
-    // The header row.
     let mut header = layout::full_row("workflow-step-detail-header")
         .shrink()
         .items_center()
@@ -77,8 +68,6 @@ pub(super) fn step_detail_view(
     header.push_if(has_data && chartable, || {
         view_toggle(state, step, chart_mode, k)
     });
-    // Keep the genuine retained-result action with the table controls instead
-    // of reserving a full-width row between the SQL preview and result grid.
     if has_data && !chart_mode {
         if let Some(export) = result_csv::button(state, k) {
             header.push_if(!chartable, || rune::el().flex_width());
@@ -87,7 +76,6 @@ pub(super) fn step_detail_view(
     }
     view = view.child(header);
 
-    // The executed SQL block.
     if let Some(sql) = step.sql_executed.as_deref().filter(|sql| !sql.is_empty()) {
         view = view.child(
             layout::full_column("workflow-step-sql")
@@ -96,9 +84,6 @@ pub(super) fn step_detail_view(
                 .py(8.0)
                 .fill(k.c.bg_base)
                 .child(
-                    // Like the original max-h-20 overflow-auto <pre>, cap
-                    // the viewport, not the document. Keep the remainder
-                    // of a long statement reachable without moving results.
                     layout::full_column("workflow-step-sql-scroll")
                         .min_h(0.0)
                         .max_h(80.0)
@@ -120,7 +105,6 @@ pub(super) fn step_detail_view(
         );
     }
 
-    // The step error block.
     if let Some(error) = step_error {
         view = view.child(
             layout::full_column("workflow-step-error")
@@ -139,7 +123,6 @@ pub(super) fn step_detail_view(
         );
     }
 
-    // The AI step's result text.
     if step.step_type == "ai" {
         if let Some(result) = step
             .result
@@ -154,7 +137,6 @@ pub(super) fn step_detail_view(
                     .py(8.0)
                     .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base)
                     .child(
-                        // React caps its scroll viewport, not the retained result.
                         layout::full_column("workflow-step-ai-result-scroll")
                             .min_h(0.0)
                             .max_h(240.0)
@@ -171,7 +153,6 @@ pub(super) fn step_detail_view(
         }
     }
 
-    // The body: the chart view or the lean table (or the no-result sentence).
     if chart_mode {
         if let Some(result) = result.as_ref() {
             if result.len() > SAMPLE_LIMIT {
@@ -225,10 +206,7 @@ pub(super) fn step_detail_view(
     view
 }
 
-/// The step's status mark (the steps bar's own ladder, in the header's ink).
 
-/// The table/chart view toggle (React's `ml-auto` segmented pair, rendered
-/// only when the result is chartable).
 fn view_toggle(state: &AppState, step: &StepExecutionResult, chart_mode: bool, k: &Kit) -> El {
     let owner = (
         state.workflow_active_panel.clone(),
@@ -266,8 +244,6 @@ fn view_toggle(state: &AppState, step: &StepExecutionResult, chart_mode: bool, k
         ))
 }
 
-/// One view-toggle entry (React's segmented pair; the active one
-/// accent-tinted). `chart` is the entry's target view mode.
 fn view_toggle_entry(
     key: &'static str,
     label: &str,
@@ -331,9 +307,6 @@ fn view_toggle_entry(
         })
 }
 
-/// Read-only preview of the real result, with the original DataTable's
-/// 40pt index lane/header and the workflow's 32pt body rows. The grid does
-/// not expose the unported export, virtualisation, or column-menu controls.
 fn step_table(result: &StepRows<'_>, k: &Kit) -> El {
     use crate::hooks::use_column_resize::{
         compute_initial_column_widths, ColumnWidthInput, WidthSample, SAMPLE_ROWS,
@@ -345,9 +318,6 @@ fn step_table(result: &StepRows<'_>, k: &Kit) -> El {
         }
     }
 
-    // The original read-only DataTable estimates from metadata and at most
-    // its first 20 rows. Size headers and values from the same estimate;
-    // display the actual type badge separately (never a guessed type).
     let columns: Vec<_> = result
         .headers()
         .map(|(name, data_type)| ColumnWidthInput::new(name, Some(data_type)))

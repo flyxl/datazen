@@ -1,4 +1,3 @@
-//! Original cell, column, typing, NULL and copy provenance of loaded snapshots.
 use super::{bounded_detail_text, DataGrid};
 use datazen_ui_api::NativeCellCopyKind;
 
@@ -11,7 +10,6 @@ impl DataGrid {
             .unwrap_or(row as usize)
     }
 
-    /// No generated demo fallback: metadata actions must be attached to an actual loaded cell.
     pub(in crate::data_grid) fn has_loaded_cell(&self, row: u32, column: u32) -> bool {
         self.source
             .as_ref()
@@ -40,8 +38,6 @@ impl DataGrid {
             .get(row as usize)
             .and_then(|cells| cells.get(col as usize));
         if let Some(draft) = self.edits.get(&(row, col)) {
-            // The selected TEXT draft is visible as a draft, never as a
-            // confirmed transport value (no Quick Look or raw copy authority).
             let confirmed_text = matches!(kind, Some(NativeCellCopyKind::Text))
                 || matches!(kind, Some(NativeCellCopyKind::Null))
                     && value.is_some_and(String::is_empty);
@@ -80,9 +76,6 @@ impl DataGrid {
         }
     }
 
-    /// Query results' raw ordinal and original row are authoritative even
-    /// when the result grid is filtered. A missing cell or missing NULL
-    /// evidence for an empty string is not a fabricated value.
     pub(in crate::data_grid) fn query_detail_value(
         &self,
         original_row: usize,
@@ -109,8 +102,6 @@ impl DataGrid {
         }
     }
 
-    /// Only original bytes on a claimed selected row/visible raw column;
-    /// no fallback to the grid's display conversion or clipboard channel.
     pub(in crate::data_grid) fn detail_binary(
         &self,
         row: u32,
@@ -123,8 +114,6 @@ impl DataGrid {
         self.grid_binary(row, raw)
     }
 
-    // Grid Middle has its own clicked-cell generation proof; this accessor
-    // intentionally does not substitute or move the Detail selection.
     pub(in crate::data_grid) fn grid_binary(&self, row: u32, raw: u32) -> Option<&[u8]> {
         if self.displayed_index(raw).is_none()
             || self.edits.contains_key(&(row, raw))
@@ -180,7 +169,6 @@ impl DataGrid {
         let raw = self.source.as_ref()?.get(row as usize)?.get(col as usize)?;
         match self.cell_copy_kinds.get(row as usize)?.get(col as usize)? {
             NativeCellCopyKind::Text => Some(raw.as_str()),
-            // React's explicit Copy maps SQL NULL to empty clipboard text, not "NULL".
             NativeCellCopyKind::Null if raw.is_empty() => Some(""),
             _ => None,
         }
@@ -194,7 +182,6 @@ impl DataGrid {
         self.columns.get(col as usize).map(String::as_str)
     }
 
-    /// Only the current native table delivery can supply declared types.
     pub(crate) fn column_type(&self, col: u32) -> Option<&str> {
         self.column_types
             .get(col as usize)
@@ -202,8 +189,6 @@ impl DataGrid {
             .filter(|ty| !ty.trim().is_empty())
     }
 
-    /// The exact driver type from the selected native query receipt, without
-    /// any inference from rendered text. Legacy and malformed results give None.
     pub fn query_column_type(&self, col: u32) -> Option<&str> {
         self.query_column_types
             .get(col as usize)
@@ -212,7 +197,6 @@ impl DataGrid {
     }
 
     pub(crate) fn set_query_column_types(&mut self, types: Vec<String>) {
-        // Do not attach a partial header by position.
         self.query_column_types = if types.len() == self.columns.len() {
             types
         } else {
@@ -227,7 +211,6 @@ impl DataGrid {
             .unwrap_or(false)
     }
 
-    /// The column's index on the loaded page, by name.
     pub(crate) fn column_index(&self, name: &str) -> Option<u32> {
         self.columns
             .iter()

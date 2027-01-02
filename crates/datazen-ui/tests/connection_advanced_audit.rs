@@ -1,15 +1,3 @@
-//! Independent tester audit for T007 `ConnectionAdvancedSettings`.
-//!
-//! This file deliberately does NOT reuse the implementation's own test helpers.
-//! Its observation channel is the raw `Runtime::elements()` list plus
-//! `Runtime::find()` / `Runtime::element_at()`, which rune documents as skipping
-//! `exiting` (and their children). That lets us prove, independently of the
-//! coder's `!e.exiting` filter, that a collapsed section's controls are really
-//! gone from the active tree rather than merely faded out.
-//!
-//! Covers: collapse/unmount/re-expand, section independence, state in `S`,
-//! boundary callbacks firing exactly once, i18n echo + section order, unique
-//! keys and rect-based geometry at {960x640, 1440x816} x {dark, light}.
 
 use rune::{Cx, El, Env, Runtime};
 
@@ -29,7 +17,6 @@ fn env(dark: bool) -> Env {
     }
 }
 
-/// The app state: the VM plus a log of every dispatched action.
 #[derive(Default)]
 struct Probe {
     vm: AdvancedSettingsVm,
@@ -60,7 +47,6 @@ impl Probe {
             }
             AdvancedAction::TunnelId(v) => self.vm.tunnel_id = v,
             AdvancedAction::CreateEntry => self.vm.tunnel_source = TunnelSource::Inline,
-            // Boundary actions are recorded but have no in-scope state effect.
             AdvancedAction::OpenSettings | AdvancedAction::Unbind | AdvancedAction::SaveAs => {}
         }
         self.actions.push(a);
@@ -86,7 +72,6 @@ fn key(k: &str) -> String {
     format!("{PREFIX}-{k}")
 }
 
-/// Independent observation channels — raw, unfiltered.
 fn all_with_key<S>(rt: &Runtime<S>, k: &str) -> Vec<rune::ElementInfo> {
     rt.elements()
         .into_iter()
@@ -99,8 +84,6 @@ fn active_count<S>(rt: &Runtime<S>, k: &str) -> usize {
 }
 
 fn findable<S>(rt: &Runtime<S>, k: &str) -> bool {
-    // `find` skips exiting elements AND their children, so a removed panel's
-    // controls are unreachable through it even if a node is briefly retained.
     rt.find(k).is_some()
 }
 
@@ -127,7 +110,6 @@ fn all_rendered_texts<S>(rt: &Runtime<S>) -> Vec<String> {
     rt.elements().iter().filter_map(|e| e.text.clone()).collect()
 }
 
-// ---- CRITICAL: collapsed content is unmounted from the live tree --------------------------------
 
 #[test]
 fn collapsing_a_section_unmounts_its_controls_from_the_active_tree() {
@@ -135,7 +117,6 @@ fn collapsing_a_section_unmounts_its_controls_from_the_active_tree() {
     vm.group_options = Some(vec![("g1".to_owned(), "Group A".to_owned())]);
     let mut rt = runtime(vm, true, (960.0, 640.0));
 
-    // While open, every advanced-section control is present and interactive.
     let controls = [
         key("advanced-panel"),
         key("ssl-mode-field-trigger"),
@@ -151,19 +132,14 @@ fn collapsing_a_section_unmounts_its_controls_from_the_active_tree() {
     }
     assert_eq!(element_expanded(&rt, &key("advanced-toggle")), Some(true));
 
-    // Collapse via the chevron (the press bubbles to the toggle row).
     click(&mut rt, &key("advanced-toggle-chevron"));
     assert!(!rt.state.vm.show_advanced, "collapse dispatched");
     assert_eq!(element_expanded(&rt, &key("advanced-toggle")), Some(false));
 
-    // Independent proof #1: rune's `find` treats exiting nodes (and their
-    // children) as gone. None of the collapsed controls are reachable.
     for c in &controls {
         assert!(!findable(&rt, c), "{c} still reachable after collapse");
     }
 
-    // Independent proof #2: inspect the RAW element list. Any retained node
-    // must be `exiting` AND `inert` — never a live, interactive control.
     for c in &controls {
         for e in all_with_key(&rt, c) {
             assert!(
@@ -174,8 +150,6 @@ fn collapsing_a_section_unmounts_its_controls_from_the_active_tree() {
         }
     }
 
-    // Independent proof #3: they do not linger forever. After enough frames
-    // the keys are absent from the tree entirely (fully unmounted).
     for _ in 0..120 {
         rt.frame(1.0 / 60.0);
     }
@@ -199,7 +173,6 @@ fn element_expanded<S>(rt: &Runtime<S>, k: &str) -> Option<bool> {
 fn reexpanding_restores_controls_and_the_two_sections_are_independent() {
     let mut rt = runtime(AdvancedSettingsVm::default(), true, (960.0, 640.0));
 
-    // Open the tunnel section only.
     click(&mut rt, &key("tunnel-toggle"));
     assert!(rt.state.vm.show_tunnel);
     assert_eq!(active_count(&rt, &key("tunnel-panel")), 1);
@@ -207,7 +180,6 @@ fn reexpanding_restores_controls_and_the_two_sections_are_independent() {
     assert_eq!(active_count(&rt, &key("advanced-panel")), 0);
     assert!(!findable(&rt, &key("read-only")));
 
-    // Open advanced too — tunnel stays open (independent state).
     click(&mut rt, &key("advanced-toggle"));
     assert!(rt.state.vm.show_advanced);
     assert_eq!(active_count(&rt, &key("advanced-panel")), 1);
@@ -215,7 +187,6 @@ fn reexpanding_restores_controls_and_the_two_sections_are_independent() {
     assert!(findable(&rt, &key("read-only")));
     assert!(findable(&rt, &key("tunnel-source-field-trigger")));
 
-    // Collapse advanced again — tunnel must remain open and interactive.
     click(&mut rt, &key("advanced-toggle"));
     assert!(!rt.state.vm.show_advanced);
     assert!(!findable(&rt, &key("read-only")));
@@ -223,7 +194,6 @@ fn reexpanding_restores_controls_and_the_two_sections_are_independent() {
     assert_eq!(active_count(&rt, &key("tunnel-panel")), 1, "tunnel unaffected");
     assert!(findable(&rt, &key("tunnel-source-field-trigger")));
 
-    // Re-expand restores advanced controls; tunnel is still open.
     click(&mut rt, &key("advanced-toggle"));
     assert_eq!(active_count(&rt, &key("advanced-panel")), 1);
     assert!(findable(&rt, &key("read-only")));
@@ -237,18 +207,15 @@ fn collapsed_controls_do_not_receive_a_pointer_press() {
     let (x, y) = rt.find(&key("color-6")).expect("swatch laid out while open");
 
     click(&mut rt, &key("advanced-toggle-chevron"));
-    // The old swatch position must not pick the (now removed) swatch.
     let picked = rt.element_at(x, y).map(|p| p.key().map(str::to_owned));
     assert_ne!(picked, Some(Some(key("color-6"))), "collapsed swatch is not hit-testable");
     let before = rt.state.vm.color_tag.clone();
-    // A press at the old coordinates cannot dispatch ColorTag.
     rt.pointer_down(x, y);
     rt.pointer_up(x, y);
     rt.frame(1.0 / 60.0);
     assert_eq!(rt.state.vm.color_tag, before, "collapsed swatch cannot change state");
 }
 
-// ---- State ownership ---------------------------------------------------------------------------
 
 #[test]
 fn state_lives_in_s_two_instances_are_independent_and_survive_reframes() {
@@ -261,7 +228,6 @@ fn state_lives_in_s_two_instances_are_independent_and_survive_reframes() {
     assert!(!b.state.vm.show_advanced, "B did not inherit A's state");
     assert_eq!(active_count(&b, &key("advanced-panel")), 0);
 
-    // Reframes (view() re-runs each frame) must not lose or duplicate state.
     for _ in 0..12 {
         a.frame(1.0 / 60.0);
         b.frame(1.0 / 60.0);
@@ -272,7 +238,6 @@ fn state_lives_in_s_two_instances_are_independent_and_survive_reframes() {
     assert!(!b.state.vm.show_advanced, "B still untouched");
 }
 
-// ---- Boundary honesty: callbacks fire exactly once --------------------------------------------
 
 #[test]
 fn boundary_callbacks_fire_exactly_once_per_press() {
@@ -301,15 +266,12 @@ fn boundary_callbacks_fire_exactly_once_per_press() {
         "Save-as fires SaveAs exactly once"
     );
 
-    // The not-yet-ported inline fields are an honest, inert boundary marker:
-    // observable, but not a fake interactive control.
     let markers = all_with_key(&inline, &key("inline-fields-boundary"));
     assert_eq!(markers.len(), 1, "boundary marker present");
     assert!(!markers[0].focusable, "boundary marker is not a tab stop");
     assert_ne!(markers[0].role, "button", "boundary marker is not a fake button");
 }
 
-// ---- i18n, section order, colour mapping -------------------------------------------------------
 
 #[test]
 fn section_order_matches_react_and_no_i18n_key_is_echoed() {
@@ -378,7 +340,6 @@ fn active_keys_are_unique_with_both_sections_expanded() {
     }
 }
 
-// ---- Geometry: rect-based observation at both windows in both themes --------------------------
 
 fn assert_rects_inside<S>(rt: &Runtime<S>, w: f32, h: f32, label: &str) {
     let mut outside = Vec::new();

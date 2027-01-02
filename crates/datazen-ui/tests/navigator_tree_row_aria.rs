@@ -1,24 +1,3 @@
-//! T572: `navigator/treeRowAria.ts` + `navigator/types.ts` port — the
-//! equivalence gate, ported from React's `navigatorTreeRowAriaEquivalence.test.ts`.
-//!
-//! The shared virtual-tree shell knows nothing about connections, databases
-//! or object categories. Everything a screen reader hears about a navigator
-//! row is decided by two host-owned pieces — the builder (which row exists,
-//! how deep it is painted) and `navigator_row_aria` (what it announces) — and
-//! the shell only converts `level_depth` into a 1-based `aria-level`. That
-//! leaves the tree's accessibility resting on two facts that are easy to
-//! state and easy to break:
-//!
-//!  1. **Every variant announces something.** A new row type that forgets to
-//!     return ARIA renders silently and is heard as a leaf.
-//!  2. **Search changes the announced level by exactly one, and only for the
-//!     rows that lost a parent.** A global object search drops the group
-//!     header between a connection and its databases, so every row below
-//!     announces one rung higher while still painting at the same indent.
-//!
-//! The second is the subtle one, and the reason indent and level are asserted
-//! separately throughout: the two numbers are *supposed* to disagree under a
-//! search, and "harmonising" them is the regression this file exists to catch.
 
 use std::collections::{HashMap, HashSet};
 
@@ -36,14 +15,10 @@ use datazen_ui::views::navigator::tree_row_aria::{
 };
 use datazen_ui::views::navigator::types::NavigatorRow;
 
-/// React `indentOf(row.depth, INDENT_BASE_REM = 0, INDENT_STEP_REM = 0.75)`,
-/// in rem — the number the paint side consumes.
 fn indent_rem(row: &NavigatorRow) -> f32 {
     row.depth() as f32 * 0.75
 }
 
-/// The test's `Dump`: type, label, level (`None` for a decoration), expanded
-/// (`None` when the attribute is absent — not the same as `false`), indent.
 struct Dump {
     kind: &'static str,
     label: String,
@@ -52,7 +27,6 @@ struct Dump {
     indent_rem: f32,
 }
 
-/// A readable stand-in for the label the row paints (React `rowKeyLabel`).
 fn row_key_label(row: &NavigatorRow) -> String {
     match row {
         NavigatorRow::Section { section, .. } => (*section).to_owned(),
@@ -89,18 +63,6 @@ fn dump(rows: &[NavigatorRow]) -> Vec<Dump> {
         .collect()
 }
 
-// ---------------------------------------------------------------------------
-// The variant table — every variant, written out rather than produced by the
-// builder.
-//
-// The builder only emits `kv-db`, the key-value `db-loading` and
-// `namespace-node` for drivers whose meta says "key-value" or "path
-// hierarchy", which depends on the generated driver registry. Asserting the
-// ARIA contract against a registry-gated fixture would make it silently
-// vacuous on a basic build, so the variant table is literal: the union is the
-// spec, and this is the spec written down. The builder gets its own section
-// below.
-// ---------------------------------------------------------------------------
 
 const DEPTH: usize = 2;
 
@@ -231,16 +193,12 @@ const ALL_TYPES: [&str; 13] = [
 ];
 
 const DECORATIONS: [&str; 2] = ["empty-group", "no-connections"];
-/// Rows that own no child list, so `aria-expanded` must be absent, not `false`.
 const LEAVES: [&str; 4] = ["table", "object", "kv-db", "db-loading"];
 
 fn is_decoration(kind: &str) -> bool {
     DECORATIONS.contains(&kind)
 }
 
-// ---------------------------------------------------------------------------
-// ARIA contract
-// ---------------------------------------------------------------------------
 
 #[test]
 fn covers_all_13_variants() {
@@ -282,9 +240,6 @@ fn starts_at_level_1_because_aria_level_is_1_based_while_depth_is_0_based() {
         if is_decoration(row.kind()) {
             continue;
         }
-        // One conversion, in one place: `aria_level_of`. Asserting the
-        // arithmetic here is what stops a renderer from growing a second
-        // opinion.
         assert_eq!(
             aria_level_of(&row),
             row.level_depth() + TREE_TOP_LEVEL,
@@ -292,7 +247,6 @@ fn starts_at_level_1_because_aria_level_is_1_based_while_depth_is_0_based() {
             row.kind()
         );
     }
-    // And the two roots really are at the top rung.
     for row in variants() {
         if row.kind() == "section" || row.kind() == "group" {
             assert_eq!(aria_level_of(&row), TREE_TOP_LEVEL);
@@ -304,9 +258,6 @@ fn starts_at_level_1_because_aria_level_is_1_based_while_depth_is_0_based() {
 fn omits_aria_expanded_on_the_rows_that_own_no_child_list() {
     for row in dump(&variants()) {
         if LEAVES.contains(&row.kind) {
-            // Absent, not `false`: a `false` tells assistive tech a leaf is
-            // collapsed and therefore activatable, which is a lie about a
-            // table.
             assert!(
                 row.expanded.is_none(),
                 "{} reported aria-expanded",
@@ -318,9 +269,6 @@ fn omits_aria_expanded_on_the_rows_that_own_no_child_list() {
 
 #[test]
 fn answers_is_this_a_branch_from_the_row_never_from_its_position() {
-    // A `namespace-node` is a branch only while it has children; the same type
-    // answers differently depending on the row, which is the whole point of
-    // asking the row rather than its index.
     let rows = variants();
     let node = rows
         .iter()
@@ -334,19 +282,7 @@ fn answers_is_this_a_branch_from_the_row_never_from_its_position() {
     assert!(!is_navigator_branch(&leaf));
 }
 
-// ---------------------------------------------------------------------------
-// The two ARIA functions must agree
-// ---------------------------------------------------------------------------
 
-/// `navigator_row_aria` and `is_navigator_branch` both answer "does this row
-/// own a child list", and for a `namespace-node` they are required to give the
-/// same answer. They used to disagree: the announcement wrote `aria-expanded`
-/// for every `namespace-node` while the branch probe read `is_leaf`, so a
-/// namespace leaf announced itself as a collapsed disclosure of a list it does
-/// not have. This is the cross-check that gap was missing — phrased against
-/// `is_navigator_branch` rather than a hand-listed set of leaf *types*,
-/// because `namespace-node` is polymorphic and any type-keyed list has to lie
-/// about one of its two shapes.
 #[test]
 fn never_announces_a_disclosure_on_a_row_the_shell_calls_a_leaf() {
     let rows = variants();
@@ -362,7 +298,6 @@ fn never_announces_a_disclosure_on_a_row_the_shell_calls_a_leaf() {
     }
     let mut all = rows;
     all.push(leaf);
-    // A guard against the list silently losing its one leaf of that type.
     assert_eq!(
         all.iter()
             .filter(|r| matches!(r, NavigatorRow::NamespaceNode { is_leaf: true, .. }))
@@ -376,7 +311,6 @@ fn never_announces_a_disclosure_on_a_row_the_shell_calls_a_leaf() {
         }
         let announced = navigator_row_aria(row).and_then(|a| a.expanded);
         if !is_navigator_branch(row) {
-            // The defect: this read `aria-expanded="false"`.
             assert!(
                 announced.is_none(),
                 "{} is a leaf but announced a disclosure",
@@ -394,8 +328,6 @@ fn covers_the_polymorphic_variant_in_both_of_its_states_not_just_the_branch_one(
         .find(|r| r.kind() == "namespace-node")
         .expect("namespace node in the table")
         .clone();
-    // The leaf state is not in the 13-variant table, because the table is
-    // keyed by type and this type has two shapes. It has to be spelled out.
     let mut leaf = branch.clone();
     if let NavigatorRow::NamespaceNode { is_leaf, .. } = &mut leaf {
         *is_leaf = true;
@@ -405,8 +337,6 @@ fn covers_the_polymorphic_variant_in_both_of_its_states_not_just_the_branch_one(
     assert_eq!(navigator_row_aria(&branch).unwrap().expanded, Some(false));
 
     assert!(!is_navigator_branch(&leaf));
-    // Absent, not `false`. Both halves are asserted, because the bug was one
-    // function being right while the other was wrong.
     assert_eq!(
         navigator_row_aria(&leaf),
         Some(VirtualTreeItemAria {
@@ -419,11 +349,6 @@ fn covers_the_polymorphic_variant_in_both_of_its_states_not_just_the_branch_one(
 
 #[test]
 fn keeps_the_connection_exception_explicit_rather_than_accidental() {
-    // The one variant where the two answers are *meant* to differ: a
-    // database's parent is its connection even while the connection is idle,
-    // so the shell must keep treating the row as a branch — but there is
-    // nothing to disclose yet, so no `aria-expanded`. If this ever starts
-    // announcing `false`, the exception has turned into the bug above.
     let rows = variants();
     let base = rows
         .iter()
@@ -445,16 +370,11 @@ fn keeps_the_connection_exception_explicit_rather_than_accidental() {
             expanded: None,
         })
     );
-    // And the function the chevron reads says the same thing.
     assert_eq!(connection_expanded_state(&idle), None);
 }
 
 #[test]
 fn a_connecting_connection_announces_its_disclosure_like_a_connected_one() {
-    // `connectionExpandedState` covers both statuses that own a child list;
-    // the exception test above pins only the silent half (idle/error). This
-    // pins the other two, so neither half of the disjunction can regress
-    // alone.
     let rows = variants();
     let base = rows
         .iter()
@@ -488,14 +408,7 @@ fn a_connecting_connection_announces_its_disclosure_like_a_connected_one() {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Search shifts the level by exactly one
-// ---------------------------------------------------------------------------
 
-/// The builder's rule, restated: under a search the group header that sat
-/// between a connection and its databases is gone, so rows at or below
-/// `CONNECTION_CHILD_DEPTH` announce one rung higher and paint where they
-/// were.
 fn searched(row: &NavigatorRow) -> NavigatorRow {
     if is_decoration(row.kind()) {
         return row.clone();
@@ -548,13 +461,6 @@ fn leaves_the_roots_alone_a_search_hides_nothing_above_a_connection() {
     }
 }
 
-// ---------------------------------------------------------------------------
-// The same rule, measured on real builder output rather than on a table of
-// hand-written rows. The fixture is a plain SQL connection, so it reaches the
-// variants a SQL navigator actually shows; the key-value and path-hierarchy
-// variants are gated on the generated driver registry and are covered by the
-// literal table above plus the tree-row suite.
-// ---------------------------------------------------------------------------
 
 fn pg_conn(id: &str) -> ConnectionSnapshot {
     ConnectionSnapshot {
@@ -654,9 +560,6 @@ fn sorted_kinds(rows: &[NavigatorRow]) -> Vec<&'static str> {
 
 #[test]
 fn the_plain_tree_produces_the_roots_and_the_hint_row_under_the_reserved_keys() {
-    // Measured, not assumed: the plain set is measured under the two
-    // *reserved* group keys, where pinned renders as a `section` — a fact
-    // about this fixture, pinned by the next test's custom-group run.
     let plain = dump(&build_navigator_flat_rows(&aria_params(
         "",
         grouped_reserved(),
@@ -687,9 +590,6 @@ fn a_search_drops_both_root_spellings_and_the_hint_row() {
         HashSet::from([PINNED_GROUP_KEY.to_owned(), RECENT_GROUP_KEY.to_owned()]),
         HashSet::from([format!("{PINNED_GROUP_KEY}::c1")]),
     )));
-    // A search replaces the grouped sections with one unranked list, so it
-    // emits no `section` and no `group` row at all, and an empty group is
-    // filtered away rather than padded with its hint row.
     assert_eq!(
         searching.iter().map(|d| d.kind).collect::<HashSet<_>>(),
         ["category", "connection", "db", "schema", "table"]
@@ -697,7 +597,6 @@ fn a_search_drops_both_root_spellings_and_the_hint_row() {
             .collect::<HashSet<_>>()
     );
 
-    // No groups at all is the only way to reach `no-connections`.
     let bare = dump(&build_navigator_flat_rows(&aria_params(
         "",
         vec![],
@@ -709,10 +608,6 @@ fn a_search_drops_both_root_spellings_and_the_hint_row() {
 
 #[test]
 fn a_user_created_group_name_adds_a_group_row_and_a_search_still_does_not() {
-    // With a group the user named, the builder emits `group` where it emits
-    // `section` for pinned — so the ordinary union is eight, not seven.
-    // `group` and `section` are the two roots; exactly one of them is
-    // present, decided by which kind of group the user has.
     let (groups, conns) = custom_expand_sets();
     let custom_grouped = dump(&build_navigator_flat_rows(&aria_params(
         "",
@@ -744,8 +639,6 @@ fn a_user_created_group_name_adds_a_group_row_and_a_search_still_does_not() {
     )));
     assert!(!plain.iter().any(|d| d.kind == "group"));
 
-    // And the searched set is genuinely root-free either way, so the level
-    // shift does not depend on which root spelling was in play.
     let searched_custom = dump(&build_navigator_flat_rows(&aria_params(
         "users",
         grouped_custom(),

@@ -1,5 +1,3 @@
-//! CodeMirror's editor-only Select Selection Matches. This is not the Find
-//! dock's All button: it uses the current text and a different match limit.
 use std::{borrow::Cow, ops::Range};
 
 use super::{
@@ -21,8 +19,6 @@ impl SqlEditor {
             return false;
         };
         let doc = LiteralDocument::new(self.doc(), true);
-        // CodeMirror's Text projects CRLF to LF. Reject an existing selection
-        // that splits the projected line terminator; preserve the source bytes.
         if doc.offset(from).is_err() || doc.offset(to).is_err() {
             return false;
         }
@@ -31,9 +27,6 @@ impl SqlEditor {
         } else {
             Cow::Borrowed(needle)
         };
-        // Use the selected bytes themselves with case-sensitive NFKD matching
-        // and no word filter or Find input unescaping. The pinned command
-        // checks "ranges.length > 1000" BEFORE pushing a match.
         const LIMIT: usize = 1_001;
         let Some(query) = LiteralQuery::new(&needle, true, false) else {
             return false;
@@ -48,8 +41,6 @@ impl SqlEditor {
             return false;
         }
 
-        // All ranges are forward, and the original starting position identifies
-        // the main one unless an earlier non-overlapping match suppresses it.
         let main = ranges
             .iter()
             .position(|range| range.start == from)
@@ -79,7 +70,6 @@ mod tests {
     fn current_occurrences_keep_the_original_start_as_forward_main_without_history() {
         let text = "cat CAT cat xcat";
         let mut editor = SqlEditor::from_doc(text);
-        // The Find options/escapes are unrelated to this command.
         editor.find_whole_word = true;
         editor.find_match_case = false;
         editor.set_main_selection(11, 8);

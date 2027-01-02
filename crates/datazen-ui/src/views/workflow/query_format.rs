@@ -1,5 +1,3 @@
-//! Focused Visual Query-step format. Pending requests never enter the draft
-//! that gets cloned into panels or persisted.
 use std::time::Duration;
 
 use datazen_ui_api::native_sql_format::{
@@ -161,9 +159,6 @@ impl AppState {
             && draft.steps.get(pending.row).is_some_and(|step| {
                 step.sql.focused && format_profile(draft, step) == Some(pending.profile.as_str())
             })
-        // The shortcut belongs to command admission, not delivery. Reading
-        // it here could cancel an owned job because the host settings are
-        // temporarily locked by that job. The worker revalidates options.
     }
 
     pub(crate) fn poll_workflow_format(&mut self, now: f64, tx: &mut Tx) -> bool {

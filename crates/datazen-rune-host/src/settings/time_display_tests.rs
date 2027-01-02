@@ -60,7 +60,6 @@ fn explicit_toggle_preserves_every_byte_outside_the_owned_boolean() {
       }
     } "#;
     fs::write(&path, before).unwrap();
-    // The old repository's predictable staging name remains untouched.
     let legacy_temp = dir.path().join("settings.json.tmp");
     fs::write(&legacy_temp, "do-not-touch").unwrap();
     let on = repo.time_display_preference().unwrap();

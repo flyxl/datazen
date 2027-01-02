@@ -1,4 +1,3 @@
-//! Bound a subscription group to an exact native database pane and physical session.
 use super::ENGINE;
 use super::{call, tools, LiveSession};
 use datazen_driver_api::{ConnectionHandle, DatabaseDriver};
@@ -92,8 +91,6 @@ async fn stop(
     if call(driver, handle, kv::unsubscribe(&id)).await.is_ok() {
         return Ok(());
     }
-    // The driver socket may have ended by itself. Absence from the authoritative
-    // list for this exact handle resolves the same cleanup without a second stop.
     if !active_ids(driver, handle)
         .await?
         .iter()

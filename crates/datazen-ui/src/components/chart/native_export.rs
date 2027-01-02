@@ -1,4 +1,3 @@
-//! Shared rendering and host job submission for native chart image exports.
 use crate::ui::typography::KitText;
 use datazen_ui_api::{AdapterJob, NativeChartExportOwner};
 use rune::{El, FileDialogOptions};
@@ -60,7 +59,6 @@ impl ChartExportStatus {
     }
 }
 
-/// Bind the export action to the rendered data, without cloning every cell on each frame.
 pub(crate) fn snapshot(
     renderers: &NativeChartRenderers,
     result: &Rc<StatementResult>,

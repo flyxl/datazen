@@ -1,4 +1,3 @@
-//! Transfer paths hosted by the native migration wizard.
 use super::*;
 use datazen_ui_api::{
     native_database_transfer::{Reviewed, Statement, StatementKind, WritePreview},
@@ -482,8 +481,6 @@ fn transfer_limitations_are_mounted_only_while_open() {
     assert!(rt.state.native_transfer.limitations.is_none());
 }
 
-// Drop statements are filtered by the database review surface. At the card
-// boundary we still need distinct copy targets for DDL on the same table.
 #[test]
 fn ddl_copy_targets_distinguish_drop_statements_from_table_definitions() {
     use crate::views::native_transfer::wizard_transfer_ddl::statement_card;
@@ -565,8 +562,6 @@ fn actual_mapping_parent_owns_the_target_draft_and_existing_target_picker() {
         .unwrap();
     assert!(row.create_new);
     assert_eq!(row.target_table, "t1_copy");
-    // The real controlled target draft commits during edits; leaving the
-    // input by keyboard must not reintroduce the obsolete Enter-only owner.
     rt.key(KeyEvent::from(Key::Tab));
     for _ in 0..20 {
         rt.frame(1.0 / 60.0);

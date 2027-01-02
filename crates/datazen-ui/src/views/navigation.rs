@@ -1,4 +1,3 @@
-//! Mounted Navigator composed from the toolbar and tree ports.
 
 use super::navigator::{folder_live, navigator_toolbar, port_host};
 use crate::components::connection::connection_share_dialog::ImportSource;
@@ -14,7 +13,6 @@ pub(crate) mod object_structure;
 pub(crate) mod saved_delete;
 pub(crate) mod saved_object_filter;
 
-/// The Navigator toolbar, search, and scrollable connection/catalog tree.
 pub fn navigator_panel(state: &AppState, theme: tok::Theme, dark: bool) -> El {
     if state.sql_search_open() {
         return col()

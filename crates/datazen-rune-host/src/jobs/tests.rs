@@ -151,8 +151,6 @@ fn host_job_stop_is_idempotent_and_keeps_its_real_terminal_snapshot() {
     assert_eq!(stopped.status, "stopped");
     assert_eq!(stopped.log.last().map(String::as_str), Some("stopped"));
     assert!(job.progress(90, "late progress".into()).is_err());
-    // Real HostJobs deliberately treats a second stop as idempotent,
-    // unlike the deleted memory-only backup simulation.
     jobs.stop(id).unwrap();
     assert_eq!(jobs.progress(id), Some(stopped));
 }

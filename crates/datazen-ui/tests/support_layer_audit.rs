@@ -1,5 +1,3 @@
-//! Independent audit of the `.ts` support layer: JS-visible string/shape
-//! parity and the coverage holes the inline tests do not exercise.
 
 use serde_json::{json, Value};
 
@@ -120,9 +118,6 @@ fn js_number_text_has_no_trailing_dot_zero() {
 
 #[test]
 fn json_object_keys_are_dictionary_ordered_until_preserve_order_is_decided() {
-    // JS JSON.stringify preserves insertion order; serde_json's default map
-    // sorts. The text is semantically equivalent, and enabling preserve_order
-    // would change every workspace consumer, so the order is pinned here.
     assert_eq!(format_cell(&json!({"b": 1, "a": 2})), r#"{"a":2,"b":1}"#);
     assert_eq!(to_edit_string(&json!({"z": 1, "a": 2})), r#"{"a":2,"z":1}"#);
 }
@@ -143,8 +138,6 @@ fn blank_column_type_uses_the_text_family_not_the_null_family() {
 
 #[test]
 fn last_connected_renders_with_the_supplied_timezone() {
-    // The helper takes the offset explicitly, so these two assertions are
-    // deterministic even on a UTC CI host.
     assert_eq!(
         format_last_connected_with_offset(Some("2024-06-01T12:00:00.000Z"), 8 * 3_600),
         "2024-06-01 20:00:00"
@@ -154,9 +147,6 @@ fn last_connected_renders_with_the_supplied_timezone() {
         "2024-06-01 07:00:00"
     );
 
-    // The production wrapper must resolve the zone at the timestamp's own
-    // instant, not at `Local::now()`. Deriving the expectation the same way
-    // makes this pass in Asia/Shanghai and in a DST zone.
     let iso = "2024-06-01T12:00:00.000Z";
     let millis = chrono::DateTime::parse_from_rfc3339(iso)
         .expect("the audit instant parses")

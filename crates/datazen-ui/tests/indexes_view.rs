@@ -1,9 +1,3 @@
-//! Exercise the visible Indexes route through the application's actual
-//! AppState, StructureRead and per-owner review/submit ports. The former
-//! isolated list shell was not mounted by the product. These assertions keep
-//! its original obligations while checking the connected list's actual
-//! metadata, ownership, modal and controls. Real driver SQL and writes are
-//! tested separately in the SQLite/PostgreSQL Native journeys.
 
 use datazen_sql::schema::{
     PlanStatement, StatementRisk, StructureCapabilities, StructureChangePlan,
@@ -124,9 +118,6 @@ fn the_six_headers_and_count_are_the_exact_react_copy() {
 
 #[test]
 fn rows_carry_ordered_columns_flags_and_unknown_type_without_invention() {
-    // The old isolated renderer invented btree when the driver supplied no
-    // index type. The actual list must display unknown rather than create
-    // metadata, while retaining ordered columns and every real flag.
     let mounted = Mounted::loaded(MIN, false, structure());
     mounted.expect_text("connected-index-name-1", "idx_users_email");
     mounted.expect_text("connected-index-columns-1", "email");
@@ -254,8 +245,6 @@ fn create_dialog_requires_exact_driver_review_and_emits_typed_intent() {
     mounted.expect_text("idx-sql-text", sql);
     mounted.expect_text("idx-sql-warning-0", "driver advisory");
 
-    // Editing must retire the now-stale proof; a late answer for the previous
-    // unique flag is not usable even if the user returns to the original draft.
     mounted.press("idx-unique-toggle");
     assert!(!mounted.has("idx-sql-text"));
     mounted.press("idx-create-submit");
@@ -373,9 +362,6 @@ fn geometry_stays_inside_both_windows_in_both_themes() {
                     x >= -0.5 && y >= -0.5 && x + w <= width + 0.5 && y + h <= height + 0.5,
                     "actual {phase} crosses viewport: {x},{y} {w}x{h}"
                 );
-                // The connected list has a true scroll viewport, so only
-                // painted rects of off-screen rows are relevant. The actual
-                // list/modal root and header/control geometry is not cropped.
                 let mut visible = 0;
                 for e in mounted
                     .rt
@@ -412,7 +398,6 @@ fn no_host_port_keeps_the_view_read_only() {
     mounted.deliver(Ok(structure()));
     assert!(mounted.has("indexes-list"), "metadata remains available");
     mounted.expect_text("connected-index-name-1", "idx_users_email");
-    // The connected route refuses to offer a fake inert edit capability.
     for key in [
         "idx-new-index",
         "idx-edit-in-structure",
@@ -426,7 +411,6 @@ fn no_host_port_keeps_the_view_read_only() {
     mounted.no_submit();
 }
 
-// Actual connected fixes are independent of removal of the old test renderer.
 #[test]
 fn connected_live_actions_header_keeps_the_existing_action_owner() {
     let mut mounted = Mounted::loaded(MIN, false, structure());

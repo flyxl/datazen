@@ -1,5 +1,3 @@
-//! A select whose shown label differs from the value it reports: the React side's
-//! `{value: "558:presto_afi_data", label: "presto_afi_data"}` options.
 
 use rune::{Cx, El, Env, Key, KeyEvent, Mods, Runtime};
 
@@ -68,8 +66,6 @@ fn the_keyboard_reports_the_value_of_the_row_it_lands_on() {
     let mut rt = Runtime::new(ValuesState::default(), probe, (960.0, 640.0), env());
     rt.frame(0.0);
 
-    // The kit's popup-button model: a pointer open leaves the highlight invisible, the
-    // first Down reveals it on the first row, the second moves to the second row.
     click(&mut rt, "probe-values-trigger");
     assert!(rt.state.open, "the trigger opens the listbox");
     for _ in 0..2 {

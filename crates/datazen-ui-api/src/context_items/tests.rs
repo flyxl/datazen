@@ -12,7 +12,6 @@ fn item(kind: ContextKind, id: &str, path: Option<&str>) -> ContextItem {
 
 #[test]
 fn splits_tables_and_files() {
-    // The React test: one table, one file with a path.
     let r = split_context_items(&[
         item(ContextKind::Table, "users", None),
         item(ContextKind::File, "a.sql", Some("a.sql")),
@@ -27,7 +26,6 @@ fn an_entry_without_a_path_falls_back_to_its_id() {
         item(ContextKind::Dir, "/tmp/project", None),
         item(ContextKind::File, "file:1", Some("b.sql")),
     ]);
-    // A directory with no path and a file whose path beats its id.
     assert_eq!(
         r.context_files,
         vec!["/tmp/project".to_owned(), "b.sql".to_owned()]

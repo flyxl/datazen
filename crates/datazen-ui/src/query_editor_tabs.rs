@@ -1,6 +1,3 @@
-//! Give each open query tab its own editor without changing the native input
-//! and rendering entry points. The selected draft lives in `AppState::sql`;
-//! switching moves it, with its undo and redo history, into the parked map.
 
 use std::{
     cell::Cell,
@@ -21,8 +18,6 @@ pub(crate) mod execution_ask;
 pub(crate) mod execution_review;
 pub(crate) mod unsaved;
 
-/// A dialog callback can consume only the draft that created it. A stale
-/// button must leave a newer draft intact, even if the values are equal.
 pub(crate) struct OneShot<T>(Option<(Rc<()>, T)>);
 
 impl<T> Default for OneShot<T> {
@@ -58,8 +53,6 @@ impl<T> OneShot<T> {
     }
 }
 
-/// Capture the exact document revision and selection independently of the
-/// route and session checks required by each operation.
 pub(crate) struct EditorSnapshot {
     identity: Rc<()>,
     revision: u64,
@@ -86,7 +79,6 @@ impl EditorSnapshot {
 
 type EditorScroll = Rc<Cell<[f32; 2]>>;
 
-/// The callback and its internal scroll anchor belong to the same draft.
 #[derive(Clone, Debug)]
 pub(crate) struct QueryEditorViewport {
     pub anchor: String,
@@ -94,8 +86,6 @@ pub(crate) struct QueryEditorViewport {
 }
 
 impl QueryEditorViewport {
-    /// A dock action built for another draft (including a reset/reused tab
-    /// id) must never select ranges in the now-mounted editor.
     pub(crate) fn owns_current_query(&self, state: &AppState) -> bool {
         state.active == Section::Workspace
             && state.native_kv.is_none()
@@ -136,11 +126,8 @@ pub(crate) struct QueryEditorTabs {
     connection: Option<String>,
     parked: HashMap<u32, ParkedDraft>,
     running_result: Option<ResultDelivery>,
-    // Never reuse result IDs, including after disconnect/reset: export, edit
-    // and chart completions can outlive the result surface that started them.
     next_result_id: u32,
     pub(crate) bind_param_edits: BTreeMap<String, rune::TextEdit>,
-    /// Non-sensitive submitted values shared by parameter stable ID.
     pub(crate) bind_param_history: BTreeMap<String, Vec<String>>,
     pub(crate) bind_param_history_open: Option<String>,
     pub(crate) bind_param_history_index: usize,
@@ -195,8 +182,6 @@ impl QueryEditorTabs {
         }
     }
 
-    // A first layout can report zero before the draft is restored, even
-    // when it has already been switched out again.
     fn apply_pending_scroll(&mut self) {
         if let Some(offset) = self.pending_scroll.take() {
             self.scroll.set(offset);
@@ -233,8 +218,6 @@ impl AppState {
         else {
             return Some(ResultSlot::Current);
         };
-        // Keep the marker until the next request so duplicates cannot fall
-        // through the unbound (legacy delivery) path into the visible editor.
         if std::mem::replace(&mut owner.delivered, true) {
             return None;
         }
@@ -281,8 +264,6 @@ impl AppState {
             })
     }
 
-    /// These point-anchored overlays share a single Query keyboard surface.
-    /// Clearing the old request also invalidates its delayed callbacks.
     pub(crate) fn dismiss_query_point_menus(&mut self) {
         self.close_query_document_context();
         self.query_history.row_menu = None;
@@ -404,8 +385,6 @@ impl AppState {
         self.cancel_query_regex();
         self.cancel_regex_marks();
         self.sql = SqlEditor::from_doc("");
-        // Disconnect/replacement resets tab IDs. A receipt from that old
-        // session must not take the legacy unbound route into a new tab.
         self.next_query_generation();
         self.query_loading = None;
         let old = std::mem::take(&mut self.query_editor_tabs);
@@ -515,7 +494,6 @@ impl AppState {
             tabs.scroll_restore_pending = None;
             return false;
         };
-        // Poll precedes the view commit. Target the new editor after it mounts.
         if tabs.scroll_restore_pending != Some(id) {
             tabs.scroll_restore_pending = Some(id);
             tx.wake_after(std::time::Duration::from_millis(16));
@@ -523,8 +501,6 @@ impl AppState {
         }
         tabs.scroll_restore_pending = None;
         tabs.scroll_mount = Some(id);
-        // A new tab has no saved offset. Sending (0, 0) here would consume
-        // the first wheel gesture delivered with this frame.
         if tabs.pending_scroll.is_some() {
             tabs.apply_pending_scroll();
             tabs.viewport(id)
@@ -535,8 +511,6 @@ impl AppState {
 
     pub(crate) fn query_editor_current_connection(&self) -> Option<&str> {
         self.desktop_connection.as_deref().or_else(|| {
-            // Do not reinterpret the in-memory demo as the current connection
-            // when a real live catalog is present without a profile identity.
             if self.desktop_catalog.is_some() {
                 return None;
             }
@@ -709,8 +683,6 @@ mod tests {
         );
 
         assert!(s.select_tab(a));
-        // In Rune the new view's first layout can run before the next poll.
-        // Simulate a zero layout report and an immediate second tab click.
         let a_again = s.query_editor_viewport().unwrap();
         assert_eq!(a_again.anchor, a_frame.anchor);
         a_again.offset.set([0.0, 0.0]);

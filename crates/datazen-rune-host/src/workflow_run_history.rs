@@ -1,4 +1,3 @@
-//! Bounded local history for completed native workflow runs.
 
 use datazen_ui_api::{WorkflowExecutionResult, WorkflowRunListItem, WorkflowRunRecord};
 #[cfg(not(target_os = "linux"))]
@@ -78,8 +77,6 @@ impl FileWorkflowRunHistory {
             id: datazen::workflow::history::new_run_id(now),
             workflow_id,
             workflow_name,
-            // Do not persist the operator's raw parameter map. The report
-            // is the existing engine output and is only opened on demand.
             variables: Default::default(),
             result,
             created_at: now.to_rfc3339(),
@@ -114,8 +111,6 @@ impl FileWorkflowRunHistory {
                 total += size;
                 encoded.push(older);
             }
-            // Preserve oldest-first storage; replay and clear observe the new data
-            // only after the entire bounded document has been persisted.
             let mut bytes = Vec::with_capacity(total as usize);
             bytes.push(b'[');
             for (i, row) in encoded.iter().rev().enumerate() {
@@ -158,8 +153,6 @@ impl FileWorkflowRunHistory {
         Ok(rows.iter().find(|row| row.id == id).cloned())
     }
 
-    /// Inspect exactly one historical row by ID for a Dashboard capture.
-    /// An ambiguous/corrupt ID cannot silently select the first row.
     pub(crate) fn inspect_dashboard_capture<R>(
         &self,
         id: &str,
@@ -175,7 +168,6 @@ impl FileWorkflowRunHistory {
         Ok(first.map(inspect))
     }
 
-    /// Remove only entries strictly older than a finite confirmed cutoff.
     pub(crate) fn retain_before(&self, cutoff: &str) -> Result<usize, String> {
         let cutoff = chrono::DateTime::parse_from_rfc3339(cutoff)
             .map_err(|_| "Invalid workflow history cutoff.".to_owned())?;
@@ -234,8 +226,6 @@ impl FileWorkflowRunHistory {
         if cutoff.is_some_and(|time| time > chrono::Utc::now() - chrono::Duration::days(1)) {
             return Err("Workflow retention must keep at least one day.".into());
         }
-        // Open-time Unavailable remains explicit; do not promote a recovered
-        // external file into this instance. Do not hold the cache lock for I/O.
         self.rows
             .lock()
             .map_err(|_| "Workflow history is unavailable.")?

@@ -1,7 +1,3 @@
-//! Live Query toolbar Snippets trigger and anchored menu.
-//! Built-ins are the editor's immutable typed library; saved rows borrow one
-//! authorized host snapshot. A selection identifies an original row and never
-//! carries an additional owned SQL string through each paint callback.
 
 use crate::{
     components::sql_editor::snippets::builtin_sql_snippets,

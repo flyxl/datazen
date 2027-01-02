@@ -1,6 +1,3 @@
-//! Passive Find decoration is a separate, latest-only channel. It never applies
-//! edits or selections and cannot cancel, starve or accidentally consume a
-//! user-issued Find/Replace command. No regex engine runs during a view build.
 use super::{find_paint::FindPaint, SqlEditor};
 use crate::{query_editor_tabs::QueryEditorViewport, AppState};
 use datazen_ui_api::native_query_regex::{self as api, projection::Projection, Error};
@@ -102,9 +99,6 @@ pub(super) fn mounted(
         whole_word: e.find_whole_word,
         window,
     });
-    // Rune has no mount effect. A zero-size pinned, noninteractive leaf sends
-    // the exact measured view to the model on first layout, including scroll-
-    // only or resize-only invalidation. Never run transport in the builder.
     let mut hash = DefaultHasher::new();
     (
         &owner.anchor,
@@ -150,8 +144,6 @@ impl AppState {
             return;
         };
         self.query_regex.paints.last_id = id;
-        // Installing the lease immediately removes old decorations and coalesces
-        // repeated layouts (or a refused/timeout response) for this exact key.
         self.sql.regex_marks = Some(Cached {
             key: key.clone(),
             marks: Vec::new(),
@@ -212,8 +204,6 @@ impl AppState {
             .filter(|d| d.id == p.id)
         {
             let marks = d.result.and_then(|r| p.key.map(r)).unwrap_or_default();
-            // A failed or over-budget scan intentionally produces no partial
-            // decoration. It never fabricates a literal match or command error.
             self.sql.regex_marks = Some(Cached {
                 key: p.key.clone(),
                 marks,

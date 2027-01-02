@@ -1,4 +1,3 @@
-//! React data type colours from packages/frontend/src/styles/themes.css (--dt-*).
 
 use rune::Color;
 use serde_json::Value;
@@ -6,10 +5,8 @@ use serde_json::Value;
 use crate::support::cell_types::{cell_type_to_data_type_family, CellType, CellTypeHints};
 use crate::support::color::rgb;
 
-// Public color API for grid consumers, including the support-layer audit.
 pub use crate::support::cell_types::DataTypeFamily;
 
-/// Built-in React colours, independent of the global accent.
 pub fn family_color(family: DataTypeFamily, dark: bool) -> Color {
     let (light, night) = match family {
         DataTypeFamily::Null => (0x8498af, 0x5f6879),
@@ -23,8 +20,6 @@ pub fn family_color(family: DataTypeFamily, dark: bool) -> Color {
     rgb(if dark { night } else { light })
 }
 
-/// The colour of a cell value: a NULL value always paints as the null family,
-/// whatever the column type says.
 pub fn cell_value_color(cell_type: CellType, value: &Value, dark: bool) -> Color {
     if value.is_null() {
         return family_color(DataTypeFamily::Null, dark);
@@ -32,10 +27,6 @@ pub fn cell_value_color(cell_type: CellType, value: &Value, dark: bool) -> Color
     family_color(cell_type_to_data_type_family(cell_type), dark)
 }
 
-/// The colour of a column type. An absent or blank type resolves to
-/// `CellType::Unknown`, and React normalizes `unknown` to the text family in
-/// `resolveCellType`/`cellTypeToDataTypeFamily`; the null family belongs to a
-/// NULL *value*, never to a missing type.
 pub fn data_type_color(
     data_type: Option<&str>,
     hints: Option<&CellTypeHints>,

@@ -1,4 +1,3 @@
-//! Requests for the selected catalog, table structure and dashboard widgets.
 use super::{paired_fk_actions, ConnectedFkActions};
 use crate::state_def::{StructureState, WidgetBarsState};
 use crate::support::catalog::TableMatch;
@@ -23,9 +22,6 @@ impl AppState {
         })
     }
 
-    /// Bump and return the next structure generation (E1). Every structure
-    /// request — a table open, a view switch, an ER open — starts one, so a
-    /// delivery from a read the table's entry has moved past is dropped.
     pub fn next_structure_generation(&mut self) -> u32 {
         self.table_ddl_context = None;
         self.structure_generation += 1;
@@ -193,11 +189,6 @@ impl AppState {
         paired_fk_actions(&entry.data.as_ref()?.foreign_keys, actions).then_some(actions)
     }
 
-    /// E1: ask for one table's structure as a job — the four reads (DDL,
-    /// columns, indexes, foreign keys) travel together and land as one
-    /// delivery. A live Native attachment owns its structure even if the
-    /// worker refuses the job. The demo alone can synthesize an answer from
-    /// its own memory tables; the real attachment must not display those.
     pub fn begin_structure_read(&mut self, table: &str) {
         self.connected_fk_actions = None;
         if let Some(owner) = self.selected_bound_table().cloned() {
@@ -230,8 +221,6 @@ impl AppState {
             );
             return;
         }
-        // The live Native host owns this table. A declined queue request
-        // is not an empty structure, and a same-named demo table is unrelated.
         #[cfg(not(target_arch = "wasm32"))]
         if self.desktop_connection.is_some() {
             self.structures.insert(
@@ -264,18 +253,11 @@ impl AppState {
         );
     }
 
-    /// Bump and return the next widget-bars generation (E2). Every bars
-    /// request — a dashboards open, a widget save, a manual refresh —
-    /// starts one, so a delivery from a read the widget's entry has moved
-    /// past is dropped.
     pub fn next_widget_bars_generation(&mut self) -> u32 {
         self.widget_bars_generation += 1;
         self.widget_bars_generation
     }
 
-    /// E2: ask for one widget's bars as a job — the widget's query runs
-    /// over the live session on the worker's runtime. An earlier adapter can
-    /// answer synchronously; a declined/unsupported read remains an error.
     pub fn begin_widget_bars_read(&mut self, id: u64) {
         let generation = self.next_widget_bars_generation();
         let job = AdapterJob::WidgetBars { generation, id };
@@ -326,8 +308,6 @@ impl AppState {
         }
     }
 
-    /// E2: ask for every widget's bars — the page's open, a save and the
-    /// manual refresh button all restart the whole chart set.
     pub fn refresh_widget_bars(&mut self) {
         let ids: Vec<u64> = self.host_widgets().iter().map(|widget| widget.id).collect();
         for id in ids {

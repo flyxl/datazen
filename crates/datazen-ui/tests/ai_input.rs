@@ -1,6 +1,3 @@
-//! T137: the AI input — coder tests.
-//! Mounted probes plus the state machine's pure arms: the `@` trigger, the
-//! token pop, the pick rewrite, the placeholder ternary, the send/stop gate.
 
 use rune::{col, Cx, El, Env, Runtime};
 
@@ -64,23 +61,15 @@ fn has<S: 'static>(rt: &Runtime<S>, key: &str) -> bool {
     rt.elements().iter().any(|e| e.key.as_deref() == Some(key) && !e.exiting)
 }
 
-// ---- the `@` trigger --------------------------------------------------------
 
 #[test]
 fn the_at_trigger_matches_the_react_regex() {
-    // `@word` right before the caret.
     assert_eq!(at_query("hello @ta", 10).as_deref(), Some("ta"));
-    // A bare trailing `@`: the capture is empty, the picker still opens.
     assert_eq!(at_query("hello @", 7).as_deref(), Some(""));
-    // No `@` at the end of the head.
     assert_eq!(at_query("@ta and more", 13), None);
-    // The caret may sit mid-text; only the head counts.
     assert_eq!(at_query("@ta|x tail", 3).as_deref(), Some("ta"));
     assert_eq!(at_query("word word", 9), None);
-    // The capture stops at whitespace; a second `@` starts a NEW capture
-    // (React's `[^\s@]*` cannot cross it): `@a@b` captures `b`.
     assert_eq!(at_query("@a@b", 4).as_deref(), Some("b"));
-    // A caret past the end is clamped.
     assert_eq!(at_query("@end", 99).as_deref(), Some("end"));
 }
 
@@ -92,13 +81,11 @@ fn sync_picker_opens_only_for_a_live_query() {
     assert_eq!(query.as_deref(), Some("us"));
     assert!(state.picker_open());
 
-    // React's else branch closes the picker and clears the query.
     state.set_text("no trigger");
     assert_eq!(state.sync_picker(), None);
     assert!(!state.picker_open());
 }
 
-// ---- the token pop ----------------------------------------------------------
 
 #[test]
 fn backspace_at_the_start_pops_the_last_chip() {
@@ -108,7 +95,6 @@ fn backspace_at_the_start_pops_the_last_chip() {
         item(ContextKind::File, "f1"),
     ]);
     scene.input.set_text("");
-    // The conditions React checks: caret at 0, selection empty, chips there.
     assert!(scene.input.pop_token_conditions());
 
     let popped = scene.input.pop_token();
@@ -117,21 +103,17 @@ fn backspace_at_the_start_pops_the_last_chip() {
         Some(1),
         "one chip survives the pop"
     );
-    // The pop conditions hold while any chip remains at the caret.
     assert!(scene.input.pop_token_conditions());
     scene.input.pop_token();
-    // An empty item list pops nothing, and the conditions drop with it.
     assert!(!scene.input.pop_token_conditions());
     assert_eq!(scene.input.pop_token(), None);
 }
 
-// ---- the pick rewrite -------------------------------------------------------
 
 #[test]
 fn apply_pick_appends_once_and_strips_the_at_word() {
     let mut state = AiInputState::new();
     state.set_text("join @us please");
-    // React's caret is after the `@us` word: 8 + "please" behind it.
     state.set_caret(8);
 
     state.apply_pick(item(ContextKind::Table, "users"));
@@ -141,13 +123,11 @@ fn apply_pick_appends_once_and_strips_the_at_word() {
     assert_eq!(item_key(&state.items()[0]), "Table:users");
     assert!(!state.picker_open());
 
-    // The same pick twice does not duplicate the chip.
     state.set_text("again @x");
     state.set_caret(8);
     state.apply_pick(item(ContextKind::Table, "users"));
     assert_eq!(state.items().len(), 1);
 
-    // An all-blank rewrite becomes an empty draft.
     state.set_text("@y  ");
     state.set_caret(2);
     state.apply_pick(item(ContextKind::Dir, "docs"));
@@ -155,7 +135,6 @@ fn apply_pick_appends_once_and_strips_the_at_word() {
     assert_eq!(state.items().len(), 2);
 }
 
-// ---- the render ------------------------------------------------------------
 
 #[test]
 fn chips_and_the_field_share_the_wrapping_line() {
@@ -175,7 +154,6 @@ fn chips_and_the_field_share_the_wrapping_line() {
     assert!(has(&rt, "context-token-File:notes"));
     assert!(has(&rt, "ai-input-text"));
     assert!(has(&rt, "ai-input-submit"));
-    // The names render with the `@` sigil.
     let name = rt
         .elements()
         .into_iter()
@@ -186,9 +164,6 @@ fn chips_and_the_field_share_the_wrapping_line() {
 
 #[test]
 fn the_placeholder_follows_the_react_ternary() {
-    // The ternary is a pure function of (placeholder prop, has context,
-    // chips, draft); the kit keeps the drawn hint inside its text-input
-    // state, out of the elements API, so the arms assert here.
     let empty = AiInputState::new();
     let base = AiInput::<Scene>::new(&empty);
     assert_eq!(
@@ -205,13 +180,11 @@ fn the_placeholder_follows_the_react_ternary() {
         .placeholder("Generate SQL…");
     assert_eq!(custom.placeholder_text().as_deref(), Some("Generate SQL…"));
 
-    // The custom text wins over the hint too.
     let custom_hinted = AiInput::<Scene>::new(&empty)
         .placeholder("Generate SQL…")
         .on_items_change(|_: &mut Scene, _| {});
     assert_eq!(custom_hinted.placeholder_text().as_deref(), Some("Generate SQL…"));
 
-    // A draft or a chip suppresses the placeholder entirely.
     let mut drafted = AiInputState::new();
     drafted.set_text("draft");
     let drafted = AiInput::<Scene>::new(&drafted).placeholder("Generate SQL…");
@@ -226,7 +199,6 @@ fn the_placeholder_follows_the_react_ternary() {
 
 #[test]
 fn the_send_button_gates_on_a_non_blank_draft_and_the_run_state() {
-    // A blank draft cannot send.
     let rt = runtime(Scene::default(), DESIGN, true);
     let send = rt
         .elements()
@@ -235,7 +207,6 @@ fn the_send_button_gates_on_a_non_blank_draft_and_the_run_state() {
         .unwrap();
     assert!(!send.focusable);
 
-    // A live draft can.
     let mut scene = Scene::default();
     scene.input.set_text("hello");
     let rt = runtime(scene, DESIGN, true);
@@ -246,7 +217,6 @@ fn the_send_button_gates_on_a_non_blank_draft_and_the_run_state() {
         .unwrap();
     assert!(send.focusable);
 
-    // While loading, the send button gives way to the stop button.
     let mut scene = Scene::default();
     scene.input.set_text("hello");
     let mut rt = Runtime::new(
@@ -312,7 +282,6 @@ fn a_disabled_input_paints_at_half_opacity_and_inert() {
         .find(|e| e.key.as_deref() == Some("ai-input-field"))
         .unwrap();
     assert_eq!(field.opacity, 0.5);
-    // React's disabled textarea: the field never takes focus.
     let text = rt
         .elements()
         .into_iter()
@@ -355,6 +324,5 @@ fn the_input_fits_both_windows_in_both_themes() {
 
 #[test]
 fn the_placeholder_hint_names_the_at_trigger() {
-    // The i18n hint is the one React renders for the context machinery.
     assert!(t("context.placeholder").contains('@'));
 }

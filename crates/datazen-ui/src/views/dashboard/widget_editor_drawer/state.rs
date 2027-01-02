@@ -1,10 +1,3 @@
-//! The state half of the T201 `WidgetEditorDrawer` port: the alert / draft
-//! view models and [`WidgetEditorDrawerState`] — every `useState` of the
-//! React component, the open-time props the dirty guard and the T146
-//! monitor card read, the `TextEdit` editing surfaces, and the nested card
-//! state. Every transition is a method; the host polls `needs_resync`,
-//! applies `begin_open` and delivers the connections as the React effect did.
-//! The host's SQL editor lens uses this drawer's live input directly.
 
 use rune::TextEdit;
 
@@ -20,14 +13,12 @@ use super::refresh::{
     refresh_policy_to_preset, sec_to_unit_and_value, IntervalUnit, RefreshPreset, MIN_REFRESH_SEC,
 };
 
-// ---- View models ------------------------------------------------------------
 
 use datazen_ui_api::dashboard_types::{AlertChannel, AlertMetricKind};
 pub use datazen_ui_api::dashboard_types::{
     AlertMetric as AlertMetricVm, AlertOperator as AlertOperatorVm, AlertRule as AlertRuleVm,
 };
 
-/// React's `DEFAULT_ALERT`.
 pub fn default_alert() -> AlertRuleVm {
     AlertRuleVm {
         metric: AlertMetricVm {
@@ -44,16 +35,12 @@ pub fn default_alert() -> AlertRuleVm {
 
 pub use crate::views::dashboard::dashboard_panel::PanelWidgetVm as WidgetDraftVm;
 
-/// React's `emptyDraft()` — the fallback when `widget` is null (the panel
-/// always passes its own draft, whose layout `nextWidgetLayout` placed).
-/// The `crypto.randomUUID()` id is the host's (`new_widget_id`).
 pub fn empty_draft(new_widget_id: &str) -> WidgetDraftVm {
     WidgetDraftVm {
         id: new_widget_id.to_owned(),
         title: String::new(),
         workflow_id: String::new(),
         view_mode: TileViewMode::Chart,
-        // `{ ...DEFAULT_CHART_CONFIG, yAxes: ['v'] }`.
         chart_config: Some(ChartConfig {
             y_axes: vec!["v".to_owned()],
             ..Default::default()
@@ -64,14 +51,12 @@ pub fn empty_draft(new_widget_id: &str) -> WidgetDraftVm {
             w: 6,
             h: 4,
         },
-        refresh: RefreshPolicyVm::default(), // DEFAULT_REFRESH { mode: 'manual' }
+        refresh: RefreshPolicyVm::default(),
         enabled: true,
         alert: None,
     }
 }
 
-/// The hidden-SQL drawer's seed when the prop is absent (React's inline
-/// default).
 pub fn default_hidden_sql() -> HiddenSqlVm {
     HiddenSqlVm {
         connection_id: String::new(),
@@ -81,17 +66,12 @@ pub fn default_hidden_sql() -> HiddenSqlVm {
 
 const DEFAULT_HIDDEN_SQL: &str = "SELECT 1 AS v";
 
-/// The slice of the connection-store entry the drawer reads (id + name; the
-/// SQL editor's `databaseType` is the host's seam-side lookup).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ConnectionOptionVm {
     pub id: String,
     pub name: String,
 }
 
-/// `handleSave`'s payload: the normalized widget (trimmed title, clamped
-/// refresh) plus its alert rule, and the hidden-SQL pair when the drawer
-/// edits a hidden SQL widget.
 #[derive(Clone, Debug, PartialEq)]
 pub struct WidgetSaveVm {
     pub widget: WidgetDraftVm,
@@ -99,9 +79,6 @@ pub struct WidgetSaveVm {
 }
 
 crate::ui::select::select_slot! {
-    /// Which of the drawer's listboxes is open (one at a time — React's
-    /// `ui/Select` keeps its own open state; closing on a choice is the choose
-    /// handler's job, reproduced by every `set_*` method below).
     pub enum WidgetEditorSelect {
         Connection,
         Workflow,
@@ -116,66 +93,37 @@ crate::ui::select::select_slot! {
     on WidgetEditorDrawerState;
 }
 
-// ---- State ------------------------------------------------------------------
 
 crate::state_macros::state_with_defaults! {
-    /// Every `useState` of the React component, the open-time props the dirty
-    /// guard and the monitor card read, the `TextEdit` editing surfaces, and
-    /// the nested T146 card state — kept in the owning state `S`.
     #[derive(Clone, Debug)]
     pub struct WidgetEditorDrawerState {
-        /// React's `open` prop; `false` builds nothing at all.
         pub open: bool,
-        /// React's `widget` prop at open — the effect's seed, the dirty guard's
-        /// reference and the monitor card's id pair. `None` is React's `null`.
         pub original: Option<WidgetDraftVm>,
-        /// React's `hiddenSql` prop at open; `None` when the drawer edits a
-        /// workflow-bound widget ([`Self::hidden_mode`]).
         pub original_hidden_sql: Option<HiddenSqlVm>,
-        /// React's `isNew` prop.
         pub is_new: bool,
-        /// React's `dashboardId` prop, landed at open (the panel never switches
-        /// boards under an open editor).
         pub dashboard_id: Option<String>,
-        /// React's `draft`.
         pub draft: WidgetDraftVm = empty_draft(""),
-        /// The only live SQL and connection; the owned save payload is
-        /// derived from these fields, not another mutable draft.
         pub hidden_connection_id: String,
         pub hidden_sql_edit: TextEdit = TextEdit::new(DEFAULT_HIDDEN_SQL),
-        /// React's `forceCustomRefresh`.
         pub force_custom_refresh: bool,
-        // ---- the controlled inputs' TextEdits ----
         pub title_edit: TextEdit = TextEdit::new(String::new()),
-        /// The read-only workflow field's display (seeded at open; the branch
-        /// with no workflows cannot change the id).
         pub workflow_readonly_edit: TextEdit = TextEdit::new(String::new()),
         pub interval_edit: TextEdit = TextEdit::new(String::new()),
         pub y_axes_edit: TextEdit = TextEdit::new(String::new()),
         pub alert_column_edit: TextEdit = TextEdit::new(String::new()),
         pub threshold_edit: TextEdit = TextEdit::new(String::new()),
-        /// The one open listbox.
         pub open_select: Option<WidgetEditorSelect>,
-        /// The connection store's `connections` entry.
         pub connections: Vec<ConnectionOptionVm>,
-        /// The nested T146 card state.
         pub monitor: MonitorScheduleAuthorizationState =
             MonitorScheduleAuthorizationState::default(),
     }
 }
 
 impl WidgetEditorDrawerState {
-    /// Whether the drawer edits a hidden SQL widget (React's
-    /// `hiddenSqlProp != null`).
     pub fn hidden_mode(&self) -> bool {
         self.original_hidden_sql.is_some()
     }
 
-    /// React's dep-array check for the open effect (`[open, widget,
-    /// hiddenSqlProp]`, mount included): the drawer should be open but the
-    /// state's seed differs — a closed state, or a different widget /
-    /// hidden-SQL pair (object identity in React; value equality here, the
-    /// T146/T175 stance).
     pub fn needs_resync(
         &self,
         open: bool,
@@ -187,11 +135,6 @@ impl WidgetEditorDrawerState {
             || self.original_hidden_sql.as_ref() != hidden_sql)
     }
 
-    /// The open effect's synchronous half: re-seed the drafts, reset the
-    /// custom flag and close any open listbox (the host then fetches the
-    /// connections and delivers them). `new_widget_id` is the
-    /// `crypto.randomUUID()` of React's `emptyDraft()`, used only when
-    /// `widget` is `None`.
     pub fn begin_open(
         &mut self,
         widget: Option<&WidgetDraftVm>,
@@ -222,42 +165,30 @@ impl WidgetEditorDrawerState {
         self.sync_alert_edits();
     }
 
-    /// The `open` prop turning false (header close, footer cancel — React's
-    /// scrim has no handler). The drafts survive exactly as React's do; the
-    /// next open's effect re-seeds them.
     pub fn close(&mut self) {
         self.open = false;
         self.open_select = None;
     }
 
-    /// The `fetchConnections` answer (the store's `connections` entry —
-    /// token-free, like the subscription React reads).
     pub fn deliver_connections(&mut self, connections: Vec<ConnectionOptionVm>) {
         self.connections = connections;
     }
 
-    // ---- field transitions (React's onChange handlers) ----
 
-    /// The title input's `onChange` (run from the field's `on_change`, after
-    /// the kit lands the text).
     pub fn apply_title_text(&mut self) {
         self.draft.title = self.title_edit.text.clone();
     }
 
-    /// The connection select's `onChange` (hidden-SQL mode).
     pub fn set_hidden_connection(&mut self, id: &str) {
         self.hidden_connection_id = id.to_owned();
         self.open_select = None;
     }
 
-    /// The workflow select's `onChange`.
     pub fn set_workflow(&mut self, id: &str) {
         self.draft.workflow_id = id.to_owned();
         self.open_select = None;
     }
 
-    /// The refresh preset select's `onChange` — React's four literals plus
-    /// the custom arm's clamp of the standing seconds.
     pub fn set_refresh_preset(&mut self, preset: RefreshPreset) {
         self.force_custom_refresh = preset == RefreshPreset::Custom;
         self.draft.refresh = match preset {
@@ -288,24 +219,14 @@ impl WidgetEditorDrawerState {
         self.sync_interval_edit();
     }
 
-    /// The interval value input's `onChange`: `val = Math.max(1,
-    /// Number(v) || 1)` against the currently derived unit, then
-    /// `refreshSec = clampRefreshSec(val * multiplier)`. The fractional
-    /// tail a React number input can deliver truncates to the whole second
-    /// (`RefreshPolicyVm`'s `u32`, T112's stance).
     pub fn apply_interval_text(&mut self) {
         let val = js_number_or_one(&self.interval_edit.text);
         let (unit, _) = self.derived_interval();
         let total = (val * unit.multiplier() as f64).max(MIN_REFRESH_SEC as f64) as u32;
         self.draft.refresh.refresh_sec = Some(total);
-        // React's controlled input re-derives its display; one round
-        // converges (the clamp of a derived value is the value itself).
         self.sync_interval_edit();
     }
 
-    /// The unit select's `onChange`: the derived value re-based onto the
-    /// new unit, clamped (45 seconds chosen as minutes clamps to 30, and
-    /// both the field and the select re-derive — React's do too).
     pub fn set_interval_unit(&mut self, unit: IntervalUnit) {
         let (_, value) = self.derived_interval();
         let total = clamp_refresh_sec(value.saturating_mul(unit.multiplier()));
@@ -314,20 +235,15 @@ impl WidgetEditorDrawerState {
         self.sync_interval_edit();
     }
 
-    /// The enabled checkbox's `onChange`.
     pub fn set_enabled(&mut self, enabled: bool) {
         self.draft.enabled = enabled;
     }
 
-    /// The view-mode select's `onChange`.
     pub fn set_view_mode(&mut self, mode: TileViewMode) {
         self.draft.view_mode = mode;
         self.open_select = None;
     }
 
-    /// The chart-type select's `onChange` — over the standing config, or
-    /// the default when the draft carries none (React's
-    /// `d.chartConfig ?? DEFAULT_CHART_CONFIG`).
     pub fn set_chart_type(&mut self, chart_type: ChartType) {
         let config = self.draft.chart_config.clone().unwrap_or_default();
         self.draft.chart_config = Some(ChartConfig {
@@ -337,9 +253,6 @@ impl WidgetEditorDrawerState {
         self.open_select = None;
     }
 
-    /// The y-axes input's `onChange`: split on commas, trim, drop blanks —
-    /// then the controlled value re-derives (`yAxes.join(', ')`), so a
-    /// trailing comma vanishes as it is typed (React's does too).
     pub fn apply_y_axes_text(&mut self) {
         let axes: Vec<String> = self
             .y_axes_edit
@@ -355,8 +268,6 @@ impl WidgetEditorDrawerState {
         self.sync_y_axes_edit();
     }
 
-    /// The alert checkbox's `onChange`: on keeps a standing rule or seeds
-    /// `DEFAULT_ALERT`; off clears it.
     pub fn set_alert_enabled(&mut self, enabled: bool) {
         self.draft.alert = if enabled {
             Some(self.draft.alert.clone().unwrap_or_else(default_alert))
@@ -366,15 +277,12 @@ impl WidgetEditorDrawerState {
         self.sync_alert_edits();
     }
 
-    /// The alert column input's `onChange` (the metric's `kind` / `agg`
-    /// ride along, as React's spread keeps them).
     pub fn apply_alert_column_text(&mut self) {
         if let Some(alert) = self.draft.alert.as_mut() {
             alert.metric.column = self.alert_column_edit.text.clone();
         }
     }
 
-    /// The operator select's `onChange`.
     pub fn set_alert_operator(&mut self, op: AlertOperatorVm) {
         if let Some(alert) = self.draft.alert.as_mut() {
             alert.op = op;
@@ -382,9 +290,6 @@ impl WidgetEditorDrawerState {
         self.open_select = None;
     }
 
-    /// The threshold input's `onChange`: JS `Number(text)` — blank text is
-    /// 0, and the controlled value re-renders `String(threshold)` (a typed
-    /// `3.` normalizes to `3`, React's does too).
     pub fn apply_threshold_text(&mut self) {
         if let Some(alert) = self.draft.alert.as_mut() {
             let n = js_number(&self.threshold_edit.text).unwrap_or(0.0);
@@ -396,7 +301,6 @@ impl WidgetEditorDrawerState {
         }
     }
 
-    // ---- listbox plumbing ----
 
     pub(super) fn choose(&mut self, field: WidgetEditorSelect, value: &str) {
         use WidgetEditorSelect as Field;
@@ -420,15 +324,11 @@ impl WidgetEditorDrawerState {
         }
     }
 
-    // ---- derivations ----
 
-    /// The interval pair the value field and the unit select display.
     pub fn derived_interval(&self) -> (IntervalUnit, u32) {
         sec_to_unit_and_value(self.draft.refresh.refresh_sec.unwrap_or(MIN_REFRESH_SEC))
     }
 
-    /// Whether the interval row is mounted: interval mode and (the custom
-    /// flag or a non-preset seconds value) — React's gate verbatim.
     pub fn interval_row_visible(&self) -> bool {
         matches!(self.draft.refresh.mode, RefreshModeVm::Interval)
             && (self.force_custom_refresh
@@ -438,9 +338,6 @@ impl WidgetEditorDrawerState {
                 ) == RefreshPreset::Custom)
     }
 
-    /// The monitor card's mount gate: `dashboardId && widget && !isNew &&
-    /// widget.refresh.mode === 'interval'` — the **saved** widget's mode,
-    /// not the draft's (React reads the `widget` prop).
     pub fn monitor_card_pair(&self) -> Option<(&str, &str)> {
         if self.is_new {
             return None;
@@ -453,10 +350,6 @@ impl WidgetEditorDrawerState {
         Some((dashboard_id, widget.id.as_str()))
     }
 
-    /// The monitor card's `dirty` prop: the draft against the original
-    /// widget, or the hidden-SQL pair against its original-or-default (a
-    /// widget-less drawer is always dirty — React's `JSON.stringify(draft)
-    /// !== JSON.stringify(null)`).
     pub fn is_dirty(&self) -> bool {
         let widget_dirty = match &self.original {
             Some(original) => &self.draft != original,
@@ -471,11 +364,6 @@ impl WidgetEditorDrawerState {
         widget_dirty || self.hidden_connection_id != connection || self.hidden_sql_edit.text != sql
     }
 
-    /// `handleSave`'s payload: `None` while a guard blocks the save (a
-    /// blank title, or a hidden-SQL drawer without a connection or blank
-    /// SQL — React's early `return`), else the normalized widget (trimmed
-    /// title, clamped refresh) with the alert rule and, in hidden-SQL
-    /// mode, the pair.
     pub fn save_payload(&self) -> Option<WidgetSaveVm> {
         if self.draft.title.trim().is_empty() {
             return None;
@@ -497,10 +385,7 @@ impl WidgetEditorDrawerState {
         })
     }
 
-    // ---- the controlled displays' re-seeds ----
 
-    /// Park the interval field's text on the derived value (React's
-    /// `value={secToUnitAndValue(...).value}`).
     fn sync_interval_edit(&mut self) {
         let (_, value) = self.derived_interval();
         let text = value.to_string();
@@ -509,7 +394,6 @@ impl WidgetEditorDrawerState {
         }
     }
 
-    /// Park the y-axes field's text on the joined axes.
     fn sync_y_axes_edit(&mut self) {
         let joined = self
             .draft
@@ -521,7 +405,6 @@ impl WidgetEditorDrawerState {
         }
     }
 
-    /// Park the alert fields' texts (blank / 0 while no rule is armed).
     fn sync_alert_edits(&mut self) {
         let (column, threshold) = match &self.draft.alert {
             Some(alert) => (alert.metric.column.clone(), alert.threshold),

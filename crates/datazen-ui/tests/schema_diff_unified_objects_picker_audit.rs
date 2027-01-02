@@ -1,10 +1,3 @@
-//! T290 audit: the unified objects picker, verified against the React
-//! source re-read line by line (the picker's React coverage rides the
-//! SchemaDiffWizard journeys; the rules below are re-derived from its
-//! own body).
-//!
-//! Tester-written: every expectation below is re-derived from the React
-//! file.
 
 use std::collections::BTreeSet;
 
@@ -147,25 +140,20 @@ fn press(rt: &mut Runtime<AuditState>, key: &str) {
     settle(rt);
 }
 
-/// The identity label: each optional half collapses out.
 #[test]
 fn display_identity_collapses_optionals() {
     let mut obj = object(SchemaDiffObjectKindVm::View, Some("app"), "v_orders");
     assert_eq!(display_object_identity(&obj), "app.v_orders");
-    // No schema: the bare name.
     obj.schema = None;
     assert_eq!(display_object_identity(&obj), "v_orders");
-    // A signature renders parenthesised.
     obj.signature = Some("integer,integer".to_owned());
     assert_eq!(display_object_identity(&obj), "v_orders(integer,integer)");
-    // A rename target renders after the arrow.
     obj.target_schema = Some("archive".to_owned());
     obj.target_name = Some("v_orders_old".to_owned());
     assert_eq!(
         display_object_identity(&obj),
         "v_orders(integer,integer) → archive.v_orders_old"
     );
-    // Target without a schema.
     obj.target_schema = None;
     assert_eq!(
         display_object_identity(&obj),
@@ -173,7 +161,6 @@ fn display_identity_collapses_optionals() {
     );
 }
 
-/// The kind table is the React declaration order.
 #[test]
 fn the_kind_table_is_the_react_order() {
     let ids: Vec<&str> = OBJECT_KINDS.iter().map(|kind| kind.wire_str()).collect();
@@ -190,30 +177,22 @@ fn the_kind_table_is_the_react_order() {
     );
 }
 
-/// The mount: the section, both sides' kind blocks (only kinds with
-/// rows), and the rows themselves.
 #[test]
 fn the_picker_mounts_its_kind_blocks_and_rows() {
     let rt = rt(AuditState::scene());
     assert!(has(&rt, "schema-diff-unified-object-picker"));
-    // Source: the view kind (2 rows) and the function kind; the empty
-    // kinds (type/sequence/procedure/trigger) render nothing.
     assert!(has(&rt, "schema-diff-object-kind-source-view"));
     assert!(has(&rt, "schema-diff-object-kind-source-function"));
     assert!(!has(&rt, "schema-diff-object-kind-source-type"));
     assert!(has(&rt, "schema-diff-object-row-source-view-0"));
     assert!(has(&rt, "schema-diff-object-row-source-view-1"));
     assert!(has(&rt, "schema-diff-object-row-source-function-0"));
-    // Target: one view row.
     assert!(has(&rt, "schema-diff-object-kind-target-view"));
     assert!(has(&rt, "schema-diff-object-row-target-view-0"));
-    // No retry without errors.
     assert!(!has(&rt, "schema-diff-object-retry"));
-    // No cross-dialect note.
     assert!(!has(&rt, "schema-diff-cross-dialect-objects-note"));
 }
 
-/// A row's toggle press reaches the host with the side and the object.
 #[test]
 fn a_row_toggle_reaches_the_host() {
     let mut rt = rt(AuditState::scene());
@@ -230,7 +209,6 @@ fn a_row_toggle_reaches_the_host() {
     );
 }
 
-/// The select-all/none row: both sides, both directions.
 #[test]
 fn the_select_all_none_row_fires() {
     let mut rt = rt(AuditState::scene());
@@ -249,7 +227,6 @@ fn the_select_all_none_row_fires() {
     );
 }
 
-/// A kind's load error renders its line (and the retry appears).
 #[test]
 fn a_kind_error_renders_and_the_retry_appears() {
     let mut scene = AuditState::scene();
@@ -262,11 +239,9 @@ fn a_kind_error_renders_and_the_retry_appears() {
     assert!(text_of(&rt, "schema-diff-object-error-source-sequence").contains("permission denied"));
     assert!(has(&rt, "schema-diff-object-retry"));
     assert!(has(&rt, "schema-diff-object-partial-load"));
-    // The errored kind block mounts even with no rows.
     assert!(has(&rt, "schema-diff-object-kind-source-sequence"));
 }
 
-/// The retry press reaches the host.
 #[test]
 fn the_retry_fires() {
     let mut scene = AuditState::scene();
@@ -278,7 +253,6 @@ fn the_retry_fires() {
     assert_eq!(rt.state.retries, 1);
 }
 
-/// The loading state replaces both lists.
 #[test]
 fn loading_replaces_the_lists() {
     let mut scene = AuditState::scene();
@@ -288,8 +262,6 @@ fn loading_replaces_the_lists() {
     assert!(!has(&rt, "schema-diff-object-kind-source-view"));
 }
 
-/// The cross-dialect note with the clear-selections escape (only when
-/// something is selected).
 #[test]
 fn the_cross_dialect_note_and_clear_escape() {
     {

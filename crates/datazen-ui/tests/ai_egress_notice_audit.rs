@@ -1,11 +1,3 @@
-//! T103 independent audit: fresh vectors for the AI egress notice.
-//!
-//! Deliberately different from the coder's `ai_egress_notice.rs`: the
-//! minimum window in light theme, a summary of exactly one space, an
-//! empty-string database, mixed file/dir/table items with a relaxed
-//! setting (both notes in order), and the null guard probed with an
-//! empty-string summary. One coder number — the amber wash — is
-//! reproduced from the audit's own palette call.
 
 use rune::{col, Cx, El, Env, Runtime};
 
@@ -56,7 +48,6 @@ fn has<S: 'static>(rt: &Runtime<S>, key: &str) -> bool {
 
 #[test]
 fn audit_the_guard_takes_blank_summaries_and_databases() {
-    // A one-space summary and an empty-string database are both "off".
     let probe = Probe {
         items: vec![],
         summary: Some(" ".to_string()),
@@ -67,7 +58,6 @@ fn audit_the_guard_takes_blank_summaries_and_databases() {
     assert!(!has(&rt, "ai-egress-notice"), "blank summary + empty database + strict renders nothing");
     assert!(has(&rt, "audit-empty"));
 
-    // The same blanks with a dir item: the context note alone renders.
     let probe = Probe {
         items: vec![item(ContextKind::Dir, "reports/")],
         summary: Some(" ".to_string()),
@@ -84,8 +74,6 @@ fn audit_the_guard_takes_blank_summaries_and_databases() {
     );
     assert!(!has(&rt, "ai-egress-message-1"), "strict egress: no relaxed note");
 
-    // A table item is not a context file: with the same blanks it renders
-    // nothing (the file/dir filter is the only discriminator).
     let probe = Probe {
         items: vec![item(ContextKind::Table, "app.events")],
         summary: Some(" ".to_string()),
@@ -99,7 +87,6 @@ fn audit_the_guard_takes_blank_summaries_and_databases() {
 
 #[test]
 fn audit_both_notes_in_order_and_the_database_locale_key() {
-    // Relaxed with mixed items: relaxed note first, context note second.
     let probe = Probe {
         items: vec![
             item(ContextKind::File, "q3-plan.md"),
@@ -127,13 +114,8 @@ fn audit_both_notes_in_order_and_the_database_locale_key() {
         Some(t("chat.egressDatabase").replacen("{database}", "558/hive", 1).as_str()),
         "the database label trims and goes through the key"
     );
-    // React's order: the database line above both notes.
     let database = element(&rt, "ai-egress-database");
     assert!(database.rect[1] < element(&rt, "ai-egress-message-0").rect[1]);
-    // The coder's amber wash, from the audit's own palette call. The
-    // border keeps the documented no-channel wall (`ElementInfo` has no
-    // border fields): a colour-source mutation is still caught by the
-    // fill and text assertions.
     assert_eq!(element(&rt, "ai-egress-notice").fill, ai_amber_fill(true));
 }
 

@@ -1,9 +1,3 @@
-//! Independent audit of the settings/rail i18n batch (`dfbe30895`).
-//!
-//! The dependency-free translation table only has a zh-CN pack, so migrating a
-//! view necessarily renders Chinese. These checks care about what the page
-//! actually shows: no raw keys, and no sentence that has been half translated
-//! by splicing a translated label into an untranslated template.
 
 use datazen_ui::types::Section;
 
@@ -19,7 +13,6 @@ fn settings_texts(section: &str) -> Vec<String> {
         .collect()
 }
 
-/// The texts laid out under `settings-section-<id>`, read off the real layout.
 fn section_texts(section: &str) -> Vec<String> {
     let mut runtime = datazen_ui::test_support::runtime();
     runtime.state.active = Section::Settings;
@@ -41,9 +34,6 @@ fn section_texts(section: &str) -> Vec<String> {
 
 #[test]
 fn the_settings_page_does_not_show_raw_translation_keys() {
-    // Every section in the nav should render its label from the pack. A key
-    // that is missing (or misspelt) falls back to the key itself, which is the
-    // first thing a botched migration puts on screen.
     for section in datazen_ui::settings_state::SETTINGS_SECTIONS
         .iter()
         .map(|section| section.id)

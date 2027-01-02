@@ -1,4 +1,3 @@
-//! Native policy binding for the shared durable SQL restore job.
 use std::{path::PathBuf, sync::Arc};
 
 use datazen::{

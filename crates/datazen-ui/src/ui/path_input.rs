@@ -1,19 +1,3 @@
-//! Path picker input: a text field plus a ghost browse button.
-//!
-//! Owns the row layout, error border tinting, and the browse action wiring.
-//! The edited value/state lives in the caller's [`rune::TextEdit`] and is
-//! updated through `on_edit`, exactly as [`crate::ui::field::TextField`].
-//!
-//! A path input whose browse button cannot pick must not compile: `build` is
-//! only available after [`PathInput::on_browse`] supplies the picker.
-//!
-//! ## Keys
-//!
-//! | part    | key             |
-//! |---------|-----------------|
-//! | wrapper | `{key}`         |
-//! | input   | `{key}-input`   |
-//! | browse  | `{key}-browse`  |
 
 use crate::ui::button::KeyedButton;
 use crate::ui::layout::Flexible;
@@ -28,7 +12,6 @@ use crate::icons::ICON_FOLDER_OPEN;
 use crate::ui::field::TextField;
 use crate::ui::kit::kit;
 
-/// Shared by the full PathInput and directory rows with an optional browse action.
 pub(crate) fn path_field<'a>(
     key: impl Into<String>,
     edit: &'a TextEdit,
@@ -49,9 +32,7 @@ pub(crate) fn path_field<'a>(
     }
 }
 
-/// Marker: the browse picker has not been provided yet.
 pub struct NeedsBrowse;
-/// Marker: the browse picker is set for state `S`.
 pub struct HasBrowse<S: 'static>(PhantomData<S>);
 
 type EditBind<S> = Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut TextEdit>;
@@ -72,7 +53,6 @@ pub struct PathInput<'a, S: 'static, B> {
 }
 
 impl<'a> PathInput<'a, (), NeedsBrowse> {
-    /// A path input over `edit`. Call [`PathInput::on_browse`] before `build`.
     pub fn new(key: impl Into<String>, edit: &'a TextEdit) -> Self {
         Self {
             key: key.into(),
@@ -96,12 +76,9 @@ impl<'a, S: 'static, B> PathInput<'a, S, B> {
         pub disabled: bool;
         pub error: bool;
         pub placeholder: impl Into<String> => Into::into => Some;
-        /// Accessible name for the browse control (and input label) when no visible
-        /// label names them.
         pub label: impl Into<String> => Into::into => Some;
     }
 
-    /// Set the required browse picker. Without this, `build` is unavailable.
     pub fn on_browse<S2: 'static>(
         self,
         f: impl Fn(&mut S2) + 'static,
@@ -121,7 +98,6 @@ impl<'a, S: 'static, B> PathInput<'a, S, B> {
             disabled: self.disabled,
             error: self.error,
             label: self.label,
-            // on_browse establishes the state type; bind on_edit after this.
             on_edit: None,
             on_change: None,
             on_browse: Some(Rc::new(f)),
@@ -132,10 +108,7 @@ impl<'a, S: 'static, B> PathInput<'a, S, B> {
 
 impl<'a, S: 'static> PathInput<'a, S, HasBrowse<S>> {
     crate::ui::callbacks! {
-        /// Bind the edited text into app state for the browse state's type.
         on_edit<'b>(&'b mut S) -> &'b mut TextEdit;
-        /// Run after a committed text edit, using the same change event as the
-        /// shared text field so host settings can persist the selected path.
         on_change(&mut S, &mut rune::Tx);
     }
 
@@ -159,7 +132,6 @@ impl<'a, S: 'static> PathInput<'a, S, HasBrowse<S>> {
         }
 
         let field_el = if self.disabled {
-            // Render as a non-interactive display so it is unfocusable.
             let display = if self.edit.text.is_empty() {
                 self.placeholder.clone().unwrap_or_default()
             } else {

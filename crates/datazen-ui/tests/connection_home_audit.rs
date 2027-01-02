@@ -1,9 +1,3 @@
-//! T144 independent audit: `ConnectionWorkspaceHome` port.
-//!
-//! Observes the rendered tree through `Runtime` (keys, text, rects) and real
-//! pointer events. Covers branches the coder's suite does not: React testid
-//! markers and their press targets, metadata filtering, pinned status-pill and chip
-//! text, the copy marker before/at its deadline, and second-copy retargeting.
 
 #[path = "common/connection_home.rs"]
 mod home;
@@ -12,7 +6,6 @@ use datazen_ui::views::{home_copy_tick, HOME_COPY_FEEDBACK_MS};
 use home::*;
 use rune::Tx;
 
-/// The inert React markers identify the enclosing Rune press targets.
 #[test]
 fn card_and_action_open_their_own_connection() {
     let profiles = vec![
@@ -40,7 +33,6 @@ fn card_and_action_open_their_own_connection() {
     }
 }
 
-/// React searches user-facing metadata, including the engine label and host.
 #[test]
 fn filter_matches_engine_and_host_but_not_internal_ids() {
     let mut profiles = fixtures();
@@ -89,16 +81,10 @@ fn connection_card_is_one_action_in_both_states() {
     }
 }
 
-/// The copy marker is request-bound: it holds before the deadline, a second
-/// copy retargets it, and `app_poll` only clears at the recorded deadline.
 #[test]
 fn copy_marker_holds_before_deadline_and_retargets() {
     assert_eq!(HOME_COPY_FEEDBACK_MS, 2000);
     let mut rt = runtime(true, (1440.0, 816.0), fixtures());
-    // This view-only fixture does not run the real app bootstrap/poll loop.
-    // The first app poll reconciles GridColumnPresentation's new plan cache
-    // (ValuePresentationHookState::built is None, even for zero columns).
-    // Settle that unrelated owner before requiring a no-redraw copy poll.
     let mut settled = false;
     for _ in 0..16 {
         if !datazen_ui::app_poll(&mut rt.state, 0.0, &mut Tx::default()) {
@@ -117,8 +103,6 @@ fn copy_marker_holds_before_deadline_and_retargets() {
     let wake = rt.wake_deadline().expect("real wake armed");
     assert!((wake - until).abs() <= 0.01, "wake pinned to the deadline");
 
-    // Neither the feedback owner nor the settled app may force a redraw or
-    // change the deadline while the copied label is still current.
     assert!(!home_copy_tick(&mut rt.state, until - 0.5));
     assert!(!datazen_ui::app_poll(
         &mut rt.state,
@@ -133,14 +117,12 @@ fn copy_marker_holds_before_deadline_and_retargets() {
         Some(datazen_ui::i18n::t("connWin.home.aiIntegration.copied"))
     );
 
-    // A second copy 1s later moves the recorded deadline and the wake by 1s.
     rt.frame(1.0);
     click(&mut rt, "home-mcp-copy-button");
     let until2 = rt
         .state
         .home_copied_until
         .expect("second deadline recorded");
-    // click() steps a 1/60s frame after the press, so allow that slack.
     assert!(
         (until2 - until - 1.0).abs() <= 0.05,
         "deadline advances with the clock"
@@ -151,8 +133,6 @@ fn copy_marker_holds_before_deadline_and_retargets() {
         "a wake is pending no later than the latest deadline"
     );
 
-    // Polling at the earlier (superseded) deadline must NOT clear the marker
-    // or request a redraw of this settled fixture.
     assert!(!home_copy_tick(&mut rt.state, until));
     assert!(!datazen_ui::app_poll(
         &mut rt.state,
@@ -182,13 +162,9 @@ fn copy_marker_holds_before_deadline_and_retargets() {
     assert!(!home_copy_tick(&mut rt.state, until2 + 1.0));
 }
 
-/// A saved Redis connection has the same real open control as other saved
-/// profiles. The KV workspace owns its separate, admitted connection route.
 #[test]
 fn redis_card_and_landing_root_are_present_without_a_live_driver_home() {
     let rt = runtime(true, (960.0, 640.0), fixtures());
-    // The populated landing has always used the real scroll root; the
-    // `connection-workspace-home` marker is on the empty/old fake KV surface.
     let root = element(&rt, "connection-list");
     for key in [
         "connections-home-hero",
@@ -207,8 +183,6 @@ fn redis_card_and_landing_root_are_present_without_a_live_driver_home() {
     assert!(!has(&rt, "native-kv-overview-page"));
 }
 
-/// Rect-based containment, independent of the view's own reported values,
-/// for both disconnected home states at the required windows in dark mode.
 #[test]
 fn audit_rects_stay_inside_both_windows() {
     for (w, h) in [(960.0, 640.0), (1440.0, 816.0)] {

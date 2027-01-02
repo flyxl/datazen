@@ -1,4 +1,3 @@
-//! Shared structured scope for the native comparison and React-compatible profiles.
 use datazen::migration::data_sync::SyncSourceFilter;
 use datazen_ui_api::{
     native_transfer_scope::{Condition, Predicate, Recordset, SourceSelection},

@@ -1,4 +1,3 @@
-//! Scoped object discovery and deployment through the schema-diff use cases.
 use super::{live_sql_transfer, live_transfer, schema_deploy};
 use datazen::connection::application::ConnectionService;
 use datazen::execution::runtime::driver_registry::DriverRegistry;
@@ -285,8 +284,6 @@ async fn verify_tables<'a>(
     if names.is_empty() {
         return Ok(());
     }
-    // The shared planner interprets dots as namespace separators and trims
-    // names. Reject a literal identifier whose target would be reinterpreted.
     if names
         .iter()
         .any(|(name, _)| name.contains('.') || name.trim() != name.as_str())

@@ -1,6 +1,3 @@
-//! Native adapter boundary for the optional local SQL formatter. Only live
-//! session metadata and the authoritative settings cache are read here.
-//! Draft text is handed to the dedicated compute worker, never a DB lane.
 
 use std::sync::{Mutex, MutexGuard, TryLockError};
 
@@ -31,8 +28,6 @@ struct Accepted {
 #[derive(PartialEq, Eq)]
 struct Snapshot {
     context: NativeSqlFormatContext,
-    // Still reject a reopened connection with the same public generation,
-    // profile and database. Opaque driver handles never cross into the UI.
     handle_id: String,
     pool_id: String,
 }
@@ -55,17 +50,12 @@ pub(super) fn language_for_sql_driver(
     if driver.driver_category() != DriverCategory::Sql {
         return None;
     }
-    // Stock linked aliases reuse their actual family (QuestDB/Cloudberry,
-    // Doris/StarRocks/Manticore/OceanBase). The direct frontend language
-    // wins first, so MariaDB does not fall back to shared MySQL wire grammar.
     Some(NativeSqlFormatLanguage::for_driver(
         &driver.driver_type(),
         Some(&driver.sync_family()),
     ))
 }
 
-// The API helper merges known options. Validate their cheap outer shape
-// before any cloning, so an invalid nested/huge setting never burdens poll.
 fn format_settings_shape_supported(document: &serde_json::Value) -> bool {
     if !document.is_object() {
         return false;
@@ -96,7 +86,7 @@ pub(super) fn effective_shortcut(settings: &serde_json::Value) -> Option<String>
         .and_then(serde_json::Value::as_str)
         .is_some_and(|value| value.len() > MAX_CHORD_BYTES);
     if large_custom {
-        None // The action remains available on the toolbar.
+        None
     } else {
         let value = shortcut_from_settings(settings);
         (!value.is_empty() && value.len() <= MAX_CHORD_BYTES).then_some(value)
@@ -169,8 +159,6 @@ impl LiveAdapter {
             )
         };
 
-        // Neither lock survives this method. In particular, neither the
-        // connection lock nor the settings lock reaches the compute engine.
         let settings = cache_now(&self.settings_document)?;
         if !format_settings_shape_supported(&settings) {
             return Err(Invalid);
@@ -220,8 +208,6 @@ impl LiveAdapter {
                     SnapshotUnavailable::Invalid => Cancelled,
                 })?;
         let options = admitted.context.engine_options();
-        // Audience-selected namespace and current persisted preferences both
-        // have to match. Do not trust a request to choose its own dialect.
         if request.session_generation != admitted.context.session_generation
             || request.options != options
         {
@@ -241,8 +227,6 @@ impl LiveAdapter {
                 Ok(())
             }
             Err(Unavailable) => {
-                // submit only returns Unavailable when the worker cannot
-                // accept any more (not the provider's per-request error).
                 self.native_sql_formatter = None;
                 Err(Unavailable)
             }

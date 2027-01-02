@@ -1,23 +1,3 @@
-//! T0-04: chrome icons come from one lucide registry.
-//!
-//! The kit's 16-view `rune_kit::glyphs` belong to kit components; chrome draws lucide (24 view,
-//! stroke outline) to match the React UI. That only holds while every chrome icon's SVG body
-//! lives in `src/icons.rs`: an inline `Icon { … }` at a call site is a second definition, and two
-//! registry constants with the same body are the same icon named twice. The guard checks compiled icons
-//! and scans the source for definitions outside the registry.
-//!
-//! Coverage: the scan walks `crates/datazen-ui/src/**/*.rs` and skips `src/icons.rs` and
-//! `src/tests/`. It sees `Icon` as a whole token only, so `MyIcon`, `TrayIcon` and `ResolvedIcon`
-//! are not candidates; a definition is `Icon {` (rustfmt's shape) or `Icon{` in expression
-//! position, including one inside a single-line function body, while a return type and an
-//! `impl Icon` head are not. Limitations of this text-level contract: an `Icon { … }` inside a
-//! string literal or an inline comment is reported too (only `//` lines are skipped and string
-//! contents are not lexed); raw SVG strings held outside an `Icon` literal, `include_str!` /
-//! `include_bytes!` payloads, a type alias such as `type MyAlias = rune::Icon;` followed by
-//! `MyAlias { … }`, and icons synthesized by a macro are not seen. Those residuals are accepted;
-//! this guard is a tripwire, not a Rust parser. `crates/datazen-rune-host/src/tray.rs` is a
-//! different crate and its `TrayIcon` is an OS tray pixel buffer, not a chrome SVG — a deliberate
-//! exception (the whole-token rule keeps it out anyway).
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -39,8 +19,6 @@ fn is_ident_char(c: char) -> bool {
     c.is_alphanumeric() || c == '_'
 }
 
-/// Offsets in `line` where the whole token `Icon` starts a definition (`Icon {`/`Icon{`), not a
-/// return type and not the tail of a longer identifier such as `MyIcon`.
 fn inline_icon_offsets(line: &str) -> Vec<usize> {
     let mut offsets = Vec::new();
     let mut from = 0;
@@ -66,8 +44,6 @@ fn inline_icon_offsets(line: &str) -> Vec<usize> {
     offsets
 }
 
-/// True when the `Icon` at `at` is a return type (`-> Icon`, `-> &'static rune::Icon`, …) or the
-/// head of an `impl Icon` block, i.e. a mention of the type rather than a definition.
 fn is_type_position(line: &str, at: usize) -> bool {
     let prefix = line[..at].trim_end();
     if prefix.ends_with("impl") {
@@ -89,8 +65,6 @@ fn is_type_position(line: &str, at: usize) -> bool {
     ret == "Icon"
 }
 
-/// Lines under `dir` that define an icon inline, formatted `path:line: source`. `skip` paths are
-/// left out (the registry itself and the test tree in production use).
 fn inline_icon_violations(dir: &Path, skip: &[&Path]) -> Vec<String> {
     let mut files = Vec::new();
     collect_rs_files(dir, &mut files);
@@ -113,7 +87,6 @@ fn inline_icon_violations(dir: &Path, skip: &[&Path]) -> Vec<String> {
     violations
 }
 
-/// One `ICON_*` static: its name, its declared view size and its SVG body.
 struct RegistryIcon {
     name: String,
     view: f32,
@@ -163,7 +136,6 @@ fn registry_icons(source: &str) -> Vec<RegistryIcon> {
     icons
 }
 
-/// Decode the registry's quoted and raw SVG literals before comparing bodies.
 fn read_body(literal: &str) -> Option<String> {
     if let Some(raw) = literal.strip_prefix('r') {
         let (hashes, rest) = raw.split_once('"')?;
@@ -222,7 +194,6 @@ fn no_inline_icon_definitions_outside_the_registry() {
     );
 }
 
-/// A probe directory with a unique name that removes itself, even when an assertion panics.
 struct ProbeDir {
     path: PathBuf,
 }
@@ -315,8 +286,6 @@ fn a_typed_icon_reference_is_not_a_definition() {
     );
 }
 
-// Inspect the compiled view and SVG rather than reimplementing Rust string escaping.
-// A standalone declaration would bypass the catalog and its duplicate guard.
 fn compiled_registry() -> Vec<RegistryIcon> {
     let source = include_str!("../src/icons.rs");
     assert!(

@@ -1,13 +1,6 @@
-//! Static capability tables from `platform/capabilities.ts` (T091).
-//!
-//! Capabilities are a compile-time property of the form factor. Consumers
-//! branch on these tables, never on a runtime form check. Desktop sections
-//! are every id in [`crate::settings_catalog::SETTINGS_SECTIONS`] (React
-//! `ALL_SETTINGS_SECTIONS`). Web is the five shared sections only.
 
 use crate::settings_catalog::{DESKTOP_SETTINGS_SECTIONS, SETTINGS_SECTIONS};
 
-/// `PlatformCapabilities.versionSource`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum VersionSource {
     HostApp,
@@ -22,7 +15,6 @@ pub struct PlatformCapabilities {
     pub version_source: VersionSource,
 }
 
-/// `WEB_SETTINGS_SECTIONS`, in the order React inserts them.
 pub const WEB_SETTINGS_SECTIONS: &[&str] = &[
     "general",
     "appearance",
@@ -31,21 +23,18 @@ pub const WEB_SETTINGS_SECTIONS: &[&str] = &[
     "behavior",
 ];
 
-/// `DESKTOP_CAPABILITIES`.
 pub const DESKTOP_CAPABILITIES: PlatformCapabilities = PlatformCapabilities {
     settings_sections: DESKTOP_SETTINGS_SECTIONS,
     updater: true,
     version_source: VersionSource::HostApp,
 };
 
-/// `WEB_CAPABILITIES`.
 pub const WEB_CAPABILITIES: PlatformCapabilities = PlatformCapabilities {
     settings_sections: WEB_SETTINGS_SECTIONS,
     updater: false,
     version_source: VersionSource::BuildConstant,
 };
 
-/// True when the desktop table still lists every settings section, in order.
 pub fn desktop_sections_match_settings() -> bool {
     SETTINGS_SECTIONS.len() == DESKTOP_SETTINGS_SECTIONS.len()
         && SETTINGS_SECTIONS

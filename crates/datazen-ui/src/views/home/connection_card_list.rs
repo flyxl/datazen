@@ -1,15 +1,3 @@
-//! Port of `packages/frontend/src/windows/connection/home/ConnectionCardList.tsx`.
-//!
-//! React owns the filter text and the expanded flag; Rune keeps them in this
-//! view's VM and reports every change through [`ConnectionCardListHostPort`].
-//! Connect / new / import are host requests — no IPC, store or async here.
-//!
-//! Keys match both surfaces the existing home tests pin: Rune's press targets
-//! (`connection-{id}`, `conn-open-{id}`, `connections-*`) and the React markers
-//! (`home-conn-card-{id}`, `home-conn-connect-{id}`, `home-connections-*`).
-//!
-//! The host adapter in `views/connections_home/cards.rs` feeds this component
-//! from `AppState` and binds the existing connection actions.
 
 use crate::ui::field::FieldFrame;
 use crate::ui::prelude::*;
@@ -23,10 +11,8 @@ use crate::components::db_type_badge::driver_badge;
 use crate::icons::{ICON_ARROW_RIGHT, ICON_DOWNLOAD, ICON_LOADER2, ICON_PLUS, ICON_SEARCH, ICON_X};
 use crate::views::engine_label;
 
-/// React `COLLAPSED_COUNT`.
 pub const COLLAPSED_COUNT: usize = 6;
 
-/// React `ConnectionEntry['status']` subset this view reads.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum CardConnectionStatus {
     #[default]
@@ -35,7 +21,6 @@ pub enum CardConnectionStatus {
     Connected,
 }
 
-/// The `ConnectionConfig` fields the card renders.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ConnectionCardVm {
     pub id: String,
@@ -46,11 +31,9 @@ pub struct ConnectionCardVm {
     pub database: Option<String>,
     pub group: Option<String>,
     pub pinned: bool,
-    /// ISO timestamp; sorting only needs its lexicographic order.
     pub last_connected_at: Option<String>,
 }
 
-/// React `ConnectionCardListProps` as a host-owned snapshot.
 #[derive(Clone, Debug, Default)]
 pub struct ConnectionCardListVm {
     pub connections: Vec<ConnectionCardVm>,
@@ -62,20 +45,16 @@ pub struct ConnectionCardListVm {
 }
 
 crate::state_macros::state_with_defaults! {
-    /// Host requests behind the three actions and the filter/paging state.
     pub struct ConnectionCardListHostPort<S> {
         pub on_connect: Option<Rc<dyn Fn(&mut S, String) + 'static>>,
         pub on_new_connection: Option<Rc<dyn Fn(&mut S) + 'static>>,
         pub on_import: Option<Rc<dyn Fn(&mut S) + 'static>>,
         pub on_filter: Option<Rc<dyn Fn(&mut S, String) + 'static>>,
         pub on_expand: Option<Rc<dyn Fn(&mut S, bool) + 'static>>,
-        /// Accessor for the host-owned filter text so keystrokes route back into
-        /// the caller's state slice.
         pub filter_edit: Option<Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut TextEdit + 'static>>,
     }
 }
 
-/// Filter before sorting. Borrow card data until a caller needs owned cards.
 fn matching<'a>(
     connections: &'a [ConnectionCardVm],
     needle: &str,
@@ -118,7 +97,6 @@ pub fn filtered_connections(
     matching(connections, needle).cloned().collect()
 }
 
-/// React's `hostPort` fallback chain.
 pub fn host_port_label(conn: &ConnectionCardVm) -> String {
     match conn.host.as_deref() {
         Some(host) if !host.is_empty() => match conn.port.as_deref() {
@@ -234,8 +212,6 @@ fn card<S: 'static>(
         .disabled(status == CardConnectionStatus::Connecting)
 }
 
-/// Build the section. `loading` and empty results are honest states, never
-/// faked data or IPC calls.
 pub fn connection_card_list<S: 'static>(
     vm: &ConnectionCardListVm,
     dark: bool,
@@ -252,7 +228,6 @@ pub(crate) fn ranked_connection_card_list<S: 'static>(
 ) -> El {
     let k = kit(dark);
     let mut filtered = ordered(&vm.connections, &vm.filter.text);
-    // Stable ties preserve the persisted connection timestamp and display name.
     if !recent.is_empty() {
         filtered.sort_by_cached_key(|row| {
             (
@@ -362,8 +337,6 @@ pub(crate) fn ranked_connection_card_list<S: 'static>(
 
     let mut section = layout::stack("home-connections-section", 10.0).child(header);
 
-    // Use the available content lane, excluding the navigator. Empty slots
-    // keep an incomplete final row aligned when the filter changes.
     let width = rune::memo::layout_size("connections-card-list").map_or(0., |size| size[0]);
     let columns = if width >= 920. {
         3

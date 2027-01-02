@@ -1,10 +1,6 @@
-//! Stable identities used by catalog selection and saved setups.
 use serde::{Deserialize, Serialize};
 
 crate::state_macros::named_enum! {
-    /// React `SchemaDiffObjectKind` = `'view' | DatabaseObjectKind` — the
-    /// object categories a unified plan can address beyond tables (tables
-    /// themselves travel as the plan's `tables` string list, not identities).
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub enum SchemaDiffObjectKindVm {
         View => "view",
@@ -33,7 +29,6 @@ impl<'de> serde::Deserialize<'de> for SchemaDiffObjectKindVm {
     }
 }
 
-/// The kind walk order (`OBJECT_KINDS`).
 pub const OBJECT_KINDS: [SchemaDiffObjectKindVm; 6] = [
     SchemaDiffObjectKindVm::View,
     SchemaDiffObjectKindVm::Type,
@@ -43,35 +38,17 @@ pub const OBJECT_KINDS: [SchemaDiffObjectKindVm; 6] = [
     SchemaDiffObjectKindVm::Trigger,
 ];
 
-/// React `SchemaDiffObjectIdentity` (= backend-client's
-/// `SchemaDiffDatabaseObject`), the six fields the key reads. The
-/// optionals are React's `?: string | null`; absent and explicit `null`
-/// are the same value after the key's `?? null` normalization.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SchemaDiffObjectIdentityVm {
     pub kind: SchemaDiffObjectKindVm,
-    /// Null when the engine has no schema level.
     pub schema: Option<String>,
     pub name: String,
-    /// PostgreSQL routine identity arguments — disambiguates overloaded
-    /// functions/procedures without putting SQL syntax into `name`.
     pub signature: Option<String>,
-    /// Schema of the relation a trigger is attached to, when the driver
-    /// exposes it.
     pub target_schema: Option<String>,
-    /// Name of the relation a trigger is attached to, when the driver
-    /// exposes it.
     pub target_name: Option<String>,
 }
 
-/// React `schemaDiffObjectIdentityKey` (`schemaDiffObjectIdentity.ts:4`):
-/// `JSON.stringify([kind, schema ?? null, name, signature ?? null,
-/// targetSchema ?? null, targetName ?? null])`.
-///
-/// serde_json's compact array output matches `JSON.stringify` byte for
-/// byte on these primitives; `unwrap_or_default` is the inert branch — a
-/// `json!` array of strings and nulls always serializes.
 pub fn schema_diff_object_identity_key(object: &SchemaDiffObjectIdentityVm) -> String {
     serde_json::to_string(&serde_json::json!([
         object.kind.wire_str(),

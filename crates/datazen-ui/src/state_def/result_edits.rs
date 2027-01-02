@@ -1,30 +1,25 @@
-//! Retained query edits are keyed by original row and column, independent of the visible filter.
 use super::QueryResultTab;
 use crate::{data_grid::DataGrid, i18n::t};
 use datazen_ui_api::{NativeQueryEdit, NativeQueryEdits, NativeQueryEditsOutcome};
 use serde_json::Value;
 use std::collections::BTreeMap;
 
-/// React `PlannedStatement`, reduced to the two fields the preview reads.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PlannedStatement {
     pub sql_template: String,
     pub parameter_summary: Vec<String>,
 }
 
-/// React `ChangeWarning`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ChangeWarning {
     pub code: String,
     pub message: String,
 }
 
-/// The `RowChangePlan` fields `PendingPlanDialog` reads.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct RowChangePlanVm {
     pub plan_id: String,
     pub fingerprint: String,
-    /// `plan.table.table`.
     pub table: String,
     pub inserts: Vec<PlannedStatement>,
     pub updates: Vec<PlannedStatement>,

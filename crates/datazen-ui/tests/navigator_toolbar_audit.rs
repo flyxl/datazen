@@ -1,7 +1,3 @@
-//! Independent audit for T465: `NavigatorToolbar` port.
-//!
-//! Fill branch coverage the coder does not drive: exact structural heights,
-//! the structural/observation keys, and partial host-port wiring.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -19,7 +15,6 @@ struct P { query: rune::TextEdit, actions: Rc<RefCell<Vec<&'static str>>> }
 fn view(p: &P, _cx: &mut Cx<P>) -> El {
     let mut layer = Vec::new();
     let edit: Option<QueryEditFn<P>> = Some(Rc::new(|s: &mut P| &mut s.query));
-    // Wire only refresh and search-values: the "partial" branch.
     let a = p.actions.clone();
     let b = p.actions.clone();
     let host = NavigatorToolbarHostPort {
@@ -39,7 +34,6 @@ fn runtime() -> Runtime<P> {
 
 #[test]
 fn structural_heights_match_the_react_literals() {
-    // React's title row is `h-12 min-h-[48px]`; the search row is py-1 + h-6.
     assert_eq!(TITLE_ROW_HEIGHT, 48.0);
     assert_eq!(SEARCH_ROW_HEIGHT, 35.0);
 }
@@ -71,11 +65,9 @@ fn structural_rows_and_icons_are_composed() {
 fn partial_host_wiring_mounts_only_the_wired_optional_buttons() {
     let mut rt = runtime();
     rt.frame(0.0);
-    // Required buttons always mount.
     for key in ["new-connection-button", "navigator-new-group", "navigator-collapse-all"] {
         assert!(rt.elements().iter().any(|e| e.key.as_deref() == Some(key)), "{key} required");
     }
-    // Only refresh + search-values were wired.
     for key in ["navigator-refresh", "navigator-search-values"] {
         assert!(rt.elements().iter().any(|e| e.key.as_deref() == Some(key)), "{key} wired");
     }

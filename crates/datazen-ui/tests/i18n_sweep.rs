@@ -1,16 +1,6 @@
-//! T0-03 batch 3: the sweep guard.
-//!
-//! Two independent checks:
-//! 1. A reverse index over the generated zh-CN table: no literal in the migrated
-//!    views may silently equal a translated value while bypassing `t()`. A
-//!    literal that really is an identifier/fixture/runtime probe goes into
-//!    [`ALLOW`] with a reason.
-//! 2. A call-site pin: each key this batch wired must still be asked for in the
-//!    file that carries it, so a later revert to a hard-coded string fails here.
 
 include!(concat!(env!("OUT_DIR"), "/i18n_builtin.rs"));
 
-/// The migrated files, addressed by the same relative path the test uses.
 const FILES: &[(&str, &str)] = &[
     (
         "../views/connections.rs",
@@ -84,8 +74,6 @@ const FILES: &[(&str, &str)] = &[
     ("../ui/nav.rs", include_str!("../src/ui/nav.rs")),
 ];
 
-/// (file fragment + literal, reason). Every entry is a string that equals a
-/// zh-CN table value but must stay literal in this batch.
 const ALLOW: &[(&str, &str)] = &[
     (
         "views/connections.rs:失败",
@@ -93,11 +81,6 @@ const ALLOW: &[(&str, &str)] = &[
     ),
 ];
 
-/// Byte spans of the string literal inside every translation call on the line.
-///
-/// Matching the opening translation call as a token (not as a substring) keeps
-/// `text(...)` under the reverse index: `text` is an identifier, so its trailing
-/// opener is not a translation call.
 fn t_arg_spans(line: &str) -> Vec<(usize, usize)> {
     let bytes = line.as_bytes();
     let ident = |byte: u8| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'.';
@@ -125,13 +108,11 @@ fn t_arg_spans(line: &str) -> Vec<(usize, usize)> {
     spans
 }
 
-/// The `//`-stripped string literals on one line, with the opening-quote offset.
 fn literals(line: &str) -> Vec<(usize, String)> {
     let bytes = line.as_bytes();
     let mut out = Vec::new();
     let mut i = 0;
     while i < bytes.len() {
-        // A `//` outside a string starts a comment.
         if bytes[i] == b'/' && i + 1 < bytes.len() && bytes[i + 1] == b'/' {
             break;
         }
@@ -146,7 +127,6 @@ fn literals(line: &str) -> Vec<(usize, String)> {
                 continue;
             }
         }
-        // Raw string: r"…", r#"…"#, r##"…"## (the literal body follows the quotes).
         if bytes[i] == b'r' && i + 1 < bytes.len() && bytes[i + 1] == b'"' {
             let mut j = i + 2;
             while j < bytes.len() && bytes[j] != b'"' {
@@ -184,8 +164,6 @@ fn no_migrated_view_bypasses_the_translation_table() {
                 if literal.is_empty() {
                     continue;
                 }
-                // Only the argument of a `t(...)` call is exempt; a display
-                // literal on the same line still has to face the table.
                 if t_spans
                     .iter()
                     .any(|(start, end)| *start <= quote && quote < *end)
@@ -220,7 +198,6 @@ fn no_migrated_view_bypasses_the_translation_table() {
     );
 }
 
-/// Every key this batch wired, pinned in the file that must still ask for it.
 #[path = "common/translation_sites.rs"]
 mod translation_sites;
 

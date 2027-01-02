@@ -1,10 +1,8 @@
-//! Entry list and read-only organization memory layout.
 
 use super::*;
 use crate::views::settings::settings_ui::plain_title;
 
 impl<'a, S: 'static> MemorySection<'a, S> {
-    /// The read-only organization list.
     pub(super) fn org_block(&self, k: &Kit) -> El {
         let state = self.state;
 
@@ -33,14 +31,11 @@ impl<'a, S: 'static> MemorySection<'a, S> {
         block
     }
 
-    /// The entries list: exports, filters, the candidates bar, the
-    /// rows.
     pub(super) fn list_block(&self, k: &Kit, layer: &mut Vec<El>, dark: bool) -> El {
         let state = self.state;
 
         let mut block = layout::stack("ai-memory-list-block", 8.0);
 
-        // The heading + the export pair.
         let mut head = layout::aligned_row("ai-memory-list-head", 8.0).justify_between();
         head = head.child(row().key("ai-memory-list-title").gap(4.0).center_y().child(
             k.faint_text(
@@ -50,7 +45,7 @@ impl<'a, S: 'static> MemorySection<'a, S> {
         ));
         let mut export_json = Button::new("JSON")
             .icon(&ICON_DOWNLOAD)
-            .variant(ButtonVariant::Outline) // React secondary
+            .variant(ButtonVariant::Outline)
             .control_size(ControlSize::Large);
         if let Some(f) = &self.callbacks.on_export {
             let f = Rc::clone(f);
@@ -59,7 +54,7 @@ impl<'a, S: 'static> MemorySection<'a, S> {
         }
         let mut export_md = Button::new("Markdown")
             .icon(&ICON_DOWNLOAD)
-            .variant(ButtonVariant::Outline) // React secondary
+            .variant(ButtonVariant::Outline)
             .control_size(ControlSize::Large);
         if let Some(f) = &self.callbacks.on_export {
             let f = Rc::clone(f);
@@ -81,8 +76,6 @@ impl<'a, S: 'static> MemorySection<'a, S> {
                 .key("ai-memory-export-notice"),
         );
 
-        // React's flex-wrap filter group places its full-width Select fields
-        // on separate lines at the settings page's content width.
         let search_lens = Rc::clone(&self.search_edit);
         let search_field = TextField::standard("ai-memory-search", &state.search)
             .height(30.0)
@@ -105,7 +98,6 @@ impl<'a, S: 'static> MemorySection<'a, S> {
             field.build(k, layer)
         };
 
-        // The first known connection wins, including for an unknown id from a saved entry.
         let connections = state.connection_options(self.connections);
         let all = t("settings.ai.memory.allConnections");
         let current = connections
@@ -145,7 +137,6 @@ impl<'a, S: 'static> MemorySection<'a, S> {
                 &self.callbacks.on_set_status_filter,
             ),
         ] {
-            // An unknown saved filter is blank; only the empty value means "all".
             let selected = choices
                 .iter()
                 .find(|(v, _)| *v == current)
@@ -164,10 +155,8 @@ impl<'a, S: 'static> MemorySection<'a, S> {
         filters = filters.child(refresh.build_keyed(k, "ai-memory-refresh"));
         block = block.child(filters);
 
-        // The candidates bar.
         block = block.child(self.candidates_bar(k));
 
-        // The error / notice / loading lines.
         if let Some(message) = &state.error {
             block = block.child(k.error_text(message.clone(), TEXT_XS));
         }
@@ -178,7 +167,6 @@ impl<'a, S: 'static> MemorySection<'a, S> {
             block = block.child(k.muted_text(t("common.loading"), TEXT_XS));
         }
 
-        // The empty state / the list.
         if state.entries.is_empty() && !state.loading {
             block = block.child(
                 k.muted_text(t("settings.ai.memory.empty"), TEXT_XS)
@@ -187,7 +175,6 @@ impl<'a, S: 'static> MemorySection<'a, S> {
         } else if !state.entries.is_empty() {
             let mut list = layout::stack("ai-memory-list", 6.0);
 
-            // The select-all bar.
             let mut select_all = Checkbox::new("ai-memory-select-all", state.all_selected())
                 .label(t("settings.ai.memory.selectAll"));
             if let Some(f) = &self.callbacks.on_toggle_all {
@@ -218,8 +205,6 @@ impl<'a, S: 'static> MemorySection<'a, S> {
         block
     }
 
-    /// The candidates bar: the count badge, confirm-all,
-    /// show-candidates, merge-selected.
     fn candidates_bar(&self, k: &Kit) -> El {
         let state = self.state;
         let candidate_entries = state.candidate_entries();
@@ -258,7 +243,7 @@ impl<'a, S: 'static> MemorySection<'a, S> {
             "settings.ai.memory.confirmAll",
             &[("count", &candidate_entries.len().to_string())],
         ))
-        .variant(ButtonVariant::Submit) // React primary
+        .variant(ButtonVariant::Submit)
         .control_size(ControlSize::Large);
         if candidate_entries.is_empty() {
             confirm_all = confirm_all.state(State::Disabled).disabled(true);
@@ -282,7 +267,7 @@ impl<'a, S: 'static> MemorySection<'a, S> {
                 "settings.ai.memory.mergeSelected",
                 &[("count", &selected_candidates.len().to_string())],
             ))
-            .variant(ButtonVariant::Outline) // React secondary
+            .variant(ButtonVariant::Outline)
             .control_size(ControlSize::Large);
             if selected_candidates.len() < 2 {
                 merge = merge.state(State::Disabled).disabled(true);
@@ -295,8 +280,6 @@ impl<'a, S: 'static> MemorySection<'a, S> {
         bar
     }
 
-    /// One entry row: the checkbox, the meta line / the edit form, the
-    /// actions.
     fn entry_row(&self, k: &Kit, _layer: &mut Vec<El>, dark: bool, entry: &AiMemoryEntry) -> El {
         let state = self.state;
 
@@ -320,8 +303,6 @@ impl<'a, S: 'static> MemorySection<'a, S> {
         }
         card = card.child(checkbox.build(k));
 
-        // The body: the edit form while editing THIS row, else the
-        // read view.
         let editing_this_row = state.editing.as_ref().filter(|edit| edit.id == entry.id);
         if let Some(edit) = editing_this_row {
             let subject_lens = Rc::clone(&self.edit_subject_edit);
@@ -333,7 +314,7 @@ impl<'a, S: 'static> MemorySection<'a, S> {
                 .w_full()
                 .on_edit::<S>(move |s: &mut S| content_lens(s));
             let save = Button::new(t("common.save"))
-                .variant(ButtonVariant::Submit) // React primary
+                .variant(ButtonVariant::Submit)
                 .control_size(ControlSize::Large)
                 .on_optional_press_with(&self.callbacks.on_update_row, &entry.id);
             let cancel = button::large(t("common.cancel"), ButtonVariant::Ghost)
@@ -352,8 +333,6 @@ impl<'a, S: 'static> MemorySection<'a, S> {
                     ),
             );
         } else {
-            // The read view: subject + status/kind badges + stale/
-            // conflict badges + the meta line, then the content.
             let mut meta = layout::control_group(format!("ai-memory-meta-{}", entry.id), 6.0)
                 .flex_wrap()
                 .child(k.base_text(
@@ -414,11 +393,10 @@ impl<'a, S: 'static> MemorySection<'a, S> {
             );
         }
 
-        // The actions.
         let mut actions = layout::control_group(format!("ai-memory-actions-{}", entry.id), 4.0);
         if entry.status == datazen_ui_api::AiMemoryStatus::Stale {
             let review = Button::new(t("settings.ai.memory.markReviewed"))
-                .variant(ButtonVariant::Outline) // React secondary
+                .variant(ButtonVariant::Outline)
                 .control_size(ControlSize::Large)
                 .on_optional_press_with(&self.callbacks.on_mark_reviewed, &entry.id);
             actions = actions

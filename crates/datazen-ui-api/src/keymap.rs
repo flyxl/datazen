@@ -1,7 +1,5 @@
 use std::collections::BTreeMap;
 
-/// The two Execute Statement bindings actually routed by native SQL pages.
-/// This is one action under React's `customKeymap.execute`, not a preset.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum NativeExecuteShortcut {
     #[default]
@@ -56,9 +54,6 @@ impl KeymapPreset {
     }
 }
 
-/// Persisted keymap values the Native Settings page can edit. Unknown custom
-/// action ids remain in the map so editing a known action cannot discard
-/// settings written by a newer host version.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct NativeKeymapSettings {
     pub preset: KeymapPreset,
@@ -223,8 +218,6 @@ pub fn format_shortcut_for_display(key: &str, is_mac: bool) -> String {
         .join("+")
 }
 
-/// Match React's ASCII word boundaries for platform aliases. Keep other
-/// words, punctuation and non-ASCII key names intact.
 fn platform_words(input: &str) -> String {
     let mut out = String::with_capacity(input.len());
     let mut rest = input;

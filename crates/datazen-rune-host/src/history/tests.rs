@@ -28,7 +28,6 @@ fn entry(id: &str, sql: &str, connection: &str) -> QueryHistoryEntry {
 fn rejected_startup_history_never_reads_as_empty_or_writes_until_restart() {
     let root = tempfile::tempdir().unwrap();
     let path = root.path().join("query-history.json");
-    // A valid empty legacy document with JSON whitespace beyond the cap.
     let oversized = [b"[]".as_slice(), &vec![b' '; 32 * 1024 * 1024]].concat();
     for original in [oversized.as_slice(), b"[{broken".as_slice()] {
         std::fs::write(&path, original).unwrap();
@@ -45,8 +44,6 @@ fn rejected_startup_history_never_reads_as_empty_or_writes_until_restart() {
             assert_eq!(std::fs::read(&path).unwrap(), original);
             assert_eq!(std::fs::read_dir(root.path()).unwrap().count(), 1);
 
-            // A separately repaired fixture cannot silently enable stale
-            // process state. Only a fresh startup may open and use it.
             std::fs::write(&path, b"[]").unwrap();
             assert!(history
                 .add(entry("still-lost", "SELECT 2", "live"))
@@ -72,8 +69,6 @@ fn add_then_recent_reads_the_same_entry_back() {
         history.add(entry("q1", "SELECT 1", "live")).await.unwrap();
     });
 
-    // Through a fresh store over the same file: persistence, and the
-    // narrow read answers the same entry.
     let history = FileQueryHistory::open(&path).unwrap();
     let recent =
         futures_executor::block_on(history.recent(10, Some("live"), Some("main"), None))
@@ -82,7 +77,6 @@ fn add_then_recent_reads_the_same_entry_back() {
     assert_eq!(recent[0].id, "q1");
     assert_eq!(recent[0].sql, "SELECT 1");
 
-    // The filter is a filter: another connection sees nothing.
     let other =
         futures_executor::block_on(history.recent(10, Some("other"), None, None)).unwrap();
     assert!(other.is_empty(), "the connection filter narrows");
@@ -118,8 +112,6 @@ fn migration_runs_save_get_and_list() {
         std::env::temp_dir().join(format!("datazen-rune-history-runs-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
-    // A record in the sync domain's full wire shape — the store only
-    // moves it, so the test builds it through serde.
     let run: MigrationRunRecord = serde_json::from_value(serde_json::json!({
         "id": "run-1", "operation": "data_sync", "status": "succeeded",
         "outcome": "applied", "phase": "done", "profileId": null,
@@ -141,7 +133,6 @@ fn migration_runs_save_get_and_list() {
     let listed =
         futures_executor::block_on(store.list(&MigrationRunFilter::default(), 0, 10)).unwrap();
     assert_eq!(listed.total, 1);
-    // The connection filter narrows by either side of the run.
     let by_connection = futures_executor::block_on(store.list(
         &MigrationRunFilter {
             connection_id: Some("dst".into()),

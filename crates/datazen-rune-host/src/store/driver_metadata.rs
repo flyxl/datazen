@@ -1,13 +1,9 @@
-//! Minimal dialect lookup for consumers that must not open a saved connection.
 use super::{
     check_scope, ConnectionRepositoryError, ConnectionScope, FileConnectionRepository, StoreFile,
 };
 use datazen_driver_api::DatabaseType;
 
 impl FileConnectionRepository {
-    /// Return the configured driver for one uniquely matching saved ID. This
-    /// reads one persisted snapshot without unsealing passwords, loading a
-    /// key, migrating credentials, or opening the store's write lock.
     pub fn saved_driver_kind(
         &self,
         scope: &ConnectionScope,

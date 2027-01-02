@@ -1,7 +1,3 @@
-//! Independent audit for T532: `StructureIndexTable` + `StructurePlanPreview`.
-//!
-//! Cover the pure helpers and capability gates the coder does not drive, and
-//! pin the React contract for controls disabled by driver capabilities.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -139,7 +135,7 @@ fn row_order_sorts_every_column_in_both_directions() {
 fn column_patch_keeps_only_an_auto_generated_name() {
     let s = vm();
     let mut auto = s.indexes[0].clone();
-    auto.name = suggested_index_name(&s.table_name, &auto.columns); // auto-generated name
+    auto.name = suggested_index_name(&s.table_name, &auto.columns);
     let mut custom = auto.clone();
     custom.name = "my_custom".to_owned();
     let mut blank = auto.clone();
@@ -191,7 +187,6 @@ fn all_capabilities_off_keeps_rows_in_bounds_at_both_sizes_and_palettes() {
     }
 }
 
-// ----- React parity assertions for capability-gated controls -----
 
 #[test]
 fn create_index_capability_on_keeps_the_name_field_editable() {

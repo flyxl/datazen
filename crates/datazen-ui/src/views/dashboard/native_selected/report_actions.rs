@@ -1,4 +1,3 @@
-//! Selected Basic/stock report admission and explicit refresh actions.
 use super::*;
 
 impl AppState {

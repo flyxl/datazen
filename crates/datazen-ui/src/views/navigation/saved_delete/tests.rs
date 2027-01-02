@@ -148,11 +148,8 @@ fn mounted_saved_delete_requires_current_confirmation_and_actual_success_receipt
             }
             _ => press(&mut rt, "navigator-delete-saved-confirm"),
         }
-        // Before an actual terminal response, neither row can disappear.
         assert_eq!(rt.state.desktop_connections.as_ref().unwrap().len(), 2);
         if scenario == "reloaded" {
-            // A newer successful list projection can legitimately contain
-            // a replacement with the same literal ID and display name.
             let mut rows = rt.state.desktop_connections.clone().unwrap();
             rows[1].host = Some("synthetic-new-projection".into());
             probe.borrow_mut().next_inventory = Some(rows);

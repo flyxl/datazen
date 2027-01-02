@@ -1,13 +1,3 @@
-//! T064: `components/admin/PrivilegeSelector.tsx` port — the
-//! `x-datazen` parse, group flattening, and the mounted selector.
-//!
-//! Pure-logic tests call the helpers directly; runtime tests render the
-//! component in a probe `Runtime` and read back the laid-out element
-//! tree — never the component's own report of itself. Geometry is
-//! asserted on `rt.elements()` rects, which come from the layout
-//! engine, not from the code under test. The group label's uppercase is
-//! a draw-time `text_case` transform — the dev tree keeps the authored
-//! text — so label text is asserted as authored.
 
 use rune::{col, Cx, El, Env, Runtime};
 use serde_json::json;
@@ -54,7 +44,6 @@ impl Scene {
         Self {
             groups,
             selected: selected.iter().map(|s| (*s).to_string()).collect(),
-            // React's `className` / `itemClassName` defaults.
             columns: 2,
             grid_gap: 8.0,
             item_font_size: 14.0,
@@ -141,9 +130,6 @@ fn click<S>(rt: &mut Runtime<S>, key: &str) {
     rt.frame(1.0 / 60.0);
 }
 
-/// The kit checkbox's check mark: opacity 1 when on, 0 when off. The
-/// mark key is the kit's own (unprefixed), so this only pins one
-/// checkbox at a time — single-privilege scenes below.
 fn a11y_node<'a>(
     tree: &'a rune::rune_json::Value,
     key: &str,
@@ -161,7 +147,6 @@ fn item_key(group: &str, privilege: &str) -> String {
     format!("{PREFIX}-group-{group}-item-{privilege}")
 }
 
-// ---- pure model: the x-datazen parse ----
 
 #[test]
 fn privilege_groups_parses_the_extension_and_drops_the_unusable() {
@@ -226,7 +211,6 @@ fn the_group_key_is_the_label_or_default() {
     assert_eq!(PrivilegeGroup::new("", ["USAGE"]).key(), "default");
 }
 
-// ---- mounted selector: groups, grid, selection ----
 
 #[test]
 fn the_groups_render_in_order_with_labels_and_items() {
@@ -255,7 +239,6 @@ fn the_groups_render_in_order_with_labels_and_items() {
         Some(kit(true).c.text_base),
         "the privilege name is the foreground colour"
     );
-    // The unlabelled group renders no label and keys under `default`.
     assert!(!has_key(&rt, &format!("{PREFIX}-group-default-label")));
     assert!(has_key(
         &rt,
@@ -316,8 +299,6 @@ fn three_columns_hold_three_privileges_per_row() {
 
 #[test]
 fn exactly_the_selected_privileges_are_checked() {
-    // One privilege per scene: the kit's check-mark key is unprefixed,
-    // so the mark opacity only pins a single checkbox at a time.
     let rt = mount(
         Scene::with(vec![PrivilegeGroup::new("Tables", ["SELECT"])], &["SELECT"]),
         (800.0, 600.0),
@@ -378,7 +359,6 @@ fn toggling_a_privilege_through_its_checkbox_and_its_name() {
     click(&mut rt, &format!("{}-name", item_key("Admin", "GRANT")));
     assert_eq!(rt.state.toggled, vec!["GRANT".to_string()]);
     assert!(rt.state.selected.contains(&"GRANT".to_string()));
-    // Toggling one privilege leaves the others alone.
     click(&mut rt, &format!("{}-name", item_key("default", "USAGE")));
     assert_eq!(
         rt.state.toggled,
@@ -392,7 +372,6 @@ fn an_empty_group_list_renders_the_empty_root() {
     let rt = mount(Scene::with(vec![], &[]), (800.0, 600.0));
     assert!(has_key(&rt, PREFIX));
     assert!(!has_key(&rt, &format!("{PREFIX}-group-Tables")));
-    // A list of only empty groups renders the same nothing.
     let rt = mount(
         Scene::with(
             vec![PrivilegeGroup::new("Empty", Vec::<String>::new())],
@@ -422,7 +401,6 @@ fn a_custom_key_prefix_moves_every_key_under_it() {
 
 #[test]
 fn the_privilege_view_overrides_render_three_narrow_columns() {
-    // `PrivilegeView` passes `grid-cols-3 gap-1.5` and 11pt items.
     let mut scene = Scene::with(groups(), &[]);
     scene.columns = 3;
     scene.grid_gap = 6.0;

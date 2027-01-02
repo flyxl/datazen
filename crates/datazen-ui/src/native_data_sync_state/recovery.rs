@@ -1,5 +1,3 @@
-//! Durable Data Sync recovery state: selected receipt version, read-back and
-//! controlled action feedback, separate from the regular comparison editor.
 use super::{record_terminal_job, FormalSync, RequestKind};
 use crate::{i18n::t, native_transfer_state::MigrationStep, state_def::AppState};
 use datazen_ui_api::native_data_sync::{
@@ -68,9 +66,6 @@ impl AppState {
         let native = &mut self.native_transfer;
         match result {
             Ok(mut jobs) => {
-                // The child worker processes catalog / job requests serially.
-                // Adopt its authoritative recent order, but never replace a
-                // newer known verification version with an older receipt.
                 for job in &mut jobs {
                     if let Some(newer) = native
                         .sync_jobs
@@ -110,8 +105,6 @@ pub(super) fn finish(
         && job.recovery_verdict == Some(JobRecoveryVerdict::RequireManualReview)
     {
         record_terminal_job(jobs, &job);
-        // Recovery verifies endpoints, not old row effects. Retire
-        // any existing review and require a new comparison.
         form.retire_comparison();
         if matches!(
             *step,

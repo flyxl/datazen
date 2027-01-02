@@ -1,5 +1,3 @@
-//! Actual column override parsing, save admission and optimistic session
-//! behavior. The host/Core owns fresh-document storage merging and its tests.
 
 use std::collections::BTreeMap;
 
@@ -80,9 +78,6 @@ fn stored_with_overrides(
     }
 }
 
-// ---------------------------------------------------------------------------
-// validateStoredColumnOverrides
-// ---------------------------------------------------------------------------
 
 #[test]
 fn stored_parse_keeps_valid_raw_and_custom_entries() {
@@ -162,12 +157,7 @@ fn stored_parse_caps_at_max_entries() {
     assert_eq!(parsed.len(), MAX_VALUE_PRESENTATION_COLUMN_OVERRIDES);
 }
 
-// ---------------------------------------------------------------------------
-// saveColumnOverride
-// ---------------------------------------------------------------------------
 
-/// Record the exact validated edit handed to persistence; no duplicate
-/// document-merging implementation is used in this UI fixture.
 struct SaveOutcome {
     result: Result<(), SaveColumnOverrideReason>,
     persisted: Option<ColumnPresentationOverride>,
@@ -223,7 +213,6 @@ fn save_persists_and_clears_the_session_entry() {
     assert_eq!(outcome.result, Ok(()));
     assert!(outcome.persisted.is_some());
     assert_eq!(outcome.persisted, Some(ColumnPresentationOverride::Raw));
-    // The session entry is cleared after success.
     assert!(session.state().overrides.is_empty());
 }
 
@@ -239,7 +228,6 @@ fn save_failure_keeps_the_session_entry() {
     let (outcome, session) = run_save(&stored, Some(source_base()), "epoch_ms", &custom_ms(), true);
     assert_eq!(outcome.result, Err(SaveColumnOverrideReason::SaveFailed));
     assert_eq!(outcome.persisted, Some(custom_ms()));
-    // The session entry survives: the user's fresh choice is not lost.
     assert_eq!(
         session.state().overrides.get(&key_for("epoch_ms")),
         Some(&custom_ms())
@@ -266,7 +254,6 @@ fn save_inherit_deletes_the_entry_and_clears_the_session() {
 
 #[test]
 fn save_refusal_matrix_never_touches_persistence_or_session() {
-    // no-source
     let stored = StoredValuePresentationSettings {
         version: 1,
         renderers: BTreeMap::new(),
@@ -285,8 +272,6 @@ fn save_refusal_matrix_never_touches_persistence_or_session() {
     assert!(outcome.persisted.is_none());
     assert!(session.state().overrides.is_empty());
 
-    // invalid override (illegal custom options; bogus modes fail at the
-    // serde boundary independently of the actual save path)
     assert!(
         serde_json::from_value::<ColumnPresentationOverride>(json!({"mode":"bogus"})).is_err()
     );
@@ -312,7 +297,6 @@ fn save_refusal_matrix_never_touches_persistence_or_session() {
     assert!(outcome.persisted.is_none());
     assert!(session.state().overrides.is_empty());
 
-    // unknown version
     let v99 = StoredValuePresentationSettings {
         version: 99,
         ..stored.clone()
@@ -409,9 +393,6 @@ fn save_clears_the_session_entry_on_no_change_t10_bug001() {
         false,
     );
     assert_eq!(outcome.result, Ok(()));
-    // No change → no persistence write, but the optimistic session entry
-    // must clear (a residual entry equal to the stored value would
-    // inflate the merged snapshot revision).
     assert!(outcome.persisted.is_none());
     assert!(session.state().overrides.is_empty());
     assert_eq!(session.state().revision, 2, "set + clear both bump");
@@ -419,7 +400,6 @@ fn save_clears_the_session_entry_on_no_change_t10_bug001() {
 
 #[test]
 fn cap_constant_is_pinned() {
-    // The React suite pins this constant explicitly.
     assert_eq!(MAX_VALUE_PRESENTATION_COLUMN_OVERRIDES, 200);
     assert_ne!(custom_ms(), custom_seconds());
 }

@@ -1,18 +1,3 @@
-//! T065 audit: the ModelProfileDialog Rune port.
-//!
-//! Tester-written: every assertion below comes from re-reading
-//! `packages/frontend/src/windows/settings/ai/ModelProfileDialog.tsx` and
-//! the `useModelProfileDraft` save path it configures — the open/close
-//! gate, the add-vs-edit title, the form mounted in the dialog variant,
-//! Esc / header-close / cancel closing, the Save press running React's
-//! `performSave` wiring (the host's save, closing on success, staying open
-//! on failure), and the unrestricted-egress confirmation's confirm path
-//! saving + closing while its cancel only clears the flag. Element
-//! evidence comes from `Runtime::elements()` (runtime layout), never from
-//! a value the component reports about itself; presses go through real
-//! pointer events. The form itself is audited by `model_profile_form_audit`
-//! (T107) and the state machine by `use_model_profile_draft` (T479); this
-//! file pins the shell and the save wiring the dialog owns.
 
 use datazen_ui_api::{
     AiDataEgressLevel, AiModelProfile, AiProviderType, ModelInfo, ProviderListItem,
@@ -34,7 +19,6 @@ struct AuditState {
     dark: bool,
     open: bool,
     epoch: u64,
-    /// React's `profile` prop: `Some` edits (the edit title), `None` adds.
     profile: Option<AiModelProfile>,
     open_select: Option<ModelFormSelect>,
     validating: bool,
@@ -42,12 +26,8 @@ struct AuditState {
     fetching: bool,
     remote_models: Vec<ModelInfo>,
     providers: Vec<ProviderListItem>,
-    /// The clock the 3s badge deadline reads.
     now: f64,
-    /// The payloads the host's save received, plus any host-dummy markers
-    /// (the four form slots the dialog owns must never run the dummies).
     saved: Vec<String>,
-    /// What the host's save answers (React's resolved `onSave` bool).
     save_result: bool,
     closes: usize,
 }
@@ -66,7 +46,6 @@ impl ModelProfileDialogHost for AuditState {
         self.save_result
     }
 
-    /// The host's `onClose` response: count it and drop the open flag.
     fn close_model_profile_dialog(&mut self) {
         self.closes += 1;
         self.open = false;
@@ -93,9 +72,6 @@ fn profile(id: &str, provider_type: AiProviderType) -> AiModelProfile {
 }
 
 impl AuditState {
-    /// The add flow: open with no profile, the draft reseeded from a fresh
-    /// empty profile (the host's open-path `reseed`, the hook's
-    /// `[profile, open]` effect).
     fn add() -> Self {
         let providers = providers();
         let mut draft = ModelProfileDraft::default();
@@ -119,7 +95,6 @@ impl AuditState {
         }
     }
 
-    /// The edit flow: open on a profile, the draft reseeded from it.
     fn edit(profile: &AiModelProfile) -> Self {
         let mut scene = Self::add();
         scene.profile = Some(profile.clone());
@@ -187,8 +162,6 @@ fn form_slots() -> ModelProfileFormSlots<AuditState> {
             let next = !s.draft.safety_gate.require_sql_confirm;
             s.draft.set_gate_require_sql_confirm(next);
         },
-        // The four slots the dialog owns: dummies that would leave a marker
-        // if they ever ran (the tests below assert they never do).
         on_cancel: |s: &mut AuditState| s.saved.push("host-cancel-dummy".to_owned()),
         on_save: |s: &mut AuditState| s.saved.push("host-save-dummy".to_owned()),
         on_cancel_high_risk: |s: &mut AuditState| s.saved.push("host-cancel-risk-dummy".to_owned()),
@@ -216,7 +189,6 @@ fn slots() -> ModelProfileDialogSlots<AuditState> {
 fn view(s: &AuditState, _cx: &mut Cx<AuditState>) -> El {
     let mut layer = Vec::new();
     ModelProfileDialog::<AuditState>::new(slots()).build(s, &mut layer);
-    // The layer children ride the root so elements() sees them.
     let mut root = col().key("probe");
     for child in layer {
         root = root.child(child);
@@ -253,8 +225,6 @@ fn text_of(rt: &Runtime<AuditState>, key: &str) -> String {
     maybe(rt, key).and_then(|e| e.text).unwrap_or_default()
 }
 
-/// A kit Button's label resolves by path prefix (the form audit's helper);
-/// fall back to the first text node under the button.
 fn button_label(rt: &Runtime<AuditState>, key: &str) -> String {
     let Some(button) = maybe(rt, key) else {
         return String::new();
@@ -275,8 +245,6 @@ fn button_label(rt: &Runtime<AuditState>, key: &str) -> String {
     fallback.unwrap_or_default()
 }
 
-/// Advance the clock past the kit's enter/hover motion (~0.4s) so freshly
-/// mounted controls are pressable (the sibling audits' helper).
 fn settle(rt: &mut Runtime<AuditState>) {
     for _ in 0..24 {
         rt.frame(1.0 / 60.0);
@@ -292,10 +260,6 @@ fn press(rt: &mut Runtime<AuditState>, key: &str) {
     settle(rt);
 }
 
-/// Press a control inside the dialog's scrolling body: the body caps at
-/// 448pt (React's `max-h-[70vh]` at the 640pt minimum window), so the
-/// actions row sits under the fold — wheel the body to the bottom first
-/// (the base's own audit's technique).
 fn press_in_body(rt: &mut Runtime<AuditState>, key: &str) {
     let (bx, by) = rt
         .find("model-profile-dialog-body")
@@ -319,7 +283,6 @@ fn escape(rt: &mut Runtime<AuditState>) {
 
 const DIALOG: &str = "model-profile-dialog";
 
-// ---- the open/close gate -----------------------------------------------------
 
 #[test]
 fn while_closed_nothing_mounts() {
@@ -339,7 +302,6 @@ fn add_mode_mounts_the_dialog_around_the_form() {
     let rt = new_rt(AuditState::add());
 
     assert_eq!(text_of(&rt, "model-profile-dialog-title"), t("settings.ai.addModel"));
-    // The base's parts: scrim, layer, header close, body.
     for key in [
         DIALOG,
         "model-profile-dialog-scrim",
@@ -350,7 +312,6 @@ fn add_mode_mounts_the_dialog_around_the_form() {
     ] {
         assert!(has(&rt, key), "{key} is mounted");
     }
-    // The form inside, in the dialog variant (Cancel + Save present).
     for key in [
         "ai-profile-form",
         "ai-profile-form-name",
@@ -369,7 +330,6 @@ fn edit_mode_titles_and_carries_the_profile() {
     let rt = new_rt(AuditState::edit(&profile("p1", AiProviderType::OpenAi)));
 
     assert_eq!(text_of(&rt, "model-profile-dialog-title"), t("settings.ai.editModel"));
-    // The host's open-path reseed filled the draft from the profile.
     assert_eq!(rt.state.draft.name.text, "Profile p1");
     assert_eq!(rt.state.draft.model.text, "gpt-4o");
     assert_eq!(rt.state.draft.id, "p1");
@@ -384,8 +344,6 @@ fn escape_and_the_header_close_close_and_the_epoch_resets_the_body() {
     settle(&mut rt);
     assert!(!has(&rt, DIALOG), "unmounted after Escape");
 
-    // Reopen with a bumped epoch: the body wrapper is a new element (the
-    // scroll reset), the documented keys stay.
     rt.update(|s, _| {
         s.open = true;
         s.epoch += 1;
@@ -401,7 +359,6 @@ fn escape_and_the_header_close_close_and_the_epoch_resets_the_body() {
     assert!(!has(&rt, DIALOG));
 }
 
-// ---- the save wiring the dialog owns -------------------------------------------
 
 #[test]
 fn cancel_closes_without_saving() {
@@ -419,8 +376,6 @@ fn save_runs_the_dialogs_glue_and_closes_on_success() {
     let mut rt = new_rt(AuditState::add());
 
     press_in_body(&mut rt, "ai-profile-save");
-    // The dialog's glue: the payload reached the host's save under the
-    // draft's id, the dummy never ran, and onSaved closed the dialog.
     assert_eq!(rt.state.saved, vec!["new-1".to_owned()]);
     assert_eq!(rt.state.closes, 1);
     assert!(!rt.state.draft.saving, "end_save ran");
@@ -448,7 +403,6 @@ fn unrestricted_remote_egress_confirms_then_saves_and_closes() {
     scene.draft.endpoint = TextEdit::new("https://api.remote.com".to_owned());
     let mut rt = new_rt(scene);
 
-    // The Save press only arms the confirmation (the form renders it).
     press_in_body(&mut rt, "ai-profile-save");
     assert!(rt.state.draft.show_high_risk_modal);
     assert!(has(&rt, "ai-profile-high-risk-title"), "the confirmation mounts");
@@ -456,7 +410,6 @@ fn unrestricted_remote_egress_confirms_then_saves_and_closes() {
     assert!(rt.state.saved.is_empty());
     assert_eq!(rt.state.closes, 0);
 
-    // Confirm: the confirmation closes, the payload saves, onSaved closes.
     press(&mut rt, "ai-profile-confirm-risk");
     assert!(!rt.state.draft.show_high_risk_modal);
     assert_eq!(rt.state.saved, vec!["risk-1".to_owned()]);
@@ -487,8 +440,6 @@ fn high_risk_cancel_clears_the_flag_without_saving() {
 #[test]
 fn the_saving_flag_swaps_the_label_and_blocks_the_press() {
     let mut rt = new_rt(AuditState::add());
-    // `update` marks the view dirty — a bare `rt.state` write would leave
-    // the committed view reading the old state.
     rt.update(|s, _| s.draft.saving = true);
     settle(&mut rt);
     assert_eq!(button_label(&rt, "ai-profile-save"), t("settings.ai.saving"));
@@ -496,7 +447,6 @@ fn the_saving_flag_swaps_the_label_and_blocks_the_press() {
     assert!(rt.state.saved.is_empty(), "a saving button does not fire");
 }
 
-// ---- geometry -------------------------------------------------------------------
 
 #[test]
 fn the_panel_fits_the_window() {
@@ -514,6 +464,5 @@ fn the_panel_fits_the_window() {
         w,
         h
     );
-    // React's `max-w-xl` (576pt) plus the layer's 16pt padding each side.
     assert!(w <= 608.0, "panel width {w}");
 }

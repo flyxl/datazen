@@ -1,6 +1,3 @@
-//! Generic path-only text for local vector/raster export. This deliberately
-//! does not use Rune's private glyph atlas or its system-font fallback:
-//! Parley (the existing Rune shaping engine) shapes; Skrifa emits outlines.
 use std::{borrow::Cow, fmt::Write, sync::Arc};
 
 use parley::{
@@ -32,7 +29,6 @@ pub(crate) struct ExportOutliner {
 #[derive(Debug)]
 pub(crate) struct TextPaths {
     pub advance: f32,
-    /// Commands and numbers only; never insert customer text in markup here.
     pub paths: Vec<String>,
 }
 
@@ -59,9 +55,6 @@ impl ExportOutliner {
         })
     }
 
-    /// Shape a single bounded line; path X is relative to the leading x=0
-    /// edge, path Y to the line's baseline (positive points down in SVG).
-    /// The supplied family list is product-owned, not a metadata identifier.
     pub(crate) fn shape(
         &mut self,
         text: &str,

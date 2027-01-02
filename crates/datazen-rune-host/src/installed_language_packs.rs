@@ -236,8 +236,6 @@ fn project_messages(
     }
 }
 
-/// Keep positive selection and its dependent settings edit inside the same
-/// checked Linux catalog scope as removal. A busy catalog is not retried.
 #[cfg(target_os = "linux")]
 pub(crate) fn with_selection_messages<T>(
     profile: &Path,
@@ -294,8 +292,6 @@ fn inspect_picked(
     {
         return Err(E::Unreadable);
     }
-    // Open one user-selected descriptor. Reject a final-component symlink
-    // racing the precheck and never reopen the selected path for inspection.
     let fd = rustix::fs::open(
         picked,
         OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC,
@@ -441,9 +437,6 @@ fn publish_review(
     let profile_dir =
         open(profile, directory_flags, Mode::empty()).map_err(|_| InstallError::Unreadable)?;
 
-    // The shared installer may replace a previous install, so confine it to
-    // a fresh, private scratch directory. It never opens the original pick
-    // again, nor does it manage replacement policy for the user's catalog.
     let scratch = tempfile::tempdir_in(profile).map_err(|_| InstallError::Unreadable)?;
     let zip = scratch.path().join("reviewed.zip");
     fs::write(&zip, bytes).map_err(|_| InstallError::Unreadable)?;
@@ -485,9 +478,6 @@ fn publish_review(
         Mode::empty(),
     )
     .map_err(|_| InstallError::Unreadable)?;
-    // The staged shared install above owns a different private directory.
-    // Join the live mutation protocol only at the final no-clobber rename,
-    // and use the exact same open directory descriptor under that guard.
     #[cfg(target_os = "linux")]
     let catalog_guard = datazen::language_packs::CatalogWriteGuard::try_lock(fs::File::from(packs))
         .map_err(|_| InstallError::Unreadable)?;
@@ -586,13 +576,11 @@ fn install_uses_only_current_review_bytes_and_never_overwrites() {
             "private staging is cleaned"
         );
         drop(competing_guard);
-        // The regular confirmation below takes a new review after release;
-        // the straight-line success and duplicate no-clobber remain tested.
     }
 
     let old = slot.review(&zip).unwrap();
     let current = slot.review(&zip).unwrap();
-    slot.cancel(&old.token); // a late dismissal must not clear a newer review
+    slot.cancel(&old.token);
     assert_eq!(
         slot.confirm(&old.token, profile.path()),
         Err(InstallError::StaleReview)

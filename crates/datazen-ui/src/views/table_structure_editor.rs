@@ -1,26 +1,3 @@
-//! Port of `windows/connection/TableStructureEditor.tsx` (DB-03).
-//!
-//! React is the create/alter table structure editor: a toolbar (back, title,
-//! target, export, preview, cancel, apply), an optional table-name field in
-//! create mode, the column table, an add-column control, the index section and
-//! its table, an error strip, the plan preview and the risky-apply confirm.
-//! Capabilities gate every write control; loading and unsupported states own
-//! the whole surface. This port keeps that contract; every command is an
-//! injected [`StructureEditorAction`] the host executes — no fake IPC.
-//!
-//! ## Composition
-//!
-//! The column and index tables and the plan preview are already-ported child
-//! views. The editor composes the column table and plan preview. The index
-//! area retains its keyed slot until the host binds index drafts. Per-item `#[allow(dead_code)]` carries removal
-//! stage "drop when the structure editor host wires these slots".
-//!
-//! ## Keys
-//!
-//! React `data-testid`s are kept verbatim: `struct-editor-back`,
-//! `struct-editor-title`, `struct-editor-target`,
-//! `struct-editor-export-structure`, `struct-editor-execute`,
-//! `struct-editor-add-column`, `plan-preview`, `plan-close` and `column-table`.
 
 mod columns;
 mod indexes;
@@ -59,7 +36,6 @@ pub const PLAN_CLOSE_KEY: &str = "plan-close";
 
 pub use crate::structure_editor::StructureChangeMode as EditorMode;
 
-/// Host-owned projection of the props plus the `useState` values.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct StructureEditorVm {
     pub mode: EditorMode,
@@ -91,15 +67,12 @@ pub struct StructureEditorVm {
 }
 
 impl StructureEditorVm {
-    /// React `resolveUiConfig(...)`: null unless the config exists and is not
-    /// explicitly disabled (`enabled === false`).
     pub fn supported(&self) -> bool {
         self.ui_config
             .as_ref()
             .is_some_and(|cfg| cfg.enabled != Some(false))
     }
 
-    /// React's header title per mode.
     pub fn title(&self) -> String {
         match self.mode {
             EditorMode::Create => t("common.newTable").to_owned(),
@@ -111,7 +84,6 @@ impl StructureEditorVm {
         }
     }
 
-    /// React `validColumns` (columns with a trimmed, non-empty name).
     pub fn valid_columns(&self) -> Vec<&StructureColumnDraft> {
         self.columns
             .iter()
@@ -119,7 +91,6 @@ impl StructureEditorVm {
             .collect()
     }
 
-    /// React `isValid`.
     pub fn is_valid(&self) -> bool {
         !self.table_name.trim().is_empty()
             && !self.valid_columns().is_empty()
@@ -130,7 +101,6 @@ impl StructureEditorVm {
                     .all(|index| !index.name.trim().is_empty() && !index.columns.is_empty()))
     }
 
-    /// React `canAddColumn`.
     pub fn can_add_column(&self) -> bool {
         let control = match self.mode {
             EditorMode::Create => StructureCapabilityFlag::CreateTable,
@@ -139,14 +109,12 @@ impl StructureEditorVm {
         !self.executing && !self.previewing && cap_enabled(self.caps.as_ref(), control)
     }
 
-    /// React `canAddIndex`.
     pub fn can_add_index(&self) -> bool {
         !self.executing
             && !self.previewing
             && cap_enabled(self.caps.as_ref(), StructureCapabilityFlag::CreateIndex)
     }
 
-    /// React's export control condition.
     pub fn can_export(&self) -> bool {
         self.mode == EditorMode::Alter
             && self
@@ -156,7 +124,6 @@ impl StructureEditorVm {
             && self.export_supported
     }
 
-    /// React's execute button label.
     pub fn execute_label(&self) -> String {
         if self.executing {
             return t("structEditor.executing").to_owned();
@@ -185,7 +152,6 @@ impl StructureEditorVm {
     }
 }
 
-/// Every interaction the editor emits.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum StructureEditorAction {
     Back,
@@ -208,7 +174,6 @@ pub type StructureEditorActionFn<S> = Rc<dyn Fn(&mut S, StructureEditorAction) +
 
 pub type StructureEditorAccess<S> = Rc<dyn for<'a> Fn(&'a mut S) -> &'a mut StructureEditorVm>;
 
-/// Build the editor into `layer`.
 pub fn build<S: 'static>(
     vm: &StructureEditorVm,
     on_action: &Option<StructureEditorActionFn<S>>,
@@ -246,7 +211,6 @@ pub fn build<S: 'static>(
 
     let palette = crate::ui::theme::colors(dark);
 
-    // ── Toolbar ───────────────────────────────────────────────────────
     let mut toolbar = layout::aligned_row("struct-editor-toolbar", 16.0)
         .px(16.0)
         .py(12.0)
@@ -323,7 +287,6 @@ pub fn build<S: 'static>(
     ));
     root = root.child(toolbar);
 
-    // ── Create-mode table name ────────────────────────────────────────
     if vm.mode == EditorMode::Create {
         let can_edit = vm.can_plan() && !vm.previewing && !vm.executing && edit.is_some();
         let mut name_field = TextField::standard("struct-editor-table-name", &vm.table_name_edit)
@@ -362,7 +325,6 @@ pub fn build<S: 'static>(
         );
     }
 
-    // ── Draft areas (column table + add control, index section) ───────
     root = root.child(
         layout::pane("struct-editor-drafts")
             .min_w(0.0)
@@ -433,7 +395,6 @@ pub fn build<S: 'static>(
         )
     });
 
-    // ── Plan preview (composed from its port) ─────────────────────────
     if let Some(plan) = vm.preview_plan.as_ref() {
         let mut plan_layer = Vec::new();
         let plan_vm = StructurePlanPreviewVm {
@@ -456,7 +417,6 @@ pub fn build<S: 'static>(
         for element in plan_layer {
             root = root.child(element);
         }
-        // React testids pinned by the plan-preview test.
         root = root
             .child(row().key(PLAN_KEY).size(0.0, 0.0).a11y_hidden())
             .child(

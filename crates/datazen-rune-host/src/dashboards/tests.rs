@@ -143,8 +143,6 @@ fn a_workflow_round_trips_through_the_registry_over_the_file() {
     futures_executor::block_on(registry.save(&scope, &definition("etl", "SELECT 1")))
         .expect("the save lands");
 
-    // A fresh registry over the same file reads it back: persistence,
-    // not a session cache.
     let registry = WorkflowRegistry::new(
         Arc::new(FileWorkflowStore::open(&path).unwrap()),
         Vec::new(),
@@ -191,8 +189,6 @@ fn a_widget_created_through_the_use_case_survives_a_reopen() {
     .expect("the widget is created through the use case");
     assert_eq!(result.widget.title, "Facts");
 
-    // A fresh store over the same files (a restarted process) still
-    // lists the widget and its hidden workflow.
     let reopened = FileDashboardStore::open(&dashboards).unwrap();
     let widgets = reopened
         .list_widget_rows(&scope, DEFAULT_DASHBOARD_ID)

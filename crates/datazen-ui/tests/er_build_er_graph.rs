@@ -33,9 +33,6 @@ fn dedupe_keeps_the_strongest_direction_and_first_wins_on_a_tie() {
         prediction("c", "orders", "users", &[("user_id", "id")], 0.7),
     ];
     let deduped = dedupe_symmetric_predictions(&relations);
-    // Same table pair, same columns: three guesses collapse to one. The
-    // strongest direction wins, and a tie never displaces the first one
-    // reported at that strength.
     assert_eq!(deduped.len(), 1);
     assert_eq!(deduped[0].id, "b");
 

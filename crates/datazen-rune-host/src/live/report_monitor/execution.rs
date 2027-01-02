@@ -1,5 +1,3 @@
-//! Scheduled occurrences run on the existing worker Runtime. Only the
-//! projected widget run is published to the UI, never a delegated artifact.
 use super::*;
 use crate::live::{HostAnswer, RuntimeConnectionUseCases};
 use datazen::{
@@ -139,8 +137,6 @@ impl Host {
         let (view, deadline_reached) = match tokio::time::timeout_at(deadline, wait()).await {
             Ok(result) => (result?, false),
             Err(_) => {
-                // Ask Runtime to cancel the admitted occurrence. Only a
-                // confirmed terminal result can become a run or notification.
                 let grace = tokio::time::Instant::now() + Duration::from_secs(5);
                 let _ = tokio::time::timeout_at(
                     grace,
@@ -343,7 +339,6 @@ impl Host {
                                     }
                                 }
                             }
-                            // React's desktop host also reserves email without a sender.
                             AlertChannel::Email => {}
                         }
                     }
@@ -355,7 +350,6 @@ impl Host {
     fn notify_app(&self, title: String, body: String) {
         #[cfg(target_os = "macos")]
         {
-            // Fixed program. PostgreSQL/result text is passed only as arguments.
             let (os_title, os_body) = (title.clone(), body.clone());
             tokio::task::spawn_blocking(move || {
                 let _ = std::process::Command::new("/usr/bin/osascript")

@@ -1,28 +1,9 @@
-//! `treeStatusDot`, ported 1:1 from
-//! `packages/frontend/src/windows/connection/navigator/treeStatusDot.tsx`.
-//!
-//! React renders an 8×8 (`h-2 w-2`) rounded pip next to a connection row's
-//! name: yellow + `animate-pulse` + `title=conn.connecting` while connecting,
-//! green + `title=conn.connected` when connected, red + `title=conn.failed`
-//! on error, and **nothing** for `idle` (a never-opened row must not look like
-//! it is reporting a status, and no space is reserved for it).
-//!
-//! The Rune port keeps the same three states and the exact locale keys. Colors
-//! come from existing tokens only — kit's `warning.icon` and the palette's
-//! `status_ok` / `status_fail` — so no new colour literal is introduced. The
-//! CSS `animate-pulse` on the connecting pip has no Rune equivalent in this
-//! port; the pip carries its state through colour and tooltip, and the pulse
-//! can be layered on when a shared pulse animator lands (removal stage for
-//! that gap). No icon is drawn: React's pip is a CSS span, not a lucide glyph.
-//!
 use rune::{el, Color, El};
 
 use crate::i18n::t;
 use crate::ui::kit::kit;
 use crate::ui::palette;
 
-/// React `ConnectionStatus` (`activeConnectionStore.ts`). `Idle` includes the
-/// "no entry in activeConnections" case (`?? 'idle'`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ConnectionStatus {
     #[default]
@@ -33,7 +14,6 @@ pub enum ConnectionStatus {
 }
 
 impl ConnectionStatus {
-    /// React's `activeConnections[connectionId]?.status ?? 'idle'`.
     pub fn from_str(value: Option<&str>) -> Self {
         match value {
             Some("connecting") => Self::Connecting,
@@ -43,7 +23,6 @@ impl ConnectionStatus {
         }
     }
 
-    /// Exact `title` / aria locale key React attaches to each pip.
     pub fn aria_key(self) -> Option<&'static str> {
         match self {
             Self::Idle => None,
@@ -53,8 +32,6 @@ impl ConnectionStatus {
         }
     }
 
-    /// React's `bg-yellow-400` / `bg-green-500` / `bg-red-500`, mapped to the
-    /// existing kit/palette status tokens. `Idle` draws nothing (`None`).
     pub fn fill(self, dark: bool) -> Option<Color> {
         match self {
             Self::Idle => None,
@@ -64,15 +41,11 @@ impl ConnectionStatus {
         }
     }
 
-    /// React's `animate-pulse` only applies to the connecting pip.
     pub fn pulses(self) -> bool {
         self == Self::Connecting
     }
 }
 
-/// React `renderStatusDot(connectionId, activeConnections, t)`. The host-owned
-/// slice mirrors `Record<string, ConnectionEntry | undefined>`; a missing id
-/// resolves to `Idle` and renders no element at all.
 pub fn render_status_dot(
     connection_id: &str,
     active: &[(String, ConnectionStatus)],

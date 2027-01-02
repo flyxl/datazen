@@ -1,4 +1,3 @@
-//! Confirmation for a saved tunnel and its reviewed connection references.
 use crate::ui::prelude::*;
 use datazen_ui_api::{NativeTunnelDeleteError as Error, NativeTunnelDeleteReview};
 
@@ -73,7 +72,6 @@ fn confirm(state: &mut AppState, epoch: u64, tx: &mut Tx) {
         Err(error) => {
             request.error = Some(error);
             if matches!(error, Error::Changed | Error::DeleteFailed) {
-                // A second attempt requires a fresh review of the disk state.
                 request.review = None;
             }
             if error == Error::DeleteFailed {
@@ -140,9 +138,6 @@ pub(super) fn dialog(state: &AppState, k: &Kit, layer: &mut Vec<El>) {
             .color(k.c.danger.fg)
             .wrap()
     });
-    // The solid-review recipe keeps this dialog's own geometry, chrome
-    // description, footer pair and Enter contract; the body stays here (it
-    // reads the reviewed references), and every key survives the move.
     ConfirmDialog::<AppState>::new("tunnel-delete-dialog", t("settings.tunnels.delete.title"), "")
         .recipe(ConfirmRecipe::SolidReview)
         .open_epoch(epoch)

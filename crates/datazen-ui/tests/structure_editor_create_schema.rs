@@ -1,10 +1,8 @@
-//! The editor must respect each capability independently.
 
 use datazen_ui::structure_editor::{
     is_control_enabled::is_control_enabled, StructureCapabilities, StructureCapabilityFlag,
 };
 
-// --- isControlEnabled ------------------------------------------------------
 
 const ALL_FLAGS: [StructureCapabilityFlag; 17] = [
     StructureCapabilityFlag::CreateTable,
@@ -26,7 +24,6 @@ const ALL_FLAGS: [StructureCapabilityFlag; 17] = [
     StructureCapabilityFlag::IndexComment,
 ];
 
-/// Test-only setter so each flag can be toggled independently.
 fn set_flag(caps: &mut StructureCapabilities, flag: StructureCapabilityFlag, value: bool) {
     match flag {
         StructureCapabilityFlag::CreateTable => caps.create_table = value,
@@ -51,8 +48,6 @@ fn set_flag(caps: &mut StructureCapabilities, flag: StructureCapabilityFlag, val
 
 #[test]
 fn is_control_enabled_returns_the_exact_boolean_for_every_flag() {
-    // React: caps[control] === true. All-off must be false; turning one flag on
-    // must enable exactly that flag and no other.
     let off = StructureCapabilities::default();
     for flag in ALL_FLAGS {
         assert!(

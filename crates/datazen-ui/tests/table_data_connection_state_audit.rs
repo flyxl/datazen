@@ -3,7 +3,6 @@ use serde_json::json;
 
 #[test]
 fn audit_mirror_all_enum_variants_present() {
-    // Every variant the React unions declare must exist on the Rust side.
     let counts = [
         CountStrategy::Exact,
         CountStrategy::Estimated,

@@ -1,4 +1,3 @@
-//! Database-target transfer plan review and execution.
 use crate::native_transfer::{NativeSqlFileMode, NativeSqlFileWriteMode, TransferEndpoint};
 use crate::native_transfer_scope::SourceSelection;
 
@@ -7,7 +6,6 @@ pub struct TableMapping {
     pub source_table: String,
     pub target_table: String,
     pub create_new: bool,
-    /// None asks the kernel for its default column mapping.
     pub columns: Option<Vec<(String, String)>>,
     pub target_type_overrides: Vec<TargetTypeOverride>,
     pub ddl_override: Option<String>,
@@ -93,7 +91,6 @@ pub struct TableResult {
     pub target: String,
     pub rows_inserted: Option<u64>,
     pub outcome: Outcome,
-    /// Row count from a confirmed data transaction, independent of later DDL.
     pub confirmed_data_rows: Option<u64>,
 }
 
@@ -106,7 +103,6 @@ pub struct TransferProgress {
     pub unknown: u64,
 }
 
-/// The transfer and sync receipts use the same five job states.
 pub use crate::JobState as TransferJobState;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -118,9 +114,6 @@ pub struct TransferJobCommitBoundary {
     pub operation_id: Option<String>,
 }
 
-/// Safe projection of the persisted JobDetails read model. The Native result
-/// panel uses these facts directly instead of reconstructing a verdict from a
-/// compact transfer receipt.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TransferJobDetails {
     pub job_id: String,

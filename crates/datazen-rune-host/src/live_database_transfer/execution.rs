@@ -379,7 +379,6 @@ async fn apply(
                 }
             }
             Err(_) => {
-                // A top-level worker error does not disclose per-write evidence.
                 for table in &job.tables {
                     results.push(TableExecutionResult::database(
                         &table.source_table,

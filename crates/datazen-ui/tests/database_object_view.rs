@@ -1,6 +1,3 @@
-//! The actual Navigator read-only renderer. The removed migration-only
-//! inline Execute fixture never had an authorized host. Writable object DDL
-//! uses the real Browser Edit SQL route (object_browser E2E).
 #[path = "object_definition_fixture/mod.rs"]
 mod fixture;
 use datazen_ui::{i18n::t, views::database_object_view::ObjectDefinition, AppState};

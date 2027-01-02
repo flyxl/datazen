@@ -1,5 +1,3 @@
-//! Linux binding for a path from the typed Rune directory chooser, not typed
-//! text. A chooser result identifies a path, not a persistent portal grant.
 use std::{
     ffi::OsStr,
     fs::File,
@@ -25,13 +23,11 @@ impl SelectedDirectory {
         Some((&self.path, self.revalidate()?))
     }
 
-    /// Invoke only after the current owner's successful Folder callback.
     pub(crate) fn capture(path: PathBuf) -> Option<Self> {
         let selected = open_exact(&path)?;
         Some(Self { path, selected })
     }
 
-    /// Refuse renamed/replaced paths while this live selection exists.
     pub(crate) fn revalidate(&self) -> Option<File> {
         let current = open_exact(&self.path)?;
         let original = self.selected.metadata().ok()?;
@@ -43,7 +39,6 @@ impl SelectedDirectory {
 pub(super) fn open_exact(path: &Path) -> Option<File> {
     let current = open_directory_path(path)?;
     let metadata = current.metadata().ok()?;
-    // Durable context access keeps the narrow private-user cohort.
     (metadata.uid() == rustix::process::geteuid().as_raw() && metadata.mode() & 0o7777 == 0o700)
         .then_some(current)
 }
@@ -60,7 +55,6 @@ fn open_directory_path(path: &Path) -> Option<File> {
         return None;
     }
     let mut current = File::from(open("/", DIR, Mode::empty()).ok()?);
-    // Reject dot segments, empty components, trailing slash and system root.
     for name in bytes[1..].split(|b| *b == b'/') {
         if name.is_empty() || name == b"." || name == b".." {
             return None;

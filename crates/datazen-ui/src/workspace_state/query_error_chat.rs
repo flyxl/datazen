@@ -1,4 +1,3 @@
-//! Query error to AI chat draft handoff, scoped to the result's original owner.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 

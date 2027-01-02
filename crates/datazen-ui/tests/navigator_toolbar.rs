@@ -1,7 +1,3 @@
-//! T465: `NavigatorToolbar` — exact React testids and i18n labels, every host
-//! action through an injected port, optional/required button mounting, the
-//! controlled search input and rect geometry at both window sizes in both
-//! themes. Actions are recorded by name; no fake IPC, clipboard or timer.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -22,9 +18,7 @@ struct Scene {
     vm: NavigatorToolbarVm,
     actions: Rc<RefCell<Vec<&'static str>>>,
     dark: bool,
-    /// Whether the full host port is wired (optional buttons mount only then).
     wired: bool,
-    /// Whether the controlled search input has an edit accessor.
     editable: bool,
 }
 
@@ -134,8 +128,6 @@ fn minimal_toolbar_keeps_the_react_testids_and_required_buttons() {
     assert_eq!(label_of(&rt, NEW_CONNECTION_KEY), t("common.newConnection"));
     assert_eq!(label_of(&rt, "navigator-new-group"), t("common.newGroup"));
     assert_eq!(label_of(&rt, "navigator-collapse-all"), t("connWin.collapseAll"));
-    // The kit puts the accessibility name (falling back to the placeholder)
-    // on the inner editor keyed `input`, not on the field's outer key.
     let input_label = rt
         .elements()
         .into_iter()
@@ -143,7 +135,6 @@ fn minimal_toolbar_keeps_the_react_testids_and_required_buttons() {
         .and_then(|e| e.label)
         .unwrap_or_default();
     assert_eq!(input_label, t("main.searchPlaceholder"));
-    // React's own test pins that the value-search toggle is not here.
     assert!(!has_key(&rt, "global-object-search-toggle"));
     assert!(!has_key(&rt, SEARCH_VALUES_KEY), "value search needs its prop");
     for key in ["navigator-export", "navigator-import", REFRESH_KEY, "navigator-collapse-sidebar"] {

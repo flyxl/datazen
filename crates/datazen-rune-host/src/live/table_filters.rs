@@ -1,4 +1,3 @@
-//! Adapt Native filter operands without serializing whole condition envelopes.
 
 use datazen_driver_api::filters::{FilterCondition, FilterOperator};
 use datazen_driver_api::Value;
@@ -19,8 +18,6 @@ pub(super) fn structured_conditions(
         }));
     }
 
-    // The editor's flexible operand retains the legacy untagged value rules.
-    // Column strings, operators, and connectors move as their original types.
     structured
         .into_iter()
         .map(|condition| {
@@ -40,8 +37,6 @@ pub(super) fn structured_conditions(
         .map(Some)
 }
 
-/// Move a completed Smart Filter response into the same conditions the table
-/// editor accepts. Only a driver-only operand needs the legacy JSON encoding.
 pub(super) fn into_ui_conditions(
     filters: Vec<FilterCondition>,
 ) -> Result<Vec<UiFilterCondition>, serde_json::Error> {
@@ -56,8 +51,6 @@ pub(super) fn into_ui_conditions(
             Ok(UiFilterCondition {
                 column: filter.column,
                 operator: filter.operator,
-                // The old UI Option deserializer did not distinguish a null
-                // operand from an omitted operand.
                 value: (!value.is_null()).then_some(value),
                 connector: filter.connector,
             })

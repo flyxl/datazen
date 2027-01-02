@@ -1,4 +1,3 @@
-//! The canonical step contract and borrowed workflow result projections.
 
 use serde_json::{json, Value};
 
@@ -6,9 +5,6 @@ use datazen_ui::views::{
     extract_step_column_names, step_rows, StepColumn, StepExecutionResult, WorkflowStepStatus,
 };
 
-/// The probe's step: a query step carrying the raw result JSON the host's
-/// engine would send (React's `StepExecutionResult.result`), the step's own
-/// clock, and nothing else.
 fn step(result: Option<Value>) -> StepExecutionResult {
     StepExecutionResult {
         step_id: "step".to_owned(),
@@ -57,12 +53,9 @@ fn views_use_the_original_api_report_and_its_typed_workflow_statuses() {
     );
 }
 
-// ---- extractStepColumnNames: the branch order --------------------------------
 
 #[test]
 fn extract_step_column_names_prefers_declared_columns_then_row_keys_then_nothing() {
-    // Branch one: a non-empty columns array wins — dataType and all — even
-    // when the rows carry more keys than the declaration names.
     let declared = json!({
         "columns": [
             { "name": "a", "dataType": "integer" },
@@ -83,21 +76,16 @@ fn extract_step_column_names_prefers_declared_columns_then_row_keys_then_nothing
             },
         ]
     );
-    // An empty columns array is not a declaration (React's `cols.length > 0`):
-    // the first row object's keys take over.
     let undeclared = json!({ "columns": [], "rows": [{ "b": 2, "a": 1 }] });
     let cols = extract_step_column_names(&undeclared);
     assert_eq!(cols.len(), 2);
     assert!(cols.iter().any(|c| c.name == "a" && c.data_type.is_none()));
     assert!(cols.iter().any(|c| c.name == "b"));
-    // Branch three: nothing to extract.
     assert!(extract_step_column_names(&json!({})).is_empty());
     assert!(extract_step_column_names(&json!({ "rows": [] })).is_empty());
-    // Array-shaped rows have no object keys to fall back to.
     assert!(extract_step_column_names(&json!({ "rows": [[1, 2]] })).is_empty());
 }
 
-// ---- the actual borrowed projection ---------------------------------------
 
 #[test]
 fn step_rows_refuses_missing_rows_columns_or_scalar_rows() {
@@ -132,11 +120,9 @@ fn a_zero_row_report_keeps_declared_headers_but_has_no_chartable_data() {
     assert!(!preview.is_chartable());
 }
 
-// ---- the preview the panel consumes -------------------------------------------
 
 #[test]
 fn the_preview_uses_the_hosts_row_count_without_materializing_rows() {
-    // The loaded rows and the host's displayed count are distinct.
     let counted = step(Some(json!({
         "columns": [{ "name": "a", "dataType": "integer" }],
         "rows": [{ "a": 1 }, { "a": 2 }],
@@ -149,8 +135,6 @@ fn the_preview_uses_the_hosts_row_count_without_materializing_rows() {
         preview.headers().collect::<Vec<_>>(),
         vec![("a", "integer")]
     );
-    // Without a host count the preview counts the rows it actually carries,
-    // and an undeclared column arrives re-typed with React's 'text' default.
     let uncounted = step(Some(json!({ "columns": [{ "name": "a" }], "rows": [{ "a": 1 }] })));
     let preview = step_rows(&uncounted).expect("the preview converts");
     assert_eq!(preview.rows_count(), 1);
@@ -160,28 +144,15 @@ fn the_preview_uses_the_hosts_row_count_without_materializing_rows() {
     );
 }
 
-// ---- T174 audit: the pins the mutation round added -------------------------
-//
-// The audit's mutation round found the chartability slice entirely unpinned
-// (no probe above reached `StepRows::is_chartable`), plus three narrower gaps:
-// the second null guard's rows-present leg, the nameless-column drop, and
-// React's falsy `||` on the default column type. These pins close them.
 
 #[test]
 fn the_second_null_guard_holds_even_when_rows_are_present() {
-    // React's second null: nothing extractable as columns converts to
-    // nothing — even when the result carries rows. Array-shaped or scalar
-    // rows have no object keys to extract, so no data preview can mount.
     assert!(step_rows(&step(Some(json!({ "rows": [[1, 2]] })))).is_none());
     assert!(step_rows(&step(Some(json!({ "rows": [5] })))).is_none());
 }
 
 #[test]
 fn nameless_column_entries_are_dropped_and_the_row_keys_take_over() {
-    // A `columns` entry without a string `name` is dropped rather than kept
-    // as a nameless column (React would hand `{ name: undefined }` on); when
-    // that empties the set, the row-key fallback takes over exactly like
-    // React's `cols.length > 0` check.
     let nameless = json!({
         "columns": [{ "dataType": "integer" }],
         "rows": [{ "a": 1 }]
@@ -193,7 +164,6 @@ fn nameless_column_entries_are_dropped_and_the_row_keys_take_over() {
             data_type: None
         }]
     );
-    // A non-string `name` is just as nameless.
     let mixed = json!({
         "columns": [{ "name": "a" }, { "name": 5 }],
         "rows": [{ "a": 1 }]
@@ -209,8 +179,6 @@ fn nameless_column_entries_are_dropped_and_the_row_keys_take_over() {
 
 #[test]
 fn an_empty_data_type_string_defaults_like_reacts_falsy_or() {
-    // React's `c.dataType || 'text'` is falsy semantics: an empty string
-    // defaults exactly like an absent one in the actual preview headers.
     let declared_empty = step(Some(json!({
         "columns": [{ "name": "a", "dataType": "" }],
         "rows": [{ "a": 1 }]
@@ -224,17 +192,11 @@ fn an_empty_data_type_string_defaults_like_reacts_falsy_or() {
 
 #[test]
 fn chartability_infers_the_declared_and_sampled_ladder() {
-    // The chartability slice of React's `inferFieldType`: the declared
-    // keyword table first, the boolean and datetime families that outrank
-    // the sample checks, then the sampled values themselves.
     let chartable = |step: StepExecutionResult| step_rows(&step).expect("the preview converts").is_chartable();
-    // With categorical samples only the declaration can make the result numeric.
     let declared = |dt: &str| step(Some(json!({
         "columns": [{ "name": "a", "dataType": dt }],
         "rows": [{ "a": "x" }]
     })));
-    // The declared numeric keywords — every subsumption-free word of
-    // React's regex (`smallint`/`bigint` ride in on `int`'s substring).
     for dt in [
         "int", "serial", "double", "numeric", "decimal", "real", "float", "money", "bigint",
     ] {
@@ -243,9 +205,6 @@ fn chartability_infers_the_declared_and_sampled_ladder() {
             "a declared `{dt}` column is numeric, so the result is chartable"
         );
     }
-    // The boolean and datetime families outrank the sample checks — numeric
-    // samples included, which is what distinguishes the family branch from
-    // the sampled inference below.
     let declared_numeric = |dt: &str| step(Some(json!({
         "columns": [{ "name": "a", "dataType": dt }],
         "rows": [{ "a": 1 }]
@@ -253,34 +212,20 @@ fn chartability_infers_the_declared_and_sampled_ladder() {
     assert!(!chartable(declared_numeric("boolean")));
     assert!(!chartable(declared_numeric("timestamp")));
     assert!(!chartable(declared_numeric("date")));
-    // `time` on its own: a keyword the family shares with `timestamp`'s
-    // substring, pinned so its deletion cannot ride by unnoticed.
     assert!(!chartable(declared_numeric("time")));
 
-    // Sampled inference (no declaration, so the row keys name the column
-    // and React's 'text' default types it): numbers and numeric-like
-    // strings are numeric...
     let sampled = |values: Vec<Value>| {
         let rows: Vec<Value> = values.into_iter().map(|v| json!({ "a": v })).collect();
         step(Some(json!({ "rows": rows })))
     };
     assert!(chartable(sampled(vec![json!(1), json!(2.5)])));
     assert!(chartable(sampled(vec![json!("3.5"), json!(" -7 ")])));
-    // ...and the non-numeric families: categorical strings...
     assert!(!chartable(sampled(vec![json!("x"), json!("y")])));
-    // ...booleans (React infers `boolean`)...
     assert!(!chartable(sampled(vec![json!(true), json!(false)])));
-    // ...empty strings (React's `s !== ''` guard; `Number('')` would be 0)...
     assert!(!chartable(sampled(vec![json!("")])));
-    // ...and `NaN` sentinels — React's `Number('NaN')` is NaN, so the
-    // string is not numeric-like.
     assert!(!chartable(sampled(vec![json!("NaN")])));
-    // Nulls are not samples: a nullable numeric column stays numeric, and
-    // an all-null column is `unknown`, not vacuously numeric.
     assert!(chartable(sampled(vec![json!(null), json!(3)])));
     assert!(!chartable(sampled(vec![json!(null)])));
-    // No rows at all: not chartable (React's rows.length === 0 gate), even
-    // with a numeric declaration.
     let empty_rows = step(Some(json!({
         "columns": [{ "name": "a", "dataType": "integer" }],
         "rows": []
@@ -291,13 +236,9 @@ fn chartability_infers_the_declared_and_sampled_ladder() {
 
 #[test]
 fn chartability_samples_only_the_first_fifty_rows() {
-    // React's sample window: `Math.min(result.rows.length, 50)` — row 50 is
-    // inside it, row 51 is not.
     let rows = |numeric: usize| -> Vec<Value> {
         (1..=numeric).map(|i| json!({ "a": i })).collect()
     };
-    // 50 numeric rows + the categorical 51st: the window never sees the
-    // tail, so the column stays numeric and the result chartable.
     let mut beyond_rows = rows(50);
     beyond_rows.push(json!({ "a": "x" }));
     let beyond = step(Some(json!({ "rows": beyond_rows })));
@@ -306,8 +247,6 @@ fn chartability_samples_only_the_first_fifty_rows() {
         preview.is_chartable(),
         "the 51st row is outside React's 50-row sample window"
     );
-    // 49 numeric rows + the categorical 50th: the window sees it, so the
-    // column is not numeric and the result not chartable.
     let mut inside_rows = rows(49);
     inside_rows.push(json!({ "a": "x" }));
     let inside = step(Some(json!({ "rows": inside_rows })));

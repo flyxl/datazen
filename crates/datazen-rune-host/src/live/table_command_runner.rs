@@ -1,4 +1,3 @@
-//! Native table command transport for the resolved inline or pinned session.
 
 use std::sync::{Arc, Mutex};
 
@@ -9,8 +8,6 @@ use datazen_driver_api::{ConnectionHandle, DatabaseDriver};
 
 use super::LiveSession;
 
-/// Prefer the already-resolved inline handle for an ordinary typed read.
-/// The legacy driver command still uses the runtime artifact shape.
 pub(super) struct SessionRunner<'a> {
     pub(super) session: Arc<Mutex<LiveSession>>,
     pub(super) pinned: Option<(Arc<dyn DatabaseDriver>, ConnectionHandle)>,

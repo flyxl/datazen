@@ -28,7 +28,7 @@ fn table_projection_preserves_scalars_without_confusing_json_and_binary() {
     use serde_json::json;
     let legacy_string = Some(Cell::Json(json!("literal")));
     assert_eq!(table_cell_text(legacy_string.as_ref()), "literal");
-    assert_eq!(cell_to_text(legacy_string), "\"literal\""); // SQL result display unchanged
+    assert_eq!(cell_to_text(legacy_string), "\"literal\"");
     let rows = vec![vec![
         Some(Cell::Json(json!([65, 67]))),
         Some(Cell::Bytes(vec![65, 67])),

@@ -149,7 +149,6 @@ fn actual_writers_share_latest_workflow_history_without_reencoding_survivors() {
         .collect();
     assert_eq!(ids, [next, "equal".to_owned()]);
 
-    // The previously stale peer clear observes and clears the latest file.
     peer.clear().unwrap();
     let empty = crate::history_disk::revision(&fs::metadata(&path).unwrap());
     peer.clear().unwrap();

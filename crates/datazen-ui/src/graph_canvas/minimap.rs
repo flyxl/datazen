@@ -1,5 +1,3 @@
-//! Math for the reusable viewport navigator. It uses the same world extents
-//! and card dimensions as fit, anchors, and dragging.
 use super::{GraphMetrics, GraphNode, GraphViewport, GraphViewportPolicy};
 
 #[derive(Clone, Copy)]

@@ -60,7 +60,6 @@ fn independent_writers_cap_entries_and_old_grants_never_return() {
     assert!(repo.rename_connection("same", stamp, "Renamed").unwrap());
     assert_eq!(repo.record_kv_recent(&old, entry(11)).unwrap().len(), 10);
 
-    // Target round-trip cannot resurrect A's previous incarnation.
     profile.host = Some("b".into());
     repo.save_config(profile.clone()).unwrap();
     profile.host = Some("a".into());
@@ -71,7 +70,6 @@ fn independent_writers_cap_entries_and_old_grants_never_return() {
         .unwrap();
     assert!(empty.is_empty());
     repo.record_kv_recent(&pre_import, entry(0)).unwrap();
-    // An import is replacement even if its portable fields are identical.
     repo.import_shared_connections(
         &scope,
         ParsedImport {

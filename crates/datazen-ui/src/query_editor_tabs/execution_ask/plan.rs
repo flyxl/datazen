@@ -1,4 +1,3 @@
-//! Pure validation for the ordinary Run Ask chooser.
 use std::ops::Range;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -31,7 +30,6 @@ pub(super) fn supports_exact_ranges(result: Option<Result<Vec<Range<usize>>, Str
     matches!(result, Some(Ok(ranges)) if ranges.is_empty())
 }
 
-/// Label only the non-whitespace portion; never change the canonical SQL range.
 pub(super) fn display_lines(doc: &str, range: Range<usize>) -> Option<(u32, u32)> {
     let raw = doc.get(range.clone())?;
     let left = raw.len() - raw.trim_start().len();
@@ -58,7 +56,6 @@ fn valid_ranges(doc: &str, ranges: &[Range<usize>]) -> bool {
     true
 }
 
-/// The same caret policy as ordinary Native Run, using canonical anchors.
 pub(super) fn plan(
     doc: &str,
     ranges: &[Range<usize>],

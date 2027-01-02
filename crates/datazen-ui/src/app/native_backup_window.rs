@@ -1,13 +1,3 @@
-//! The detached Backup window (WIN.backup / T026 host): the ported
-//! three-column `BackupWindow` mounted in its own OS window, with the
-//! same singleton lifecycle contract as the migration tool windows
-//! (`native_sync_window`). The window keeps its own lane — its connects
-//! are fresh read-only opens through the Backup port, never the main
-//! window's SQL session, and its jobs run on the shared host lane.
-//!
-//! Sizes follow the shared React reference (`windowManager.ts`
-//! `openBackupWindow`): 750×520 default, 600×400 minimum, singleton
-//! `backup-singleton`, title `win.backup`.
 use std::{cell::Cell, path::PathBuf, rc::Rc, sync::mpsc::Receiver, time::Duration};
 
 use crate::{
@@ -37,8 +27,6 @@ const DEFAULT_CLIENT_SIZE: (f32, f32) = (750.0, 520.0);
 const MINIMUM_CLIENT_SIZE: (f32, f32) = (600.0, 400.0);
 const WINDOW_KEY: &str = "backup-singleton";
 const TITLE_KEY: &str = "win.backup";
-/// The ported window draws its own 40pt chrome band (`backup-window-chrome`),
-/// the same height as the migration wizard's titlebar.
 const TITLEBAR_HEIGHT: f32 = 40.0;
 
 pub(crate) struct OpenWindow {
@@ -47,8 +35,6 @@ pub(crate) struct OpenWindow {
     life: Rc<Cell<Life>>,
 }
 
-/// One independent Backup or Restore lifetime. The main window has no draft,
-/// picker, worker, or presentation state for either window.
 struct ChildState {
     desktop: Box<dyn DesktopAdapter>,
     vm: BackupWindowVm,
@@ -71,8 +57,6 @@ struct ChildState {
 
 impl ChildState {
     fn new(restore: bool, desktop: Box<dyn DesktopAdapter>, lifetime: Lifetime) -> Self {
-        // Detached adapters already snapshot the host's settings at open.
-        // Resolve that snapshot once; System still adapts to the current OS theme.
         let settings = desktop.read_ui_settings().unwrap_or_default();
         let vm = BackupWindowVm::new(restore);
         Self {
@@ -105,7 +89,6 @@ impl ChildState {
     }
 
     fn close(&mut self) {
-        // Retire the child port before returning focus to the opener.
         self.desktop = Box::new(UnimplementedAdapter);
         let opener = self.lifetime.opener.take();
         if self.lifetime.life.replace(Life::Closed) == Life::Open {
@@ -132,9 +115,6 @@ fn backup_connections(profiles: Vec<datazen_ui_api::BackupWindowProfile>) -> Vec
         .collect()
 }
 
-/// The `handleSelectConnection` middle: the port's bounded read-only
-/// connect feeds the Vm's session, or the honest error becomes the
-/// status line. `database` is the prefill's preferred database, if any.
 fn select_connection(state: &mut ChildState, connection_id: &str, database: Option<&str>) {
     state.session = None;
     match state
@@ -158,9 +138,6 @@ fn select_connection(state: &mut ChildState, connection_id: &str, database: Opti
     }
 }
 
-/// React `handleBackup`: arm the run, then the save dialog, then the
-/// port's backup start. A cancelled dialog ends the run with nothing
-/// written; a start error becomes the run's failure line.
 fn start_backup(state: &mut ChildState, tx: &mut Tx) {
     state.edits.sync_into_vm(&mut state.vm);
     if !state.vm.can_start() {
@@ -228,8 +205,6 @@ fn start_backup(state: &mut ChildState, tx: &mut Tx) {
     );
 }
 
-/// The log copy button: the clipboard write plus the copied
-/// confirmation window (`ProgressLogState`).
 fn copy_log(state: &mut ChildState, tx: &mut Tx) {
     let request = state.log.copy_pressed();
     let joined = state.vm.progress_log.join("\n");
@@ -239,7 +214,6 @@ fn copy_log(state: &mut ChildState, tx: &mut Tx) {
     tx.wake_after(Duration::from_millis(crate::views::COPIED_FEEDBACK_MS));
 }
 
-/// Apply the host's measured progress and settle terminal jobs.
 fn poll_backup_job(state: &mut ChildState, tx: &mut Tx) -> bool {
     let Some(job) = state.job else {
         return false;
@@ -279,10 +253,6 @@ fn poll_backup_job(state: &mut ChildState, tx: &mut Tx) -> bool {
     true
 }
 
-/// Open (or focus) the detached Backup window. `prefill` is the
-/// connection to preselect, exactly like the React `connectionId` /
-/// `database` URL params. Returns false when only the embedded Tools
-/// pane can serve the request.
 pub(crate) fn open_backup_or_focus(parent: &mut AppState, tx: &mut Tx) -> bool {
     open_mode(parent, tx, false, None)
 }
@@ -439,9 +409,6 @@ fn open_mode(
     true
 }
 
-/// The main window's side of the singleton: settle the slot when the
-/// child failed or closed, and fall back to the embedded Tools pane on
-/// a failed open from the same origin.
 pub(crate) fn poll_backup_window(parent: &mut AppState, tx: &mut Tx) -> bool {
     if let Some(window) = &parent.restore_window {
         if window.life.get() == Life::Opening {
@@ -485,8 +452,6 @@ pub(crate) fn poll_backup_window(parent: &mut AppState, tx: &mut Tx) -> bool {
 }
 
 fn poll_child(state: &mut ChildState, now: f64, tx: &mut Tx) -> bool {
-    // This child has only the backup progress and restore worker channels.
-    // It must not act as a second workspace dispatcher for generic host jobs.
     let mut dirty = with_language(state.language, || {
         poll_backup_job(state, tx) | poll_restore(state, tx)
     });

@@ -1,4 +1,3 @@
-//! Adapts the mounted shell's connection inventory and catalog to the Navigator port.
 
 use crate::ui::layout::Flexible;
 use std::collections::HashMap;
@@ -90,8 +89,6 @@ fn grouped(state: &AppState, visible: &[ConnectionProfile]) -> Vec<GroupedSectio
         .filter_map(|entry| snapshot(&entry.id))
         .collect();
 
-    // Keep successful opens from this window, then merge saved timestamps so
-    // Recent also survives a launch.
     let mut persisted_recent: Vec<_> = inventory
         .iter()
         .filter_map(|entry| {
@@ -164,10 +161,6 @@ fn connection_branch<'a>(
                 .filter(contains)
                 .find(|section| &section.group == group)
         })
-        // Recent and pinned are shortcut rows. When a connection is opened
-        // from the home card, expand its durable folder/ungrouped branch just
-        // like React, whose connected-branch effect runs before Recent updates.
-        // Explicit user selection above still wins.
         .or_else(|| {
             sections.iter().filter(contains).find(|section| {
                 section.group != RECENT_GROUP_KEY && section.group != PINNED_GROUP_KEY
@@ -230,7 +223,6 @@ fn build_params(state: &AppState, visible: &[ConnectionProfile]) -> BuildFlatRow
     }
 
     let Some(id) = selected.or_else(|| {
-        // The in-memory fixtures can provide a catalog before opening a session.
         state.desktop_catalog.as_ref()?;
         visible.first().map(|p| p.id.as_str())
     }) else {
@@ -283,7 +275,6 @@ fn build_params(state: &AppState, visible: &[ConnectionProfile]) -> BuildFlatRow
         let mut items = Vec::new();
         match catalog_status {
             Some(DeferredDatabase::Unloaded) => {
-                // A search cannot claim matches in a catalog it did not read.
                 params.unloaded_dbs.insert(map_key.clone());
             }
             status => {
@@ -465,8 +456,6 @@ fn open_relation(state: &mut AppState, database: String, schema: &str, table: St
     if native_objects::document::open(state, &database, &table) {
         return;
     }
-    // A later database load may add the same name; lazy catalogs preserve the
-    // exact locator of an already-open table instead of rebinding it by label.
     let scoped = state.deferred_db_catalogs.is_some()
         || state.desktop_catalog.as_ref().is_some_and(|catalog| {
             relation_paths(catalog, &table).nth(1).is_some()
@@ -478,8 +467,6 @@ fn open_relation(state: &mut AppState, database: String, schema: &str, table: St
                     .filter(|node| node.name == schema)
                     .any(|node| node.views.contains(&table))
         });
-    // A second press of the same tree item must not create a duplicate
-    // editable grid. Explicit new tabs and differently scoped names stay distinct.
     if state.tabs.selected().is_some_and(|tab| {
         tab.kind == datazen_ui_api::TabKind::Table
             && tab.title == table
@@ -629,8 +616,6 @@ pub(crate) fn render(state: &AppState, dark: bool) -> El {
         .py(4.0)
         .clip_soft(0.0)
         .scroll(ScrollSpec::default());
-    // A connection can be listed twice. Prefer its expanded branch, then the
-    // first selected row in display order.
     let selected_key = rows
         .iter()
         .filter_map(|row| match row {
@@ -647,8 +632,6 @@ pub(crate) fn render(state: &AppState, dark: bool) -> El {
         tree = tree.active_descendant(key.clone());
     }
 
-    // Mount once per selection change. After the reveal, scrolling the tree
-    // by hand must not bring the selected row back into view.
     if state.navigator_revealed_row != selected_key {
         tree = tree.child(
             rune::el()

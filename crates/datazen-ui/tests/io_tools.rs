@@ -26,8 +26,6 @@ fn a_save_dialog_that_cannot_show_starts_no_job_and_keeps_first_picker() {
     runtime.frame(0.0);
     runtime.state.export_range = rune::TextEdit::new("customers");
 
-    // The first press opens the dialog; a second press while it is open
-    // is refused without inventing a destination or consuming the first pick.
     let (x, y) = runtime.find("export-start").unwrap();
     runtime.pointer_down(x, y);
     runtime.pointer_up(x, y);
@@ -53,7 +51,6 @@ fn a_save_dialog_that_cannot_show_starts_no_job_and_keeps_first_picker() {
         .unwrap()
         .contains("nothing was written"));
 
-    // The still-open first dialog answers later with its picked path.
     runtime
         .resolve_file_dialog(Some("/picked/exports/late.csv".into()))
         .unwrap();
@@ -110,7 +107,6 @@ fn a_failed_export_shows_its_error_line_from_the_snapshot() {
     runtime.settle_all();
     runtime.frame(0.0);
 
-    // A range naming no table fails on the third snapshot.
     runtime.state.export_range = rune::TextEdit::new("no-such-table");
     let (x, y) = runtime.find("export-start").unwrap();
     runtime.pointer_down(x, y);
@@ -164,7 +160,6 @@ fn the_import_wizard_needs_a_target_to_move_on() {
     assert!(runtime.find("import-step-1").is_some());
     assert!(runtime.find("import-step-2").is_none());
 
-    // Step 1 needs a source.
     let (x, y) = runtime.find("import-next").unwrap();
     runtime.pointer_down(x, y);
     runtime.pointer_up(x, y);
@@ -180,7 +175,6 @@ fn the_import_wizard_needs_a_target_to_move_on() {
     assert!(runtime.find("import-step-2").is_some(), "step 2 arrived");
     assert!(runtime.find("import-step-1").is_none());
 
-    // Step 2 needs a target table: no target, no next step.
     let (x, y) = runtime.find("import-finish").unwrap();
     runtime.pointer_down(x, y);
     runtime.pointer_up(x, y);
@@ -386,8 +380,6 @@ fn a_value_search_lists_hits_and_a_hit_locates_the_table_with_a_filter() {
     runtime.state.desktop = Box::new(JobAdapter::new());
     runtime.frame(0.0);
 
-    // A live session: the adapter's catalog delivery is what the search
-    // gates on (the JobAdapter lists no connections to press).
     let generation = runtime.state.next_read_generation();
     runtime
         .state
@@ -406,8 +398,6 @@ fn a_value_search_lists_hits_and_a_hit_locates_the_table_with_a_filter() {
             }),
         });
 
-    // An adapter with a live session but no migration port still supplies
-    // the genuine ValueSearch surface, never the memory migration tools.
     runtime.state.select(datazen_ui::types::Section::Tools);
     runtime.invalidate();
     runtime.frame(1.0);
@@ -416,7 +406,6 @@ fn a_value_search_lists_hits_and_a_hit_locates_the_table_with_a_filter() {
     assert!(runtime.find("sync-tool").is_none());
     assert!(runtime.find("transfer-tool").is_none());
 
-    // No value: the honest refusal.
     let (x, y) = runtime.find("value-search-start").unwrap();
     runtime.pointer_down(x, y);
     runtime.pointer_up(x, y);
@@ -451,7 +440,6 @@ fn a_value_search_lists_hits_and_a_hit_locates_the_table_with_a_filter() {
         "the second hit is listed"
     );
 
-    // A hit locates: the workspace opens the table with the filter.
     let (x, y) = runtime.find("value-hit-1").unwrap();
     runtime.pointer_down(x, y);
     runtime.pointer_up(x, y);
@@ -472,7 +460,6 @@ fn a_value_search_lists_hits_and_a_hit_locates_the_table_with_a_filter() {
         "the filter carries the searched value"
     );
 
-    // Cancel while in flight: the delivery lands nowhere.
     runtime.state.value_search_value = rune::TextEdit::new("again");
     runtime.state.select(datazen_ui::types::Section::Tools);
     runtime.invalidate();
@@ -487,7 +474,6 @@ fn a_value_search_lists_hits_and_a_hit_locates_the_table_with_a_filter() {
         runtime.state.value_search_loading.is_some(),
         "the second search runs"
     );
-    // Keep the mock delivery pending until the cancel press has run.
     runtime.poll = None;
     let (x, y) = runtime.find("value-search-cancel").unwrap();
     runtime.pointer_down(x, y);
@@ -526,7 +512,6 @@ fn a_foreign_key_cell_navigates_to_the_referenced_row() {
     runtime.frame(1.0);
     assert!(runtime.state.grid.has_page(), "the orders page loaded");
 
-    // The focused cell's column (id) carries the demo's outbound key.
     runtime.update(|state, _| state.grid.select(0, 0));
     runtime.frame(0.0);
     assert!(
@@ -555,7 +540,6 @@ fn a_foreign_key_cell_navigates_to_the_referenced_row() {
         "the focused cell's value is the filter"
     );
 
-    // A table without outbound keys shows no chip.
     runtime.update(|state, _| {
         state.open_table_tab("catalog").unwrap();
     });
@@ -568,7 +552,6 @@ fn a_foreign_key_cell_navigates_to_the_referenced_row() {
     );
 }
 
-/// A host adapter that answers the inbound references (T5).
 
 #[test]
 fn the_referenced_by_list_opens_the_referencing_table_filtered() {
@@ -587,7 +570,6 @@ fn the_referenced_by_list_opens_the_referencing_table_filtered() {
     runtime.update(|state, _| state.grid.select(0, 0));
     runtime.frame(0.0);
 
-    // The unwired adapter refuses honestly: the demo world has no scan.
     let (x, y) = runtime.find("fk-referenced-by").unwrap();
     runtime.pointer_down(x, y);
     runtime.pointer_up(x, y);
@@ -600,9 +582,6 @@ fn the_referenced_by_list_opens_the_referencing_table_filtered() {
     runtime.settle_all();
     runtime.frame(0.0);
 
-    // With the host answering: the list shows, and a row opens the
-    // referencing table filtered on the focused row's value. A direct
-    // state call needs the settle to land in the view.
     runtime.state.desktop = Box::new(InboundAdapter);
     runtime.state.load_inbound_refs();
     runtime.settle_all();
@@ -672,8 +651,6 @@ fn the_mounted_query_library_saves_opens_and_deletes() {
         "demo has no real favorites writer"
     );
 
-    // A connected adapter may decline the port. The real Star's review
-    // reports that refusal and must never manufacture an in-memory favorite.
     rt.state.desktop_connection = Some("local".into());
     rt.state.desktop_catalog = Some(rt.state.workspace.catalog());
     rt.state.navigator_value_search_session_generation = Some(7);
@@ -685,8 +662,6 @@ fn the_mounted_query_library_saves_opens_and_deletes() {
     tap(&mut rt, "query-favorite-cancel");
     assert!(rt.find("query-favorite-dialog").is_none());
 
-    // Exercise the real toolbar and Query Library against an existing
-    // synchronous port (not the scoped Linux file read-only menu).
     rt.state.desktop = Box::new(FavoritesHostAdapter {
         favorites: Vec::new(),
     });
@@ -710,9 +685,6 @@ fn the_mounted_query_library_saves_opens_and_deletes() {
     if rt.find("query-favorites-panel").is_none() {
         tap(&mut rt, "query-library-favorites-toggle");
     }
-    // The synchronous port still exposes Rename. It is not an action on
-    // this mounted row, so exercise its contract directly and prove that
-    // the real row shows the changed title with the same identity and SQL.
     rt.state
         .desktop
         .rename_favorite(&favorites[0].id, "renamed")
@@ -731,8 +703,6 @@ fn the_mounted_query_library_saves_opens_and_deletes() {
     assert!(rt.find("query-favorites-empty").is_some());
     assert_eq!(rt.state.sql.doc(), sql);
     assert!(rt.state.results.tabs.is_empty());
-    // Rename's actual retained contract is FileFavorites's round-trip test;
-    // neither the mounted scoped menu nor this legacy row has a Rename action.
 }
 
 #[test]
@@ -798,7 +768,6 @@ fn the_share_dialog_imports_only_on_submit_and_returns_focus_after_results() {
 
     for password in ["wrong", "import-password"] {
         if rt.find("connection-share-dialog").is_none() {
-            // Keyboard Return must activate the restored home trigger too.
             enter(&mut rt);
         }
         tap(&mut rt, PRIMARY);

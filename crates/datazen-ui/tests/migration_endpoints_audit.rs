@@ -1,8 +1,3 @@
-//! T010 independent audit: MigrationEndpointsBar.
-//!
-//! All observations come from the runtime element tree (rects, texts, roles),
-//! never from the component's own reported state. The host `Probe` mirrors a
-//! real view model: callbacks write values back and own the single open slot.
 
 use rune::{col, Cx, El, Env, Runtime};
 
@@ -40,8 +35,6 @@ impl Default for Probe {
     }
 }
 
-/// Source/target ids are opaque values; their labels deliberately differ.
-/// This is exactly React's `{ value: c.id, label: c.name + " (" + type + ")" }`.
 fn seeded() -> Probe {
     let mut p = Probe::default();
     p.vm.source.options = vec![
@@ -67,7 +60,7 @@ fn view(s: &Probe, _cx: &mut Cx<Probe>) -> El {
             st.source_changes.push(v.clone());
             st.choices.push(v.clone());
             st.vm.source.connection_id = v;
-            st.vm.open = None; // React's Select closes on a choice.
+            st.vm.open = None;
         })
         .on_target_change(|st: &mut Probe, v| {
             st.target_changes.push(v.clone());
@@ -138,10 +131,6 @@ fn assert_in_window<S>(rt: &Runtime<S>, w: f32, h: f32, label: &str) {
     );
 }
 
-/// D1: React's Select resolves `value -> label` and renders the LABEL in the
-/// closed trigger (`selectedOption?.label ?? placeholder`). The port hands the
-/// raw id to kit `Select::current`, which renders `current` verbatim, so the
-/// endpoint selectors show `src-1` instead of `Source One (Postgres)`.
 #[test]
 fn connection_triggers_display_the_resolved_label_not_the_raw_id() {
     let mut rt = Runtime::new(seeded(), view, (960.0, 640.0), env());
@@ -162,9 +151,6 @@ fn connection_triggers_display_the_resolved_label_not_the_raw_id() {
     );
 }
 
-/// The open listbox must mark the currently chosen option as selected. Because
-/// `current` is the raw id and kit compares it to option labels, no row is
-/// selected — the same root cause as D1, observed through a different channel.
 #[test]
 fn the_chosen_connection_is_marked_selected_in_the_open_listbox() {
     let mut rt = Runtime::new(seeded(), view, (960.0, 640.0), env());
@@ -186,9 +172,6 @@ fn the_chosen_connection_is_marked_selected_in_the_open_listbox() {
     );
 }
 
-/// React's Select calls `onChange` then closes itself. The port delegates the
-/// close to the host callback; with the host wiring in `view`, the listbox must
-/// be gone after a choice.
 #[test]
 fn picking_an_option_closes_the_listbox_like_react() {
     let mut rt = Runtime::new(seeded(), view, (960.0, 640.0), env());
@@ -210,9 +193,6 @@ fn picking_an_option_closes_the_listbox_like_react() {
     );
 }
 
-/// Control: database/schema options have label == value, so their trigger text
-/// is correct even with the raw id passed as `current`. Shows `texts()` really
-/// does observe select display text (so D1 is not a probe artifact).
 #[test]
 fn database_triggers_display_their_values_when_label_equals_value() {
     let mut rt = Runtime::new(seeded(), view, (960.0, 640.0), env());
@@ -228,8 +208,6 @@ fn database_triggers_display_their_values_when_label_equals_value() {
     );
 }
 
-/// Independent geometry with long, realistic React-style labels, every
-/// conditional block mounted, at both window sizes and both themes.
 #[test]
 fn long_labels_and_all_blocks_stay_inside_both_windows_in_both_themes() {
     for (w, h) in [(960.0, 640.0), (1440.0, 816.0)] {
@@ -255,7 +233,6 @@ fn long_labels_and_all_blocks_stay_inside_both_windows_in_both_themes() {
     }
 }
 
-/// The actual grid keeps the same keyed interactive controls in both themes.
 #[test]
 fn actual_grid_controls_are_present_and_unique_without_legacy_actions() {
     for dark in [false, true] {

@@ -2,7 +2,6 @@ use super::*;
 
 #[test]
 fn refresh_policies_round_trip_their_optional_seconds_leg() {
-    // interval with a seconds leg: the key rides the wire.
     let interval = RefreshPolicy {
         mode: RefreshMode::Interval,
         refresh_sec: Some(60),
@@ -13,8 +12,6 @@ fn refresh_policies_round_trip_their_optional_seconds_leg() {
     );
     let back: RefreshPolicy = decode(encode(&interval));
     assert_eq!(back, interval);
-    // A seconds-free policy (manual/onOpen, or a draft): the key is
-    // absent, in and out.
     let bare = RefreshPolicy {
         mode: RefreshMode::OnOpen,
         refresh_sec: None,
@@ -22,7 +19,6 @@ fn refresh_policies_round_trip_their_optional_seconds_leg() {
     assert_eq!(encode(&bare), serde_json::json!({ "mode": "onOpen" }));
     let bare_back: RefreshPolicy = decode(serde_json::json!({ "mode": "onOpen" }));
     assert_eq!(bare_back, bare);
-    // A day-long interval decodes (the u32 width in motion).
     let day: RefreshPolicy =
         decode(serde_json::json!({ "mode": "interval", "refreshSec": 86_400 }));
     assert_eq!(day.refresh_sec, Some(86_400));
@@ -55,7 +51,6 @@ fn alert_rules_round_trip_their_nested_metric() {
     assert_eq!(encode(&rule), wire);
     let back: AlertRule = decode(wire);
     assert_eq!(back, rule);
-    // A column-metric without the agg leg: absent stays absent.
     let column_metric = AlertMetric {
         kind: AlertMetricKind::Column,
         column: String::from("status"),
@@ -140,21 +135,16 @@ fn monitor_grants_round_trip_their_scopes_and_targets() {
     assert_eq!(encode(&grant), wire);
     let back: MonitorGrant = decode(wire.clone());
     assert_eq!(back, grant);
-    // The namespace layers are required-but-nullable: explicit nulls
-    // in and out, keys present.
     assert_eq!(
         wire["scopes"][0]["target"]["namespace"]["database"],
         serde_json::Value::Null
     );
-    // The legacy alias reads the same shape (it *is* the same type).
     let summary: MonitorScheduleGrantSummary = decode(encode(&grant));
     assert_eq!(summary.id, grant.id);
     assert_eq!(summary.expires_at, grant.expires_at);
     assert_eq!(summary.revoked, grant.revoked);
     assert_eq!(summary.workflow_revision, grant.workflow_revision);
 
-    // An object-free target: `object: null` — explicit null, key
-    // present (the required-but-nullable rule).
     let bare_target = ExecutionTarget {
         connection_id: String::from("c2"),
         namespace: NamespaceTarget {
@@ -178,7 +168,6 @@ fn monitor_grants_round_trip_their_scopes_and_targets() {
             "object": null
         })
     );
-    // An undetermined signature: `signature: null`, key present.
     let undetermined = ObjectTarget {
         kind: String::from("view"),
         name: String::from("v1"),
@@ -234,7 +223,6 @@ fn monitor_settings_round_trip_their_optional_legs() {
     assert_eq!(encode(&settings), wire);
     let back: MonitorSettings = decode(wire);
     assert_eq!(back, settings);
-    // Minimal: every optional leg absent, in and out.
     let minimal = MonitorSettings {
         tray_enabled: true,
         close_to_tray: true,
@@ -256,7 +244,6 @@ fn monitor_settings_round_trip_their_optional_legs() {
             "runRetentionDays": 30
         })
     );
-    // The SMTP port is u16: 65536 is out of range.
     assert!(
         serde_json::from_value::<MonitorEmailSettings>(serde_json::json!({ "port": 65536 }))
             .is_err()
@@ -276,27 +263,22 @@ fn clamp_refresh_sec_enforces_the_minimum() {
 
 #[test]
 fn normalize_refresh_policy_clamps_and_drops_the_seconds_leg() {
-    // interval + seconds: clamped to the minimum.
     let clamped = normalize_refresh_policy(RefreshPolicy {
         mode: RefreshMode::Interval,
         refresh_sec: Some(5),
     });
     assert_eq!(clamped.mode, RefreshMode::Interval);
     assert_eq!(clamped.refresh_sec, Some(30));
-    // interval + absent seconds: the React `?? MIN_REFRESH_SEC`.
     let defaulted = normalize_refresh_policy(RefreshPolicy {
         mode: RefreshMode::Interval,
         refresh_sec: None,
     });
     assert_eq!(defaulted.refresh_sec, Some(30));
-    // A dense interval past the clamp stays itself.
     let kept = normalize_refresh_policy(RefreshPolicy {
         mode: RefreshMode::Interval,
         refresh_sec: Some(120),
     });
     assert_eq!(kept.refresh_sec, Some(120));
-    // Non-interval: the seconds leg is DROPPED (React returns `{ mode }`),
-    // and the wire proves the key vanishes.
     let dropped = normalize_refresh_policy(RefreshPolicy {
         mode: RefreshMode::Manual,
         refresh_sec: Some(60),
@@ -330,12 +312,10 @@ fn should_warn_refresh_sec_pins_the_threshold() {
         mode: RefreshMode::Interval,
         refresh_sec: Some(120),
     }));
-    // No seconds leg: nothing to warn about.
     assert!(!should_warn_refresh_sec(RefreshPolicy {
         mode: RefreshMode::Interval,
         refresh_sec: None,
     }));
-    // Only interval modes warn.
     assert!(!should_warn_refresh_sec(RefreshPolicy {
         mode: RefreshMode::Manual,
         refresh_sec: Some(30),
@@ -350,8 +330,6 @@ fn should_warn_refresh_sec_pins_the_threshold() {
 fn default_refresh_pins_the_react_constant() {
     assert_eq!(DEFAULT_REFRESH.mode, RefreshMode::Manual);
     assert_eq!(DEFAULT_REFRESH.refresh_sec, None);
-    // The exact React literal object: `{"mode": "manual"}` — no
-    // refreshSec key.
     assert_eq!(
         encode(&DEFAULT_REFRESH),
         serde_json::json!({ "mode": "manual" })
@@ -369,8 +347,6 @@ fn default_monitor_settings_pins_the_react_constant() {
     assert!(settings.export_include_dashboard_runs);
     assert_eq!(settings.run_retention_count, 200);
     assert_eq!(settings.run_retention_days, 30);
-    // The exact React literal object, key for key: the optional
-    // defaultWebhookUrl/email legs are absent, not null.
     assert_eq!(
         encode(&settings),
         serde_json::json!({

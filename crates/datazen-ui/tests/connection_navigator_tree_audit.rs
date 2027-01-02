@@ -1,11 +1,3 @@
-//! Independent audit of the T067 Rune port of ConnectionNavigatorTree.
-//!
-//! These tests build their own observation helpers (element keys, runtime rects
-//! and the accessibility tree) and do not call any helper the implementation
-//! uses. They target branches the feature's own suite leaves unverified:
-//! isolated Left/Right keyboard toggling, trim + case-insensitive filtering,
-//! the "mounted + selected" contract of `active_descendant`, key preservation,
-//! and object-tree geometry at the two required window sizes.
 
 mod common;
 use datazen_ui::test_support::*;
@@ -70,9 +62,6 @@ fn mounted(rt: &Runtime<AppState>, key: &str) -> bool {
         .any(|e| e.key.as_deref() == Some(key) && !e.exiting)
 }
 
-/// The drawn left edge of the first text label inside a keyed row. The row's
-/// own rect spans the column; the indent lives in the row's left padding, so
-/// the child label is the observable channel for depth.
 fn row_label_x(rt: &Runtime<AppState>, key: &str) -> f32 {
     let row = by_key(rt, key);
     let prefix = format!("{}/", row.path);
@@ -105,8 +94,6 @@ fn find_key<'a>(node: &'a Value, key: &str) -> Option<&'a Value> {
         .find_map(|c| find_key(c, key))
 }
 
-/// The raw `activeDescendant` string on the connections tree and whether that
-/// key currently resolves to a mounted element that reports `selected`.
 fn a11y(rt: &Runtime<AppState>) -> (Option<String>, bool) {
     let json = rt.accessibility_json();
     let tree = find_key(&json, "navigator-connections").expect("audit: tree in a11y");
@@ -127,9 +114,6 @@ fn a11y(rt: &Runtime<AppState>) -> (Option<String>, bool) {
     (active, resolves)
 }
 
-// ---------------------------------------------------------------------------
-// A. Left/Right keyboard toggling, isolated from the click used to gain focus.
-// ---------------------------------------------------------------------------
 #[test]
 fn audit_left_right_keys_toggle_groups_independently() {
     let mut rt = rt_at((1440.0, 816.0), true, 6);
@@ -140,11 +124,9 @@ fn audit_left_right_keys_toggle_groups_independently() {
         rt.frame(1.0 / 60.0);
     }
     rt.settle_all();
-    // Click focuses AND presses, so Recent is collapsed after this.
     click(&mut rt, "nav-group-recent");
     assert_eq!(by_key(&rt, "nav-group-recent").expanded, Some(false));
 
-    // Right on the focused header expands it (this is the `!expanded` branch).
     rt.key(rune::KeyEvent {
         key: rune::Key::Right,
         mods: rune::Mods::default(),
@@ -159,8 +141,6 @@ fn audit_left_right_keys_toggle_groups_independently() {
         "Right key must expand the focused header"
     );
 
-    // Left on the focused header collapses it (the `expanded` branch that the
-    // feature suite never actually exercises).
     rt.key(rune::KeyEvent {
         key: rune::Key::Left,
         mods: rune::Mods::default(),
@@ -176,9 +156,6 @@ fn audit_left_right_keys_toggle_groups_independently() {
     );
 }
 
-// ---------------------------------------------------------------------------
-// B. active_descendant must name a row that is actually mounted + selected.
-// ---------------------------------------------------------------------------
 #[test]
 fn audit_active_descendant_never_points_at_an_unmounted_row() {
     let mut rt = rt_at((1440.0, 816.0), true, 6);
@@ -201,7 +178,6 @@ fn audit_active_descendant_never_points_at_an_unmounted_row() {
         "baseline active descendant resolves to a selected row"
     );
 
-    // Collapse the All group: the selected connection's row unmounts.
     click(&mut rt, "nav-group-all");
     assert!(
         !mounted(&rt, "nav-conn-c00"),
@@ -216,9 +192,6 @@ fn audit_active_descendant_never_points_at_an_unmounted_row() {
     );
 }
 
-// ---------------------------------------------------------------------------
-// C. Filtering matches React semantics: lowercase + trim of the query.
-// ---------------------------------------------------------------------------
 #[test]
 fn audit_filter_trims_and_is_case_insensitive() {
     let mut rt = rt_at((1440.0, 816.0), true, 3);
@@ -248,9 +221,6 @@ fn audit_filter_trims_and_is_case_insensitive() {
     assert!(!mounted(&rt, "nav-conn-c01"));
 }
 
-// ---------------------------------------------------------------------------
-// D. Every contract key survives the port (no silent rename).
-// ---------------------------------------------------------------------------
 #[test]
 fn audit_all_contract_keys_are_present() {
     let mut rt = rt_at((1440.0, 816.0), true, 4);
@@ -258,7 +228,7 @@ fn audit_all_contract_keys_are_present() {
     host.catalog = Some(cat());
     rt.state.desktop = Box::new(host);
     rt.poll = Some(datazen_ui::app_poll);
-    click(&mut rt, "nav-conn-c02"); // populate Recent so its row mounts
+    click(&mut rt, "nav-conn-c02");
     rt.frame(0.0);
     rt.frame(0.0);
 
@@ -281,9 +251,6 @@ fn audit_all_contract_keys_are_present() {
     }
 }
 
-// ---------------------------------------------------------------------------
-// E2. The revealed cursor stays put across 24 frames (no heartbeat churn).
-// ---------------------------------------------------------------------------
 #[test]
 fn audit_reveal_stays_stable_over_24_frames() {
     let mut rt = rt_at((960.0, 640.0), true, 48);
@@ -323,9 +290,6 @@ fn audit_reveal_stays_stable_over_24_frames() {
     );
 }
 
-// ---------------------------------------------------------------------------
-// E. Object tree indents deepen with depth and stay inside both windows.
-// ---------------------------------------------------------------------------
 #[test]
 fn audit_object_tree_indent_and_bounds_at_both_sizes() {
     for (w, h) in [(960.0, 640.0), (1440.0, 816.0)] {

@@ -1,5 +1,3 @@
-// This integration test imports the crate as a downstream caller, not from
-// the settings module. The root paths are the public contract.
 use datazen_ui_api::{
     BuiltinLanguage, EditorFontFamily, MemoryWorkspace, NativeColumnPresentationOverrideUpdate,
     NativeDriverSettingsCapability, NativeDriverSettingsChoice, NativeDriverSettingsContribution,

@@ -36,15 +36,12 @@ fn the_file_shape_is_the_desktops() {
         "the statement and one trailing newline: {body}"
     );
 
-    // The id is a 26-character Crockford ULID: file name order is
-    // creation order.
     assert_eq!(id.len(), 26);
     assert!(
         id.bytes().all(|b| ALPHABET.contains(&b)),
         "Crockford base32: {id}"
     );
 
-    // Two saves inside one millisecond mint increasing ids.
     let second = store.add("live", "another", "SELECT 1").unwrap();
     assert!(
         second > id,
@@ -59,7 +56,6 @@ fn list_rename_delete_round_trip_and_the_file_stays() {
     let id = store.add("live", "first title", "SELECT 1").unwrap();
     assert_eq!(store.list().len(), 1);
 
-    // Rename: the title moves, the file name does not.
     store.rename(&id, "renamed").unwrap();
     let path = root.join(format!("{id}.sql"));
     assert!(path.is_file(), "the id file is still there");
@@ -75,11 +71,9 @@ fn list_rename_delete_round_trip_and_the_file_stays() {
     );
     assert_eq!(listed[0].id, id);
 
-    // A fresh store over the same root reads the same favorite.
     let store = FileFavorites::open(&root).unwrap();
     assert_eq!(store.list()[0].title, "renamed");
 
-    // Delete: the bytes move to trash, the listing stops.
     store.delete(&id).unwrap();
     assert!(store.list().is_empty());
     let trash = root.join(TRASH_DIR);
@@ -109,10 +103,7 @@ fn list_rename_delete_round_trip_and_the_file_stays() {
 fn a_hand_written_file_loads_verbatim() {
     let root = temp_root("hand-written");
     std::fs::create_dir_all(&root).unwrap();
-    // No front-matter, and a comment line where metadata could be: the
-    // body is the whole file.
     std::fs::write(root.join("plain.sql"), "-- just a note\nSELECT 2\n").unwrap();
-    // A title with a line break must not spill into the statement.
     let store = FileFavorites::open(&root).unwrap();
     store
         .add("live", "odd\\nnot a newline", "SELECT 3")

@@ -1,13 +1,7 @@
-//! The host's SQL snippets (T3): one JSON file under the data directory,
-//! written atomically. The store owns the same vocabulary the memory port
-//! serves in the demo process — create refuses a duplicate name, update and
-//! delete refuse an unknown one — so the two stores answer alike.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-/// The file's row shape. The UI vocabulary type stays serde-free; the store
-/// owns its serialization and maps at the boundary.
 #[derive(serde::Serialize, serde::Deserialize)]
 struct SnippetRow {
     name: String,
@@ -40,7 +34,6 @@ impl From<&datazen_ui_api::Snippet> for SnippetRow {
     }
 }
 
-/// The snippet store: a JSON array of `{name, sql}`, insertion order on disk.
 pub struct FileSnippets {
     path: PathBuf,
     state: Mutex<Arc<Vec<datazen_ui_api::Snippet>>>,
@@ -72,19 +65,14 @@ impl FileSnippets {
         Ok(())
     }
 
-    /// The same authoritative insertion-ordered inventory for every read.
-    /// Writers replace this owner only after their existing persistence guard.
     pub(crate) fn snapshot(&self) -> Arc<Vec<datazen_ui_api::Snippet>> {
         Arc::clone(&self.state.lock().expect("the snippets lock"))
     }
 
-    /// Compatibility for callers that need an independent owned inventory.
     pub fn list(&self) -> Vec<datazen_ui_api::Snippet> {
         self.snapshot().as_ref().clone()
     }
 
-    /// Keep the same lock through validation, disk replacement, and
-    /// publication. Failed writes must not change what list() or a retry sees.
     #[cfg(not(unix))]
     fn commit(
         &self,
@@ -98,7 +86,6 @@ impl FileSnippets {
         Ok(())
     }
 
-    /// Create a snippet; an existing name is refused.
     #[cfg(not(unix))]
     pub fn save(&self, name: &str, sql: &str) -> Result<(), String> {
         if name.trim().is_empty() {
@@ -117,7 +104,6 @@ impl FileSnippets {
         })
     }
 
-    /// Change a snippet's SQL; an unknown name is refused.
     #[cfg(not(unix))]
     pub fn update(&self, name: &str, sql: &str) -> Result<(), String> {
         self.commit(|next| {
@@ -130,7 +116,6 @@ impl FileSnippets {
         })
     }
 
-    /// Delete a snippet; an unknown name is refused.
     #[cfg(not(unix))]
     pub fn delete(&self, name: &str) -> Result<(), String> {
         self.commit(|next| {
@@ -147,8 +132,5 @@ impl FileSnippets {
 #[cfg(test)]
 mod tests;
 
-/// The supported Unix host uses one cooperative writer protocol per profile.
-/// This is semantic compare-and-swap, not identity of a deleted/recreated
-/// identical legacy row. Writers bypassing the sidecar are not serialized.
 #[cfg(unix)]
 mod latest;

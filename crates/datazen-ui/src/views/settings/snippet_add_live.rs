@@ -1,4 +1,3 @@
-//! The Editor Settings custom snippet list and the production add/edit dialog.
 use crate::ui::field::FieldFrame;
 use crate::ui::prelude::*;
 use rune::text_input;
@@ -22,8 +21,6 @@ pub(in crate::views) fn section(state: &AppState, k: &Kit) -> El {
     let add = t("query.snippets.add");
     let inventory = state.native_editor_snippets();
     let library = state.library_snippets();
-    // Filter once by original index. Display keys retain the existing visual
-    // order; action callbacks borrow the exact original row for their epoch.
     let saved: Vec<_> = inventory
         .iter()
         .enumerate()
@@ -252,7 +249,7 @@ pub(in crate::views) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>)
     let writing = state.native_snippet_write_pending();
     let k = kit(dark);
     let mut panel = k.clone();
-    panel.c.bg_base = k.c.surface_weak; // React dialog's bg-surface-alt
+    panel.c.bg_base = k.c.surface_weak;
     let owned = state.supports_async_snippets();
     let name = if owned {
         t("query.snippets.prefix")
@@ -325,7 +322,6 @@ pub(in crate::views) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>)
             .role("status")
     });
     let name_field = if !owned && draft.edit_target.is_some() {
-        // This is an identity label, not a disabled/misleading Rename input.
         col()
             .w_full()
             .gap(6.0)
@@ -575,8 +571,6 @@ mod template_resize_tests {
     }
 }
 
-// Local to Add/Edit. A stale hover/key from a retired draft cannot affect the
-// next draft or invoke Save/Delete. Tooltip anchors after the modal in layer order.
 fn snippet_help(
     state: &AppState,
     k: &Kit,

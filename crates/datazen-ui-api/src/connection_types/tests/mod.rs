@@ -5,11 +5,6 @@ mod configuration;
 mod metadata;
 mod tunnels;
 
-// No React test suite backs this file — these tests are the port's
-// own pins: every literal table, the null/absent two-state of every
-// optional family, the recursion the tree shapes promise, and the
-// camelCase wire. No `Default` pins: the file declares no initial
-// constants (see module docs).
 
 fn decode<T: serde::de::DeserializeOwned>(wire: serde_json::Value) -> T {
     serde_json::from_value(wire).unwrap_or_else(|error| panic!("wire decode failed: {error}"))

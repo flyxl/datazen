@@ -1,4 +1,3 @@
-//! Live Windows/Linux titlebar menus and the macOS system Tools menu.
 
 use crate::ui::layout::Flexible;
 use rune::{row, text, ChromeInsets, Color, El, Key, KeyEvent, TextStyle, Tx};
@@ -20,9 +19,6 @@ pub(crate) use macos::{install_tools, refresh_tools};
 
 const REPORT_ISSUE: &str = "https://github.com/flyxl/datazen/issues/new";
 
-/// Match the original chrome's padding while respecting the real platform
-/// buttons. In Linux, captions are in the OS frame rather than our client
-/// area; do not reserve the React web-caption width or draw duplicate buttons.
 pub(super) fn titlebar_padding(insets: ChromeInsets) -> (f32, f32) {
     let right = if insets.trailing > 0.0 {
         insets.trailing + 2.0
@@ -34,9 +30,6 @@ pub(super) fn titlebar_padding(insets: ChromeInsets) -> (f32, f32) {
     (insets.leading + 12.0, right)
 }
 
-/// Use the wider of the two real control footprints on *both* sides of the
-/// title. The outer alignment of the controls stays unchanged. The middle
-/// can shrink to zero and ellipsize without spilling over either side.
 pub(super) fn titlebar_frame(
     chrome: ChromeInsets,
     height: f32,
@@ -83,7 +76,6 @@ pub(super) fn titlebar_frame(
 
 pub(super) const THEME_SLOT_WIDTH: f32 = 32.0;
 
-/// Preserve the shell tooling keys and let the title shrink independently.
 pub(super) fn titlebar_label(label: impl Into<String>, ink: Color) -> El {
     row()
         .key("datazen-titlebar-title")
@@ -151,8 +143,6 @@ fn supported_menus(
     };
     let mut menus = build_menus(theme);
     for menu in &mut menus {
-        // Keep the original group boundaries without orphaned or doubled
-        // separators when the intervening unsupported actions are hidden.
         let mut items = Vec::new();
         let mut separator: Option<MenuBarItem> = None;
         for mut item in std::mem::take(&mut menu.items) {
@@ -165,8 +155,6 @@ fn supported_menus(
                 }
                 items.extend(separator.take());
                 if item.id == "new-connection" && query_shortcuts {
-                    // File still offers the explicit action, but Ctrl+N now
-                    // belongs to the connected SQL workspace.
                     item.shortcut = None;
                 }
                 items.push(item);
@@ -222,8 +210,6 @@ pub(super) fn titlebar_menu(state: &AppState, dark: bool, layer: &mut Vec<El>) -
     (host, width)
 }
 
-// File pointer actions and their shortcuts must respect the same
-// foreground connection draft before opening another dialog.
 fn can_open_file_dialog(state: &AppState) -> bool {
     !crate::native_app_archive::active(state)
         && state.connection_rename.is_none()
@@ -243,7 +229,6 @@ fn can_open_connection_export(state: &AppState) -> bool {
 
 fn share_menu_opener(tx: &Tx, fallback: &str) -> String {
     if in_window_menu() {
-        // The clicked submenu item unmounts before the dialog appears.
         return "menu-bar-file-trigger".to_owned();
     }
     tx.focused().unwrap_or(fallback).to_owned()
@@ -301,7 +286,6 @@ fn dispatch(state: &mut AppState, id: &str, tx: &mut Tx) {
             let _ = tx.open_url(&url);
         }
         MenuBarAction::OpenReportIssue => {
-            // Fixed public destination, handled by Rune's URL policy.
             let _ = tx.open_url(REPORT_ISSUE);
         }
         MenuBarAction::EmitMenuAction(id) => match id.as_str() {
@@ -386,8 +370,6 @@ fn native_tool(state: &mut AppState, tool: NativeTool) {
     }
 }
 
-/// Same actions as the visible File items, via Rune's normalized Ctrl chords.
-/// Do not reset an already open connection draft.
 pub(crate) fn shortcut(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if !in_window_menu()
         || !can_open_file_dialog(state)

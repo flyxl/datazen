@@ -82,7 +82,6 @@ pub(super) fn manifest(root: &Path) -> Result<Manifest, Failure> {
 pub(super) fn read_into(source: &Path, stage: &Path) -> Result<(), Failure> {
     let file = File::open(source).map_err(io_failure)?;
     let metadata = file.metadata().map_err(io_failure)?;
-    // A stored archive also has central-directory overhead.
     if !metadata.is_file() || metadata.len() > MAX_UNCOMPRESSED_BYTES + 32 * 1024 * 1024 {
         return Err(Failure::InvalidArchive);
     }
@@ -136,7 +135,6 @@ pub(super) fn export(root: &Path, selected: &Path) -> Result<(), Failure> {
         archive.finish().map_err(invalid)?;
     }
     output.as_file().sync_all().map_err(io_failure)?;
-    // Validate the written bytes against the live credential keys before publishing.
     let verify = tempfile::tempdir_in(&parent).map_err(io_failure)?;
     read_into(output.path(), verify.path())?;
     validate(root, verify.path())?;

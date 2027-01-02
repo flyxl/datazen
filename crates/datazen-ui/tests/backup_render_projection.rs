@@ -1,5 +1,3 @@
-//! Local measurement of the whole-VM copy stage removed from Backup rendering.
-//! This deliberately measures snapshot construction, not frame latency or RSS.
 
 use datazen_ui::views::{
     BackupConnection, BackupWindow, BackupWindowEdits, BackupWindowVm, DatabaseInfo,
@@ -7,8 +5,6 @@ use datazen_ui::views::{
 use std::{hint::black_box, mem::size_of, time::Instant};
 
 fn collection_capacity(vm: &BackupWindowVm) -> usize {
-    // Count these actual owned collection capacities only, not allocator
-    // metadata, tree nodes, scalar VM strings or any subsequent UI elements.
     vm.connections.capacity() * size_of::<BackupConnection>()
         + vm.connections
             .iter()
@@ -62,8 +58,6 @@ fn measure_backup_snapshot_copy_stage() {
     edits.search_conn.replace_text("fixture 2");
     edits.search_db.replace_text("db-2");
 
-    // Reproduce exactly the former two clone passes: caller's owned VM and
-    // builder's second copy for the three overlaid text fields.
     let clone_stage = || {
         let owned = vm.clone();
         let mut frame = owned.clone();
@@ -83,7 +77,6 @@ fn measure_backup_snapshot_copy_stage() {
     let mut old_ns = Vec::new();
     let mut borrowed_ns = Vec::new();
     for _ in 0..25 {
-        // Alternating the two stages avoids assigning all warmup to one side.
         let start = Instant::now();
         black_box(clone_stage());
         old_ns.push(start.elapsed().as_nanos());

@@ -1,4 +1,3 @@
-//! View functions for the DataZen Rune UI.
 
 use super::*;
 use crate::ui::prelude::*;
@@ -12,9 +11,6 @@ use crate::types::Section;
 use rune::tok;
 use rune::Color;
 
-/// The original `bg-accent/20` over the fixed rail surface. These are
-/// the flat sRGB fills from Chromium in both default themes; a native
-/// compositor's linear-light alpha blend does not produce the same pixels.
 fn rail_selected_fill(dark: bool, accent: Color) -> Color {
     let painted = if dark { "#1b3546" } else { "#d0ebf8" };
     rune::color::hex(painted).unwrap_or(accent.alpha(0.20))
@@ -73,8 +69,6 @@ pub fn rail_item(state: &AppState, section: Section, expanded: bool, dark: bool)
     } else {
         item = item.hover(colors.surface_raised).hover_group();
     }
-    // On the inactive original button, :hover changes icon and label ink as
-    // well as its fill. Do not apply the inactive hover style to selected rows.
     let glyph = rune::icon(section_icon(section), 16.0)
         .color(fg)
         .a11y_hidden();
@@ -105,7 +99,6 @@ pub fn rail_view(state: &AppState, dark: bool, hints: &mut Vec<El>) -> El {
     let colors = crate::ui::theme::colors(dark);
     let expanded = state.sidebar_expanded();
     let width = state.sidebar_rail_width() as f32;
-    // Match the primary group in React WorkspaceModeSidebar.
     let mut items = col().w_full();
     let mut entry = |section| {
         crate::shell_feedback::rail_hint(
@@ -192,8 +185,6 @@ pub fn rail_view(state: &AppState, dark: bool, hints: &mut Vec<El>) -> El {
         .child(bottom)
 }
 pub fn content_toolbar(state: &AppState, theme: tok::Theme, dark: bool) -> El {
-    // The two lookups stay here because the T0-03 i18n sweep pins this key's
-    // call count in views/chrome.rs; the controlled builder consumes them.
     let new_query_label = t("common.newQuery").to_owned();
     let new_query_aria = t("common.newQuery").to_owned();
     let show_new_query = state.active == Section::Workspace;
@@ -204,12 +195,6 @@ pub fn content_toolbar(state: &AppState, theme: tok::Theme, dark: bool) -> El {
         show_new_table: show_new_query && crate::native_create_table::available(state),
         show_batch_export: super::navigator::native_batch_export::toolbar_available(state),
         show_er_diagram: state.session_open() && state.native_kv.is_none(),
-        // T009-S7's workspace AI toggle: React's `ContentToolbar` shows it on
-        // a relational panel (there is no KV relay in this build), so it lives
-        // in the same workspace-only action cluster as New Query. The open
-        // flag is part of the VM so the button paints its active style while
-        // the aside is mounted. The T173 port left both fields at their
-        // defaults, which silently dropped the toggle the AI panel tests pin.
         show_ai: show_new_query,
         ai_chat_open: state.ai_chat_open,
         detail_panel_applicable: crate::data_grid::detail::available(state)
@@ -233,12 +218,9 @@ pub fn content_toolbar(state: &AppState, theme: tok::Theme, dark: bool) -> El {
         toolbar = toolbar.on_new_query(|state: &mut AppState| {
             if state.desktop_connection.is_some() {
                 if state.has_query_shortcut_context() && state.connect_loading.is_none() {
-                    // Same current database and connection checks as the
-                    // keyboard and Navigator paths. Never retry unscoped.
                     state.new_query_in_current_database();
                 }
             } else {
-                // Preserve the standalone/demo workspace behavior.
                 state.open_query_tab("Query");
             }
         });
@@ -270,12 +252,6 @@ pub fn content_toolbar(state: &AppState, theme: tok::Theme, dark: bool) -> El {
         }))
 }
 
-/// The session object tree: databases, schemas and tables from the port's
-/// catalog, with the tree's collapsed nodes kept in UI state.
-/// L5: workspace panel tab strip (48pt). A tablist with roving keyboard
-/// focus (Arrow/Home/End via focus_group), active underline, and a close
-/// control per tab. Keys `tab-strip` / `tab-{id}` / `tab-close-{id}` are
-/// kept for existing interactions and tests.
 pub fn tab_strip(state: &AppState, theme: tok::Theme) -> El {
     tab_strip_internal(state, theme, false, None)
 }
@@ -489,7 +465,6 @@ fn tab_strip_internal(
             tab_item
         });
     }
-    // A single scroll child otherwise expands to the viewport width in Rune.
     strip.push_if(state.tabs.tabs().len() == 1, || {
         col().w(1.0).h(1.0).a11y_hidden()
     });
@@ -572,10 +547,6 @@ pub(crate) fn focus_after_tab_close(state: &AppState, tx: &mut Tx, ring: bool) {
     }
 }
 
-/// The titlebar's theme toggle: React `ThemeToggle` in the chrome slot's
-/// right side. The old binary DARK/LIGHT text button had no System option and
-/// no icon; this is the 1:1 port — a square icon trigger with a
-/// light/dark/system popover mounted in the page's overlay layer.
 pub fn theme_toggle_slot(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
     let k = crate::ui::kit::kit(dark);
     row()
@@ -601,11 +572,6 @@ pub fn theme_toggle_slot(state: &AppState, dark: bool, layer: &mut Vec<El>) -> E
         )
 }
 
-/// L5: 48pt content toolbar per section (action row). Actions are those
-/// already wired in the Rune UI for the active section.
-/// L6: 40pt content status bar — replaces the migration preview banner.
-/// Shows connection state, context counts (table/columns/rows) when available,
-/// and shortcut hints.
 pub fn content_status_bar(state: &AppState, dark: bool) -> El {
     content_status_bar_with_live_table_paint(state, dark, false)
 }
@@ -615,12 +581,10 @@ pub(super) fn content_status_bar_with_live_table_paint(
     dark: bool,
     live_table_data: bool,
 ) -> El {
-    // Kept in this file because the T0-03 sweep pins the call count here.
     let connected_label = t("conn.connected").to_owned();
     let profile = state.current_desktop_profile();
     let connection_name = profile.map(|c| c.name.clone());
     let database_label = profile.map(|c| crate::database_types::db_label(&c.engine));
-    // The first catalog item need not be the database the user opened.
     let current_database = state
         .query_database_selection()
         .map(|(_, context)| context.current.database)

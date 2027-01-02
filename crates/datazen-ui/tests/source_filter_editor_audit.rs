@@ -1,7 +1,3 @@
-//! T202 independent audit (tester): fresh vectors — the Enter commit of a
-//! typed value through the whole chain, three-row middle removal, double
-//! add, a disabled remove, the `and` default display of the logic select,
-//! and the short-drafts defence (rows render without value inputs).
 
 use std::rc::Rc;
 
@@ -132,8 +128,6 @@ fn a_disabled_editor_never_commits_a_typed_value() {
     let mut base = scene(&["id"], filter(vec![condition("id", "eq", Some("1"))]));
     base.disabled = true;
     let mut rt = mount(base, (960.0, 640.0));
-    // The value field is present but disabled: pressing Enter with the
-    // window focus still reaches no handler (the field swallows the key).
     press(&mut rt, Key::Enter);
     assert!(
         rt.state.applied.is_empty(),
@@ -175,7 +169,6 @@ fn two_adds_in_a_row_accumulate() {
     assert_eq!(second.filters.len(), 3, "1 + two adds");
     assert_eq!(second.filters[1].column, "id");
     assert_eq!(second.filters[2].column, "id");
-    // Both appended conditions default to eq/''.
     for appended in &second.filters[1..] {
         assert_eq!(appended.operator, "eq");
         assert_eq!(appended.value, Some(json!("")));
@@ -191,15 +184,11 @@ fn the_logic_select_defaults_to_all_conditions_and() {
         ),
         (960.0, 640.0),
     );
-    // `filter?.logic ?? 'and'`: with no logic field the trigger shows the
-    // "all conditions" label.
     let trigger = rt
         .elements()
         .into_iter()
         .find(|e| e.key.as_deref() == Some("data-transfer-source-filter-logic-trigger") && !e.exiting)
         .expect("the logic trigger is mounted");
-    // The trigger is a button: its shown text lives on a text element
-    // inside its rectangle.
     let [tx, ty, tw, th] = trigger.rect;
     let shown = rt
         .elements()
@@ -216,9 +205,6 @@ fn the_logic_select_defaults_to_all_conditions_and() {
 
 #[test]
 fn short_drafts_render_the_rows_without_panicking() {
-    // The host's drafts are one short of the condition list: the rows
-    // still mount, the first value input still mounts, the last row
-    // simply carries none.
     let mut base = scene(
         &["id", "name"],
         filter(vec![condition("id", "eq", Some("1")), condition("name", "eq", Some("2"))]),

@@ -1,4 +1,3 @@
-//! Real Settings controls over the persisted native adapter and throwaway data roots.
 use std::{fs, path::Path, sync::Arc};
 
 use datazen_rune_host::{FileConnectionRepository, LiveAdapter};
@@ -220,7 +219,6 @@ fn native_log_level_cannot_replace_a_broken_or_unwritable_saved_snapshot() {
     page(&mut rt);
     assert_value(&rt, "Warn");
 
-    // Simulate a bad external change while the app still has the last good cache.
     for corrupted in [b"{ broken".as_slice(), b"  ", b"[]"] {
         fs::write(&path, corrupted).unwrap();
         choose(&mut rt, "Debug");
@@ -229,8 +227,6 @@ fn native_log_level_cannot_replace_a_broken_or_unwritable_saved_snapshot() {
         assert!(rt.find("settings-log-level-error").is_some());
     }
     fs::write(&path, intact).unwrap();
-    // The existing atomic repository uses a sibling .json.tmp; a
-    // directory there prevents a write without changing profile ACLs.
     fs::create_dir(path.with_extension("json.tmp")).unwrap();
     choose(&mut rt, "Debug");
     assert_eq!(fs::read(&path).unwrap(), intact);
@@ -245,8 +241,6 @@ fn normal_native_process_uses_the_profile_level_on_stderr_without_a_gui_fixture(
     let profile = tempfile::tempdir().unwrap();
     let connections = profile.path().join("connections.json");
     let settings = profile.path().join("settings.json");
-    // GUI startup keeps an unreadable inventory open for retry. Render the
-    // recovery screen once without creating a desktop window or waiting for input.
     let malformed = b"{ unreadable";
     fs::write(&connections, malformed).unwrap();
     for (level, expect_debug) in [("warn", false), ("debug", true)] {
@@ -287,8 +281,6 @@ fn normal_native_process_uses_the_profile_level_on_stderr_without_a_gui_fixture(
             expect_debug,
             "{stderr}"
         );
-        // macOS logs from the window callback. Other platforms log before
-        // app.run(), including when Rune is going to render headlessly.
         assert_eq!(
             stderr.contains("Native GUI is starting"),
             !cfg!(target_os = "macos") && expect_debug,

@@ -1,8 +1,5 @@
-//! Live SQL execution and the shared runtime artifact reader.
 use super::*;
 
-/// The commit path's artifact reader: the runtime's own `read_artifact_chunk`,
-/// projected onto the port the commit use case takes.
 pub(super) struct RuntimeChunks {
     pub(super) runtime: Arc<RuntimeConnectionUseCases>,
 }
@@ -90,8 +87,6 @@ pub(super) async fn run_query_observed(
 > {
     let (connection, database, dialect, writable) = {
         let session = session.lock().expect("the live session lock");
-        // Check binding inside the same snapshot that supplies the actual
-        // executor target; there is no check/re-read target gap.
         let report_database = legacy_widget_source
             .map(|source| source.target_database(&session))
             .transpose()?;
@@ -133,8 +128,6 @@ pub(super) async fn run_query_observed(
         None
     };
     let page_count = script_statements.as_ref().map_or(1, Vec::len);
-    // Read one extra published row to prove truncation. Neither driver
-    // rewrites authored SQL for this opt-in editor output budget.
     let single_read = !script && query_script::single_read(dialect, sql);
     let display_limit = configured_limit.filter(|_| single_read);
     let probe = display_limit.and_then(|rows| rows.checked_add(1));
@@ -177,8 +170,6 @@ pub(super) async fn run_query_observed(
     let mut pages = pages?;
     if let Some(authored) = script_statements {
         for (page, expected) in pages.iter_mut().zip(authored) {
-            // Store a dashboard recipe only when the authored ordinal and
-            // the provider's row receipts agree on the exact statement.
             page.observed_sql = page
                 .observed_sql
                 .take()
@@ -340,10 +331,6 @@ pub(super) fn run_delivery(
         }
         output
     });
-    // N9: the executed statement lands in the history
-    // — success and failure alike, with its own
-    // timing. A failed history write never costs the
-    // query its answer (the use case logs it).
     let (connection, database) = {
         let session = worker_session.lock().expect("the live session lock");
         if let Some(target) = target {
@@ -439,8 +426,6 @@ pub(super) fn run_delivery(
         }
     } else {
         let page = first_query_page(pages);
-        // A display cap can leave one additional probe row
-        // in an otherwise complete retained artifact.
         let fully_displayed = execution_stats.is_none_or(|stats| stats.truncated_to.is_none());
         let dashboard_eligible = artifact
             .as_ref()

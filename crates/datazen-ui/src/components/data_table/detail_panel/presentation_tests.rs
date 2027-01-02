@@ -36,8 +36,6 @@ fn owned_label_projection_runs_only_for_visible_non_null_text_fields() {
         .owned_display_label(&format)
         .build(false, &mut Vec::new());
     assert!(drawer.is_some());
-    // This is the actual renderer's call count, not an estimated allocation
-    // count: filtered fields and NULL/unknown values never invoke the plan.
     assert_eq!(
         calls.into_inner(),
         [(0, "raw".to_owned()), (3, "draft".to_owned())]

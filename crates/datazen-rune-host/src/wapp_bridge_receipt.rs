@@ -5,17 +5,12 @@ use std::io::{self, Write};
 pub(super) const MAX_RECEIPT_BYTES: usize = 2 * 1024 * 1024;
 pub(super) const RECEIPT_METADATA_RESERVE: usize = 4 * 1024;
 
-/// Serialize into a counting writer that stops once the remaining response
-/// budget is exceeded. This avoids allocating an encoded copy of a large row.
 pub(super) fn serialized_size(value: &impl Serialize, limit: usize) -> Option<usize> {
     let mut writer = ByteBudget { written: 0, limit };
     serde_json::to_writer(&mut writer, value).ok()?;
     Some(writer.written)
 }
 
-/// Runtime artifacts carry driver result chunks inside `output`; the
-/// artifact's own `rows` and `columns` fields are empty for those chunks.
-/// Prefer direct artifact fields when present, then read the driver payload.
 pub(super) fn result_columns<'a>(
     columns: &'a Value,
     output: Option<&'a Value>,

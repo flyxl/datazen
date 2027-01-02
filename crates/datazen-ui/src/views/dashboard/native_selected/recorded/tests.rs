@@ -148,7 +148,6 @@ fn mounted_read_only_dashboard_has_exact_recorded_results_and_rejects_a_changed_
     assert!(rt.find("dashboard-exact-board-b").is_some());
     assert!(rt.find("dashboard-add-widget").is_none());
     assert!(rt.find("dashboard-exact-data-grid").is_none());
-    // The mounted board itself must not fetch the report or execute SQL.
     assert_eq!(calls.borrow().as_slice(), &[Call::Inventory(1)]);
     rt.try_click("dashboard-recorded-view-widget")
         .expect("visible recorded result action");

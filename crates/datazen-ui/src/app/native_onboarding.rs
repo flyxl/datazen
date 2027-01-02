@@ -1,17 +1,3 @@
-//! Native first-run window. The real Main spec is registered but hidden until
-//! completion. Its live adapter is constructed only after the durable commit.
-//!
-//! The window shell and every step seat are the ported components — the S0
-//! welcome cards (with the detected-client sub-line, T306), the S1 manual
-//! body (T203 over the T103 form machine seam), the S1 import body (T177
-//! over the T346 import machine), the S1 sample panel (T226), the S2 AI
-//! provider form (T148 over the shared model-profile slots, T107/T479) and
-//! the S3 done review. The durable writes stay deferred to the commit (the
-//! host publishes at open), so step 1's success actions fire at their own
-//! exits, and the AI save runs through the window's own port before FINISH
-//! reports the profile name. The manual/import host wirings live in their
-//! sibling modules (`manual.rs` / `import.rs`) — their headers carry the
-//! seam contracts.
 use crate::ui::layout;
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -59,11 +45,7 @@ pub enum Choice {
 type Save = Box<dyn FnMut(i32, Choice, bool) -> Result<Option<String>, ()>>;
 type Show = Box<dyn FnOnce(bool, Option<String>)>;
 type Probe = Arc<dyn Fn(&str, &str) -> Result<Proof, ()> + Send + Sync>;
-/// T306's probe seam with the path: the detected config's display path for a
-/// client source id, `None` when nothing was found (failures included).
 type Detect = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
-/// The journey's AI save port: persists the configured profile through the
-/// same encrypted store Settings → AI edits (React's hook `onSave`).
 type AiSave = Box<dyn Fn(AiModelProfile) -> Result<(), ()>>;
 
 crate::state_macros::state_with_defaults! {
@@ -77,28 +59,19 @@ crate::state_macros::state_with_defaults! {
         sample_vm: SampleStepVm = SampleStepVm::default(),
         probe: Option<Probe>,
         probe_epoch: u64,
-        // The S1 manual halves (T203/T103): the step VM, the persistent body VM,
-        // the per-type drafts (the hook's `typeSnapshots`) and the verified
-        // proof with its currency key (the name/path it attests).
         manual_vm: ManualStepVm,
         manual_form: FormBodyVm = manual::fresh_form(),
         manual_snapshots: BTreeMap<String, manual::ManualSnapshot> = BTreeMap::new(),
         manual_proof: Option<(Proof, String, String)>,
-        // The S1 import halves (T177/T346): the step VM (the picker's source),
-        // the wizard's `importSource` (the remount seed) and the machine draft.
         import_vm: ImportStepVm,
         import_initial: ImportSource = ImportSource::File,
         import: import::ImportDraft,
         detect: Option<Detect>,
-        // The S2 AI draft (T148's seat): the same machine Settings → AI edits,
-        // so the journey can never drift from the profile editor.
         ai_draft: ModelProfileDraft = ModelProfileDraft::default(),
         ai_open: Option<ModelFormSelect>,
         ai_catalog: local_models::Catalog,
         ai_error: bool,
         ai_save: Option<AiSave>,
-        // T306's pre-check state: the probes report into it and the welcome
-        // card's detected sub-line reads it.
         detected: DetectedImportSource = DetectedImportSource::default(),
         child: Option<AppHandle<Journey>>,
         cancel: Option<Box<dyn Fn()>>,
@@ -107,8 +80,6 @@ crate::state_macros::state_with_defaults! {
 }
 
 impl Journey {
-    /// The manual seat's activity flag — a late probe answer may only land
-    /// while the manual step is actually mounted (React's unmount drop).
     fn manual_active(&self) -> bool {
         self.state.step == Step::S1 && self.state.entry == Entry::Manual
     }
@@ -118,18 +89,11 @@ fn open(s: &mut Journey) {
     if s.show.is_none() {
         return;
     }
-    // The deferred commit's payload: the sample's fixed publish, the manual
-    // step's verified proof, or the import's verified pair. Every other
-    // arrival (the skip paths) commits nothing.
     let choice = match s.state.entry {
         Entry::Sample => match s.sample_proof.clone() {
             Some(proof) => Choice::Sample(proof),
             None => Choice::Skip,
         },
-        // `SAVE_SUCCESS`'s own record gates the manual publish: a skipped
-        // journey keeps the entry (React's reducer preserves it) but never
-        // saved, and a skip AFTER the save still publishes — React's store
-        // write happened at Save, the deferred port's rides the commit.
         Entry::Manual if s.state.connection_name.is_some() => {
             let Some((proof, _, _)) = s.manual_proof.clone() else {
                 s.error = true;
@@ -172,17 +136,9 @@ fn view(s: &Journey, cx: &mut Cx<Journey>) -> El {
 }
 
 fn content(s: &Journey, dark: bool, width: f32, height: f32) -> El {
-    // The S2 form's high-risk egress confirmation and the S1 form's open
-    // listboxes push into this layer; the root mounts it after the window
-    // (the main window's dialog-layer convention — `main_page.rs`'s
-    // `.children(layer)`).
     let mut layer = Vec::new();
-    // The S0 cards: the ported WelcomeStep (T247). The detected-client
-    // sub-line (T306) appears once the probes report a hit.
     let mut welcome = WelcomeStep::<Journey>::new(s.state.entry)
         .on_import(|s: &mut Journey| {
-            // React's `importSource` seeding: a detected client becomes the
-            // wizard's import source (the step's `initialSource` at mount).
             let source = s
                 .detected
                 .detected()
@@ -197,8 +153,6 @@ fn content(s: &Journey, dark: bool, width: f32, height: f32) -> El {
             s.state = wizard_reducer(&s.state, &WizardAction::EnterManual);
         })
         .on_sample(|s: &mut Journey| {
-            // React's seeding effect: one run per entry into the step. A
-            // re-entry after back resets the VM (the component unmounted).
             if s.sample_vm.begin_seeding() {
                 match s.seed_sample.as_mut().and_then(|seed| seed().ok()) {
                     Some((path, proof)) => {
@@ -216,10 +170,7 @@ fn content(s: &Journey, dark: bool, width: f32, height: f32) -> El {
         welcome = welcome.detected_app(app);
     }
     let welcome = welcome.build(dark);
-    // The S1 sample panel: the ported SampleStep (T226) over the seeding VM.
     let sample = SampleStep::new(s.sample_vm.clone()).build(dark);
-    // The S2 AI form: the ported AiProviderStep (T148) over the shared
-    // model-profile slots (T107/T479).
     let ai = AiProviderStep::<Journey>::new(ai_slots(s))
         .catalog_connection_test(Journey::retire_catalog, s.show_unavailable_openai_catalog())
         .build(s, dark, &mut layer);
@@ -231,10 +182,7 @@ fn content(s: &Journey, dark: bool, width: f32, height: f32) -> El {
         .has_credentials(s.ai_draft.has_credentials())
         .busy(s.ai_draft.saving)
         .can_continue(match s.state.entry {
-            // The machine's own helper: the import wrote (imported +
-            // overwritten > 0).
             Entry::Import => s.state.can_continue_from_step_one(),
-            // The sample's deferred gate: the publish is available.
             Entry::Sample => s.sample_proof.is_some(),
             Entry::Manual => false,
         })
@@ -262,10 +210,6 @@ fn content(s: &Journey, dark: bool, width: f32, height: f32) -> El {
         .children(layer)
 }
 
-/// The footer per step: S0's skip-only bar, S1's back/skip with the Continue
-/// of the sample and import entries (React's `continueVisible`: step 1 of a
-/// non-manual entry; the manual entry's own Save button is its single way
-/// forward), and S2's back/skip/finish with the AI draft's busy flag.
 fn footer_step(s: &Journey, dark: bool) -> El {
     if s.state.step == Step::S1 {
         WizardFooter::<Journey>::new(Step::S1)
@@ -277,22 +221,12 @@ fn footer_step(s: &Journey, dark: bool) -> El {
             })
             .on_back(|s| {
                 leave_step_one(s);
-                // React's BACK keeps the entry (the welcome card's pick
-                // stays highlighted); the halves reset above are the
-                // component unmounts.
                 s.state = wizard_reducer(&s.state, &WizardAction::Back);
             })
             .on_skip(|s| {
                 leave_step_one(s);
                 s.state = wizard_reducer(&s.state, &WizardAction::Skip);
             })
-            // Step 1's way forward, now to the AI step (S2). The import's
-            // `IMPORT_SUCCESS` fired in place at its submit (React's
-            // `handleSuccess`), so the footer's Continue is the machine's
-            // own CONTINUE; the sample keeps the deferred-write exit — the
-            // publish happens at open, so the completion uses SAVE_SUCCESS's
-            // unconditional advance (carrying the connection name the done
-            // summary reads — the machine's other step-1 exit).
             .on_continue(|s| match s.state.entry {
                 Entry::Import => {
                     s.state = wizard_reducer(&s.state, &WizardAction::Continue);
@@ -326,7 +260,6 @@ fn footer_step(s: &Journey, dark: bool) -> El {
     }
 }
 
-// Returning from S2 remounts the S1 form with the wizard's original entry.
 fn back_from_ai(s: &mut Journey) {
     s.retire_catalog();
     s.state = wizard_reducer(&s.state, &WizardAction::Back);
@@ -339,9 +272,6 @@ fn back_from_ai(s: &mut Journey) {
     }
 }
 
-/// The S1 exits (back to S0, skip): every step-local half unmounts — the
-/// sample VM, the manual form and the import machinery (the stash included:
-/// a skipped journey commits nothing).
 fn leave_step_one(s: &mut Journey) {
     s.sample_proof = None;
     s.sample_vm = SampleStepVm::default();
@@ -350,9 +280,6 @@ fn leave_step_one(s: &mut Journey) {
     s.import_vm = Default::default();
 }
 
-/// The S3 review: the ported DoneStep (T177) over the wizard state's own
-/// summary. The AI row reads the machine's `aiLabel`/`aiConfigured` — the
-/// profile name when step 2 saved one, the optional label otherwise.
 fn done_step(s: &Journey, dark: bool) -> El {
     let mut step = DoneStep::<Journey>::new()
         .entry(s.state.entry)
@@ -372,9 +299,6 @@ fn done_step(s: &Journey, dark: bool) -> El {
     }
     let review = step.build(dark);
     if s.error {
-        // The save failure line rides outside the ported card (DoneStep has
-        // no error slot; React surfaces the failure through the wizard's
-        // open handler before S3 is reached).
         let k = crate::ui::kit::kit(dark);
         return layout::pane("onboarding-done-with-error")
             .child(review)
@@ -387,12 +311,7 @@ fn done_step(s: &Journey, dark: bool) -> El {
     review
 }
 
-// ---- The S2 AI step's host wiring (T148 over T107/T479) --------------------
 
-/// The shared model-profile form's slots over the journey — the same
-/// machine Settings → AI edits, so the two editors cannot drift. The
-/// provider list is built-in. Only trusted loopback Ollama and the fixed
-/// official OpenAI catalog have explicit network actions.
 fn ai_slots(s: &Journey) -> ModelProfileFormSlots<Journey> {
     native_profile_slots! {
         ai_draft;
@@ -427,9 +346,6 @@ fn ai_slots(s: &Journey) -> ModelProfileFormSlots<Journey> {
         on_validate: s
             .allows_catalog(true)
             .then_some(|s: &mut Journey| s.start_catalog(true)),
-        // The inline variant renders no action row of its own; the journey
-        // footer's Finish is the primary action (the four stay wired to the
-        // same handlers for the form's own confirm dialog).
         on_cancel: |_| {},
         on_save: finish_ai,
         on_cancel_high_risk: |s| s.ai_draft.show_high_risk_modal = false,
@@ -437,9 +353,6 @@ fn ai_slots(s: &Journey) -> ModelProfileFormSlots<Journey> {
     }
 }
 
-/// React `handleFinish`: nothing typed → the journey finishes with AI
-/// unconfigured (it never forces a key); credentials typed → the draft's
-/// save path, whose high-risk egress confirmation renders from the form.
 fn finish_ai(s: &mut Journey) {
     s.retire_catalog();
     if !s.ai_draft.has_credentials() {
@@ -452,18 +365,12 @@ fn finish_ai(s: &mut Journey) {
     }
 }
 
-/// The high-risk confirmation's confirm (`confirmHighRisk`): close it and
-/// save.
 fn confirm_high_risk_ai(s: &mut Journey) {
     if let SaveRequest::Save(payload) = s.ai_draft.confirm_high_risk(&[]) {
         save_ai_profile(s, payload);
     }
 }
 
-/// `performSave` over the window's own port: React's wizard config marks
-/// the saved profile the default, persists it through the hook's `onSave`,
-/// and dispatches `FINISH { aiLabel: profile.name }` from `onSaved`. A
-/// failed save keeps step 2 and surfaces the error line.
 fn save_ai_profile(s: &mut Journey, mut payload: AiModelProfile) {
     payload.is_default = Some(true);
     let name = payload.name.clone();
@@ -488,18 +395,12 @@ fn save_ai_profile(s: &mut Journey, mut payload: AiModelProfile) {
     }
 }
 
-/// `ai_save` stages the S2 profile in memory until final Open.
-/// `detect` returns the path of a supported local client configuration, if found.
 pub fn first_run(
     seed_sample: impl FnMut() -> Result<(String, Proof), ()> + 'static,
     import_ports: ImportPorts,
     local_models: local_models::Dispatch,
     probe: impl Fn(&str, &str) -> Result<Proof, ()> + Send + Sync + 'static,
-    // The S2 save port (React's hook `onSave`): persists the configured
-    // profile through the encrypted store Settings → AI reads.
     ai_save: impl Fn(AiModelProfile) -> Result<(), ()> + 'static,
-    // T306's probe seam: does this client (`source_id`) have a supported
-    // config on this machine, and where? `None` answers nothing detected.
     detect: impl Fn(&str) -> Option<String> + Send + Sync + 'static,
     save: impl FnMut(i32, Choice, bool) -> Result<Option<String>, ()> + 'static,
     adapter: impl FnOnce() -> (
@@ -595,15 +496,8 @@ pub fn first_run(
                 cancel: Some(Box::new(move || cancel.quit())),
                 ..Default::default()
             };
-            // The wizard's hook mount: `useModelProfileDraft({ profile: null })`
-            // — the fresh add-mode draft (the store assigns the identity).
             journey.ai_catalog.dispatch = Some(local_models);
             journey.ai_draft.reseed(None, "", &[]);
-            // T306's pre-check: one probe round over the known clients (React
-            // fires the five invokes on mount); the report lands through the
-            // child handle (the probe-thread precedent). A failed spawn
-            // degrades to "nothing detected" — the round's loading must still
-            // end so the welcome card keeps its generic copy.
             let round = journey.detected.resync_detection(true);
             let detect_round = detect.clone();
             let spawned = std::thread::Builder::new()
@@ -631,8 +525,6 @@ pub fn first_run(
     main
 }
 
-/// Consume only the exact job's result, including failures. An unrelated late
-/// result cannot borrow the sample's editor directive.
 pub(crate) fn take_sample_open(state: &mut AppState, generation: u32, id: &str) -> Option<bool> {
     if state
         .onboarding_sample_open
@@ -678,7 +570,6 @@ mod tests {
     use std::cell::RefCell;
     use std::rc::Rc;
 
-    /// A journey at step 2 with a recording save port.
     fn step_two(saved: Rc<RefCell<Vec<AiModelProfile>>>, ok: bool) -> Journey {
         let port = move |profile: AiModelProfile| {
             saved.borrow_mut().push(profile);
@@ -702,7 +593,6 @@ mod tests {
     fn finish_without_credentials_finishes_unconfigured() {
         let saved = Rc::new(RefCell::new(Vec::new()));
         let mut s = step_two(saved.clone(), true);
-        // OpenAi (the default draft) needs a key; the draft is empty.
         assert!(!s.ai_draft.has_credentials());
         finish_ai(&mut s);
         assert_eq!(s.state.step, Step::S3);
@@ -728,7 +618,6 @@ mod tests {
         let written = saved.borrow();
         assert_eq!(written.len(), 1);
         assert_eq!(written[0].name, "My model");
-        // React's wizard hook: the saved profile becomes the default.
         assert_eq!(written[0].is_default, Some(true));
         assert!(!s.ai_error);
         assert!(!s.ai_draft.saving);
@@ -764,7 +653,6 @@ mod tests {
         s.manual_form.name = TextEdit::new("Draft".to_owned());
         back_from_ai(&mut s);
         assert_eq!(s.state.step, Step::S1);
-        // React unmounted the manual step at S2 — the form starts fresh.
         assert_eq!(s.manual_form.name.text, "");
         assert_eq!(s.manual_form.database_type, "postgresql");
     }

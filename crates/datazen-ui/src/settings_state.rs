@@ -1,4 +1,3 @@
-//! AppState method implementations.
 
 use crate::constants::*;
 use crate::state_def::AppState;
@@ -48,14 +47,10 @@ pub(crate) struct GeneralLocaleEntryWitness {
 }
 
 impl AppState {
-    /// Deep-link form (A6): the selected settings section key. Unknown keys
-    /// normalize to `general` so callers can address any of the 12 sections.
     pub fn settings_section(&self) -> &'static str {
         self.settings_content.active_section
     }
 
-    /// The selected section persists when leaving Settings. Ignore late events
-    /// unless both the workspace and its section are still active.
     pub(crate) fn in_settings_section(&self, section: &str) -> bool {
         self.active == crate::types::Section::Settings && self.settings_section() == section
     }
@@ -66,8 +61,6 @@ impl AppState {
         }
     }
 
-    /// Select a settings section by key (A6). Accepts deep-link ids such as
-    /// `appearance` or `mcpServer`; invalid ids fall back to `general`.
     pub fn set_settings_section(&mut self, section: &str) {
         self.appearance_select = None;
         self.native_driver_settings_error = None;
@@ -167,9 +160,6 @@ impl AppState {
             self.sync_native_theme_pack();
         }
         if section == "ai" {
-            // The AI refresh checks settings_section() to establish ownership.
-            // Select the route first so the first mount reads memory entries,
-            // skills and bridge state instead of appearing empty until manual refresh.
             self.refresh_native_ai_profiles();
         } else {
             self.retire_native_skill_inventory();
@@ -269,7 +259,6 @@ impl AppState {
         }
     }
 
-    /// A missing or unsupported stored locale keeps the pre-migration UI language.
     pub fn builtin_language(&self) -> datazen_ui_api::BuiltinLanguage {
         if let Some(status) = self.desktop.read_async_language_preference() {
             return status.observed.unwrap_or_default();
@@ -291,8 +280,6 @@ impl AppState {
                 self.settings_error = Some(format!("unsupported built-in language: {code}"));
                 return;
             };
-            // The adapter controls admission and its state retains the last
-            // observed locale until the authoritative asynchronous response.
             self.desktop.begin_async_language_preference(locale);
             self.settings_error = None;
             return;
@@ -302,8 +289,6 @@ impl AppState {
             .and_then(|locale| self.write_ui_setting(Setting::BuiltinLanguage { locale }));
         #[cfg(all(target_os = "linux", feature = "native-settings-locale-entry-witness"))]
         if result.is_ok() {
-            // The existing builtin choice is still authoritative; never
-            // repaint a previous entry's custom delivery over that choice.
             self.clear_general_locale_entry();
         }
         self.settings_error = result.err();
@@ -315,13 +300,11 @@ impl AppState {
             .unwrap_or_else(|| EditorPreferences::from_settings(&self.ui_settings()))
     }
 
-    /// The font size used by both the Settings slider and the mounted SQL editor.
     pub fn editor_font_size(&self) -> u32 {
         self.editor_preferences().font_size
     }
 
     pub(crate) fn save_editor_font_size(&mut self, points: u32) {
-        // A held drag can report the same step more than once.
         if points != self.editor_font_size() {
             self.settings_error = self
                 .write_ui_setting(Setting::EditorFontSize { points })
@@ -329,9 +312,6 @@ impl AppState {
         }
     }
 
-    /// Native Query and its Settings preview use the same typed mono mode.
-    /// Read the committed profile-wide setting; parked SQL drafts never own
-    /// independent copies of it. The adapter may omit support for the setting.
     pub(crate) fn native_editor_soft_wrap_policy(&self) -> Option<bool> {
         self.desktop.read_native_editor_soft_wrap().ok().flatten()
     }
@@ -353,8 +333,6 @@ impl AppState {
             return;
         }
         self.settings_content.close_select();
-        // An explicit choice replaces a previously unrecognized React CSS family;
-        // simply opening Settings or reading the fallback never changes the file.
         self.settings_error = self
             .write_ui_setting(Setting::EditorFontFamily { family })
             .err();
@@ -431,14 +409,7 @@ impl AppState {
         Ok(())
     }
 
-    /// The active theme mode. React persists `settings.theme.mode`; the Rune
-    /// host keeps the same three-way value in `Setting::ThemeMode`. An older
-    /// install that only has `themeDark` still reads as light/dark, and a
-    /// missing setting is System (follow the OS appearance).
     pub fn theme_mode(&self) -> ThemeMode {
-        // Like the old `dark_theme`, a memory-workspace fallback is not a
-        // persisted appearance choice: only the real desktop adapter decides
-        // light/dark/system. A host that failed to answer is System.
         self.desktop
             .read_ui_shell_appearance()
             .map(|appearance| appearance.theme)
@@ -447,16 +418,10 @@ impl AppState {
             })
     }
 
-    /// The active appearance: the persisted mode resolved to dark/light, or
-    /// the system preference when the mode is System. Memory-workspace
-    /// fallback settings are not treated as a persisted theme choice.
     pub fn dark_theme(&self) -> bool {
         self.theme_mode().resolve_dark(|| self.system_dark.get())
     }
 
-    /// The snippets in force (T3): the host's once its file store persists
-    /// them, the memory port's while it does not. The host's read answers
-    /// from its loaded file — memory-speed, like the settings read.
     pub fn write_ui_setting(&mut self, setting: Setting) -> Result<(), String> {
         match self.desktop.write_ui_setting(setting.clone()) {
             Ok(()) => Ok(()),
@@ -465,8 +430,6 @@ impl AppState {
         }
     }
 
-    /// Persist one field that the admitted Native driver contribution declares.
-    /// Both this view boundary and the adapter validate the field before write.
     pub(crate) fn write_native_driver_boolean_setting(
         &mut self,
         driver_id: &str,
@@ -516,9 +479,6 @@ impl AppState {
         }
     }
 
-    /// One persisted layout size in points (L1), read from the settings in
-    /// force. `None` means the region has never been resized: the caller
-    /// applies its default.
     pub fn layout_size(&self, key: &str) -> Option<u32> {
         self.desktop.read_ui_layout_size(key).unwrap_or_else(|| {
             self.ui_settings()
@@ -530,8 +490,6 @@ impl AppState {
         })
     }
 
-    /// Persist one layout size in points (L1): the splitter stores it once
-    /// the drag ends, so a restart reopens the same proportions.
     pub fn set_layout_size(&mut self, key: &str, value: u32) -> Result<(), String> {
         self.write_ui_setting(Setting::Layout {
             key: key.into(),
@@ -539,8 +497,6 @@ impl AppState {
         })
     }
 
-    /// A fresh app uses icons only, as in the React workspace. The expanded
-    /// icon + label preference is persisted as the rail width in points.
     pub fn sidebar_expanded(&self) -> bool {
         self.sidebar_rail_width() > RAIL_WIDTH_COLLAPSED
     }
@@ -563,13 +519,11 @@ impl AppState {
         let _ = self.set_layout_size(SIDEBAR_RAIL_WIDTH_KEY, next);
     }
 
-    /// L4: navigator panel width in points, clamped to its resizable range.
     pub fn navigator_width(&self) -> u32 {
         crate::splitter::splitter_size(self, NAVIGATOR_WIDTH_KEY, NAVIGATOR_WIDTH_DEFAULT)
             .clamp(NAVIGATOR_WIDTH_MIN, NAVIGATOR_WIDTH_MAX)
     }
 
-    /// The table page size from the settings in force (fallback: the built-in 25).
     pub fn table_page_size(&self) -> u32 {
         self.ui_settings()
             .iter()
@@ -580,17 +534,12 @@ impl AppState {
             .unwrap_or(TABLE_PAGE_SIZE)
     }
 
-    /// A4: scope key for per-table column width persistence.
     pub fn colw_scope(&self) -> String {
         self.desktop_connection
             .clone()
             .unwrap_or_else(|| "local".into())
     }
 
-    /// A4: stable layout key for one column width, persisted per table.
-    /// Uses a stable FNV-1a hash so the key stays within the Layout key
-    /// alphabet (lowercase letters, digits, hyphens) regardless of table or
-    /// column name characters.
     pub fn colw_key(&self, table: &str, column: &str) -> String {
         fn fnv1a64(s: &str) -> u64 {
             let mut h: u64 = 0xcbf29ce484222325;
@@ -614,7 +563,6 @@ impl AppState {
         format!("colw-{:016x}", fnv1a64(&identity))
     }
 
-    /// A4: apply persisted column widths for the currently loaded table grid.
     pub fn apply_table_column_widths(&mut self) {
         if !self.grid.has_page() {
             return;
@@ -631,7 +579,6 @@ impl AppState {
         }
     }
 
-    /// A4: set and persist one table column width (points).
     pub fn set_table_column_width(
         &mut self,
         table: &str,
@@ -651,8 +598,6 @@ impl AppState {
         Ok(())
     }
 
-    /// Set the table page size from the settings input; an invalid value keeps
-    /// the old one and shows the port's error.
     pub fn set_table_page_size(&mut self) {
         let rows = self.page_size_input.text.trim().parse::<u32>();
         match rows {
@@ -684,8 +629,6 @@ impl AppState {
     #[cfg(target_os = "macos")]
     fn apply_macos_appearance(&self, mode: ThemeMode) {
         if let Some(handle) = &self.native_app_handle {
-            // System clears NSApplication.appearance so AppKit delivers subsequent
-            // effectiveAppearance changes and themes its menus and native panels.
             handle.set_color_scheme(match mode {
                 ThemeMode::Light => rune::ColorScheme::Light,
                 ThemeMode::Dark => rune::ColorScheme::Dark,
@@ -694,8 +637,6 @@ impl AppState {
         }
     }
 
-    /// Persist the React theme mode. The host writes one scalar setting;
-    /// System is the honest "no override" choice, not a forced dark/light.
     pub(crate) fn save_theme_mode(&mut self, mode: ThemeMode) {
         let error = self
             .write_ui_setting(Setting::ThemeMode {
@@ -725,12 +666,7 @@ impl AppState {
     }
 }
 
-// ── settingsSections.ts (T484): the backend-facing section sets ────────────
 
-/// `DESKTOP_SETTINGS_SECTIONS` — the sections currently supplied
-/// by native host services (the F5 wiring's own table; the page's
-/// available set is `settings_sections_for_backend` over the
-/// capabilities).
 pub const DESKTOP_SETTINGS_SECTIONS: [&str; 7] = [
     "logging",
     "ai",
@@ -741,17 +677,10 @@ pub const DESKTOP_SETTINGS_SECTIONS: [&str; 7] = [
     "extensions",
 ];
 
-/// `ALL_SETTINGS_SECTIONS` — every section the page knows (the
-/// desktop-shaped default until F5's table): the ids of
-/// [`SETTINGS_SECTIONS`], in order.
 pub fn all_settings_sections() -> Vec<&'static str> {
     SETTINGS_SECTIONS.iter().map(|section| section.id).collect()
 }
 
-/// `settingsSectionsForBackend(sections)`: the sections the
-/// settings page may show, given the form's section set (F5's
-/// `PlatformCapabilities.settingsSections` plugs in directly;
-/// callers without capabilities pass the full set).
 pub fn settings_sections_for_backend(sections: &[&str]) -> Vec<&'static SettingsSectionDef> {
     SETTINGS_SECTIONS
         .iter()

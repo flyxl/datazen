@@ -1,4 +1,3 @@
-//! Native Agent bridge for explicitly selected, visible user workflows.
 
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -210,8 +209,6 @@ pub(super) async fn execute(
         Err(_) => return "Error: the selected workflow failed".into(),
     };
 
-    // The AI bridge keeps its original Core wire shape. Once encoded, the
-    // same owned result can move into the history DTO without copying rows.
     let response = serde_json::to_string(&result)
         .map(|encoded| truncate_bridge_result(&encoded))
         .unwrap_or_else(|_| "Error: workflow result could not be encoded".into());

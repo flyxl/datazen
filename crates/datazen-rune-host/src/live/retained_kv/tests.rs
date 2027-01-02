@@ -17,7 +17,6 @@ fn retaining_an_owner_record_alone_cannot_prove_liveness() {
 fn failed_pause_restores_only_the_previously_parked_replacement() {
     futures_executor::block_on(async {
         for retained in [true, false] {
-            // An owner without a handle cannot safely pause its work.
             let live = Arc::new(Mutex::new(owner("active", 5)));
             let mut sessions = Sessions::default();
             sessions

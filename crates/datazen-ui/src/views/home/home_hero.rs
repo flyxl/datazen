@@ -1,5 +1,3 @@
-//! The connections landing and the component preview share the same counts,
-//! driver icons, badge cap and accessible labels.
 
 use crate::ui::layout::Flexible;
 use rune::{col, rich, row, text, tok, Color, El, Span, TextStyle};
@@ -8,34 +6,24 @@ use crate::components::db_type_badge::driver_badge;
 use crate::i18n::t;
 use crate::views::{engine_label, react_key};
 
-/// Host-owned projection of React's `HomeHeroProps`. The host fills the counts
-/// from live store data each frame; no fake async or timers live here.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct HomeHeroVm {
-    /// React `connectionCount`.
     pub connection_count: usize,
-    /// React `groupCount`.
     pub group_count: usize,
-    /// Distinct database types across saved connections (React `dbTypes`).
     pub db_types: Vec<String>,
 }
 
 impl HomeHeroVm {
-    /// React `dbTypes.length` in the subtitle count.
     pub fn type_count(&self) -> usize {
         self.db_types.len()
     }
 
-    /// React `dbTypes.slice(0, 4)` for the badge cluster.
     pub fn badge_types(&self) -> &[String] {
         let end = self.db_types.len().min(4);
         &self.db_types[..end]
     }
 }
 
-/// The "N connections · M groups · K database types" line with the leading
-/// numbers bold, mirroring React's three `<b>` segments. Returns the content
-/// and byte spans for [`rich`]; the separators are plain text (React's `·`).
 pub fn counts_line(vm: &HomeHeroVm, strong: Color) -> (String, Vec<Span>) {
     let segments = [
         (
@@ -60,7 +48,6 @@ pub fn counts_line(vm: &HomeHeroVm, strong: Color) -> (String, Vec<Span>) {
     (line, spans)
 }
 
-/// Up to four overlapping engine badges (React's cluster).
 pub fn badge_cluster(vm: &HomeHeroVm, theme: tok::Theme, dark: bool) -> El {
     let mut cluster = row()
         .key("connections-badge-cluster")

@@ -1,4 +1,3 @@
-//! Mounted local SSH agent settings. The host only persists definitions.
 #![cfg(unix)]
 
 use std::{fs, path::Path, sync::Arc};
@@ -42,7 +41,6 @@ fn press(rt: &mut Runtime<AppState>, key: &str) {
 
 fn field(rt: &mut Runtime<AppState>, key: &str, text: &str) {
     press(rt, key);
-    // Match the native primary shortcut: Command on macOS, Control on Linux.
     let select_all = KeyEvent {
         key: Key::Command('a'),
         mods: Mods {

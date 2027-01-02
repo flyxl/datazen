@@ -1,22 +1,3 @@
-//! Thin host for the connection share dialog, ported from
-//! `packages/frontend/src/components/connection/ConnectionShareDialogHost.tsx`.
-//!
-//! React mounts one global host in `MainPage` and drives it from
-//! `useConnectionShareStore` (`open` / `mode` / `importSource`). This port keeps
-//! those three values in an explicit host-owned [`ConnectionShareDialogHost`]
-//! value, renders the T137 [`ConnectionShareDialog`], and translates its
-//! outputs into host actions: close the dialog, show a success/error
-//! `ResultMessageDialog`, and refresh the connection list after an import.
-//!
-//! The Navigator mounts this host and delivers action results asynchronously.
-//! [`ShareHostPort`] refreshes the connection inventory after an import.
-//!
-//! ## Keys
-//!
-//! Share dialog keys come from T137 (`connection-share-dialog`, `-cancel`,
-//! `-primary`). The message dialog is keyed `result-message-dialog` with
-//! `result-message-text`, `result-message-copy` and `result-message-ok`,
-//! matching the React `data-testid`s.
 
 use std::rc::Rc;
 
@@ -30,13 +11,10 @@ use crate::i18n::t;
 use crate::ui::result_message::ResultMessageDialog;
 pub use crate::ui::result_message::{MessageDialogState, MessageKind};
 
-/// React's `fetchConnections()` + `fetchGroups()` after a successful import.
-/// The host that mounts this component injects the implementation.
 pub trait ShareHostPort {
     fn refresh_connections(&mut self);
 }
 
-/// Substitute React's `{name}` placeholders in a translated key.
 fn fill(key: &str, pairs: &[(&str, &str)]) -> String {
     let mut out = t(key).to_owned();
     for (name, value) in pairs {
@@ -45,7 +23,6 @@ fn fill(key: &str, pairs: &[(&str, &str)]) -> String {
     out
 }
 
-/// Mirror of `formatConnectionImportSuccess`.
 pub fn format_import_success(result: &ImportResult) -> String {
     let imported = result.imported.to_string();
     let overwritten = result.overwritten.to_string();
@@ -73,14 +50,11 @@ pub fn format_import_success(result: &ImportResult) -> String {
     }
 }
 
-/// Mirror of `t('connShare.exportSuccess', { count })`.
 pub fn format_export_success(count: u64) -> String {
     let count = count.to_string();
     fill("connShare.exportSuccess", &[("count", &count)])
 }
 
-/// The state this host owns: the share store's three values (carried by T137's
-/// [`ShareState`]) plus the result-message dialog's three values.
 #[derive(Clone, Debug)]
 pub struct ConnectionShareDialogHost {
     pub share: ShareState,
@@ -101,8 +75,6 @@ impl ConnectionShareDialogHost {
         }
     }
 
-    /// React `openConnectionShareDialog(mode, importSource)`: a fresh mount, so
-    /// the dialog state starts clean with the requested mode and source.
     pub fn open(&mut self, mode: ShareMode, source: ImportSource) {
         let open_epoch = self.share.open_epoch.wrapping_add(1);
         self.share = ShareState::new(mode, source);
@@ -110,13 +82,10 @@ impl ConnectionShareDialogHost {
         self.share.open = true;
     }
 
-    /// React `closeConnectionShareDialog`: only `open` flips; the dialog state
-    /// itself stays until the next fresh open.
     pub fn close(&mut self) {
         self.share.open = false;
     }
 
-    /// `showMessageDialog(text, kind)` from React.
     pub fn show_message(&mut self, text: impl Into<String>, kind: MessageKind) {
         self.message.text = text.into();
         self.message.kind = kind;
@@ -127,16 +96,12 @@ impl ConnectionShareDialogHost {
         self.message.open = false;
     }
 
-    /// The one callback translation the host owns directly.
     pub fn handle_action(&mut self, action: ShareAction) {
         if action == ShareAction::Close {
             self.close();
         }
-        // Other actions are staged as IPC by the app host; no fake IPC here.
     }
 
-    /// Translate T137's callback outputs exactly as React's three handlers do:
-    /// close first, then a success/error message; import success also refreshes.
     pub fn handle_outputs(&mut self, outputs: Vec<ShareOutput>, port: &mut dyn ShareHostPort) {
         for output in outputs {
             match output {
@@ -149,8 +114,6 @@ impl ConnectionShareDialogHost {
                     port.refresh_connections();
                 }
                 ShareOutput::Error(message) => {
-                    // T137 emits only the error output here; React's host onError
-                    // closes the share dialog itself before showing the message.
                     self.close();
                     self.show_message(message, MessageKind::Error);
                 }
@@ -158,8 +121,6 @@ impl ConnectionShareDialogHost {
         }
     }
 
-    /// Deliver a host answer through T137's epoch guard, then translate its
-    /// outputs. A stale epoch produces no output and no host action.
     pub fn apply_event(&mut self, event: ShareEvent, fallback: &str, port: &mut dyn ShareHostPort) {
         let outputs = self.share.apply(event, fallback);
         self.handle_outputs(outputs, port);
@@ -170,8 +131,6 @@ type EditFn<S> = Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut rune::TextEdit + 'stati
 type ActionFn<S> = Rc<dyn Fn(&mut S, ShareAction, &mut Tx) + 'static>;
 type TxFn<S> = Rc<dyn Fn(&mut S, &mut Tx) + 'static>;
 
-/// View builder: the host value plus the state accessors and callbacks the
-/// mounted dialogs need (Rune has no component-local state).
 pub struct HostView<'a, S: 'static> {
     host: &'a ConnectionShareDialogHost,
     password: EditFn<S>,

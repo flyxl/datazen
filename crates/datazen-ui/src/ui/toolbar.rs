@@ -1,17 +1,3 @@
-//! Toolbar primitives: a button and a shell row.
-//!
-//! `ToolbarButton` wraps `rune-kit`'s `Button`/`IconButton` (ghost/variant
-//! visuals, focus, disabled opacity) instead of re-implementing button chrome.
-//! `ToolbarShell` is a simple horizontal container.
-//!
-//! ## Key convention
-//!
-//! | part            | key               |
-//! |-----------------|-------------------|
-//! | ToolbarButton   | `<key>`           |
-//! | ToolbarShell    | `<key>`           |
-//! | Shell leading   | `<key>-leading`   |
-//! | Shell trailing  | `<key>-trailing`  |
 
 use crate::ui::button::KeyedButton;
 use crate::ui::layout;
@@ -19,7 +5,6 @@ use crate::ui::layout::Flexible;
 use rune::{row, El, Icon};
 use rune_kit::{ButtonVariant, ControlSize, IconButton, IconButtonVariant};
 
-/// Smaller controls embedded inside a form row.
 pub(crate) fn small_action(key: impl Into<String>, theme: rune::tok::Theme) -> El {
     row()
         .key(key.into())
@@ -44,14 +29,12 @@ pub(crate) fn form_error(key: &str, error: &str, theme: rune::tok::Theme) -> El 
         ))
 }
 
-/// Compact actions on the legacy raised surface need contrast with their resting fill.
 pub(crate) fn compact_action(key: impl Into<String>, theme: rune::tok::Theme) -> El {
     compact_button(key)
         .fill(theme.control_off)
         .hover(theme.press)
 }
 
-/// Compact button geometry without a theme-specific background or handlers.
 pub(crate) fn compact_button(key: impl Into<String>) -> El {
     row()
         .key(key.into())
@@ -61,7 +44,6 @@ pub(crate) fn compact_button(key: impl Into<String>) -> El {
         .radius(crate::ui::BUTTON_RADIUS)
 }
 
-/// Toolbar button variants aligned to React's ToolbarButton where meaningful.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum ToolbarButtonVariant {
     #[default]
@@ -72,7 +54,6 @@ pub enum ToolbarButtonVariant {
     Run,
 }
 
-/// A toolbar action button. Icon+label or icon-only, backed by rune-kit button primitives.
 pub struct ToolbarButton<S: 'static> {
     key: String,
     label: String,
@@ -165,7 +146,6 @@ impl<S: 'static> ToolbarButton<S> {
     }
 }
 
-/// Horizontal toolbar container with optional leading/trailing groups.
 pub struct ToolbarShell {
     key: String,
     leading: Vec<El>,

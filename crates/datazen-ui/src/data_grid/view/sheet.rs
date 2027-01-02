@@ -26,8 +26,6 @@ fn empty_table_status(dark: bool, height: f32) -> El {
         )
 }
 
-/// The scrolling sheet the table page and the query result share: a sticky header
-/// over a window of virtual rows.
 pub(super) fn sheet(
     grid: &DataGrid,
     slot: GridSlot,
@@ -47,9 +45,6 @@ pub(super) fn sheet(
     } else {
         grid_header_height(grid, slot)
     };
-    // Measure the unpadded area, not the viewport inset by the bar itself.
-    // Table Data follows the actual layout; fixed result grids keep their
-    // existing height and only invalidate when the measured width changes.
     let frame = rune::memo::layout_with(&scrollbars::area_key(&scroll_key), move |rect| {
         [rect[2], fixed_height.unwrap_or(rect[3])]
     });
@@ -69,8 +64,6 @@ pub(super) fn sheet(
         [paint.gutter_width() + data_width, header_h + body_h],
     );
     paint.table_viewport_width = frame.map(|[width, _]| (width - gutters.right()).max(0.0));
-    // Stretch only the last displayed column. Keep the stored widths and
-    // overflow calculation independent of the current window size.
     let natural_width = paint.gutter_width() + data_width;
     if grid.displayed_count() > 0 {
         paint.last_column_extra =
@@ -82,17 +75,11 @@ pub(super) fn sheet(
     } else {
         width
     };
-    // Changing the estimated height alone keeps old measured heights in Rune's
-    // ledger. Key the virtual stack by its geometry, not the data it paints:
-    // row/cell keys, the viewport, and keyed reveals keep their identities.
     let rows_key = if paint.row_height == ROW_H {
         slot.key("data-grid-rows")
     } else {
         slot.key(&format!("data-grid-rows-{}", paint.row_height as i64))
     };
-    // Use only a measured no-overflow frame. This puts the hit target in
-    // normal flow directly below the sticky header and never in a scroll track.
-    // Keep its edges inside the frame to avoid pixel rounding creating overflow.
     let empty_hit = empty_table_focus.zip(frame).and_then(|(key, [w, h])| {
         (w.is_finite() && h.is_finite() && width <= w && w > 1.0 && h > header_h + 1.0)
             .then(|| (key.to_owned(), w - 1.0, h - header_h - 1.0))
@@ -131,9 +118,6 @@ pub(super) fn sheet(
             )),
         )
     } else if let Some((focus_key, w, h)) = empty_hit {
-        // Keep the empty body as a click target so its focusable parent can
-        // offer the same close-tab shortcut as the React grid, while exposing
-        // the shared empty-state message to sighted and assistive users.
         sheet.child(
             el().key("data-grid-empty-body-hit")
                 .size(w, h)
@@ -185,8 +169,6 @@ pub(super) fn sheet(
         );
     let viewport = crate::ui::layout::full_column(scroll_key);
     let viewport = if slot == GridSlot::Result {
-        // A cell click can move actual Rune focus here, without adding a
-        // Tab stop or changing focus/selection in table or Sync Preview grids.
         viewport.focusable(true).tab_index(-1)
     } else {
         viewport

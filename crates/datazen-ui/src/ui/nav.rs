@@ -1,4 +1,3 @@
-//! Icon buttons for the workspace sidebar.
 
 use rune::{row, tok, El, Icon};
 

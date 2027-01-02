@@ -1,62 +1,3 @@
-//! T057: `components/query/QueryArtifactExport.tsx` ported to Rune.
-//!
-//! React renders one small export button per published artifact id, plus a
-//! "partial result" note when the result was truncated, and a saving / saved /
-//! error status line. It renders nothing while the result is still pending or
-//! when there is no artifact id at all.
-//!
-//! The export itself is async and host-owned: React awaits
-//! `artifactCommands.exportArtifact(artifactId)` (`export_artifact` IPC,
-//! `commands/artifact.ts`), and a cancelled native confirmation/save dialog
-//! is a normal exit — busy just clears, with no saved mark and no error. Only
-//! a `saved` receipt sets the saved mark; a rejection shows the failure's
-//! message, or `query.artifactExport.failed` when the failure carries none.
-//! Rune is immediate mode, so the in-flight guard (`inFlight` ref) and the
-//! busy / saved / error flags live in the app's state `S` as an
-//! [`ArtifactExportState`], and the async call is the host's `on_export`
-//! callback: the press handler first runs the host's `begin_export` (which
-//! calls [`ArtifactExportState::begin_export`]) and only fires `on_export`
-//! when the guard lets it through. The host applies the outcome later with
-//! [`ArtifactExportState::finish_export`] /
-//! [`ArtifactExportState::fail_export`] on the same state slot.
-//!
-//! The result workspace mounts the component for a retained published result.
-//!
-//! ## Keys (prefix defaults to `query-artifact-export`)
-//!
-//! React gives every button the same `data-testid`
-//! (`query-artifact-export-button`) and tells them apart with
-//! `data-artifact-index`; Rune keys must be unique, so the index moves into
-//! the key itself.
-//!
-//! | part | key |
-//! |------|-----|
-//! | root | `<prefix>` (absent when pending or with no artifact ids) |
-//! | export button | `<prefix>-button-<index>` |
-//! | button icon | `<prefix>-button-<index>-icon` |
-//! | button label | `<prefix>-button-<index>-label` |
-//! | partial note | `<prefix>-partial` |
-//! | saving status | `<prefix>-saving` |
-//! | saved status | `<prefix>-saved` |
-//! | error status | `<prefix>-error` |
-//!
-//! ## Deliberate deviations
-//!
-//! * The buttons are hand-built rows (`role="button"`, `focusable`,
-//!   `disabled`, `on_press`), like the select-all / clear-all rows in
-//!   `components/connection/batch_export_parts.rs`, because React's buttons
-//!   are tiny text buttons (`px-1.5 py-0.5 text-xs`, hover `bg-surface-raised`)
-//!   rather than 24pt kit controls. The hover fill is the kit `hover` token;
-//!   the hover-time brightening of the label from `text-fg-secondary` to
-//!   `text-fg` has no Rune equivalent on a hand-built row, so the label stays
-//!   `text_muted` (the fill still signals hover).
-//! * While busy every button is `disabled` (React `disabled={busy}`) and its
-//!   press handler is left off entirely, per the `El::disabled` contract;
-//!   the `begin_export` guard is the second layer, so a press that somehow
-//!   arrives while busy is still a no-op.
-//! * The root's bottom border is `border_sides([0, 0, 1, 0], border_base)`
-//!   (React `border-b border-edge`); `bg-surface-alt` is `layer_01`, the
-//!   same surface the explain-plan tree uses for its alt fill.
 
 use crate::ui::prelude::*;
 use rune::{el, LiveRegion};
@@ -64,8 +5,6 @@ use rune::{el, LiveRegion};
 use crate::icons::ICON_DOWNLOAD;
 
 crate::state_macros::named_enum! {
-    /// React `ResultCompleteness` (`types/jobs.ts:184`): `'pending' | 'complete'
-    /// | 'truncated'`.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub enum ResultCompleteness {
         Pending => "pending",
@@ -73,15 +12,10 @@ crate::state_macros::named_enum! {
         Complete => "complete",
         Truncated => "truncated",
     }
-    /// The wire spelling, for the host that decodes the stream event.
     pub fn as_str;
-    /// Parses the wire spelling; anything else is not a completeness React
-    /// could have produced, so it is `None` rather than a silent default.
     pub fn from_str;
 }
 
-/// React `QueryResultArtifacts` (`types/driverCommands.ts:45`): the
-/// published execution's artifact ids and how complete its result is.
 #[derive(Clone, Debug, Default)]
 pub struct QueryResultArtifacts {
     pub execution_id: String,
@@ -89,8 +23,6 @@ pub struct QueryResultArtifacts {
     pub result_completeness: ResultCompleteness,
 }
 
-/// React's `[...new Set(artifacts.artifactIds)]`: duplicates collapse,
-/// first-seen order kept, so a repeated id gets exactly one button.
 pub fn dedup_artifact_ids(artifacts: &QueryResultArtifacts) -> Vec<String> {
     let mut ids: Vec<String> = Vec::with_capacity(artifacts.artifact_ids.len());
     for id in &artifacts.artifact_ids {
@@ -101,16 +33,11 @@ pub fn dedup_artifact_ids(artifacts: &QueryResultArtifacts) -> Vec<String> {
     ids
 }
 
-/// React's early return: nothing while the result is pending, and nothing
-/// when dedup leaves no artifact id.
 pub fn should_render(artifacts: &QueryResultArtifacts) -> bool {
     artifacts.result_completeness != ResultCompleteness::Pending
         && !dedup_artifact_ids(artifacts).is_empty()
 }
 
-/// One button's label. A lone artifact gets `query.artifactExport.action`;
-/// several get `query.artifactExport.numberedAction` with `{index}` replaced
-/// by the 1-based position, exactly as React's `t(…, { index: index + 1 })`.
 pub fn button_label(artifact_count: usize, index: usize) -> String {
     if artifact_count == 1 {
         t("query.artifactExport.action").to_owned()
@@ -119,14 +46,8 @@ pub fn button_label(artifact_count: usize, index: usize) -> String {
     }
 }
 
-/// React `ArtifactExportResponse` — the single source is
-/// `commands::artifact::ArtifactExportResponse` (T130); this alias keeps
-/// the component's original name.
 pub use crate::commands::artifact::ArtifactExportResponse as ArtifactExportReceipt;
 
-/// The message a rejection shows: the failure's own message when it has one,
-/// else `query.artifactExport.failed` — React's `failure instanceof Error ?
-/// failure.message : t('query.artifactExport.failed')`.
 pub fn export_error_message(failure_message: Option<&str>) -> String {
     match failure_message {
         Some(message) => message.to_owned(),
@@ -134,23 +55,14 @@ pub fn export_error_message(failure_message: Option<&str>) -> String {
     }
 }
 
-/// React's `busy` / `saved` / `error` state plus the `inFlight` ref, kept in
-/// the app's state `S` because Rune has no component-local `useState`.
 #[derive(Clone, Debug, Default)]
 pub struct ArtifactExportState {
-    /// An export is running; all buttons are disabled while set.
     pub busy: bool,
-    /// The last export finished with a `saved` receipt.
     pub saved: bool,
-    /// The last export's rejection message, if it failed.
     pub error: Option<String>,
 }
 
 impl ArtifactExportState {
-    /// React's `exportResult` entry: the `inFlight` guard. Returns `false`
-    /// (and changes nothing) when an export is already running; otherwise
-    /// marks busy and clears the previous outcome, exactly as React's
-    /// `setBusy(true); setSaved(false); setError(null)` before the await.
     pub fn begin_export(&mut self) -> bool {
         if self.busy {
             return false;
@@ -161,9 +73,6 @@ impl ArtifactExportState {
         true
     }
 
-    /// React's `finally` + receipt handling: busy always clears. Only a
-    /// `saved` receipt sets the saved mark; a cancellation leaves the
-    /// previous outcome cleared and shows nothing, as React does.
     pub fn finish_export(&mut self, receipt: &ArtifactExportReceipt) {
         self.busy = false;
         if matches!(receipt, ArtifactExportReceipt::Saved { .. }) {
@@ -171,26 +80,18 @@ impl ArtifactExportState {
         }
     }
 
-    /// React's `catch`: busy clears and the resolved message shows.
     pub fn fail_export(&mut self, message: impl Into<String>) {
         self.busy = false;
         self.error = Some(message.into());
     }
 }
 
-/// Reads the export state out of the app's `S`.
 pub type ReadExportStateFn<S> = fn(&S) -> &ArtifactExportState;
 
-/// Runs the `inFlight` guard on the app's `S`: the host's one-line call into
-/// [`ArtifactExportState::begin_export`]. Returns whether the export may start.
 pub type BeginExportFn<S> = fn(&mut S) -> bool;
 
-/// Starts the host-owned async export of one artifact id (the
-/// `export_artifact` IPC). Only called after [`BeginExportFn`] allowed it.
 pub type ExportArtifactFn<S> = fn(&mut S, String, &mut rune::Tx);
 
-/// The export bar. `read_state` and `begin_export` locate the state slot in
-/// the app's `S`; `on_export` is the host's async export starter.
 pub struct QueryArtifactExport<S: 'static> {
     key: String,
     artifacts: QueryResultArtifacts,
@@ -215,15 +116,10 @@ impl<S: 'static> QueryArtifactExport<S> {
     }
 
     crate::ui::setters! {
-        /// Override the key prefix (two bars can then share one state slot only
-        /// if their callers keep the prefixes distinct).
         pub key: impl Into<String> => Into::into;
-        /// The host's async export starter; without it the buttons render but
-        /// do nothing, like a React bar whose command never resolves.
         pub on_export: ExportArtifactFn<S> => Some;
     }
 
-    /// Builds the bar, or `el()` (nothing) while pending or with no ids.
     pub fn build(self, s: &S, dark: bool) -> El {
         if !should_render(&self.artifacts) {
             return el();
@@ -233,8 +129,6 @@ impl<S: 'static> QueryArtifactExport<S> {
         let ids = dedup_artifact_ids(&self.artifacts);
         let count = ids.len();
 
-        // React: `flex shrink-0 flex-wrap items-center gap-2 border-b
-        // border-edge bg-surface-alt px-3 py-1.5 text-xs`.
         let mut bar = crate::ui::layout::full_row(self.key.clone())
             .flex_wrap()
             .items_center()
@@ -276,9 +170,6 @@ impl<S: 'static> QueryArtifactExport<S> {
         bar
     }
 
-    /// One tiny text button: a 12pt Download glyph plus the label
-    /// (`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-fg-secondary
-    /// hover:bg-surface-raised hover:text-fg disabled:opacity-50`).
     fn button(
         &self,
         k: &Kit,
@@ -307,8 +198,6 @@ impl<S: 'static> QueryArtifactExport<S> {
             )
             .child(typography::caption(k, button_label(count, index)).key(format!("{base}-label")));
         if state.busy {
-            // React `disabled:opacity-50`; the handler stays off while busy,
-            // per the `El::disabled` contract.
             button = button.opacity(0.5);
         } else if let Some(on_export) = self.on_export {
             let id = artifact_id.to_owned();

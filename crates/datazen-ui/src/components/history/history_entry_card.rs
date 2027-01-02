@@ -1,35 +1,3 @@
-//! One history row card.
-//!
-//! Ported from `packages/frontend/src/components/history/HistoryEntryCard.tsx`.
-//! Structure follows React JSX 1:1: root card, header (meta left + actions right),
-//! SQL block equivalent to React `<pre>` (single mono, wrap-anywhere, selectable text,
-//! bounded by max height), optional error block.
-//!
-//! The global query history dialog borrows each entry from its authoritative
-//! page. The owned constructor remains available for independent callers; both
-//! build the same card and capture only the values required by its actions.
-//!
-//! ## Keys
-//!
-//! - `history-entry-card-{id}`: root card
-//! - `history-entry-card-{id}-header`: header row
-//! - `history-entry-card-{id}-meta`: left meta row
-//! - `history-entry-card-{id}-select`: select checkbox control
-//! - `history-entry-card-{id}-status`: success/failure dot
-//! - `history-entry-card-{id}-connection`: connection name
-//! - `history-entry-card-{id}-database`: database/default-db label
-//! - `history-entry-card-{id}-schema`: schema label (if present)
-//! - `history-entry-card-{id}-time`: execution time
-//! - `history-entry-card-{id}-rows`: rows affected (if present)
-//! - `history-entry-card-{id}-executed-at`: executed timestamp
-//! - `history-entry-card-{id}-actions`: actions row
-//! - `history-entry-card-{id}-action-copy`: copy action
-//! - `history-entry-card-{id}-action-favorite`: favorite action
-//! - `history-entry-card-{id}-action-open`: open action (if can_open)
-//! - `history-entry-card-{id}-action-delete`: delete action
-//! - `history-entry-card-{id}-sql`: SQL block (single `<pre>`-equivalent text element)
-//! - `history-entry-card-{id}-error`: error wrapper (if present)
-//! - `history-entry-card-{id}-error-msg*`: CopyableError subtree
 
 use crate::ui::prelude::*;
 use std::{borrow::Borrow, rc::Rc};
@@ -41,7 +9,6 @@ use crate::ui::copyable::{CopyButton as Copyable, CopyableError, BUTTON_SM};
 use crate::ui::toggle::Checkbox;
 
 crate::state_macros::named_enum! {
-    /// Action emitted by a history entry card control.
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub enum HistoryEntryAction {
         Copy => "copy",
@@ -52,15 +19,12 @@ crate::state_macros::named_enum! {
     pub fn as_str;
 }
 
-/// The authoritative history row already supplied by the host. Keeping the
-/// old component-facing name does not create another DTO.
 pub use datazen_ui_api::GlobalQueryHistoryEntry as HistoryEntryVm;
 
 type ToggleFn<S> = Box<dyn Fn(&mut S, String) + 'static>;
 type ActionFn<S> = Box<dyn Fn(&mut S, HistoryEntryAction, String) + 'static>;
 type CopyFn<S> = Box<dyn Fn(&mut S, String, &mut Tx) + 'static>;
 
-/// Builder for a history entry card.
 pub struct HistoryEntryCard<S: 'static, E = HistoryEntryVm, N = String> {
     entry: E,
     connection_name: N,
@@ -70,7 +34,6 @@ pub struct HistoryEntryCard<S: 'static, E = HistoryEntryVm, N = String> {
     read_only: bool,
     on_toggle_select: Option<ToggleFn<S>>,
     on_action: Option<ActionFn<S>>,
-    /// Called after copying SQL to clipboard + scheduling wake; receives entry id.
     on_copy: Option<CopyFn<S>>,
 }
 
@@ -79,7 +42,6 @@ impl<S: 'static> HistoryEntryCard<S> {
         Self::with_sources(entry, connection_name.into())
     }
 
-    /// Borrow the retained page entry until this frame's tree is built.
     pub fn borrowed<'a>(
         entry: &'a HistoryEntryVm,
         connection_name: &'a str,
@@ -105,7 +67,6 @@ impl<S: 'static, E: Borrow<HistoryEntryVm>, N: Into<String>> HistoryEntryCard<S,
 
     crate::ui::setters! {
         pub selected: bool;
-        /// Whether copy feedback (`common.copied`) is active for this entry.
         pub copied: bool;
         pub can_open: bool;
     }
@@ -125,7 +86,6 @@ impl<S: 'static, E: Borrow<HistoryEntryVm>, N: Into<String>> HistoryEntryCard<S,
         self
     }
 
-    /// Hook invoked after SQL is copied and feedback wake scheduled; use to record copied-until.
     pub fn on_copy(mut self, f: impl Fn(&mut S, String, &mut Tx) + 'static) -> Self {
         self.on_copy = Some(Box::new(f));
         self
@@ -157,11 +117,9 @@ impl<S: 'static, E: Borrow<HistoryEntryVm>, N: Into<String>> HistoryEntryCard<S,
             (k.alpha(k.c.border_base, 0.8), k.c.layer_01)
         };
 
-        // --- meta (left side of header) ---
         let mut meta =
             crate::ui::layout::control_group(format!("{root_key}-meta"), 8.0).flex_width();
 
-        // select checkbox (kit base: Checkbox). Label kept for accessibility.
         let mut cb = Checkbox::new(format!("{root_key}-select"), selected)
             .label(t("query.historySelectAll"));
         let selectable = on_toggle_select.is_some();
@@ -171,7 +129,6 @@ impl<S: 'static, E: Borrow<HistoryEntryVm>, N: Into<String>> HistoryEntryCard<S,
         }
         meta.push_if(!read_only || selectable, || cb.build(&k));
 
-        // success/failure dot
         let dot_color = if entry.success {
             k.c.success.fg
         } else {
@@ -186,7 +143,6 @@ impl<S: 'static, E: Borrow<HistoryEntryVm>, N: Into<String>> HistoryEntryCard<S,
                 .fill(dot_color),
         );
 
-        // connection name
         meta = meta.child(
             k.muted_text(connection_name, k.ty.text_small_medium)
                 .key(format!("{root_key}-connection"))
@@ -195,7 +151,6 @@ impl<S: 'static, E: Borrow<HistoryEntryVm>, N: Into<String>> HistoryEntryCard<S,
         );
         meta = meta.child(sep(&k, &root_key, "sep-conn"));
 
-        // database or default
         let db_label = entry
             .database
             .as_deref()
@@ -237,13 +192,9 @@ impl<S: 'static, E: Borrow<HistoryEntryVm>, N: Into<String>> HistoryEntryCard<S,
                 .key(format!("{root_key}-executed-at")),
         );
 
-        // --- actions (right side of header) ---
         let mut actions =
             crate::ui::layout::control_group(format!("{root_key}-actions"), 6.0).shrink();
 
-        // copy action (shared copyable base). Copy/feedback semantics live in
-        // `CopyButton`: tx.copy + 1500ms feedback wake + caller hooks, with label/icon
-        // driven by the `copied` prop. Styling/tokens come from the kit Button.
         if read_only {
             if let Some(cb) = on_copy {
                 let label = if copied {
@@ -286,7 +237,6 @@ impl<S: 'static, E: Borrow<HistoryEntryVm>, N: Into<String>> HistoryEntryCard<S,
             actions = actions.child(copy.build::<S>(dark));
         }
 
-        // favorite action
         if !read_only || on_action.is_some() {
             let mut btn = button::small(t("query.historyFavorite"), ButtonVariant::Ghost)
                 .icon(&ICON_STAR)
@@ -312,7 +262,6 @@ impl<S: 'static, E: Borrow<HistoryEntryVm>, N: Into<String>> HistoryEntryCard<S,
             actions = actions.child(button);
         }
 
-        // open action (conditional)
         if can_open && (!read_only || on_action.is_some()) {
             let mut btn = button::small(t("query.historyOpen"), ButtonVariant::Ghost)
                 .icon(&ICON_EXTERNAL_LINK)
@@ -337,7 +286,6 @@ impl<S: 'static, E: Borrow<HistoryEntryVm>, N: Into<String>> HistoryEntryCard<S,
             actions = actions.child(button);
         }
 
-        // delete action (icon-only, kit IconButton base)
         if !read_only || on_action.is_some() {
             let mut btn = IconButton::new(&ICON_TRASH)
                 .variant(IconButtonVariant::Ghost)
@@ -372,8 +320,6 @@ impl<S: 'static, E: Borrow<HistoryEntryVm>, N: Into<String>> HistoryEntryCard<S,
             .child(meta)
             .child(actions);
 
-        // SQL block: single text element equivalent to React `<pre>` (mono, wrap-anywhere,
-        // selectable), bounded by max height.
         let sql_block = text(entry.sql.as_str())
             .key(format!("{root_key}-sql"))
             .w_full()

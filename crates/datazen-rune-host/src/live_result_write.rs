@@ -1,4 +1,3 @@
-//! Native admission for edits to a retained query's original runtime resource.
 use std::collections::HashMap;
 use std::sync::Mutex;
 

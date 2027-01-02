@@ -1,17 +1,3 @@
-//! Filled area geometry, active points and interaction for the chart canvas.
-//!
-//! The shared axes, hit bands and series canvases occupy the same plot
-//! rectangle. Each run uses fractional coordinates, a straight stroke and
-//! a polygon closed along the baseline. Missing points split a run.
-//!
-//! Legend choices live in the shared engine state across frames. Hiding
-//! a series changes its paint and tooltip presence while keeping the
-//! original domain. Hit bands retain the source row index even on a
-//! time axis. The active marker is a 16-sided polygon of radius 5.
-//!
-//! The `series` module owns value conversion, logarithmic transforms,
-//! tick formats, and dash patterns. The area and line renderers both use
-//! those transformations before constructing their distinct geometry.
 
 use rune::{El, Shape};
 use std::collections::BTreeSet;
@@ -36,9 +22,7 @@ use rune_kit::Kit;
 frame_keys!("area-chart");
 pub const DOTS_KEY: &str = "area-chart-active-dots";
 
-/// React `fillOpacity`.
 const FILL_OPACITY: f32 = 0.15;
-/// React `activeDot` `r`.
 const ACTIVE_DOT_R: f32 = 5.0;
 
 pub type AreaChartPlan = ChartPlan<SeriesPlan>;
@@ -56,7 +40,6 @@ pub fn area_chart_plan(
     ChartPlan::new(data, series, y_domain, config, seams, XAxis::Configured)
 }
 
-/// A regular n-gon (the `activeDot` disc — Rune has no circle primitive).
 fn gon(center: [f32; 2], radius: f32, n: usize) -> Vec<[f32; 2]> {
     (0..n)
         .map(|i| {
@@ -66,7 +49,6 @@ fn gon(center: [f32; 2], radius: f32, n: usize) -> Vec<[f32; 2]> {
         .collect()
 }
 
-/// The `activeDot`s at the hovered row: one `r: 5` disc per visible series.
 fn dots_shape(plan: &AreaChartPlan, index: usize) -> Shape {
     let mut shape = Shape::new().view_box(1.0, 1.0);
     for series in plan.series.iter().filter(|s| !s.hidden) {

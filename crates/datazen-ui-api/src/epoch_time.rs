@@ -1,12 +1,3 @@
-/// `new Date(ms).toISOString()` — the pure half of React's clock usage.
-///
-/// Produces the UTC `YYYY-MM-DDTHH:MM:SS.sssZ` form for epoch milliseconds:
-/// fractional input is truncated toward zero first (`TimeClip`), the day
-/// split is floored (negative epochs land before 1970), and out-of-range
-/// inputs (`|ms| > 8.64e15`) return `None` — the moment JS produces an
-/// Invalid Date and `toISOString()` throws `RangeError: Invalid time value`.
-/// Years beyond ±9999 use ECMAScript's extended-year spelling (`+275760-…`,
-/// `-000001-…`).
 pub fn iso_from_epoch_ms(ms: f64) -> Option<String> {
     if !ms.is_finite() || ms.abs() > 8.64e15 {
         return None;
@@ -32,7 +23,6 @@ pub fn iso_from_epoch_ms(ms: f64) -> Option<String> {
     ))
 }
 
-/// Howard Hinnant's `civil_from_days`: days since 1970-01-01 → (y, m, d).
 fn civil_from_days(days: i64) -> (i64, u32, u32) {
     let z = days + 719_468;
     let era = if z >= 0 { z } else { z - 146_096 } / 146_097;

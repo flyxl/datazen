@@ -1,24 +1,4 @@
-//! A collapsed filter condition: “name = alice” with an edit and a remove
-//! button.
-//!
-//! Ported 1:1 from `packages/frontend/src/components/filter/FilterConditionChip.tsx`.
-//! The chip is where the user reads the filter most of the time, so it carries
-//! the summary text and the per-condition connector badge lives next to it
-//! (`FilterConnectorToggle`).
-//!
-//! ## Key convention
-//!
-//! | part  | key            |
-//! |-------|----------------|
-//! | root  | `<key>`        |
-//! | edit  | `<key>-edit`   |
-//! | remove| `<key>-remove` |
-//!
-//! A condition longer than the chip truncates (React `max-w-full truncate`).
 
-// The filter panel view (T024) is the production consumer; until it lands the
-// component tests are the only callers, so the dead-code lint is silenced here
-// rather than in a crate-wide allow.
 
 use crate::ui::prelude::*;
 use rune::{Color, Key, KeyEvent};
@@ -27,10 +7,6 @@ use crate::icons::ICON_X;
 
 use super::filter_types::FilterCondition;
 
-/// The text of one condition, e.g. `name = alice` (React `conditionSummary`).
-///
-/// The single definition lives in T216's `filter_labels` module; the chip keeps
-/// this thin re-export so its callers and tests do not change.
 pub fn condition_summary(filter: &FilterCondition) -> String {
     super::filter_labels::condition_summary(filter)
 }
@@ -58,13 +34,11 @@ impl FilterConditionChip {
         pub disabled: bool;
     }
 
-    /// Called when the summary is pressed (React `onEdit`).
     pub fn on_edit<S: 'static>(mut self, f: impl Fn(&mut S) + 'static) -> Self {
         self.edit = Some(Box::new(move |e: El| e.on_press(f)));
         self
     }
 
-    /// An owned editor may request focus for the field it mounts on expansion.
     pub(crate) fn on_edit_tx<S: 'static>(
         mut self,
         f: impl Fn(&mut S, &mut rune::Tx) + Clone + 'static,
@@ -74,11 +48,6 @@ impl FilterConditionChip {
         self
     }
 
-    /// Called when the remove button is pressed (React `onRemove`).
-    ///
-    /// React's native `<button>` also fires on Enter; Rune presses a focused
-    /// button with Space only (Return passes buttons by), so the row carries an
-    /// explicit Enter handler to keep the two activations at parity.
     pub fn on_remove<S: 'static>(mut self, f: impl Fn(&mut S) + Clone + 'static) -> Self {
         self.remove = Some(Box::new(move |e: El| {
             let key_f = f.clone();
@@ -108,9 +77,6 @@ impl FilterConditionChip {
             .label_with(move |font, _ink| styled_text(edit_label.clone(), font, accent).truncate())
             .build_keyed(k, format!("{}-edit", self.key))
             .shrink()
-            // Rune's El has no fit-content or percent max-width, so the chip cannot
-            // clamp itself to the filter column; cap the summary so the pill still
-            // fits the 360pt narrow column (React truncates at the column edge).
             .max_w(300.0);
         if let Some(act) = self.edit {
             if !self.disabled {
@@ -118,9 +84,6 @@ impl FilterConditionChip {
             }
         }
 
-        // React paints the X in `text-accent/80`; the kit's GhostMuted variant would
-        // use the muted icon ink, and IconButton has no ink override in this Rune
-        // version, so the row carries the accent ink on its icon child.
         let mut remove = row()
             .role("button")
             .size(16.0, 16.0)
@@ -160,7 +123,6 @@ impl FilterConditionChip {
             .fill(Color::TRANSPARENT)
             .child(edit);
         chip = chip.child(remove);
-        // The accent wash and hairline sit behind the two buttons.
         chip.fill(k.alpha(k.c.bg_accent, 0.10))
             .border(1.0, k.alpha(k.c.bg_accent, 0.30))
     }

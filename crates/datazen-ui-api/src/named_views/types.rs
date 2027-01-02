@@ -32,8 +32,6 @@ pub struct NamedView<F = FilterCondition, L = String> {
 }
 
 impl<F, L> NamedView<F, L> {
-    /// The menu can preserve unknown operator identifiers. The saved form
-    /// requires typed operators. The rest of the record passes through intact.
     pub fn with_filters<T, U>(self, filters: Vec<T>, filter_logic: U) -> NamedView<T, U> {
         NamedView {
             id: self.id,

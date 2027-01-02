@@ -1,5 +1,3 @@
-//! Native KV jobs dispatch only fixed read and guarded edit operations on the live handle.
-//! Key-value metadata/value replies must not pass through the tabular result sink.
 
 use datazen_driver_bundle::key_value::{
     replies::{self, Preview},
@@ -81,8 +79,6 @@ pub(super) fn apply_connection_options(
     )
 }
 
-/// Retire foreground capabilities before parking the actual socket. If any
-/// remote cleanup is unconfirmed, the caller must disconnect, never reuse it.
 pub(super) async fn pause_for_retention(live: &mut LiveSession) -> bool {
     let (Some(driver), Some(handle)) = (&live.driver, &live.handle) else {
         return false;
@@ -207,8 +203,6 @@ pub(super) async fn read(
             session.kv_state.typed_create_standalone,
         )
     };
-    // The connection can change while a driver read is pending. Recheck
-    // ownership before returning either the result or the provider's error.
     let ensure_current = |scope: &str| -> Result<(), String> {
         let session = live
             .lock()
@@ -242,8 +236,6 @@ pub(super) async fn read(
                     .map(|result| result.data)
                     .map_err(replies::scan_read_error)
             };
-            // Overview bootstraps its database buttons without an attached DB pane.
-            // Bound the caller wait, not the remote server command or session.
             let data = if cluster && request.db_index.is_none() {
                 tokio::time::timeout(std::time::Duration::from_secs(5), scan)
                     .await
@@ -366,7 +358,6 @@ pub(super) async fn read(
         KvReadKind::Edit { key, change } => edit(driver.as_ref(), &handle, db, key, change).await,
         KvReadKind::SlowLog => {
             require_database("reading the slow log")?;
-            // SLOWLOG GET is server-wide; db identifies the pane, not a query filter.
             let result = kv::slow_log(slowlog::LIMIT)
                 .execute(driver.as_ref(), &handle)
                 .await;
@@ -417,7 +408,6 @@ pub(super) async fn read(
             let data = kv::create_key(db, key, initial).execute(driver.as_ref(), &handle).await
                 .map_err(|_| format!("{ENGINE} key creation failed before confirmation. Check the connection and write permissions."))?
                 .data;
-            // Even a confirmed completion must not update a replacement lease.
             if !typed_create_owner(live, request, &handle, db) {
                 return Err(stale("database"));
             }
@@ -468,8 +458,6 @@ pub(super) async fn read(
     }
 }
 
-// This is an in-process driver capability check; it never submits a server
-// command. The same live driver check also protects the submission route.
 async fn typed_create_capability(
     driver: &dyn DatabaseDriver,
     handle: &ConnectionHandle,
@@ -553,7 +541,6 @@ async fn detail(
                     String::new(),
                 ));
             }
-            // Display is typed; exact original values remain separate for CAS.
             String::new()
         }
         Preview::Collection(kind) => {

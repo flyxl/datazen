@@ -1,4 +1,3 @@
-//! Shared manual-update card from React's `ManualUpdateSection` face.
 
 use crate::ui::prelude::*;
 use std::rc::Rc;
@@ -11,7 +10,6 @@ pub(super) fn variant_line(variant: &str) -> String {
     t("settings.updater.manualVariant").replace("{variant}", variant)
 }
 
-/// The manual-channel face, reusable by hosts that have no updater state.
 pub struct ManualUpdateSection<S: 'static> {
     variant: String,
     on_open_releases: Option<Rc<dyn Fn(&mut S, &mut Tx)>>,

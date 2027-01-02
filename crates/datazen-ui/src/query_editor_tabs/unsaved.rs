@@ -1,5 +1,3 @@
-//! One close decision at a time. No tab in a batch is removed before the
-//! last decision, so Cancel preserves the whole workspace.
 use super::*;
 use crate::ui::button::{self, KeyedButton};
 use crate::ui::typography::KitText;
@@ -17,7 +15,6 @@ pub(super) struct Unsaved {
 
 #[derive(Default)]
 struct Request {
-    /// A direct Save has no close target. It never opens the discard prompt.
     target: Option<CloseTarget>,
     return_focus: Option<String>,
     discarded: HashMap<u32, String>,
@@ -134,7 +131,6 @@ impl AppState {
         }
     }
 
-    // Export results can arrive outside the render language scope.
     fn query_file_notice(&mut self, key: &'static str) {
         self.query_action_notice(crate::i18n::with_language(self.builtin_language(), || {
             t(key)
@@ -249,8 +245,6 @@ impl AppState {
     }
 }
 
-// The in-memory demo has no job worker. Like the live SQL exporter it may
-// only create a new file at the destination chosen by the user.
 fn save_demo_sql(destination: &Path, sql: &str) -> std::io::Result<()> {
     use std::io::Write;
     let mut options = std::fs::OpenOptions::new();

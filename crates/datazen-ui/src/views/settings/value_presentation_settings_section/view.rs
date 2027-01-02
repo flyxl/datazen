@@ -1,4 +1,3 @@
-//! Native display preferences, preview and editable rule list.
 use super::ValuePresentationSettingsSectionState as Section;
 use super::*;
 use crate::ui::prelude::*;
@@ -10,22 +9,13 @@ use crate::views::settings::value_presentation_rule_editor::ValuePresentationRul
 use crate::views::settings::value_presentation_section_helpers::format_preview_sample;
 
 use crate::views::settings::settings_ui::{plain_row, toggle_row, ToggleRow};
-/// `text-xs` — the descriptions and the mono rule match.
 const TEXT_XS: TextStyle = TextStyle::new(12.0, 400.0);
-/// `ValuePresentationSettingsSection()`: the panel over the state,
-/// the state lens and the host's save slot.
 pub struct ValuePresentationSettingsSection<'a, S: 'static> {
     state: &'a ValuePresentationSettingsSectionState,
     dark: bool,
     section_edit: Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut ValuePresentationSettingsSectionState>,
-    /// The registered contribution (absent → the degraded preview).
     contribution: Option<Rc<dyn ValuePresentationContribution>>,
-    /// The environment snapshot (the app locale + the machine
-    /// zone).
     environment: PresentationEnvironment<'a>,
-    /// The save rail: the host applies the plan against the fresh
-    /// authoritative read and answers `note_save_ok` /
-    /// `note_save_error`.
     on_save: Option<Rc<dyn Fn(&mut S, NativeValuePresentationUpdate)>>,
 }
 
@@ -49,19 +39,15 @@ impl<'a, S: 'static> ValuePresentationSettingsSection<'a, S> {
     }
 
     crate::ui::callbacks! {
-        /// Send the validated narrow command to the host.
         on_save(&mut S, NativeValuePresentationUpdate);
     }
 
-    /// The section (the border-top tail fragment).
     pub fn build(self, k: &Kit, layer: &mut Vec<El>) -> El {
         let state = self.state;
         let section_edit = &self.section_edit;
         let dark = self.dark;
 
-        // `space-y-4 border-t border-edge pt-4` — the divider is a
-        // 1pt filled rule (the kit border is four-sided).
-        let mut section = layout::stack("value-presentation-settings", 16.0) // space-y-4
+        let mut section = layout::stack("value-presentation-settings", 16.0)
             .child(
                 layout::full_row("value-presentation-divider")
                     .h(1.0)
@@ -69,7 +55,6 @@ impl<'a, S: 'static> ValuePresentationSettingsSection<'a, S> {
             )
             .pt(16.0);
 
-        // The header.
         section = section.child(
             layout::stack("value-presentation-header", 4.0)
                 .child(k.base_text(
@@ -82,7 +67,6 @@ impl<'a, S: 'static> ValuePresentationSettingsSection<'a, S> {
                 )),
         );
 
-        // The external-update prompt (T11).
         if state.external_update {
             let reload = self.command(
                 k,
@@ -95,7 +79,7 @@ impl<'a, S: 'static> ValuePresentationSettingsSection<'a, S> {
                 layout::full_column("value-presentation-external-update")
                     .px(12.0)
                     .py(8.0)
-                    .framed(k, 6.0, k.c.surface_weak) // bg-surface-alt
+                    .framed(k, 6.0, k.c.surface_weak)
                     .gap(8.0)
                     .child(k.muted_text(
                         t("settings.valuePresentation.externalUpdate").to_owned(),
@@ -105,8 +89,6 @@ impl<'a, S: 'static> ValuePresentationSettingsSection<'a, S> {
             );
         }
 
-        // The missing-contribution notice (the preview degrades, the
-        // configuration stays savable).
         if self.contribution.is_none() {
             section = section.child(
                 k.muted_text(
@@ -120,7 +102,6 @@ impl<'a, S: 'static> ValuePresentationSettingsSection<'a, S> {
             );
         }
 
-        // The enable switch.
         {
             let on_change: Rc<dyn Fn(&mut S, bool)> = {
                 let section_edit = Rc::clone(section_edit);
@@ -271,7 +252,7 @@ impl<'a, S: 'static> ValuePresentationSettingsSection<'a, S> {
         };
         let preview_box = layout::stack("value-presentation-preview", 6.0)
             .padding(12.0)
-            .framed(k, 6.0, k.c.surface_weak) // bg-surface-alt
+            .framed(k, 6.0, k.c.surface_weak)
             .child(preview_head)
             .child(result_line.key("value-presentation-preview-result"));
         section = section.child(
@@ -282,13 +263,11 @@ impl<'a, S: 'static> ValuePresentationSettingsSection<'a, S> {
 
         section = section.child(self.rules_card(k, layer));
 
-        // The error.
         section.push_some(state.error.as_ref(), |error| {
             k.error_text(error.clone(), TEXT_SM)
                 .key("value-presentation-error")
         });
 
-        // The footer.
         let label = if state.saving {
             "settings.valuePresentation.saving"
         } else {

@@ -1,18 +1,3 @@
-//! Independent tester audit for T106 (`MigrationJobVerdictPanel`).
-//!
-//! The port's own tests are broad; these probes target the branches its
-//! `rendered == t(key)` comparisons cannot see and the geometry its short
-//! fixture strings cannot stress:
-//!
-//! 1. every i18n key reachable from a verdict state resolves to localized text
-//!    (a `rendered == t(key)` assertion is vacuous when `t` echo-falls-back);
-//! 2. per-boundary verdict tone + evidence-gap marker polarity are observed on
-//!    runtime nodes, not on helper return values;
-//! 3. recovery resume-through is gated on a recovery verdict being present
-//!    (React: `recoveryVerdict && through != null`), not just on `through`;
-//! 4. rect-based geometry with long adversarial content at 960×640 and
-//!    1440×816 in both themes — wrap_anywhere on the error/artifact rows is the
-//!    only thing keeping an unbroken token inside the window.
 
 use rune::{col, Cx, El, Env, Runtime};
 
@@ -70,7 +55,6 @@ fn is_cjk(ch: char) -> bool {
     (0x4E00..=0x9FFF).contains(&(ch as u32))
 }
 
-/// Rect-based observation independent of any value the component reports.
 fn assert_inside<S>(rt: &Runtime<S>, w: f32, h: f32, label: &str) {
     let outside: Vec<String> = rt
         .elements()
@@ -90,10 +74,6 @@ fn assert_inside<S>(rt: &Runtime<S>, w: f32, h: f32, label: &str) {
 
 #[test]
 fn every_verdict_state_i18n_key_resolves_to_localized_text_not_a_key_echo() {
-    // Keys returned from `key()` methods are NOT scanned by the crate's
-    // `every_key_the_ui_asks_for_exists` test (it only matches direct quoted
-    // call sites), and the port's own equality checks are vacuous under the
-    // translator's echo fallback.
     let keys = [
         "migration.verdict.ok",
         "migration.verdict.partial",
@@ -131,8 +111,6 @@ fn every_verdict_state_i18n_key_resolves_to_localized_text_not_a_key_echo() {
         assert!(text.chars().any(is_cjk), "{key} did not resolve to localized text: {text:?}");
     }
 
-    // The key() mirrors must agree with the exact React spellings, including
-    // the two states that share the warning class but NOT the same key.
     assert_eq!(VerdictSeverity::Ok.key(), "migration.verdict.ok");
     assert_eq!(VerdictSeverity::Partial.key(), "migration.verdict.partial");
     assert_eq!(VerdictSeverity::Uncertain.key(), "migration.verdict.uncertain");
@@ -150,8 +128,6 @@ fn boundary_verdict_tone_and_gap_marker_follow_evidence_presence() {
     let mut p = AuditProbe::default();
     p.vm = VerdictPanelVm {
         verdict: MigrationJobVerdict {
-            // A missing-evidence verdict must NOT mark the gap when boundaries
-            // are actually present — the marker belongs to the empty branch.
             uncertainty: UncertaintyReason::MissingEvidence,
             ..Default::default()
         },
@@ -176,9 +152,6 @@ fn boundary_verdict_tone_and_gap_marker_follow_evidence_presence() {
     let mut rt = Runtime::new(p, view, (960.0, 640.0), env());
     rt.frame(0.0);
 
-    // Observe the rendered verdict-text leaf nodes by their localized text
-    // (the row container itself has no text). This is independent of any
-    // helper return value.
     let verified_text = t("migration.boundary.verified");
     let unverified_text = t("migration.boundary.unverified");
     let tone_of = |needle: &str| -> Option<_> {
@@ -199,8 +172,6 @@ fn boundary_verdict_tone_and_gap_marker_follow_evidence_presence() {
 
 #[test]
 fn resume_through_is_gated_on_a_recovery_verdict_being_present() {
-    // React: `recoveryVerdict && through !== null && through !== undefined`.
-    // A through value with no verdict must mount no resume line.
     let mut p = AuditProbe::default();
     p.vm.recovery_resume_through = Some(3);
     p.vm.recovery_reason = Some("something".into());
@@ -209,7 +180,6 @@ fn resume_through_is_gated_on_a_recovery_verdict_being_present() {
     assert!(!has_key(&rt, &format!("{PREFIX}-recovery-resume-through")));
     assert!(has_key(&rt, &format!("{PREFIX}-recovery-reason")), "reason still renders on its own");
 
-    // Adding the verdict mounts the line with the exact key + value.
     let mut p = AuditProbe::default();
     p.vm.recovery_verdict = Some("resumeAfterVerify".into());
     p.vm.recovery_resume_through = Some(3);
@@ -223,10 +193,6 @@ fn resume_through_is_gated_on_a_recovery_verdict_being_present() {
 
 #[test]
 fn long_unbroken_content_stays_inside_window_at_both_sizes_in_both_themes() {
-    // The error message and artifact ids are single unbroken tokens — they
-    // rely on wrap_anywhere + min_w(0), exactly where a forced-overflow bug
-    // would surface. Everything else stays short so the test isolates
-    // horizontal wrap rather than a legitimately tall, scrollable page.
     let long_error = "E".repeat(420);
     let long_artifact = format!("transfer-sql-{}", "F".repeat(300));
     let reason = "restart before dispatch";
@@ -277,7 +243,6 @@ fn long_unbroken_content_stays_inside_window_at_both_sizes_in_both_themes() {
             assert_inside(&rt, w, h, &format!("adversarial dark={dark} {w}x{h}"));
             assert!(has_key(&rt, &format!("{PREFIX}-error-text")));
             assert!(has_key(&rt, &format!("{PREFIX}-artifact")));
-            // The exact unbroken strings must be the observable message text.
             assert_eq!(element(&rt, &format!("{PREFIX}-error-text")).text.as_deref(), Some(long_error.as_str()));
             assert_eq!(element(&rt, &format!("{PREFIX}-artifact")).text.as_deref(), Some(long_artifact.as_str()));
         }

@@ -5,7 +5,6 @@ fn snippets_persist_through_the_adapter_and_the_file() {
     let dir = temp_dir("snippets");
     let mut adapter = opened_adapter(&dir);
 
-    // Create, refuse a duplicate, update, delete — through the adapter.
     adapter
         .save_snippet("top customers", "SELECT * FROM users")
         .unwrap();
@@ -20,9 +19,6 @@ fn snippets_persist_through_the_adapter_and_the_file() {
     adapter.delete_snippet("top customers").unwrap();
     assert_eq!(adapter.snippets().unwrap().len(), 1);
 
-    // A fresh store over the same file reads the same snippets back:
-    // the file is the store (the live session keeps the sqlite file
-    // locked, so the reopen goes through the store, not the adapter).
     let store = crate::snippets::FileSnippets::open(&dir.join("snippets.json")).unwrap();
     let listed = store.list();
     assert_eq!(listed.len(), 1);
@@ -79,7 +75,6 @@ schedule: null
 visibility: user
 "#;
     let when = "2026-12-01T00:00:00Z";
-    // Use the old N13 writer's real persisted shape before opening the new host.
     fs::write(
         &path,
         serde_json::to_vec_pretty(&json!([{

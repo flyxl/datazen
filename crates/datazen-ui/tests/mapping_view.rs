@@ -1,4 +1,3 @@
-//! Presentation tests for authoritative Data Sync mapping counts and labels.
 
 use datazen_ui::views::data_sync::data_sync_compare_step::{
     DataSyncMappingStatus, TableDiffFilter,

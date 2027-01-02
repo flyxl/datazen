@@ -1,8 +1,3 @@
-//! The shared row/control builders of
-//! `packages/frontend/src/windows/settings/ai/ModelProfileForm.tsx` —
-//! `SettingRow`/`ToggleRow` stand-ins, the `inputClass` field, the local-CLI
-//! path fields, the single-open select, and the slider+readout row — split
-//! out of [`super::model_profile_form`] for the file-size rule.
 
 use crate::ui::prelude::*;
 use rune::TextEdit;
@@ -15,10 +10,8 @@ use crate::views::settings::ai::model_profile_form::{
     ModelFormSelect, ModelProfileForm, LABEL_MIN_H, LABEL_W, MONO_XS,
 };
 
-/// React `text-xs` (the "?" hint mark, the `ai_context_settings.rs` size).
 const TEXT_11: TextStyle = TextStyle::new(11.0, 400.0);
 
-/// The CLI field a keystroke edits.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum LocalCliField {
     Path,
@@ -26,8 +19,6 @@ pub(super) enum LocalCliField {
 }
 
 impl<'a, S: 'static> ModelProfileForm<'a, S> {
-    /// React's `SettingRow` (settingsUi.tsx, the T397 stand-in): a 160pt
-    /// label column beside a growing control column.
     pub(super) fn setting_row(&self, label: &str, control: El, k: &Kit) -> El {
         let key = format!("{}-row-{}", self.key, row_key_of(label));
         layout::full_row(key.clone())
@@ -36,9 +27,6 @@ impl<'a, S: 'static> ModelProfileForm<'a, S> {
             .child(
                 col()
                     .key(format!("{key}-label"))
-                    // React's `w-40 shrink-0`: a fixed 160pt column that a
-                    // wide control cannot squeeze (`.shrink()` here once let
-                    // the `flex-1` control starve it to 0).
                     .w(LABEL_W)
                     .min_h(LABEL_MIN_H)
                     .center_y()
@@ -47,15 +35,11 @@ impl<'a, S: 'static> ModelProfileForm<'a, S> {
             .child(
                 col()
                     .key(format!("{key}-control"))
-                    // React's `min-w-0 flex-1`: grow into the leftover, not a
-                    // full-width basis.
                     .flex_width()
                     .child(control),
             )
     }
 
-    /// React's `ToggleRow` (the T397 stand-in): label and its "?" hint
-    /// trigger left, the hand-drawn switch's kit stand-in right.
     pub(super) fn toggle_row(
         &self,
         key: String,
@@ -70,8 +54,6 @@ impl<'a, S: 'static> ModelProfileForm<'a, S> {
             .label(label.to_owned())
             .hide_label();
         switch = switch.on_toggle(move |state: &mut S| (on_toggle)(state));
-        // The SettingHint "?" trigger (the `ai_context_settings.rs`
-        // stand-in while settingsUi.tsx is unported).
         let mark = row()
             .key(format!("{key}-hint-mark"))
             .size(16.0, 16.0)
@@ -92,7 +74,6 @@ impl<'a, S: 'static> ModelProfileForm<'a, S> {
             .child(switch.build(k))
     }
 
-    /// React's `inputClass` text field.
     pub(super) fn text_field(
         &self,
         key: impl Into<String>,
@@ -107,8 +88,6 @@ impl<'a, S: 'static> ModelProfileForm<'a, S> {
         self.bind_edit(field, access).build(k.dark)
     }
 
-    /// A local-CLI path field: the edit also clears the validate badge
-    /// (`handleLocalCliPathChange`'s `setValidateOk(false)` half).
     pub(super) fn cli_field(
         &self,
         key: &str,
@@ -136,9 +115,6 @@ impl<'a, S: 'static> ModelProfileForm<'a, S> {
         field_el.build(k.dark)
     }
 
-    /// The select builder every picker funnels through: one open listbox,
-    /// Escape / an outside press closes, a choice closes and reports the
-    /// value behind the chosen label.
     pub(super) fn select_field<'b>(
         &self,
         key: impl Into<String>,
@@ -152,8 +128,6 @@ impl<'a, S: 'static> ModelProfileForm<'a, S> {
         on_choose: impl Fn(&mut S, &str) + Clone + 'static,
     ) -> El {
         let slots = self.slots;
-        // Model catalogs may repeat an ID. Show its last label, without
-        // reordering or removing any of the choices in the menu.
         let mut current = None;
         let options = choices.into_iter().inspect(|&(id, name)| {
             if id == selected {
@@ -173,7 +147,6 @@ impl<'a, S: 'static> ModelProfileForm<'a, S> {
         )
     }
 
-    /// Use the same integer limits for the caption, keyboard and drag range.
     pub(super) fn slider_row(
         &self,
         k: &Kit,
@@ -203,7 +176,6 @@ impl<'a, S: 'static> ModelProfileForm<'a, S> {
         self.setting_row(&format!("{label} ({min}-{max})"), control, k)
     }
 
-    /// Bind a text field's edit to one of the draft's buffers.
     pub(super) fn bind_edit<'b>(
         &self,
         field: TextField<'b>,
@@ -217,8 +189,6 @@ impl<'a, S: 'static> ModelProfileForm<'a, S> {
     }
 }
 
-/// A stable lowercase key fragment for a row label (labels carry spaces and
-/// parenthesised ranges).
 fn row_key_of(label: &str) -> String {
     label
         .to_lowercase()

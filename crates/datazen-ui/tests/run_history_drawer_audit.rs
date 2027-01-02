@@ -1,6 +1,3 @@
-//! Stock Dashboard History drawer geometry and its genuine selection/delivery
-//! state. Typed content, chart controls, empty/error states, and display lease
-//! revocation are exercised through the real tile in `dashboard_integer_table`.
 
 use rune::{col, Cx, El, Env, Runtime};
 
@@ -11,7 +8,6 @@ use datazen_ui::views::dashboard::run_history_drawer::{
     RunHistoryDrawer, RunHistoryDrawerState, RunIndexEntryVm,
 };
 
-// ---- Fixtures ---------------------------------------------------------------
 
 const WIDGET_TITLE: &str = "Sales";
 
@@ -50,7 +46,6 @@ struct AuditState {
 }
 
 impl AuditState {
-    /// Open, index landed, first entry auto-selected, its ok run loaded.
     fn loaded() -> Self {
         let mut drawer = RunHistoryDrawerState::default();
         drawer.begin_resync(TileViewMode::Chart);
@@ -66,7 +61,6 @@ impl AuditState {
         }
     }
 
-    /// Open with the index still in flight.
     fn loading_index() -> Self {
         let mut drawer = RunHistoryDrawerState::default();
         drawer.begin_resync(TileViewMode::Chart);
@@ -98,9 +92,6 @@ fn view(s: &AuditState, _cx: &mut Cx<AuditState>) -> El {
             s.drawer.select(&id);
         })
         .build(s.dark, &mut layer);
-    // The layer children ride the root so elements() sees them. The root
-    // must be sized: the drawer's scrim/aside are absolute-positioned and
-    // collapse (and get culled) inside an unsized column.
     let mut root = col().key("probe").w_full().h_full();
     for child in layer {
         root = root.child(child);
@@ -118,8 +109,6 @@ fn rt(scene: AuditState) -> Runtime<AuditState> {
             scale: 1.0,
         },
     );
-    // The drawer rides a layer with an entrance animation: real frames let
-    // it lay out (a single dt=0 frame leaves the layer's content unborn).
     for _ in 0..24 {
         rt.frame(1.0 / 60.0);
     }
@@ -144,8 +133,6 @@ fn press(rt: &mut Runtime<AuditState>, key: &str) {
     let point = rt
         .find(key)
         .unwrap_or_else(|| panic!("{key} is laid out and pressable"));
-    // Move onto the control first and let the clock run: a control mounted by
-    // this runtime's first frame is pressable only after its enter motion.
     rt.pointer_move(point.0, point.1);
     rt.frame(1.0 / 60.0);
     rt.pointer_down(point.0, point.1);
@@ -161,7 +148,6 @@ fn settle(rt: &mut Runtime<AuditState>) {
     }
 }
 
-// ---- the state machine (React effects 1 and 2) -------------------------------
 
 #[test]
 fn a_closed_drawer_needs_a_resync_and_builds_nothing() {
@@ -198,7 +184,6 @@ fn deliver_index_lands_the_list_and_auto_selects_the_first_entry() {
     assert_eq!(state.index.len(), 2);
     assert_eq!(state.selected_id.as_deref(), Some("run-1"), "entries[0].id");
     assert!(!state.loading_index, "the finally stops the spinner");
-    // The auto-selection armed the run fetch, as React's effect cascade does.
     assert!(state.loading_run);
     assert_eq!(state.run_fetch_due(), Some("run-1"));
 }
@@ -299,7 +284,6 @@ fn no_matching_report_leaves_ready_in_flight_until_its_own_delivery() {
     assert!(!state.complete_run("run-1", generation));
 }
 
-// ---- the shell ---------------------------------------------------------------
 
 #[test]
 fn the_open_drawer_renders_the_shell() {
@@ -350,14 +334,11 @@ fn the_scrim_is_the_forty_percent_black_and_inert() {
         "React bg-black/40"
     );
     assert!(!scrim.focusable, "aria-hidden and pressless");
-    // The scrim is not a press target: pressing it must not close (React's
-    // has no onClick).
     let mut scrim_rt = rt(AuditState::loaded());
     press(&mut scrim_rt, "run-history-drawer-scrim");
     assert_eq!(scrim_rt.state.closes, 0, "only the header button closes");
 }
 
-// ---- the left column ---------------------------------------------------------
 
 #[test]
 fn the_index_loading_state_shows_the_spinner() {
@@ -401,14 +382,12 @@ fn an_empty_index_shows_no_history_and_the_select_run_hint() {
 #[test]
 fn entries_carry_their_time_status_and_alert_glyph() {
     let rt = rt(AuditState::loaded());
-    // The time line is the shared formatter's output for the wire text.
     let expected =
         datazen_ui::support::formatters::format_last_connected(Some("2026-01-01T00:00:00Z"));
     assert_eq!(
         element_text(&rt, "run-history-drawer-entry-run-1-time").as_deref(),
         Some(expected.as_str())
     );
-    // `capitalize` on the wire words.
     assert_eq!(
         element_text(&rt, "run-history-drawer-entry-run-1-status").as_deref(),
         Some("Ok")
@@ -417,13 +396,11 @@ fn entries_carry_their_time_status_and_alert_glyph() {
         element_text(&rt, "run-history-drawer-entry-run-2-status").as_deref(),
         Some("Error")
     );
-    // `statusClass`: ok emerald, error danger, on the text ink.
     let k = kit(true);
     let ok_status = maybe(&rt, "run-history-drawer-entry-run-1-status").expect("laid out");
     assert_eq!(ok_status.text_color, Some(palette::run_ok_emerald(true)));
     let error_status = maybe(&rt, "run-history-drawer-entry-run-2-status").expect("laid out");
     assert_eq!(error_status.text_color, Some(k.c.danger.fg));
-    // `alertFired` gates the glyph.
     assert!(has(&rt, "run-history-drawer-entry-run-2-alert"));
     assert!(!has(&rt, "run-history-drawer-entry-run-1-alert"));
 }
@@ -478,15 +455,11 @@ fn the_index_error_banner_shows_the_text() {
         element_text(&rt, "run-history-drawer-index-error-text").as_deref(),
         Some("Error: index boom")
     );
-    // An index failure must not claim that the widget has no history.
     assert!(has(&rt, "run-history-drawer-list"));
     assert!(!has(&rt, "run-history-drawer-list-empty"));
     assert!(has(&rt, "run-history-select-run"));
 }
 
-// The real stock tile owns rendering and authorization of result contents.
-// See `dashboard_integer_table` for loaded table/chart, empty, failure, and
-// replacement. The chrome below never synthesizes a loaded report.
 
 #[test]
 fn the_pending_report_uses_the_spinner_instead_of_any_result() {
@@ -525,7 +498,6 @@ fn the_selected_entry_paints_the_raised_fill() {
     assert_ne!(other.fill, k.c.surface_raised, "unselected stays plain");
 }
 
-// ---- geometry -----------------------------------------------------------------
 
 #[test]
 fn the_drawer_fits_the_960_window_in_both_themes() {

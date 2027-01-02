@@ -1,4 +1,3 @@
-//! Read-only hash, set and sorted-set browsing. A detail pane owns one collection at a time.
 use super::{collection_preview, control, AppState, KvWorkbench, TextField};
 use crate::ui::layout::Flexible;
 use datazen_ui_api::native_kv::{
@@ -8,9 +7,6 @@ use datazen_ui_api::native_kv::{
 use rune::{col, row, text, tok, El, Key, Mods, TextEdit};
 use std::collections::BTreeMap;
 
-// The detail body is inside a two-axis scroll area, where an intrinsic
-// text width can expand the entire content. Keep browse actions in a
-// bounded, left-aligned rail independent of the intrinsic table width.
 const BROWSE_RAIL_WIDTH: f32 = 224.0;
 const MAX_ROWS: usize = 1024;
 const MAX_BYTES: usize = 256 * 1024;
@@ -70,7 +66,6 @@ impl State {
         }
     }
 
-    // Validate a complete page before replacing the visible rows or moving its cursor.
     fn merge(
         &mut self,
         pattern: String,

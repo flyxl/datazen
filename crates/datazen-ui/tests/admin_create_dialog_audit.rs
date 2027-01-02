@@ -1,23 +1,3 @@
-//! T013 independent audit: `AdminCreateDialog`.
-//!
-//! Fresh vectors against the React source
-//! (`packages/frontend/src/components/admin/AdminCreateDialog.tsx`,
-//! `AdminSchemaFields.tsx`, `lib/commandSchema.ts`, the two thin callers
-//! and the zh-CN packs) — nothing here reuses the coder test file's
-//! values. Runtime tests read `rt.elements()` rects from the layout
-//! engine, never the component's own report of itself.
-//!
-//! Two behaviours pinned here diverge from React and are reported as
-//! non-blocking findings (see the audit report):
-//! * `audit_stale_optional_values_drop_with_the_definition` — React's
-//!   `handleCreate` sends every `optionalValues` entry, including values
-//!   for fields the definition no longer declares; Rune drops them with
-//!   the definition. The Rune behaviour is arguably the fix, but it is a
-//!   semantic change, so it is pinned, not assumed.
-//! * `audit_error_copied_flag_survives_close_and_reopen` — React's
-//!   `CopyableError` unmounts with the dialog and its "copied" state
-//!   resets; Rune's `error_copied` survives `reset_form` / `close`, so a
-//!   later error can render as already-copied. Cosmetic state leak.
 
 use rune::{col, Cx, El, Env, Key, KeyEvent, Mods, Runtime};
 
@@ -26,7 +6,6 @@ use datazen_ui::components::admin::{
 };
 use datazen_ui::i18n::t;
 
-// Fresh literals, pinned against packages/frontend/src/locales/zh-CN/*.
 const TITLE_DB: &str = "创建数据库";
 const TITLE_SCHEMA: &str = "创建 Schema";
 const CANCEL: &str = "取消";
@@ -56,9 +35,6 @@ fn schema_config() -> AdminCreateDialogConfig {
     .database("catalog_7")
 }
 
-/// Definition with different fields/values from the coder file: a
-/// description-only field (label falls back to the description), an
-/// `integer` field (never renders), and a field with no type at all.
 fn audit_definition() -> Vec<AdminSchemaField> {
     let mut encoding = AdminSchemaField::string_field("encoding");
     encoding.examples = vec!["UTF8".to_string(), "SQL_ASCII".to_string()];
@@ -74,7 +50,7 @@ fn audit_definition() -> Vec<AdminSchemaField> {
         encoding,
         owner,
         locale,
-        AdminSchemaField::default(), // nameless, typeless field
+        AdminSchemaField::default(),
         size,
     ]
 }
@@ -186,8 +162,6 @@ fn rect_contains(outer: [f32; 4], inner: [f32; 4]) -> bool {
         && inner[1] + inner[3] <= outer[1] + outer[3] + 0.5
 }
 
-/// Strict overlap (touching edges is fine): both axes must cross by more
-/// than the 0.5pt layout tolerance.
 fn rects_overlap(a: [f32; 4], b: [f32; 4]) -> bool {
     a[0] + 0.5 < b[0] + b[2] - 0.5
         && b[0] + 0.5 < a[0] + a[2] - 0.5
@@ -195,8 +169,6 @@ fn rects_overlap(a: [f32; 4], b: [f32; 4]) -> bool {
         && b[1] + 0.5 < a[1] + a[3] - 0.5
 }
 
-/// The text of a descendant of the element keyed `key` (button labels
-/// live on a child text element, not on the button itself).
 fn descendant_text<S>(rt: &Runtime<S>, key: &str, text: &str) -> bool {
     let parent = element(rt, key).path;
     let prefix = format!("{parent}/");
@@ -205,9 +177,6 @@ fn descendant_text<S>(rt: &Runtime<S>, key: &str, text: &str) -> bool {
         .any(|e| e.path.starts_with(&prefix) && e.text.as_deref() == Some(text))
 }
 
-/// The accessible label of the inner `input` child of the field keyed
-/// `key` — the kit names an input from its placeholder when the field
-/// has no label, so the placeholder is observable here, not as text.
 fn input_label<S>(rt: &Runtime<S>, key: &str) -> Option<String> {
     let parent = element(rt, key).path;
     let prefix = format!("{parent}/value/input");
@@ -217,17 +186,13 @@ fn input_label<S>(rt: &Runtime<S>, key: &str) -> Option<String> {
         .and_then(|e| e.label)
 }
 
-// ---- i18n -------------------------------------------------------------------
 
 #[test]
 fn audit_keys_the_schema_caller_uses() {
-    // The coder file pins createDb.* / createSchema.name; this one pins
-    // the key only the CreateSchemaDialog caller passes.
     assert_eq!(t("createSchema.owner"), OWNER_ZH);
     assert_eq!(t("common.createSchema"), TITLE_SCHEMA);
 }
 
-// ---- state machine: fresh vectors ------------------------------------------
 
 #[test]
 fn audit_create_trims_and_keeps_inner_spaces() {
@@ -254,9 +219,6 @@ fn audit_create_with_no_definition_sends_only_the_name() {
     let mut dialog = AdminCreateDialogState::new(db_config());
     dialog.open_dialog();
     dialog.set_name("solo_db");
-    // A value typed for a field the (absent) definition never declared:
-    // React would still send it (optionalValues is definition-blind),
-    // Rune only sends visible fields.
     dialog.set_optional("ghost", "x");
     dialog.create();
     assert_eq!(
@@ -273,7 +235,6 @@ fn audit_stale_optional_values_drop_with_the_definition() {
     dialog.set_name("fresh_db");
     dialog.set_optional("encoding", "UTF8");
     dialog.set_optional("owner", "alice");
-    // The driver re-declares the command without `encoding`.
     let mut next = audit_definition();
     next.retain(|field| field.name != "encoding");
     dialog.set_definition(next);
@@ -359,8 +320,6 @@ fn audit_close_while_running_then_failure_then_reopen() {
     dialog.execute_failed("duplicate database");
     assert!(!dialog.is_open());
     assert_eq!(dialog.error(), Some("duplicate database"));
-    // React parity: the late catch sets the error on the closed dialog,
-    // so reopening shows it — the form was already reset by the close.
     dialog.open_dialog();
     assert_eq!(dialog.error(), Some("duplicate database"));
     assert_eq!(dialog.name_text(), "");
@@ -436,8 +395,6 @@ fn audit_set_definition_reorders_and_keeps_edits() {
 
 #[test]
 fn audit_empty_string_label_override_wins() {
-    // React: `labelOverride ?? fieldLabel(field)` — only null/undefined
-    // fall through, so an empty-string override wins over the title.
     let config = AdminCreateDialogConfig::new(
         "session-9",
         "create_database",
@@ -460,8 +417,6 @@ fn audit_empty_string_label_override_wins() {
 
 #[test]
 fn audit_empty_first_example_wins_as_placeholder() {
-    // React: `typeof examples[0] === 'string'` — "" is a string, so the
-    // empty first example wins over `example`.
     let mut field = AdminSchemaField::string_field("encoding");
     field.example = Some("LATIN1".to_string());
     field.examples = vec![String::new(), "UTF8".to_string()];
@@ -481,11 +436,6 @@ fn audit_blank_name_with_tabs_and_newlines_blocks_create() {
 
 #[test]
 fn audit_error_copied_flag_survives_close_and_reopen() {
-    // Pinned current behaviour, diverging from React: React's
-    // CopyableError unmounts with the dialog so its copied state resets,
-    // but Rune's flag survives reset_form / close — a later error renders
-    // as already-copied without any copy press. Non-blocking; the fix is
-    // clearing error_copied in reset_form.
     let mut dialog = AdminCreateDialogState::new(db_config());
     dialog.set_definition(audit_definition());
     dialog.open_dialog();
@@ -523,9 +473,6 @@ fn audit_focus_request_is_one_shot_at_the_state_level() {
 
 #[test]
 fn audit_open_consumes_the_focus_request_in_layout() {
-    // The view's on_layout_tx hook consumes the one-shot request and
-    // focuses the name input by key — so after the first frame the
-    // request must already be spent, not still pending.
     let mut rt = runtime(Probe::open_db(), 1440.0, 900.0);
     rt.frame(0.0);
     assert!(
@@ -544,14 +491,10 @@ fn audit_set_error_copied_round_trips_for_the_host_tick() {
     assert!(!dialog.error_copied());
 }
 
-// ---- runtime render ---------------------------------------------------------
 
 #[test]
 fn audit_submit_and_cancel_buttons_carry_their_own_labels() {
     let rt = runtime(Probe::open_db(), 1440.0, 900.0);
-    // React renders {title} as the primary button's label and
-    // t('common.cancel') on the ghost button — pinned on the buttons
-    // themselves (the label lives on a child text element).
     assert!(
         descendant_text(&rt, "admin-create-submit", TITLE_DB),
         "the primary button's label is the dialog title"
@@ -565,9 +508,6 @@ fn audit_submit_and_cancel_buttons_carry_their_own_labels() {
 #[test]
 fn audit_name_and_schema_placeholders_are_visible() {
     let rt = runtime(Probe::open_db(), 1440.0, 900.0);
-    // The kit names an input from its placeholder, so the placeholder is
-    // observed as the inner input's accessible label while the field is
-    // empty (its text is "").
     assert_eq!(
         input_label(&rt, "admin-create-name-input").as_deref(),
         Some("my_database"),
@@ -582,8 +522,6 @@ fn audit_name_and_schema_placeholders_are_visible() {
 
 #[test]
 fn audit_enter_in_an_optional_field_does_not_submit() {
-    // React's AdminSchemaFields Input has no onKeyDown — only the name
-    // field submits on Enter.
     let mut rt = runtime(Probe::open_db(), 1440.0, 900.0);
     click(&mut rt, "admin-create-name-input");
     rt.paste("typed_db");
@@ -603,10 +541,6 @@ fn audit_enter_in_an_optional_field_does_not_submit() {
 
 #[test]
 fn audit_sibling_rows_do_not_overlap_dark_and_light() {
-    // Geometry from rt.elements() rects (layout engine output), at both
-    // required sizes in both themes: the stacked label/input rows and the
-    // footer buttons must not overlap each other, and everything must sit
-    // inside the 448pt panel inside the window.
     const KEYS: [&str; 8] = [
         "admin-create-name-label",
         "admin-create-name-input",
@@ -641,8 +575,6 @@ fn audit_sibling_rows_do_not_overlap_dark_and_light() {
                 );
                 rects.push((key, rect));
             }
-            // The Dialog base's scrim covers the whole window (React's
-            // bg-black/50 backdrop).
             let scrim = element(&rt, "admin-create-dialog-scrim").rect;
             assert!(
                 (scrim[0] - 0.0).abs() <= 0.5
@@ -670,8 +602,6 @@ fn audit_sibling_rows_do_not_overlap_dark_and_light() {
 
 #[test]
 fn audit_long_schema_list_keeps_footer_inside_the_window() {
-    // 12 optional fields at the minimum window: the 400pt body cap must
-    // scroll the list instead of pushing the footer out.
     let mut fields = vec![AdminSchemaField::string_field("name")];
     for i in 0..12 {
         fields.push(AdminSchemaField::string_field(format!("opt{i:02}")));
@@ -716,9 +646,6 @@ fn audit_long_error_stays_inside_the_panel() {
     let rt = runtime(probe, 960.0, 640.0);
     let panel = element(&rt, "admin-create-dialog").rect;
     let error = element(&rt, "admin-create-error").rect;
-    // The body scrolls under its 400pt cap, so a long error's layout rect
-    // may run below the fold — what must hold is that it is horizontally
-    // inside the panel, starts inside it, and the footer stays visible.
     assert!(
         error[0] >= panel[0] - 0.5 && error[0] + error[2] <= panel[0] + panel[2] + 0.5,
         "error {error:?} is horizontally inside the panel {panel:?} at 960x640"

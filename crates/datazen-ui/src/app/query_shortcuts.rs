@@ -1,4 +1,3 @@
-//! Live Query actions shared by key dispatch and the footer's hints.
 
 use datazen_ui_api::{KeymapAction, TabKind, WorkspaceApi};
 use rune::{Chord, ChordKey, ChordMod, KeyEvent, KeyPlatform, Tx};
@@ -66,7 +65,6 @@ impl AppState {
             .unwrap_or(NEW_QUERY)
     }
 
-    /// Editor shortcut hints shown on the landing page before a session opens.
     pub(crate) fn landing_query_binding(&self, action: KeymapAction) -> Option<String> {
         match action {
             KeymapAction::NewQuery | KeymapAction::SaveQuery | KeymapAction::FormatSql => {
@@ -76,7 +74,6 @@ impl AppState {
         }
     }
 
-    /// Wire values available to the current worksheet.
     pub(crate) fn native_home_query_binding(&self, action: KeymapAction) -> Option<String> {
         match action {
             KeymapAction::NewQuery if self.has_query_shortcut_context() => {
@@ -100,14 +97,9 @@ impl AppState {
         }
     }
 
-    /// Both the SQL library caption and the new document use the same validated target.
     pub(crate) fn new_query_target(
         &self,
     ) -> Result<Option<datazen_ui_api::NativeQueryDatabase>, ()> {
-        // Drivers with a single fixed database already route through the
-        // current session. Where the live host has a database picker, pin the
-        // current panel's database (or session default) at creation, just as
-        // React handleNewQuery does. Don't copy a previous profile's scope.
         let mut target = None;
         if let Some(context) = self.desktop.native_query_database_context() {
             if self.desktop_connection.as_deref() != Some(context.current.connection_id.as_str()) {
@@ -154,8 +146,6 @@ impl AppState {
     }
 
     pub(crate) fn unique_table_database(&self, table: &str) -> Option<&str> {
-        // The current Native table tab only carries a bare name. Use a unique
-        // catalog match, never guess the database for an ambiguous name.
         let mut databases = self
             .desktop_catalog
             .as_ref()?
@@ -175,7 +165,6 @@ impl AppState {
     }
 }
 
-/// The stock Community Query canvas adds cursors with Alt+Shift+Up/Down.
 pub(super) fn add_vertical_carets(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
     use rune::Key;
     let down = match ev.key {
@@ -190,7 +179,6 @@ pub(super) fn add_vertical_carets(state: &mut AppState, ev: &KeyEvent, tx: &mut 
         return false;
     }
     state.sql.add_query_vertical_carets(down);
-    // The stock binding prevents fallback even at the document edge.
     true
 }
 
@@ -206,15 +194,11 @@ pub(super) fn close_window(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> 
 
 pub(super) fn new_query(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if !state.has_query_shortcut_context() {
-        return false; // Linux/Windows retain their existing New Connection fallback.
+        return false;
     }
     if !state.native_new_query_chord().matches_tx(ev, tx) {
-        // In connected worksheets the old default must not fall through to
-        // opening New Connection, even after a different chord was saved.
         return NEW_QUERY.matches_tx(ev, tx);
     }
-    // In the SQL section, a temporarily unavailable Query command must not
-    // accidentally open the File menu's different New Connection action.
     if !tx.key_repeat()
         && state.connect_loading.is_none()
         && !state.connection_dialog_open
@@ -236,9 +220,6 @@ pub(super) fn new_query(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> boo
     true
 }
 
-/// React maps Execute All to the same `onExecute` callback as Execute. Keep
-/// that action contract while resolving both bindings through the saved
-/// Native preset and custom overrides.
 pub(super) fn execute(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if !state.has_query_shortcut_context()
         || !state.owns_query_execution_shortcut(tx)
@@ -290,8 +271,6 @@ impl AppState {
         Some(id)
     }
 
-    /// Potential support, not current keyboard ownership. Dispatch must still
-    /// see the actual editor focus and let earlier handlers take first refusal.
     pub(crate) fn can_hint_query_close_when_focused(&self) -> bool {
         !crate::views::native_table_import::active(self)
             && !super::workspace_fallback_keys_blocked(self)
@@ -306,8 +285,6 @@ impl AppState {
     }
 }
 
-/// Request close for the foreground live Query. Never lend this command
-/// to another pane, a parked SQL document, or a database operation in flight.
 pub(super) fn close_focused_query(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if !state.native_editor_shortcut_matches(KeymapAction::CloseTab, ev, tx)
         || !state.owns_query_document_shortcut(tx)
@@ -325,8 +302,6 @@ pub(super) fn close_focused_query(state: &mut AppState, ev: &KeyEvent, tx: &mut 
         && state.query_database_picker_tab.is_none()
     {
         if let Some(id) = state.tabs.selected().map(|tab| tab.id) {
-            // The dialog restores the focused editor input, whose key is
-            // scoped inside the mounted editor.
             state.maybe_confirm_tab_close(id, None);
         }
         return true;
@@ -342,9 +317,6 @@ pub(super) fn close_clean_table(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx
     if !state.native_editor_shortcut_matches(KeymapAction::CloseTab, ev, tx) {
         return false;
     }
-    // Honor the existing grid's ownership even when a modal or unfinished
-    // edit denies close. Other focus keys may participate only if the Data
-    // gate validates the exact active viewport.
     let target = crate::data_grid::clean_focused_table_close_target(state, tx);
     if target.is_none() && tx.focused() != Some("data-grid-scroll") {
         return false;
@@ -368,7 +340,6 @@ pub(super) fn close_clean_table(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx
 
 fn close_tab_and_refocus(state: &mut AppState, id: u32, opener: &str, tx: &mut Tx) {
     state.close_tab_with_return_focus(id, opener.to_owned());
-    // Closing can be declined by the same checked path as the tab's X.
     if state.tabs.get(id).is_some() {
         return;
     }

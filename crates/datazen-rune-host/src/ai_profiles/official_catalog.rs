@@ -1,5 +1,3 @@
-//! First-run OpenAI catalog. The caller gates provider/base and explicit button action.
-//! No caller-supplied URL, proxy, model, prompt or request body crosses this boundary.
 use datazen::ai::{
     http::{HttpClient, PublicInternet},
     protocol::{openai_chat::fetch_models_bounded, ProtocolConfig},
@@ -31,7 +29,6 @@ fn valid_key(key: &str) -> bool {
 fn map_ids(ids: impl IntoIterator<Item = String>, key: &str, validate: bool) -> Reply {
     let mut names = Vec::new();
     for id in ids {
-        // Only typed model identifiers, never arbitrary server text or reflected credentials.
         if names.len() == 512
             || id.is_empty()
             || id.len() > 256

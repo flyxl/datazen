@@ -1,4 +1,3 @@
-//! Completion requests, script execution and admission of individual queries.
 use super::{query_database_target, query_error_display};
 use crate::components::sql_editor::completion::SqlCompletionDialect;
 use crate::state_def::AppState;
@@ -74,7 +73,6 @@ impl AppState {
         })
     }
 
-    /// A stale scope may not render, accept a key, or consume a new completion.
     pub(crate) fn catalog_completion_current(&self) -> bool {
         self.sql
             .alias_completion_serial()
@@ -140,7 +138,6 @@ impl AppState {
         if !self.query_completion_refresh.can_begin(Some(connection)) {
             return;
         }
-        // Only an admitted job needs to own the connection identity.
         let connection_id = connection.to_owned();
         if !self.query_completion_refresh.begin_refresh(&connection_id) {
             return;
@@ -174,8 +171,6 @@ impl AppState {
         query_database_target::resolve(self)
     }
 
-    /// Run the entire document explicitly. Plain Run and its keyboard
-    /// shortcut still use only the selected/caret statement.
     pub fn run_query_script(&mut self) {
         self.run_query_script_with_owner(None);
     }
@@ -344,11 +339,6 @@ impl AppState {
         true
     }
 
-    /// Run the statement at the cursor. A failed execution changes nothing; a
-    /// successful one lands in the result grid only if still current.
-    /// A3: creates a new result tab for this run and selects it (pinned tabs
-    /// remain; unpinned prior tabs are kept for switching). A synchronous
-    /// failure restores the previously selected result so the UI stays as it was.
     pub fn run_query(&mut self) {
         self.run_query_with_owner(
             None,
@@ -403,9 +393,6 @@ impl AppState {
             }
         };
         let canonical_only = ask_owner.is_some() || review_owner.is_some();
-        // A retry can replace a prior transaction-control notice with a
-        // parser result (or a fresh result). Never leave the old notice on
-        // screen after the editor document has changed.
         self.results.notice = None;
         let sql = match self.sql.query_execution_text(|doc| {
             let answer = self.desktop.editor_statement_ranges(doc);
@@ -430,8 +417,6 @@ impl AppState {
             return;
         }
         if let Some(owner) = review_owner {
-            // Reviewed execution never dispatches a reconstructed/fallback statement.
-            // Issue exactly these verified bytes or hold them for a one-use review.
             self.prepare_query_review(editor_tab, sql, owner, opener);
         } else {
             self.issue_prepared_query(editor_tab, sql, ask_owner, None);
@@ -482,14 +467,9 @@ impl AppState {
             tab.owner_target.clone_from(&owner_target);
         }
         self.results.focused = false;
-        // N1: a live host runs the statement as a job; the editor keeps its
-        // document and the result area says the query is in flight until the
-        // delivery lands (dropped when its generation went stale, as in Q5).
         self.query_database_picker_tab = None;
         let notice_owner = ask_owner.clone();
         let demo = !canonical_only && target.is_none() && !native && self.demo_fallback_allowed();
-        // Only an explicitly local demo may retry after an adapter declines.
-        // Production execution SQL is otherwise moved into the real worker.
         let demo_sql = demo.then(|| sql.clone());
         let started = if let Some(owner) = ask_owner {
             self.desktop.begin_owned_native_query_with_history(
@@ -541,8 +521,6 @@ impl AppState {
             }
             self.query_loading = None;
         }
-        // A declined request owns no execution. Restore the previous result,
-        // not a synthetic answer, even for a host without native controls.
         let _ = self.close_query_result_tab(tab_id);
         if self.results.selected != previous_selected {
             if let Some(prev) = previous_selected {

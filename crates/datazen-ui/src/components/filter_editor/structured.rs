@@ -2,9 +2,6 @@ use super::*;
 use crate::ui::prelude::*;
 
 impl<'a, S: 'static> FilterEditor<'a, S> {
-    /// The structured pane: the logic row (the and/or toggles, the
-    /// connector reset, add, export/preview, collapse, apply) and the
-    /// chip list with its banners.
     pub(super) fn structured_pane(&self, dark: bool) -> El {
         crate::ui::layout::stack("filter-structured-pane", 6.0)
             .items_stretch()
@@ -12,15 +9,11 @@ impl<'a, S: 'static> FilterEditor<'a, S> {
             .child(self.chip_list(dark))
     }
 
-    /// The logic row: `mb-1.5 flex flex-nowrap items-center gap-1.5` with
-    /// the and/or toggles, the connector reset, add, and the right side
-    /// (export / preview / collapse / apply).
     fn logic_row(&self, dark: bool) -> El {
         let k = kit(dark);
         let per_condition_logic = self.per_condition_logic();
         let mut row_el = crate::ui::layout::aligned_row("filter-logic-row", 6.0);
 
-        // The and/or toggle pair in a bordered pill.
         let mut toggles = row().key("filter-logic").outlined(k, k.radius.sm).shrink();
         for (connector, key) in [
             (FilterConnector::And, "filter-logic-and"),
@@ -44,8 +37,6 @@ impl<'a, S: 'static> FilterEditor<'a, S> {
             if selected {
                 toggle = toggle.fill(k.alpha(k.c.bg_accent, 0.15));
             }
-            // The request-wide logic is meaningless while some condition
-            // carries its own; React disables and titles it.
             if self.loading || per_condition_logic {
                 toggle = toggle.disabled(true);
                 if per_condition_logic {
@@ -58,7 +49,6 @@ impl<'a, S: 'static> FilterEditor<'a, S> {
         }
         row_el = row_el.child(toggles);
 
-        // The connector reset, only while some condition carries its own.
         if per_condition_logic {
             let label = t("filter.connectorReset").replacen(
                 "{logic}",
@@ -76,8 +66,6 @@ impl<'a, S: 'static> FilterEditor<'a, S> {
 
         row_el = row_el.child(self.add_button(k, "filter-add"));
 
-        // The right-aligned group (React's `ml-auto`): a grow filler
-        // pushes it to the row's right edge.
         row_el = row_el.child(row().key("filter-actions-spacer").flex_width());
         let mut right = row().key("filter-actions").gap(6.0).shrink();
         right.push_some(self.callbacks.on_export_filtered.as_ref(), |on_export| {
@@ -107,8 +95,6 @@ impl<'a, S: 'static> FilterEditor<'a, S> {
                     Rc::new(move |s: &mut S| on_open_change(s, false)) as Rc<dyn Fn(&mut S)>
                 }),
         ));
-        // Apply is blocked by an incomplete condition; its title says
-        // which column.
         let incomplete = self.incomplete();
         let apply_disabled = !self.dirty() || self.loading || incomplete.is_some();
         let on_apply = self.callbacks.on_apply.clone();
@@ -137,8 +123,6 @@ impl<'a, S: 'static> FilterEditor<'a, S> {
         row_el.child(right)
     }
 
-    /// React's `resetConnectors`: drop every own connector — one
-    /// `onChange` per rewritten condition.
     fn reset_connectors_callback(&self) -> Option<Rc<dyn Fn(&mut S)>> {
         let on_change = self.callbacks.on_change.clone()?;
         let conditions: Vec<(usize, FilterCondition)> = self
@@ -163,11 +147,6 @@ impl<'a, S: 'static> FilterEditor<'a, S> {
         }))
     }
 
-    /// The chip list: `flex flex-wrap content-start gap-1.5` capped at
-    /// two rows (76pt) with the error banners, the no-active empty
-    /// state, and one row per condition — the connector toggle, the
-    /// condition (chip; the expanded editor is T056's), and the
-    /// incomplete marker.
     fn chip_list(&self, dark: bool) -> El {
         let k = kit(dark);
         let mut list = crate::ui::layout::full_row("filter-list")
@@ -250,11 +229,7 @@ impl<'a, S: 'static> FilterEditor<'a, S> {
     }
 }
 
-// ---- the small shared builders -----------------------------------------------
 
-/// React's `setConnector(index, next)`: one condition rewritten with
-/// the connector. The condition itself is captured at build time — the
-/// rewrite only sets the connector, keeping the rest of the shape.
 fn set_connector_callback<S: 'static>(
     on_change: Option<Rc<dyn Fn(&mut S, usize, FilterCondition)>>,
     index: usize,

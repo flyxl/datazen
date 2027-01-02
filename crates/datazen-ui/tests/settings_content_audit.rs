@@ -1,9 +1,3 @@
-//! T390 audit: the SettingsContent shell port, verified against the
-//! React source re-read line by line
-//! (`windows/settings/SettingsContent.tsx` — the expectations below
-//! are re-derived from its JSX and handlers). Element evidence comes
-//! from `Runtime::elements()`, presses go through real pointer events
-//! (the `ai_settings_section_audit` harness pattern).
 
 use rune::{col, El, Env, Runtime};
 
@@ -29,7 +23,6 @@ use std::{
 struct AuditState {
     content: SettingsContentState,
     dark: bool,
-    // the host's records
     fields: Vec<SettingsField>,
     section_picks: Vec<&'static str>,
     back_presses: usize,
@@ -47,8 +40,6 @@ impl AuditState {
     }
 }
 
-/// A marker element for a child-section slot (the landed port's El in
-/// production; the audit pins its placement by key).
 fn slot(key: &str) -> El {
     col().key(format!("{key}-slot")).h(8.0).w_full()
 }
@@ -100,8 +91,6 @@ fn settle<S: 'static>(rt: &mut Runtime<S>) {
     }
 }
 
-/// A direct state mutation outside a handler: mark the state dirty
-/// (the next frame re-runs the view) and settle.
 fn reseed<S: 'static>(rt: &mut Runtime<S>) {
     rt.invalidate();
     settle(rt);
@@ -118,9 +107,6 @@ fn press<S: 'static>(rt: &mut Runtime<S>, key: &str) {
     settle(rt);
 }
 
-// The live page reads typed ports instead of the removed optimistic
-// editor/data-browsing mirror. This fixture is confined to the integration
-// test; it never fabricates an unsupported capability in product code.
 #[derive(Clone, Default)]
 struct LivePreferences {
     keymap: Rc<RefCell<NativeKeymapSettings>>,
@@ -135,7 +121,6 @@ struct LivePreferences {
     async_language: Rc<Cell<Option<datazen_ui_api::ports::LanguagePreferenceStatus>>>,
     async_language_refreshes: Rc<Cell<usize>>,
     async_language_requests: Rc<RefCell<Vec<BuiltinLanguage>>>,
-    // False is the default meaning "not disabled" for each safety preference.
     disabled_behavior: Rc<Cell<[bool; 4]>>,
     behavior_writes: Rc<RefCell<Vec<(usize, bool)>>>,
     logging_supported: Rc<Cell<bool>>,
@@ -406,10 +391,7 @@ fn live(host: LivePreferences, section: &str) -> Runtime<AppState> {
     rt
 }
 
-// ---- the nav ----------------------------------------------------------------
 
-/// The mount shape: the rail, both groups, all twelve items, the
-/// active highlight on general.
 #[test]
 fn mount_renders_the_nav_and_the_general_section() {
     let rt = rt(AuditState::empty());
@@ -434,7 +416,6 @@ fn mount_renders_the_nav_and_the_general_section() {
         "settings-language-select-trigger",
         "language-packs-slot",
         "update-section-slot",
-        // The version read never landed: the About line stays hidden.
     ] {
         assert!(has(&rt, key), "{key} renders");
     }
@@ -467,8 +448,6 @@ fn general_keeps_language_named_and_omits_empty_contribution_spacing() {
     assert!(has(&rt, "update-section-slot"));
 }
 
-/// The nav press switches the section (the content follows, the
-/// previous section's rows disappear).
 #[test]
 fn the_nav_press_switches_sections() {
     let mut rt = live(LivePreferences::default(), "general");
@@ -535,7 +514,6 @@ fn inactive_nav_row_hover_tints_its_glyph_and_label_without_selecting_it() {
     }
 }
 
-/// A port without saved tunnels remains honest about its capability.
 #[test]
 fn an_unslotted_delegated_section_mounts_its_key() {
     let rt = live(LivePreferences::default(), "tunnels");
@@ -549,9 +527,7 @@ fn an_unslotted_delegated_section_mounts_its_key() {
             .is_some_and(|text| text.contains("尚不可用"))));
 }
 
-// ---- the back button ---------------------------------------------------------
 
-/// `onBack` gates the back button; the press routes to the host.
 #[test]
 fn the_back_button_follows_the_slot() {
     let scene = AuditState::empty();
@@ -587,10 +563,7 @@ fn the_back_button_follows_the_slot() {
     assert_eq!(rt.state.back_presses, 1);
 }
 
-// ---- the capabilities gates --------------------------------------------------
 
-/// The web capabilities narrow the rail to the five shared sections
-/// and hide the update slot (the `updater` gate).
 #[test]
 fn web_capabilities_narrow_the_nav_and_hide_update() {
     let scene = AuditState::empty();
@@ -631,11 +604,8 @@ fn web_capabilities_narrow_the_nav_and_hide_update() {
     ] {
         assert!(!has(&rt, key), "{key} stays off the web rail");
     }
-    // The update slot was NOT supplied in this scene anyway; the gate
-    // itself is the state helper's unit rule (below).
 }
 
-// ---- the data browsing section ----------------------------------------------
 
 #[test]
 fn the_data_browsing_section_mounts_its_rows() {
@@ -691,7 +661,6 @@ fn the_limit_toggle_and_the_behavior_toggles_write_through() {
     assert_eq!(host.behavior_writes.borrow().len(), 8);
 }
 
-// ---- the editor section ------------------------------------------------------
 
 #[test]
 fn the_editor_section_mounts_its_rows_and_the_keymap_card() {
@@ -738,7 +707,6 @@ fn the_keymap_reset_button_appears_with_custom_entries() {
     assert!(!has(&rt, "settings-keymap-reset"));
 }
 
-// ---- the logging section -----------------------------------------------------
 
 #[test]
 fn the_logging_section_mounts_its_rows() {
@@ -837,7 +805,6 @@ fn mounted_async_language_is_pending_until_receipt_and_failure_requires_refresh(
     assert!(!has(&rt, popup), "loading cannot open the language picker");
     assert!(host.async_language_requests.borrow().is_empty());
 
-    // Apply an actual owner-confirmed read through the fixture's one port.
     host.async_language
         .set(status(Phase::Ready, Some(BuiltinLanguage::English)));
     reseed(&mut rt);
@@ -909,7 +876,6 @@ fn mounted_async_language_is_pending_until_receipt_and_failure_requires_refresh(
     assert!(!has(&rt, "settings-web-language-refresh"));
     assert_eq!(host.language_writes.get(), 0);
 
-    // An actual stored custom locale is not mislabeled as the fallback.
     host.async_language.set(status(Phase::Ready, None));
     reseed(&mut rt);
     assert!(has(&rt, "settings-web-language-status"));
@@ -937,7 +903,6 @@ fn mounted_async_language_is_pending_until_receipt_and_failure_requires_refresh(
     assert_eq!(host.async_language_requests.borrow().len(), 2);
 }
 
-// ---- the appearance section --------------------------------------------------
 
 #[test]
 fn the_appearance_section_mounts_the_slot() {
@@ -946,7 +911,6 @@ fn the_appearance_section_mounts_the_slot() {
     assert!(has(&rt, "appearance-color-scheme-select-trigger"));
 }
 
-// ---- the general section's dynamic rows --------------------------------------
 
 #[test]
 fn the_version_line_follows_the_read() {
@@ -957,20 +921,17 @@ fn the_version_line_follows_the_read() {
     assert!(has(&rt, "settings-app-version"));
 }
 
-// ---- the selects' open state -------------------------------------------------
 
 #[test]
 fn the_page_selects_open_one_at_a_time() {
     let mut rt = live(LivePreferences::default(), "general");
     press(&mut rt, "settings-language-select-trigger");
     assert!(has(&rt, "settings-language-select-content"));
-    // A real settings section transition retires the old listbox.
     rt.state.set_settings_section("dataBrowsing");
     reseed(&mut rt);
     assert!(!has(&rt, "settings-language-select-content"));
     press(&mut rt, "settings-page-size-preset-trigger");
     assert!(has(&rt, "settings-page-size-preset-content"));
-    // Dismissal is still owned by the mounted live select.
     rt.key(rune::KeyEvent {
         key: rune::Key::Escape,
         mods: Default::default(),
@@ -979,24 +940,16 @@ fn the_page_selects_open_one_at_a_time() {
     assert!(!has(&rt, "settings-page-size-preset-content"));
 }
 
-// The deleted enhancement contribution renderer was never supplied by
-// settings_page. Actual typed driver contributions are tested by
-// driver_settings_section/native_tests.rs and the mounted Extensions route.
 
-// ---- the keymap seam (lib/keymap.ts, segment 2's T541) -----------------------
 
 #[test]
 fn the_keymap_seam_resolves_and_formats() {
-    // The pure rules are the state module's unit tests; the shell
-    // reads them through the same functions, so pin the wiring: the
-    // kbd chip text is the display format of the resolved shortcut.
     let current = get_action_shortcut(KeymapAction::Execute, "default", &BTreeMap::new());
     assert_eq!(format_shortcut_for_display(&current, false), "Ctrl+Enter");
     let normalized = normalize_shortcut_input("cmd + enter");
     assert_eq!(normalized, "Mod-Enter");
 }
 
-// ---- the state rules (mirrors, deep links, edits) ----------------------------
 
 #[test]
 fn the_deep_link_normalizes_and_re_syncs() {
@@ -1034,8 +987,6 @@ fn enter_text(rt: &mut Runtime<AppState>, input: &str) {
 fn the_keymap_edit_merges_into_the_custom_map() {
     let host = LivePreferences::default();
     let mut rt = live(host.clone(), "editor");
-    // A peer updates another action after this page opened. The live save
-    // must use the current typed source rather than an old UI mirror.
     host.keymap
         .borrow_mut()
         .custom
@@ -1052,7 +1003,6 @@ fn the_keymap_edit_merges_into_the_custom_map() {
             mods: Default::default(),
         });
         settle(&mut rt);
-        // First input equals the inherited binding; no write is necessary.
         assert_eq!(
             host.keymap.borrow().binding(KeymapAction::SaveQuery),
             expected
@@ -1093,8 +1043,6 @@ fn the_pool_input_rejects_out_of_range_and_writes_only_valid_values() {
     assert_eq!(host.pool_writes.get(), 1);
 }
 
-// Driver settings key isolation is exercised by the actual admitted
-// contribution persistence tests in the host, not a mock optimistic map.
 
 #[test]
 fn general_language_opens_with_return_without_writing() {

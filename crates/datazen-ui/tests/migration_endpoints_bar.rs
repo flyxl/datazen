@@ -1,9 +1,3 @@
-//! T010: MigrationEndpointsBar — the controlled source/target endpoint bar.
-//!
-//! Probes the rendered element tree (keys, roles, labels, i18n text, conditional
-//! blocks, disabled state), drives the real kit Selects through a
-//! pointer journey, then checks key stability and two-theme/two-size geometry.
-//! Every assertion observes the runtime tree, not the component's own report.
 
 use rune::{col, Cx, El, Env, Runtime};
 
@@ -21,8 +15,6 @@ fn env() -> Env {
     }
 }
 
-/// Host state: the VM snapshot plus every action counter. Callbacks write the
-/// values back into the VM, exactly as a host view model would.
 #[derive(Clone)]
 struct Probe {
     vm: EndpointsBarVm,
@@ -58,7 +50,6 @@ impl Default for Probe {
     }
 }
 
-/// A bar with two real options per endpoint and both ids selected.
 fn seeded() -> Probe {
     let mut p = Probe::default();
     p.vm.source.options = vec![
@@ -85,7 +76,7 @@ fn view(s: &Probe, _cx: &mut Cx<Probe>) -> El {
         .on_source_change(|st: &mut Probe, v| {
             st.source_changes.push(v.clone());
             st.vm.source.connection_id = v;
-            st.vm.open = None; // React closes the listbox on a choice
+            st.vm.open = None;
         })
         .on_target_change(|st: &mut Probe, v| {
             st.target_changes.push(v.clone());
@@ -146,8 +137,6 @@ fn key_count<S>(rt: &Runtime<S>, key: &str) -> usize {
 }
 
 fn click<S>(rt: &mut Runtime<S>, key: &str) {
-    // Read the centre from the element tree: overlay rows (kit listboxes) can
-    // exist in the scene a frame before `find` reports them as drawn.
     let r = rt
         .elements()
         .into_iter()
@@ -158,7 +147,7 @@ fn click<S>(rt: &mut Runtime<S>, key: &str) {
     rt.pointer_down(x, y);
     rt.pointer_up(x, y);
     rt.frame(1.0 / 60.0);
-    rt.frame(1.0 / 60.0); // let the overlay layer settle for the next probe
+    rt.frame(1.0 / 60.0);
 }
 
 fn texts<S>(rt: &Runtime<S>) -> Vec<String> {
@@ -185,7 +174,6 @@ fn assert_in_window<S>(rt: &Runtime<S>, w: f32, h: f32, label: &str) {
 
 #[test]
 fn i18n_keys_from_the_react_source_all_resolve_and_render_localized_text() {
-    // I18n keys used by the actual three wizard layouts.
     for key in [
         "sync.source",
         "sync.target",
@@ -201,15 +189,12 @@ fn i18n_keys_from_the_react_source_all_resolve_and_render_localized_text() {
         "transfer.target",
     ] {
         assert!(has(key), "{key} must be in the zh-CN locale table");
-        // A missing key echoes itself; a real entry yields different text
-        // (e.g. "sync.schema" resolves to the ASCII "Schema", which is fine).
         assert_ne!(t(key), key, "{key} must not echo the key");
     }
 
     let mut rt = Runtime::new(seeded(), view, (960.0, 640.0), env());
     rt.frame(0.0);
 
-    // The visible labels are the exact resolved keys, never raw key echoes.
     let known: Vec<&str> = vec![
         "sync.source",
         "sync.target",
@@ -338,7 +323,6 @@ fn source_and_target_selectors_render_and_a_choice_reaches_each_callback() {
     assert!(source_trigger.focusable, "source selector takes focus");
     assert!(target_trigger.focusable, "target selector takes focus");
 
-    // Drive the real kit listbox: option0 is "Source One", option1 "Source Two".
     click(
         &mut rt,
         &format!("{PREFIX}-source-connection-field-trigger"),
@@ -499,7 +483,6 @@ fn session_errors_and_read_only_hints_follow_the_react_conditions() {
         "the source column never shows the read-only hint"
     );
 
-    // Without values, none of the three conditional blocks is mounted.
     let mut rt = Runtime::new(seeded(), view, (960.0, 640.0), env());
     rt.frame(0.0);
     assert!(!has_key(&rt, &format!("{PREFIX}-source-session-error")));
@@ -552,7 +535,6 @@ fn grid_layout_and_hide_until_connected_match_the_react_conditions() {
     );
     assert!(!has_key(&rt, &format!("{PREFIX}-action-note")));
 
-    // Once connected, the source database block appears (still without a label).
     let mut rt = Runtime::new(
         {
             let mut p = seeded();
@@ -607,9 +589,6 @@ fn component_owned_keys_are_stable_and_never_duplicated() {
         for key in &owned {
             assert_eq!(key_count(&rt, key), 1, "owned key appears once: {key}");
         }
-        // The runtime suffixes later duplicate keys with #dupN; none of our
-        // keys may be renamed that way. kit-internal `value`/`chevron` are out
-        // of scope (the same carve-out the other ports use).
         for e in rt.elements() {
             if let Some(k) = e.key.as_deref() {
                 assert!(!k.contains("#dup"), "a component key was duplicated: {k}");

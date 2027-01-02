@@ -1,4 +1,3 @@
-//! Bind workspace actions to the current connection and dispatch their requests.
 use super::*;
 
 impl AppState {
@@ -10,8 +9,6 @@ impl AppState {
                 );
                 return false;
             }
-            // Leave the existing foreground (including a clean editor) intact
-            // until the destination really opens; a failed open is not a switch.
             vm.can_change_view()
         })
     }
@@ -32,7 +29,6 @@ impl AppState {
         id: &str,
         open_generation: u32,
     ) -> Option<KvRead> {
-        // This is called only on the already generation-checked successful open.
         let lease = if is_kv {
             self.desktop.native_kv_lease_generation(id, open_generation)
         } else {
@@ -50,8 +46,6 @@ impl AppState {
         if !is_kv {
             return None;
         }
-        // The host only reuses this lease for an identical saved Redis config.
-        // A retargeted profile gets a fresh workspace, including Recent Keys.
         let mut vm = previous
             .filter(|vm| Some(vm.session_generation) == lease)
             .unwrap_or_else(|| KvWorkbench::new(id.to_owned(), lease.unwrap_or(open_generation)));

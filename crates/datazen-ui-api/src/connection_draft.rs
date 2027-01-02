@@ -1,26 +1,19 @@
-/// The connection form's one save (E5): the fields both ports speak — the
-/// memory port keeps its name/engine/address semantics and ignores the
-/// credentials, the live host maps all six onto its `ConnectionConfig`
-/// (the password lands sealed, never in the file's plaintext).
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub struct ConnectionDraft {
     pub name: String,
     pub engine: String,
-    /// "host" or "host:port".
     pub address: String,
     pub username: String,
     pub password: String,
     pub database: String,
 }
 
-/// The shared form accepts either an immediate host result or a job receipt.
 pub enum ConnectionMutationStart<T> {
     Complete(Result<T, String>),
     Pending,
 }
 
 impl ConnectionDraft {
-    /// Interpret the network endpoint identically for desktop and browser hosts.
     pub fn network_endpoint(&self) -> Result<(&str, Option<u16>), &'static str> {
         let address = self.address.trim();
         if address.is_empty() {
@@ -45,8 +38,6 @@ impl ConnectionDraft {
         }
     }
 
-    /// Preserve the ASCII id format used in saved profiles. When no ASCII
-    /// words remain, each store supplies its own historical fallback.
     pub fn available_id<'a>(
         &self,
         existing: impl IntoIterator<Item = &'a str>,

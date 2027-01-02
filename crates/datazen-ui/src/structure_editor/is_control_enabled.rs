@@ -1,6 +1,3 @@
-//! Boolean controls of the structure editor. Keep each external identifier
-//! with the field it reads. The strategy, dialect and index methods are
-//! metadata and cannot be selected as control flags.
 
 pub use datazen_sql::schema::StructureCapabilities;
 
@@ -30,7 +27,6 @@ crate::state_macros::named_enum! {
 }
 
 impl StructureCapabilityFlag {
-    /// Stable iteration order shared with the extension contract.
     pub const ALL: [Self; 17] = [
         Self::CreateTable,
         Self::AddColumn,

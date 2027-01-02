@@ -1,49 +1,3 @@
-//! Port of
-//! `packages/frontend/src/windows/settings/TableDataSettingsSection.tsx`
-//! (T434) — the settings a table read consults and the settings a
-//! grid looks like, in the "Data Browsing" section.
-//!
-//! They live there because that is where the user already expects
-//! the page size — the row count, the order of a table and the look
-//! of its grid are the same kind of decision.
-//!
-//! ## What maps where
-//!
-//! - The three `Select`s (row count mode / default sort / grid
-//!   density) are the kit selects over their typed unions, keyed by
-//!   the React `data-testid`s; the `is*` guards are the unions'
-//!   `from_wire` (an out-of-vocabulary answer never fires
-//!   `updateSettings` — the `if (is…)` shape).
-//! - The `auto`-only threshold input is the conditional row: the
-//!   draft `TextEdit` + the per-edit commit (`Number(v)`, the
-//!   finite and `>= 0` guards, `Math.round`) — the same per-edit
-//!   clamp pattern the pool-size input carries; a refused edit
-//!   never fires.
-//! - The three `ToggleRow`s are `settings_ui`'s toggle rows, keyed
-//!   by the React `testId`s.
-//! - `updateSettings` is the `on_update_field` slot (the
-//!   `TableDataField` payloads — the T390 `SettingsField` shape);
-//!   the store's answer flows back through
-//!   [`TableDataSettingsState::resync`].
-//! - `<ValuePresentationSettingsSection />` (T474) is the delegated
-//!   `value_presentation_section` slot — the fragment tail mounted by
-//!   `native_data_browsing_settings` with the live host persistence port.
-//! - The select-open machine (`one open at a time`) is the state's
-//!   `open_select` (the T390 `SettingsSelect` shape).
-//!
-//! ## Keys
-//!
-//! The selects and toggles keep the React `data-testid`s verbatim
-//! (`settings-row-count-mode`, `settings-row-count-threshold`,
-//! `settings-default-table-sort`, `settings-grid-density`,
-//! `settings-grid-alternating-rows`, `settings-grid-row-numbers`,
-//! `settings-grid-auto-hide-scrollbar`).
-//!
-//! Known deltas: the threshold input's `type="number"` spinners and
-//! `step=1000` arrows are browser chrome the kit field does not
-//! carry (the commit rule is the port's whole contract); the
-//! `tabular-nums` face renders as the plain field face (the digits
-//! are the layout's).
 
 use crate::views::settings::settings_ui::{input, plain_row};
 use std::rc::Rc;
@@ -60,14 +14,10 @@ pub use datazen_ui_api::types::{
     DefaultTableSort, GridDensity, TableDataPreferences as TableDataSettings,
 };
 
-/// `isRowCountMode` (the count-strategy enum's own vocabulary).
 pub fn is_row_count_mode(value: &str) -> bool {
     RowCountMode::from_wire(value).is_some()
 }
 
-/// The threshold input's commit rule: `Number(v)`, the finite and
-/// `>= 0` guards, `Math.round` — `None` refuses the edit (nothing
-/// fires).
 pub fn parse_threshold(text: &str) -> Option<u64> {
     let trimmed = text.trim();
     if trimmed.is_empty() {
@@ -81,7 +31,6 @@ pub fn parse_threshold(text: &str) -> Option<u64> {
 }
 
 crate::ui::select::select_slot! {
-    /// Which of the section's selects is open (one at a time).
     pub enum TableDataSelect {
         RowCountMode,
         DefaultTableSort,
@@ -90,7 +39,6 @@ crate::ui::select::select_slot! {
     on TableDataSettingsState;
 }
 
-/// The `updateSettings` payloads (the T390 `SettingsField` shape).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TableDataField {
     RowCountMode(RowCountMode),
@@ -114,15 +62,10 @@ impl TableDataSelect {
     }
 }
 
-/// The section's state.
 #[derive(Clone, PartialEq)]
 pub struct TableDataSettingsState {
-    /// The settings mirror (the store's slice).
     pub settings: TableDataSettings,
-    /// The threshold input's draft (the controlled `<input type=
-    /// "number">`'s text).
     pub threshold_edit: TextEdit,
-    /// The open select (one at a time).
     pub open_select: Option<TableDataSelect>,
 }
 
@@ -145,39 +88,26 @@ impl TableDataSettingsState {
         }
     }
 
-    /// The store's next read (the settings prop's flow-back).
     pub fn resync(&mut self, settings: &TableDataSettings) {
         self.settings = *settings;
         self.threshold_edit = TextEdit::new(settings.row_count_estimate_threshold.to_string());
     }
 
-    /// Flow back persisted values while the user is still typing the
-    /// auto-threshold. The field commits valid numeric drafts on change; a
-    /// full resync after each digit would replace `"26"` with the persisted
-    /// `"2"` before the next digit lands.
     pub fn resync_settings_preserving_threshold_draft(&mut self, settings: &TableDataSettings) {
         self.settings = *settings;
     }
 
-    /// Whether the threshold row renders (the `auto`-only rule: the
-    /// other modes do not read it, and a field that does nothing is
-    /// worse than no field).
     pub fn threshold_visible(&self) -> bool {
         self.settings.row_count_mode == RowCountMode::Auto
     }
 }
 
-/// `TableDataSettingsSection()`: the section over the state, the
-/// threshold draft's lens and the host's update slot.
 pub struct TableDataSettingsSection<'a, S: 'static> {
     state: &'a TableDataSettingsState,
     dark: bool,
     section_edit: Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut TableDataSettingsState>,
     threshold_edit: Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut TextEdit>,
-    /// `updateSettings` — the field writes.
     on_update_field: Option<Rc<dyn Fn(&mut S, TableDataField)>>,
-    /// `<ValuePresentationSettingsSection />` (T474) — the delegated
-    /// tail.
     value_presentation_section: Option<El>,
 }
 
@@ -199,12 +129,10 @@ impl<'a, S: 'static> TableDataSettingsSection<'a, S> {
     }
 
     crate::ui::callbacks! {
-        /// The `updateSettings` slot.
         on_update_field(&mut S, TableDataField);
     }
 
     crate::ui::setters! {
-        /// The delegated `<ValuePresentationSettingsSection />` (T474).
         pub value_presentation_section: Option<El>;
     }
 
@@ -275,14 +203,12 @@ impl<'a, S: 'static> TableDataSettingsSection<'a, S> {
         setting_row(k, layer, format!("{key}-row"), t(label), hint.map(t), field)
     }
 
-    /// The section (the React fragment of rows).
     pub fn build(self, k: &Kit, layer: &mut Vec<El>) -> El {
         let state = self.state;
         let mut body = crate::ui::layout::stack("table-data-settings-section", 20.0);
 
         body = body.child(self.select_row(k, layer, TableDataSelect::RowCountMode));
 
-        // The threshold input (the `auto` mode only).
         if state.threshold_visible() {
             let label = "settings.rowCountEstimateThreshold";
             let lens = self.threshold_edit.clone();
@@ -347,7 +273,6 @@ impl<'a, S: 'static> TableDataSettingsSection<'a, S> {
                 TableDataField::GridAutoHideScrollbar,
             ));
 
-        // `<ValuePresentationSettingsSection />` (T474's slot).
         if let Some(section) = &self.value_presentation_section {
             body = body.child(section.clone());
         }
@@ -508,8 +433,6 @@ mod tests {
         assert!(!state.threshold_visible());
         state.resync(&TableDataSettings::default());
         assert!(state.threshold_visible(), "auto reads it");
-        // The draft re-seeds on resync (the controlled input): a
-        // stale draft never survives the store's flow-back.
         state.threshold_edit = TextEdit::new("999".to_owned());
         state.resync(&TableDataSettings {
             row_count_estimate_threshold: 300_000,
@@ -534,14 +457,11 @@ mod tests {
         let mut state = TableDataSettingsState::new(&TableDataSettings::default());
         state.toggle_select(TableDataSelect::RowCountMode);
         assert_eq!(state.open_select, Some(TableDataSelect::RowCountMode));
-        // A second press closes.
         state.toggle_select(TableDataSelect::RowCountMode);
         assert_eq!(state.open_select, None);
-        // Another select's press switches.
         state.toggle_select(TableDataSelect::GridDensity);
         state.toggle_select(TableDataSelect::DefaultTableSort);
         assert_eq!(state.open_select, Some(TableDataSelect::DefaultTableSort));
-        // The dismissal closes.
         state.close_select();
         assert_eq!(state.open_select, None);
     }

@@ -1,12 +1,3 @@
-//! Independent audit for T021/T023: the between-bounds input, the condition
-//! chip and the per-condition connector toggle, against their React sources
-//! (`FilterBetweenInput.tsx`, `FilterConditionChip.tsx`, `FilterConnectorToggle.tsx`).
-//!
-//! The coder's `tests/filter_parts.rs` proves the actions fire and that the
-//! parts fit when stacked in a column. This audit measures the React geometry
-//! (pill radius, padding, icon sizes, colours), the inversion rule at its
-//! boundaries, the dynamic `filter.<operator>` keys, and a single filter row
-//! and a narrow filter column.
 
 use rune::{col, row, Color, Cx, El, Key, KeyEvent, Mods, Runtime, TextEdit};
 
@@ -21,7 +12,6 @@ const MIN: (f32, f32) = (960.0, 640.0);
 const DESIGN: (f32, f32) = (1440.0, 816.0);
 const PAD: f32 = 24.0;
 
-/// Every operator the React filter editor can show a condition for.
 const OPERATORS: [&str; 22] = [
     "eq", "ne", "gt", "lt", "gte", "lte", "like", "in", "isNull", "isNotNull", "notIn", "between",
     "notBetween", "contains", "notContains", "startsWith", "endsWith", "isEmpty", "isNotEmpty",
@@ -43,9 +33,7 @@ enum Scene {
     Between,
     Chip,
     Toggle,
-    /// The three parts on one filter row, as the filter panel stacks conditions.
     Row,
-    /// The chip alone inside a narrow filter column.
     Narrow,
 }
 
@@ -210,7 +198,6 @@ fn assert_subtree_inside(rt: &Runtime<Probe>, root_key: &str, what: &str) {
     }
 }
 
-// ---------------------------------------------------------------- between
 
 #[test]
 fn the_between_bounds_keep_the_react_geometry_and_connector() {
@@ -228,7 +215,6 @@ fn the_between_bounds_keep_the_react_geometry_and_connector() {
     let connector = element(&rt, "between-connector");
     let upper = element(&rt, "between-upper");
 
-    // React: `!h-7 w-20` inputs and `gap-1`, the word between them.
     assert_eq!(lower.rect[2], 80.0, "lower bound keeps React's w-20");
     assert_eq!(lower.rect[3], 28.0, "lower bound keeps React's h-7");
     assert_eq!(upper.rect[2], 80.0, "upper bound keeps React's w-20");
@@ -258,20 +244,16 @@ fn the_between_bounds_keep_the_react_geometry_and_connector() {
 
 #[test]
 fn the_between_inversion_rule_matches_the_react_comparisons() {
-    // Equal values are not inverted; a real order is not inverted either.
     assert!(!is_inverted("2024-05-01", "2024-05-01"));
     assert!(!is_inverted("2024-12-31", "2025-01-01"));
     assert!(is_inverted("2025-01-01", "2024-12-31"));
-    // Numbers compare numerically before dates.
     assert!(is_inverted("9", "2"));
     assert!(!is_inverted("2", "9"));
     assert!(!is_inverted("9", "9"));
     assert!(is_inverted("9.5", "9.49"));
-    // Timestamps accept `T` and a space, with optional seconds.
     assert!(is_inverted("2024-05-01T12:00", "2024-05-01 11:00"));
     assert!(!is_inverted("2024-05-01 10:00", "2024-05-01T10:00"));
     assert!(is_inverted("2024-05-01 10:00:30", "2024-05-01T10:00:29"));
-    // Unparseable and empty bounds never warn.
     assert!(!is_inverted("2024-13-01", "2024-12-01"));
     assert!(!is_inverted("not a date", "2024-05-01"));
     assert!(!is_inverted("", "2024-05-01"));
@@ -295,10 +277,6 @@ fn an_inverted_between_shows_only_the_react_warning_with_its_text() {
         Some(t("filter.betweenInverted")),
         "the warning shows the locale copy"
     );
-    // React also sets `title=`; Rune `El::description` is the a11y description, not
-    // a hover tooltip, so the visible label is the only carrier in Rune. Annotated,
-    // not asserted: the copy itself is on screen either way.
-    // The bound order is left as typed; no swap.
     let lower = element(&rt, "between-lower");
     let upper = element(&rt, "between-upper");
     assert!(
@@ -308,7 +286,6 @@ fn an_inverted_between_shows_only_the_react_warning_with_its_text() {
         upper.rect
     );
 
-    // The same bounds in order show no warning.
     let rt = runtime(
         Probe {
             scene: Scene::Between,
@@ -324,9 +301,6 @@ fn an_inverted_between_shows_only_the_react_warning_with_its_text() {
 
 #[test]
 fn the_between_parser_documents_its_react_subset() {
-    // `parse_instant` documents that it covers the forms a filter bound usually
-    // holds and leaves the rest alone, so these stay quiet instead of warning:
-    // a browser `Date.parse` would date them.
     for (low, high) in [
         ("2024/05/01", "2024-04-01"),
         ("2024-05-01T12:00:00Z", "2024-05-02"),
@@ -340,7 +314,6 @@ fn the_between_parser_documents_its_react_subset() {
     }
 }
 
-// ---------------------------------------------------------------- chip
 
 #[test]
 fn the_chip_pill_keeps_the_react_geometry() {
@@ -363,7 +336,6 @@ fn the_chip_pill_keeps_the_react_geometry() {
         k.alpha(k.c.bg_accent, 0.10),
         "React bg-accent/10"
     );
-    // `pl-2 pr-0.5 py-0.5`: 8pt before the summary, 2pt around the X.
     assert!(
         (edit.rect[0] - chip.rect[0] - 8.0).abs() <= 0.5,
         "pl-2: chip {:?}, edit {:?}",
@@ -376,7 +348,6 @@ fn the_chip_pill_keeps_the_react_geometry() {
         chip.rect,
         remove.rect
     );
-    // The summary is the accent Ghost button with truncation and the edit hint.
     let summary_ink = rt
         .elements()
         .into_iter()
@@ -388,7 +359,6 @@ fn the_chip_pill_keeps_the_react_geometry() {
         Some(t("filter.editCondition")),
         "React title={{filter.editCondition}}"
     );
-    // The X is a 16pt icon button (React p-0.5 + h-3 w-3 = 16pt).
     assert_eq!(
         (remove.rect[2], remove.rect[3]),
         (16.0, 16.0),
@@ -554,12 +524,10 @@ fn a_disabled_chip_drops_both_actions() {
     assert_eq!(rt.state.removes, 1, "an enabled chip removes");
 }
 
-// ---------------------------------------------------------------- connector
 
 #[test]
 fn the_connector_follows_the_react_state_conditions() {
     let k = kit(true);
-    // Inherited (not explicit): dimmed, tooltip names the inheritance.
     let rt = runtime(
         Probe {
             scene: Scene::Toggle,
@@ -582,8 +550,6 @@ fn the_connector_follows_the_react_state_conditions() {
     );
     assert_eq!(inherited.fill, Color::TRANSPARENT, "no accent wash");
 
-    // Explicit and different from the global connector: accent border/fill and
-    // the pressed half painted in accent.
     let rt = runtime(
         Probe {
             scene: Scene::Toggle,
@@ -660,7 +626,6 @@ fn the_connector_reports_the_pressed_half() {
     assert_eq!(rt.state.ands, 0, "a disabled toggle does not report AND");
 }
 
-// ---------------------------------------------------------------- i18n
 
 #[test]
 fn every_operator_key_the_summary_can_ask_for_exists() {
@@ -682,7 +647,6 @@ fn every_operator_key_the_summary_can_ask_for_exists() {
     }
 }
 
-// ---------------------------------------------------------------- geometry
 
 #[test]
 fn one_filter_row_stays_inside_both_windows_and_themes() {
@@ -714,7 +678,6 @@ fn one_filter_row_stays_inside_both_windows_and_themes() {
                     e.key.as_deref().unwrap_or(&e.path)
                 );
             }
-            // The three parts share one line, in React's order: chip, between, toggle.
             let chip = element(&rt, "chip");
             let between = element(&rt, "between");
             let toggle = element(&rt, "connector");

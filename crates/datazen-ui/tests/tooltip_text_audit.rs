@@ -1,5 +1,3 @@
-//! T0-11 audit: the compact tooltip's 320pt measure, real text wrapping, and
-//! all four anchor directions.
 
 use rune::{col, row, text, Cx, El, Env, Runtime};
 use rune_kit::Placement;

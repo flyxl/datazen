@@ -1,4 +1,3 @@
-//! Exercise the native formatters with the retained-row inputs.
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use datazen_ui::platform::export_format::{
     format_rows_as_text, format_rows_as_xlsx, ExportFormatError, ProvidedColumn,
@@ -57,8 +56,6 @@ fn provided_csv_renders_objects_as_json_and_floats_like_js_except_integral() {
         None,
     )
     .expect("format retained rows");
-    // The object serialises to JSON (quoted, inner quotes doubled);
-    // 1e21 renders "1e+21" exactly like JS; 1.5 is unremarkable.
     assert_eq!(emitted.content.as_str(), "v\n\"{\"\"a\"\":1}\"\n1.5\n1e+21");
 }
 
@@ -78,8 +75,6 @@ fn provided_tsv_replaces_tabs_and_line_breaks_with_spaces() {
     )
     .expect("format retained rows");
     assert_eq!(emitted.mime_type, "text/tab-separated-values");
-    // `\r` is removed outright (React replaces it with `''`), while
-    // `\t` and `\n` become spaces.
     assert_eq!(
         emitted.content.as_str(),
         "a\tb\n1\tx y\n\tp q\n{\"k\":1}\trs"
@@ -98,8 +93,6 @@ fn provided_json_keeps_column_order_and_pretty_prints() {
     )
     .expect("format retained rows");
     assert_eq!(emitted.mime_type, "application/json");
-    // Keys follow the column order ("b" before "a") — a serde_json::Map
-    // would sort them, so the records are built by hand.
     assert_eq!(
         emitted.content.as_str(),
         "[\n  {\n    \"b\": 1,\n    \"a\": \"x\"\n  },\n  {\n    \"b\": 2,\n    \"a\": \"y\"\n  }\n]"
@@ -163,9 +156,6 @@ fn provided_json_nests_arrays_and_objects() {
 
 #[test]
 fn format_rows_as_text_ignores_extra_cells_in_an_over_long_row() {
-    // The planner rejects an over-long row before emission, so the
-    // "extras are ignored" rule is only reachable through the formatter
-    // directly.
     let columns = vec![ProvidedColumn {
         name: "v".to_owned(),
     }];
@@ -258,7 +248,6 @@ fn provided_sql_insert_batches_every_500_rows() {
     );
     assert!(content.starts_with("BEGIN;\nINSERT INTO"));
     assert!(content.ends_with("  (501);\nCOMMIT;"));
-    // Row 500 closes the first batch with `;`, row 499 is mid-batch.
     assert_eq!(content.matches("  (500);").count(), 1);
     assert_eq!(content.matches("  (499),").count(), 1);
 }
@@ -338,8 +327,6 @@ fn provided_sql_update_sets_non_key_columns_where_the_key_matches() {
 
 #[test]
 fn provided_sql_update_falls_back_to_the_first_column_as_key() {
-    // No primaryKey, and ProvidedColumn carries no isPrimaryKey — the
-    // first column is the key.
     let emitted = format_rows_as_text(
         "t",
         &cols(&["id", "name"]),
@@ -405,8 +392,6 @@ fn provided_xlsx_emits_a_workbook_with_the_same_cells() {
         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
     );
     let bytes = &STANDARD.decode(emitted.data_base64).expect("decode xlsx");
-    // A zip container (PK magic), read back structurally the way React's
-    // exportFormat test does: same sheet name, same header and cell text.
     assert!(bytes.starts_with(b"PK\x03\x04"));
     let workbook = xlsx_entry(bytes, "xl/workbook.xml");
     assert!(workbook.contains("Sheet1"));

@@ -1,4 +1,3 @@
-//! Independent re-audit for tabs fix a93526334 (selection state + panel label).
 
 use rune::{text, Cx, El, Env, Key, KeyEvent, Mods, Runtime};
 
@@ -70,7 +69,6 @@ fn is_selected(v: &rune::rune_json::Value) -> bool {
 }
 
 fn is_unselected(v: &rune::rune_json::Value) -> bool {
-    // Rune a11y: inactive tabs may omit states or mark unselected; "not selected" is required.
     let st = states(v);
     st.iter().any(|s| s == "unselected") || !st.iter().any(|s| s == "selected")
 }
@@ -167,7 +165,6 @@ fn roving_tabindex_and_keyboard_still_work() {
     let a = find_node(&tree, "tabs-tab-a").unwrap();
     let b = find_node(&tree, "tabs-tab-b").unwrap();
     let c = find_node(&tree, "tabs-tab-c").unwrap();
-    // Roving tabindex: only active has focus action/focusable semantics in a11y.
     let has_focus = |v: &rune::rune_json::Value| {
         v.get("actions")
             .and_then(|x| x.as_array())

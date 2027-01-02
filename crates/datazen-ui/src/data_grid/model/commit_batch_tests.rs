@@ -1,5 +1,3 @@
-//! Historical ordered write DTO is the oracle; the comparison does not
-//! confer write authority or replace actual Host/Core review.
 use super::{
     pending_counts_tests::{loaded, median, staged},
     DataGrid,
@@ -88,8 +86,6 @@ impl DataGrid {
 fn indexed_commit_batch_matches_prior_ordered_dto_for_actual_model() {
     for size in [25, 500, 5000] {
         let mut grid = staged(size);
-        // A second deletion checks sorted interleaving with updates, rather
-        // than treating deletion rows as a special prefix/suffix.
         grid.select_row(1);
         let deletion = grid.deletion_candidates().unwrap();
         assert!(grid.stage_row_deletions(deletion));

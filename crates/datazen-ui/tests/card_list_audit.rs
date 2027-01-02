@@ -1,8 +1,3 @@
-//! T409 independent audit: `ConnectionCardList` vs React.
-//!
-//! Probes branches the coder's suite does not: the engine-label chip on each
-//! card, the connecting-state action button, card keyboard activation, filter
-//! by engine label, and rect geometry with long names/groups.
 
 use std::rc::Rc;
 
@@ -95,8 +90,6 @@ fn texts<S>(rt: &Runtime<S>) -> Vec<String> {
         .collect()
 }
 
-/// React renders `<span>{getDbLabel(databaseType)}</span>` beside the name: the
-/// full engine label ("PostgreSQL"), not a two-letter monogram or nothing.
 #[test]
 fn card_shows_the_full_engine_label() {
     let rt = runtime(
@@ -109,15 +102,13 @@ fn card_shows_the_full_engine_label() {
         (1440.0, 816.0),
     );
     let rendered = texts(&rt);
-    let expected = "PostgreSQL"; // React getDbLabel('postgresql')
+    let expected = "PostgreSQL";
     assert!(
         rendered.iter().any(|t| t == &expected),
         "card must show the engine label {expected:?}; rendered {rendered:?}"
     );
 }
 
-/// A connecting card replaces the Connect/Open button with a disabled spinner
-/// that has NO React data-testid; the port must not expose a connect button.
 #[test]
 fn connecting_card_has_no_connect_testid() {
     let mut p = probe(vec![conn(
@@ -135,7 +126,6 @@ fn connecting_card_has_no_connect_testid() {
     );
 }
 
-/// The card row is a keyboard-activatable button in React (Enter/Space).
 #[test]
 fn card_keyboard_enter_connects() {
     let mut rt = runtime(
@@ -163,11 +153,10 @@ fn card_keyboard_enter_connects() {
     assert_eq!(rt.state.events, [Event::Connect("c1".to_owned())]);
 }
 
-/// The filter matches the engine label, not only the raw id.
 #[test]
 fn filter_matches_the_engine_label() {
     let c = conn("c1", "Orders", "postgresql", Some("db.internal"));
-    let label = "PostgreSQL"; // React getDbLabel('postgresql')
+    let label = "PostgreSQL";
     let matched = filtered_connections(&[c], &label);
     assert_eq!(
         matched.len(),
@@ -176,7 +165,6 @@ fn filter_matches_the_engine_label() {
     );
 }
 
-/// Long names/groups stay inside both windows in both palettes (rect channel).
 #[test]
 fn long_card_content_fits_both_windows_both_palettes() {
     for dark in [true, false] {

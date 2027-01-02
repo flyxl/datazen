@@ -36,7 +36,6 @@ fn base_types_resolve_to_the_always_searchable_family() {
     assert_eq!(resolve_cell_type(Some("text"), None), Text);
     assert_eq!(resolve_cell_type(Some("enum('a','b')"), None), Enum);
     assert_eq!(resolve_cell_type(Some("USER-DEFINED"), None), Unknown);
-    // A name with no matching rule is unknown (still text-searchable).
     assert_eq!(resolve_cell_type(Some("mystery_type"), None), Unknown);
     assert_eq!(resolve_cell_type(None, None), Unknown);
     assert_eq!(resolve_cell_type(Some("  "), None), Unknown);
@@ -44,13 +43,11 @@ fn base_types_resolve_to_the_always_searchable_family() {
 
 #[test]
 fn the_explicit_text_block_beats_the_numeric_rules() {
-    // `point` contains `int`; `money` looks numeric but is text.
     for name in [
         "point", "polygon", "money", "inet", "geometry", "year", "bit",
     ] {
         assert_eq!(resolve_cell_type(Some(name), None), Text, "{name}");
     }
-    // A trailing `[]` makes an array JSON, not text.
     assert_eq!(resolve_cell_type(Some("text[]"), None), Json);
 }
 
@@ -63,7 +60,6 @@ fn numeric_and_temporal_types_resolve_to_group_gated_families() {
     assert_eq!(resolve_cell_type(Some("timestamptz"), None), DateTime);
     assert_eq!(resolve_cell_type(Some("date"), None), Date);
     assert_eq!(resolve_cell_type(Some("time"), None), Time);
-    // timestamp/datetime come first, so the date/time rules do not steal.
     assert_eq!(resolve_cell_type(Some("datetime"), None), DateTime);
 }
 
@@ -88,11 +84,8 @@ fn driver_overrides_win_then_enum_types_then_the_shared_table() {
         enum_types: vec![String::from("user-defined")],
         ..CellTypeHints::default()
     };
-    // SQL Server's `timestamp` is a rowversion, not a time.
     assert_eq!(resolve_cell_type(Some("timestamp"), Some(&hints)), Bytes);
-    // A whole-name hint names an enum even though it is not a token.
     assert_eq!(resolve_cell_type(Some("USER-DEFINED"), Some(&hints)), Enum);
-    // Without hints the same names take their shared-table answers.
     assert_eq!(resolve_cell_type(Some("timestamp"), None), DateTime);
     assert_eq!(resolve_cell_type(Some("USER-DEFINED"), None), Unknown);
 }

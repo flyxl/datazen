@@ -1,4 +1,3 @@
-//! Private store-only compare-and-set; no credentials or transport.
 use super::{
     check_scope, file_version_error, same_file, snapshot, unique_row, ConnectionRepositoryError,
     ConnectionScope, FileConnectionRepository, SavedDeleteTicket,
@@ -15,8 +14,6 @@ pub(crate) enum SavedObjectFilterOutcome {
     Stale,
     UnsupportedShape,
     Unchanged,
-    // Exact postimage of the same row plus the descriptor returned by persist.
-    // Do not replace it with a later path read.
     Saved(SavedDeleteTicket),
 }
 
@@ -67,17 +64,12 @@ fn prefs(leaf: Option<&Map<String, Value>>) -> Result<ObjectFilterPrefs, ()> {
 }
 
 impl SavedDeleteTicket {
-    /// Caller uses the current live owner's retained, authenticated revision.
-    /// Exposes only the three known presentation settings.
     pub(crate) fn saved_object_filter_prefs(&self) -> Option<ObjectFilterPrefs> {
         prefs(object_filter(&self.snapshot).ok()?).ok()
     }
 }
 
 impl FileConnectionRepository {
-    /// Mutates only options.objectFilter; all revision comparisons are against
-    /// the exact descriptor and raw row parsed while holding the sidecar.
-    /// A successful no-op keeps the caller's original revision.
     pub(crate) fn commit_saved_object_filter(
         &self,
         scope: &ConnectionScope,
@@ -116,7 +108,6 @@ impl FileConnectionRepository {
                 return Ok(ExistingChange::Keep(Checked::Unchanged));
             }
 
-            // Do not flatten or deserialize future nested preferences.
             let mut map = leaf.cloned().unwrap_or_default();
             for (key, value) in [
                 (FLAG, normalized.hide_system_schemas.map(Value::Bool)),

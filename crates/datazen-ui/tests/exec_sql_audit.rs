@@ -1,8 +1,3 @@
-//! T382 independent audit: `ExecuteSqlFileDialog` vs React + T223 slot.
-//!
-//! Probes branches the coder's suite does not: the "no close while running"
-//! guard, status-banner presence with an empty message, progress-log lines,
-//! real slot composition, and rect geometry with a long status message.
 
 use std::rc::Rc;
 
@@ -75,8 +70,6 @@ fn click(rt: &mut Runtime<Probe>, key: &str) {
     rt.frame(1.0);
 }
 
-/// React's `onClose` is `{ if (!running) onClose(); }` — the header X, Escape
-/// and any backdrop dismiss must be inert while an execution is in flight.
 #[test]
 fn header_close_is_blocked_while_running() {
     let mut p = probe();
@@ -97,7 +90,6 @@ fn escape_is_blocked_while_running() {
     assert!(rt.state.events.is_empty(), "Escape must not close while running");
 }
 
-/// React renders the status banner only when `statusMessage` is non-empty.
 #[test]
 fn empty_status_message_renders_no_banner() {
     let rt = runtime(probe(), (1440.0, 816.0));
@@ -107,7 +99,6 @@ fn empty_status_message_renders_no_banner() {
     );
 }
 
-/// Progress-log lines are rendered verbatim under the status surface.
 #[test]
 fn progress_log_lines_render_verbatim() {
     let mut p = probe();
@@ -122,9 +113,6 @@ fn progress_log_lines_render_verbatim() {
     assert!(has(&rt, "sql-file-status-log-1"));
 }
 
-/// Guard the actual connection-owned SQL-file mount against restoring the
-/// former decorative ContentView slot. The real PG workspace journey also
-/// exercises confirmation, picker cancel, success and error read-back.
 #[test]
 fn connection_owned_sql_file_workflow_mounts_the_real_port() {
     let src = include_str!("../src/app/native_workspace_sql_file.rs");
@@ -134,7 +122,6 @@ fn connection_owned_sql_file_workflow_mounts_the_real_port() {
     assert!(src.contains(".on_cancel_tx(cancel_confirm)"));
 }
 
-/// A long, wrapping status message stays inside both windows in both palettes.
 #[test]
 fn long_status_fits_both_windows_both_palettes() {
     for dark in [true, false] {

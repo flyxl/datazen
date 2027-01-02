@@ -1,5 +1,3 @@
-//! Exercise real mounted workflow callbacks with a restricted hosted port.
-//! A seeded fixture inside the hosted AppState is a decoy, not an authority.
 
 use std::{cell::RefCell, rc::Rc};
 

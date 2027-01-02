@@ -1,22 +1,3 @@
-//! Independent audit for T203 (the ManualConnectionStep Rune port).
-//!
-//! Tester-written: the coder's module is treated as a black box and every
-//! assertion below comes from re-reading
-//! `packages/frontend/src/windows/onboarding/steps/ManualConnectionStep.tsx`
-//! (plus its direct deps' contracts: `ConnectionFormBody.tsx`'s window
-//! variant, `lib/databaseTypes.ts`'s popularity order and
-//! `lib/filterDbTypes.ts`): the step tag / heading / `<b>`-bearing
-//! subtitle, the 220px driver sidebar with its search box and
-//! popularity-ordered type buttons, the availability and query filters,
-//! the selected type's accent chrome, the shared form body in its window
-//! variant with NO db-type/group select, and the Test/Save footer — the
-//! result line's three inks and the Save gate (`disabled={!tested}`,
-//! re-locked by a failed test). Runtime evidence comes from
-//! `Runtime::elements()` with the step mounted exactly as production
-//! mounts it — as the wizard's S1-manual seat inside the T072 window —
-//! never from a value the component reports about itself. The pure
-//! helpers (`filterDbTypesByQuery`, `sortDbTypesByPopularity`,
-//! `ALL_DB_TYPES`) are asserted against the TypeScript sources directly.
 
 use rune::{Cx, El, Env, KeyEvent, Key, Mods, Runtime, TextEdit};
 
@@ -30,16 +11,11 @@ use datazen_ui::views::onboarding::steps::manual_connection_step::{
     ManualConnectionStep, ManualStepVm, TestOutcome, DB_TYPE_POPULARITY_ORDER,
 };
 
-/// The default onboarding window (960×720 — the T021/T072 audits' default).
 const W: f32 = 960.0;
 const H: f32 = 720.0;
 
-/// The result line's key (used often enough to name).
 const RESULT_KEY: &str = "onboarding-step-s1-manual-test-result";
 
-// Placeholder text is a drawing hint, not a `text` node in the element
-// tree; pin the window-variant source at the call site instead (the T103
-// ruling).
 const STEP_SRC: &str = include_str!("../src/views/onboarding/steps/manual_connection_step.rs");
 
 #[derive(Clone)]
@@ -47,19 +23,13 @@ struct Scene {
     step: Step,
     entry: Entry,
     dark: bool,
-    /// The step-local half of React's state (this file's own `useState`s).
     manual: ManualStepVm,
-    /// The form machine's snapshot (T103's `FormBodyVm`; the default is
-    /// the dialog variant so the step's `variant="window"` pin is what
-    /// the probe sees, not the scene's value).
     form: FormBodyVm,
     test_fired: usize,
     save_fired: usize,
 }
 
 impl Scene {
-    /// The host's translation of the T103 actions — the same seam the
-    /// dialog host wires (only the arms this audit drives are modelled).
     fn apply_form(&mut self, a: FormAction) {
         match a {
             FormAction::DatabaseType(value) => self.form.database_type = value,
@@ -83,8 +53,6 @@ fn base() -> Scene {
 
 fn view(s: &Scene, _cx: &mut Cx<Scene>) -> El {
     let mut layer = Vec::new();
-    // The step the wizard hands its two VMs, built per frame over the
-    // host's seams — the production wiring shape.
     let step = ManualConnectionStep::<Scene>::new(&s.manual, &s.form)
         .on_step(|s: &mut Scene| &mut s.manual)
         .on_form_vm(|s: &mut Scene| &mut s.form)
@@ -92,9 +60,6 @@ fn view(s: &Scene, _cx: &mut Cx<Scene>) -> El {
         .on_test(|s: &mut Scene| s.test_fired += 1)
         .on_save(|s: &mut Scene| s.save_fired += 1)
         .build(s.dark, &mut layer);
-    // The production mounting: the wizard's S1-manual seat inside the
-    // T072 window (the seat itself gates on step+entry, exactly as
-    // React's conditional).
     let wizard = OnboardingWizard::<Scene>::new()
         .step(s.step)
         .entry(s.entry)
@@ -131,8 +96,6 @@ fn text_of(rt: &Runtime<Scene>, key: &str) -> String {
     maybe(rt, key).and_then(|e| e.text).unwrap_or_default()
 }
 
-/// The first text element under the element keyed `key` (a button's
-/// unkeyed label — the `ai_provider_step_audit` helper).
 fn text_under(rt: &Runtime<Scene>, key: &str) -> String {
     let Some(el) = maybe(rt, key) else {
         return String::new();
@@ -145,16 +108,12 @@ fn text_under(rt: &Runtime<Scene>, key: &str) -> String {
         .unwrap_or_default()
 }
 
-/// Advance the clock past the kit's enter/hover motion (~0.4s) so freshly
-/// mounted parts read their full geometry (the sibling audits' helper).
 fn settle(rt: &mut Runtime<Scene>) {
     for _ in 0..24 {
         rt.frame(1.0 / 60.0);
     }
 }
 
-/// Click the element keyed `key` (pointer move first — hit-testing follows
-/// the pointer; the T107 lesson).
 fn press(rt: &mut Runtime<Scene>, key: &str) {
     let (x, y) = rt.find(key).unwrap_or_else(|| panic!("{key} is laid out"));
     rt.pointer_move(x, y);
@@ -164,17 +123,11 @@ fn press(rt: &mut Runtime<Scene>, key: &str) {
     settle(rt);
 }
 
-/// The translated subtitle with its `<b>`/`</b>` tags stripped — what the
-/// port's rich text must show (the tags become a bold span, never text).
 fn plain_subtitle() -> String {
     t("onboarding.s1.subtitle").replace("<b>", "").replace("</b>", "")
 }
 
-// ---- the wizard's S1-manual mount -----------------------------------------------
 
-/// React: `{state.step === 's1' && state.entry === 'manual' &&
-/// <ManualConnectionStep … />}` — the step exists only there, inside the
-/// wizard's reserved seat.
 #[test]
 fn the_step_renders_only_on_s1_manual() {
     for (step, entry) in [
@@ -205,12 +158,7 @@ fn the_step_renders_only_on_s1_manual() {
     }
 }
 
-// ---- the header ------------------------------------------------------------------
 
-/// The tag, heading and subtitle are the `onboarding.s1.*` pack entries in
-/// React's rhythm: `mb-2.5` (7.5pt) between heading and subtitle, `mb-5`
-/// (15pt) to the form card, the subtitle capped at 56ch and muted, its
-/// one `<b>` segment present as text (bolded, never the literal tags).
 #[test]
 fn the_header_reads_the_s1_pack() {
     for dark in [true, false] {
@@ -237,22 +185,16 @@ fn the_header_reads_the_s1_pack() {
             "dark={dark}: the subtitle width cap binds (got {})",
             subtitle.rect[2]
         );
-        // The step tag: the s1 label, uppercased (the shared chrome).
         assert_eq!(
             text_under(&rt, "onboarding-step-tag-pill"),
             t("onboarding.s1.stepLabel").to_uppercase()
         );
-        // The `<b>` tags themselves never reach the rendered text.
         let rendered = text_of(&rt, "onboarding-step-s1-manual-subtitle");
         assert!(!rendered.contains("<b>") && !rendered.contains("</b>"), "tags stripped");
     }
 }
 
-// ---- the driver sidebar -----------------------------------------------------------
 
-/// React's `ALL_DB_TYPES`: the shipped types in `DB_TYPE_POPULARITY_ORDER`
-/// order — mysql first, then postgresql; vector (the last shipped id)
-/// last; 22 buttons in all, each with its badge and label.
 #[test]
 fn the_sidebar_lists_types_in_popularity_order() {
     let mut rt = rt(Scene { ..base() });
@@ -262,8 +204,6 @@ fn the_sidebar_lists_types_in_popularity_order() {
     assert_eq!(all[0], ("mysql", "MySQL"));
     assert_eq!(all[1], ("postgresql", "PostgreSQL"));
     assert_eq!(all[21], ("vector", "Vector DB"));
-    // The rendered list follows the same order, each button keyed by
-    // React's testid template and labelled with the registry label.
     let mut previous_bottom: Option<f32> = None;
     for &(value, label) in all {
         let button = maybe(&rt, &format!("onboard-driver-{value}"))
@@ -287,7 +227,6 @@ fn the_sidebar_lists_types_in_popularity_order() {
         assert!(button.focusable, "{value} is focusable");
         previous_bottom = Some(button.rect[1] + button.rect[3]);
     }
-    // The search box leads the list (React's `p-3` wrapper, the h-8 input).
     let search = maybe(&rt, "onboarding-step-s1-manual-driver-search-input")
         .expect("the search input");
     let list = maybe(&rt, "onboarding-step-s1-manual-driver-list").expect("the list");
@@ -297,8 +236,6 @@ fn the_sidebar_lists_types_in_popularity_order() {
         search.rect[3]
     );
     assert!(search.rect[1] < list.rect[1], "the search box sits above the list");
-    // The sidebar is 220px at 1×, inset by the card’s 1px CSS border.
-    // The form column starts at the sidebar’s right edge.
     let sidebar = maybe(&rt, "onboarding-step-s1-manual-sidebar").expect("the sidebar");
     let frame = maybe(&rt, "onboarding-step-s1-manual-frame").expect("the card");
     let main = maybe(&rt, "onboarding-step-s1-manual-main").expect("the form column");
@@ -320,18 +257,13 @@ fn the_sidebar_lists_types_in_popularity_order() {
     );
 }
 
-/// React's `dbTypes` memo, availability half: `null` availableDrivers
-/// (pending or failed load — indistinguishable, both null) shows the FULL
-/// list; a loaded list keeps only its members.
 #[test]
 fn availability_filters_the_sidebar() {
-    // `None` (pending or failed): every shipped type shows.
     {
         let rt = rt(Scene { ..base() });
         assert!(has(&rt, "onboard-driver-mysql"), "None: the full list shows");
         assert!(has(&rt, "onboard-driver-vector"), "None: down to the last type");
     }
-    // A loaded list of two: exactly those two buttons.
     {
         let rt = rt(Scene {
             manual: ManualStepVm {
@@ -347,12 +279,8 @@ fn availability_filters_the_sidebar() {
     }
 }
 
-/// React's `dbTypes` memo, query half (`filterDbTypesByQuery`): the
-/// trimmed, lower-cased query matches label OR value; no match renders
-/// the `newConn.noDriversMatch` line instead of the buttons.
 #[test]
 fn the_query_filters_label_or_value() {
-    // Label match, case-insensitive.
     {
         let rt = rt(Scene {
             manual: ManualStepVm {
@@ -364,7 +292,6 @@ fn the_query_filters_label_or_value() {
         assert!(has(&rt, "onboard-driver-postgresql"), "the label matches");
         assert!(!has(&rt, "onboard-driver-mysql"), "MySQL's label does not");
     }
-    // Value match (the query need not match the label).
     {
         let rt = rt(Scene {
             manual: ManualStepVm {
@@ -375,7 +302,6 @@ fn the_query_filters_label_or_value() {
         });
         assert!(has(&rt, "onboard-driver-sqlite"), "the value matches after trimming");
     }
-    // No match: the empty line, no buttons.
     {
         let rt = rt(Scene {
             manual: ManualStepVm {
@@ -393,15 +319,10 @@ fn the_query_filters_label_or_value() {
     }
 }
 
-/// The selection chrome: the form machine's current type wears
-/// `bg-accent/10` + `text-fg` + the accent right border; every other
-/// button has no fill and the secondary ink. Pressing a type routes
-/// `handleDatabaseTypeChange` through the shared T103 action seam.
 #[test]
 fn the_selected_type_wears_the_accent_chrome_and_presses_route() {
     let mut rt = rt(Scene { ..base() });
     settle(&mut rt);
-    // The scene's form starts at postgresql (the FormBodyVm default).
     let k = kit(true);
     let selected = maybe(&rt, "onboard-driver-postgresql").expect("the selected type");
     assert!(
@@ -421,9 +342,6 @@ fn the_selected_type_wears_the_accent_chrome_and_presses_route() {
         Some(k.c.text_muted),
         "text-fg-secondary on an unselected label"
     );
-    // Press mysql → the form machine's databaseType becomes mysql and the
-    // chrome moves (the same FormAction::DatabaseType the body's own
-    // select dispatches).
     press(&mut rt, "onboard-driver-mysql");
     assert_eq!(rt.state.form.database_type, "mysql", "the press routes the type change");
     let now = maybe(&rt, "onboard-driver-mysql").unwrap();
@@ -439,8 +357,6 @@ fn the_selected_type_wears_the_accent_chrome_and_presses_route() {
     );
 }
 
-/// The search field is a live edit: typing into it narrows the list (the
-/// full select-all-then-paste journey, per the Runtime essentials).
 #[test]
 fn typing_in_the_search_field_narrows_the_list() {
     let mut rt = rt(Scene { ..base() });
@@ -465,12 +381,7 @@ fn typing_in_the_search_field_narrows_the_list() {
     assert!(!has(&rt, "onboard-driver-mysql"), "mysql is filtered out");
 }
 
-// ---- the shared form body ---------------------------------------------------------
 
-/// `<ConnectionFormBody form={form} variant="window" />` — the body mounts
-/// with its React keys, and the step's pins hold: the window variant (the
-/// scene's VM says dialog), no db-type select and no group select (the
-/// sidebar is the only picker).
 #[test]
 fn the_shared_form_body_mounts_in_its_window_variant() {
     let mut rt = rt(Scene { ..base() });
@@ -486,11 +397,8 @@ fn the_shared_form_body_mounts_in_its_window_variant() {
     ] {
         assert!(has(&rt, key), "{key} is mounted");
     }
-    // React's step passes neither `showDbTypeSelect` nor `groupOptions`.
     assert!(!has(&rt, "new-conn-db-type-field-trigger"), "no db-type select");
     assert!(!has(&rt, "new-conn-group-field-trigger"), "no group select");
-    // The window variant is the step's own pin (placeholders are drawing
-    // hints, not text nodes — the T103 source-pin ruling).
     assert!(
         STEP_SRC.contains("ConnectionFormBody::<S>::new(form).is_window(true)"),
         "the step pins variant=\"window\" without cloning its form"
@@ -499,7 +407,6 @@ fn the_shared_form_body_mounts_in_its_window_variant() {
         include_str!("../src/app/native_onboarding/manual.rs").contains("ManualConnectionStep::<Journey>::new(&s.manual_vm, &s.manual_form)"),
         "the actual wizard borrows both of its live state slices"
     );
-    // The body scrolls inside its own area below the sidebar's search box.
     let form_area = maybe(&rt, "onboarding-step-s1-manual-form").expect("the form area");
     let footer = maybe(&rt, "onboarding-step-s1-manual-footer").expect("the footer");
     assert!(
@@ -508,10 +415,7 @@ fn the_shared_form_body_mounts_in_its_window_variant() {
     );
 }
 
-// ---- the Test/Save footer ---------------------------------------------------------
 
-/// The Test button: the secondary action with the flask glyph, its label
-/// swapping to the testing pack entry and locking while a test runs.
 #[test]
 fn the_test_button_swaps_to_the_testing_label_and_locks() {
     let mut rt = rt(Scene { ..base() });
@@ -523,7 +427,6 @@ fn the_test_button_swaps_to_the_testing_label_and_locks() {
     );
     press(&mut rt, "onboard-test-connection");
     assert_eq!(rt.state.test_fired, 1, "the press reaches the host's test flow");
-    // `handleTest`'s opening: testing + the result line cleared.
     rt.update(|s, _| s.manual.begin_test());
     settle(&mut rt);
     assert_eq!(
@@ -537,8 +440,6 @@ fn the_test_button_swaps_to_the_testing_label_and_locks() {
     assert_eq!(rt.state.test_fired, 1, "the locked button never fires");
 }
 
-/// The result line: empty and muted with no result, `✓` + the success
-/// entry in green on ok, `✕` + the failure entry in red on fail.
 #[test]
 fn the_result_line_reports_the_outcome() {
     let k = kit(true);
@@ -575,10 +476,6 @@ fn the_result_line_reports_the_outcome() {
     }
 }
 
-/// `handleTest`'s transitions on the VM: begin clears the result and sets
-/// testing (but NOT `tested` — a previously passed test keeps Save open
-/// while re-testing, exactly React's setState set); success arms Save;
-/// failure re-locks it.
 #[test]
 fn the_test_lifecycle_is_react_handle_test() {
     let mut vm = ManualStepVm::default();
@@ -590,24 +487,18 @@ fn the_test_lifecycle_is_react_handle_test() {
     assert!(!vm.testing, "finally: setTesting(false)");
     assert!(vm.tested, "setTested(true)");
     assert_eq!(vm.test_result, Some(TestOutcome::Ok), "setTestResult('ok')");
-    // A re-test after a success: the result line clears, Save stays armed.
     vm.begin_test();
     assert!(vm.testing);
     assert_eq!(vm.test_result, None, "a new test clears the old result");
     assert!(vm.tested, "a passed test stays passed while re-testing");
-    // The catch arm: failure re-locks Save.
     vm.test_failed();
     assert!(!vm.testing);
     assert!(!vm.tested, "setTested(false) on failure");
     assert_eq!(vm.test_result, Some(TestOutcome::Fail), "setTestResult('fail')");
 }
 
-/// The Save gate: the journey's only way forward starts locked
-/// (`disabled={!tested}`), unlocks after a passed test, and a FAILED test
-/// re-locks it.
 #[test]
 fn save_unlocks_only_after_a_passed_test() {
-    // Fresh journey: locked, and the locked button never fires.
     {
         let mut rt = rt(Scene { ..base() });
         settle(&mut rt);
@@ -621,7 +512,6 @@ fn save_unlocks_only_after_a_passed_test() {
         press(&mut rt, "onboard-s1-save");
         assert_eq!(rt.state.save_fired, 0, "the locked Save never fires");
     }
-    // A passed test unlocks it, and the press reaches the host's save flow.
     {
         let mut rt = rt(Scene { ..base() });
         rt.update(|s, _| s.manual.test_succeeded());
@@ -633,7 +523,6 @@ fn save_unlocks_only_after_a_passed_test() {
         press(&mut rt, "onboard-s1-save");
         assert_eq!(rt.state.save_fired, 1, "the press reaches the host's save flow");
     }
-    // A failed test re-locks it.
     {
         let mut rt = rt(Scene { ..base() });
         rt.update(|s, _| s.manual.test_failed());
@@ -647,8 +536,6 @@ fn save_unlocks_only_after_a_passed_test() {
     }
 }
 
-/// The footer's layout: Test left, the flex-1 result line between, Save
-/// right of it — all on one row inside the card.
 #[test]
 fn the_footer_rows_test_result_save() {
     let mut rt = rt(Scene { ..base() });
@@ -666,9 +553,7 @@ fn the_footer_rows_test_result_save() {
     );
 }
 
-// ---- geometry ---------------------------------------------------------------------
 
-/// Nothing renders outside the window horizontally, in either theme.
 #[test]
 fn every_part_stays_inside_the_window_horizontally() {
     for dark in [true, false] {
@@ -686,10 +571,7 @@ fn every_part_stays_inside_the_window_horizontally() {
     }
 }
 
-// ---- the pure helpers (asserted against the TypeScript sources) -------------------
 
-/// `filterDbTypesByQuery` (`lib/filterDbTypes.ts`): trimmed lower-case
-/// query over label OR value; empty (or whitespace) keeps everything.
 #[test]
 fn filter_matches_label_or_value_case_insensitively() {
     let items = [("postgresql", "PostgreSQL"), ("mysql", "MySQL"), ("sqlite", "SQLite")];
@@ -713,12 +595,8 @@ fn filter_matches_label_or_value_case_insensitively() {
     assert!(filter_db_types_by_query(&items, "zzz").is_empty(), "no match drops all");
 }
 
-/// `sortDbTypesByPopularity` (`lib/databaseTypes.ts:63`): rank order
-/// first, ties broken by id; unknown ids rank after every known one.
 #[test]
 fn popularity_sorts_known_first_then_by_id() {
-    // The known ids come out in `DB_TYPE_POPULARITY_ORDER` order whatever
-    // the input order.
     let mut reversed: Vec<(&'static str, &'static str)> = DB_TYPE_POPULARITY_ORDER
         .iter()
         .map(|id| (*id, ""))
@@ -730,7 +608,6 @@ fn popularity_sorts_known_first_then_by_id() {
         DB_TYPE_POPULARITY_ORDER.to_vec(),
         "rank order, independent of the input order"
     );
-    // Unknown ids sort after all known ones, by id.
     let sorted = sort_db_types_by_popularity(vec![
         ("zz-unknown", "X"),
         ("mysql", "MySQL"),

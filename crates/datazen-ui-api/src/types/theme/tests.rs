@@ -7,7 +7,6 @@ fn pref(mode: ThemePreferenceMode, pack_id: Option<&str>) -> ThemePreference {
     }
 }
 
-/// The React suite (`__tests__/theme.test.ts`) ports below.
 #[test]
 fn migrates_legacy_string() {
     assert_eq!(
@@ -47,9 +46,6 @@ fn falls_back_on_garbage() {
     );
 }
 
-/// Beyond the React suite — the normalizer's object arms the suite does
-/// not reach: an empty-string packId dies (the `length > 0` leg) and a
-/// non-string packId dies too.
 #[test]
 fn an_empty_or_non_string_pack_id_becomes_none() {
     assert_eq!(
@@ -68,8 +64,6 @@ fn an_empty_or_non_string_pack_id_becomes_none() {
     );
 }
 
-/// The default's own literal: dark, no pack — the pin the fallback
-/// tests lean on.
 #[test]
 fn the_default_is_dark_with_no_pack() {
     assert_eq!(DEFAULT_THEME_PREFERENCE.mode, ThemePreferenceMode::Dark);

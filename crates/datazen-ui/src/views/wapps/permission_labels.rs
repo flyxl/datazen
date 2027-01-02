@@ -1,13 +1,4 @@
-//! Port of `packages/frontend/src/windows/wapps/permissionLabels.ts`
-//! (T484) — the human-readable explanations shown as permission
-//! badge tooltips.
-//!
-//! React attaches the explanation as `title`; the Native badge attaches
-//! it as Rune help metadata while retaining the visible permission token.
 
-/// `PERMISSION_LABELS[permission]` — `None` for anything but the
-/// closed five (the call sites fall back to the permission string
-/// itself, React's `?? perm`).
 pub fn wapp_permission_label(permission: &str) -> Option<&'static str> {
     match permission {
         "context:connections" => Some(
@@ -56,7 +47,6 @@ mod tests {
 
     #[test]
     fn anything_else_falls_back_to_the_permission_string() {
-        // React's `PERMISSION_LABELS[perm] ?? perm`.
         assert_eq!(wapp_permission_label("workspace:admin"), None);
         assert_eq!(wapp_permission_label(""), None);
         assert_eq!(
@@ -64,7 +54,6 @@ mod tests {
             None,
             "the key is exact"
         );
-        // The fallback the call sites apply.
         let perm = "workspace:admin";
         let label = wapp_permission_label(perm).unwrap_or(perm);
         assert_eq!(label, "workspace:admin");

@@ -1,4 +1,3 @@
-//! Shared painted Favorites root and row, driven by the mounted library owner.
 
 use crate::ui::prelude::*;
 use std::rc::Rc;

@@ -7,7 +7,6 @@ use crate::views::workflow::step_result_utils::{
 };
 use rune::Color;
 
-/// The short label the report toggle shows (React's `stepOrder.desc` / `asc`).
 fn step_order_label(order: WorkflowStepOrder) -> &'static str {
     match order {
         WorkflowStepOrder::Asc => t("workflows.stepOrder.asc"),
@@ -15,8 +14,6 @@ fn step_order_label(order: WorkflowStepOrder) -> &'static str {
     }
 }
 
-/// The execution status row — React's `✓/✗ {totalTimeMs}ms` span and the
-/// step-result order toggle (both React testids).
 pub(super) fn run_status_row(state: &AppState, result: &WorkflowExecutionResult, k: &Kit) -> El {
     let (mark, ink) = if result.success {
         ("✓", k.c.success.fg)
@@ -24,9 +21,6 @@ pub(super) fn run_status_row(state: &AppState, result: &WorkflowExecutionResult,
         ("✗", k.c.danger.fg)
     };
     layout::full_row("workflow-run-status-row")
-        // React's compact action is 20.5pt high, with 8pt of band
-        // padding and a bottom rule. Preserve that structural rhythm
-        // independently of native glyph metrics.
         .min_h(30.0)
         .shrink()
         .items_center()
@@ -73,9 +67,6 @@ pub(super) fn run_status_row(state: &AppState, result: &WorkflowExecutionResult,
         )
 }
 
-/// The steps sub-tab bar — one tab per step in the result order (React's
-/// `stepIndices`), each with the status icon ladder and the `[{stepType}]`
-/// chip.
 pub(super) fn steps_bar(state: &AppState, result: &WorkflowExecutionResult, k: &Kit) -> El {
     let bar = layout::full_row("workflow-steps")
         .shrink()
@@ -107,8 +98,6 @@ pub(super) fn steps_bar(state: &AppState, result: &WorkflowExecutionResult, k: &
     )
 }
 
-/// One step tab (React's `relative flex items-center gap-1 rounded px-2 py-1
-/// text-[11px]` button; the active one accent-tinted).
 fn step_tab(
     step: &StepExecutionResult,
     index: usize,

@@ -1,4 +1,3 @@
-//! Dialect profiles, aliases and fold behavior used by the SQL editor.
 use datazen_ui::support::sql_dialects::dialect_profile::{
     builtin_dialect_profile, fold_identifier_for_dialect, list_builtin_dialect_profile_ids,
     normalize_declared_profile, resolve_dialect_profile, DeclaredParameterPolicy,
@@ -88,7 +87,6 @@ fn the_profile_rows_match_react() {
 
 #[test]
 fn aliases_trim_case_and_unknown_ids_resolve_like_react() {
-    // Family aliases share the family row.
     assert_eq!(
         resolve_dialect_profile("pg", None),
         resolve_dialect_profile("postgresql", None)
@@ -105,7 +103,6 @@ fn aliases_trim_case_and_unknown_ids_resolve_like_react() {
         resolve_dialect_profile("generic", None),
         resolve_dialect_profile("standard", None)
     );
-    // Trim + case-insensitive + empty + unknown -> standard.
     assert_eq!(
         resolve_dialect_profile("  PostgreSQL ", None),
         resolve_dialect_profile("postgresql", None)
@@ -131,8 +128,8 @@ fn a_declared_profile_replaces_the_family_default_wholesale() {
         fold_case: Some(FoldCase::Preserve),
         projection_alias_visibility: Some(ProjectionAliasVisibility::Broad),
         parameter_policy: DeclaredParameterPolicy {
-            at_named: None, // omitted -> not accepted
-            question: None, // omitted -> not accepted
+            at_named: None,
+            question: None,
             dollar_positional: Some(false),
             dollar_named: Some(true),
             template: None,
@@ -162,8 +159,6 @@ fn a_declared_profile_replaces_the_family_default_wholesale() {
         Some(&["select".to_owned()][..])
     );
 
-    // Resolution prefers the declaration over the builtin row (postgres here
-    // would fold lower; the declaration preserves).
     let resolved = resolve_dialect_profile("postgresql", Some(&declared));
     assert_eq!(resolved.fold_case, FoldCase::Preserve);
     assert_eq!(resolved.quote_style, QuoteStyle::Backtick);
@@ -183,7 +178,6 @@ fn folding_follows_the_dialect() {
         fold_identifier_for_dialect("Users", "sqlserver", None),
         "Users"
     );
-    // A declared override changes the fold.
     let declared = DeclaredSqlDialectProfile {
         fold_case: Some(FoldCase::Upper),
         ..Default::default()

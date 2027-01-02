@@ -84,10 +84,6 @@ pub(super) fn refresh(rt: &mut Runtime<AppState>) {
 }
 
 pub(super) fn assert_rects_inside<S>(rt: &Runtime<S>, w: f32, h: f32, label: &str) {
-    // The landing body is a scroll container: its children legitimately extend
-    // below a 960x640 window and are reached by scrolling (the A1 layout rule).
-    // Pin horizontal containment for every node and full containment for the
-    // scroll root itself, which must never be wider or taller than the window.
     let mut outside = Vec::new();
     for e in rt.elements() {
         let r = e.rect;

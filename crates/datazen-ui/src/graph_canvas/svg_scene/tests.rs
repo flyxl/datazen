@@ -69,7 +69,6 @@ fn same_edge_geometry_and_bundled_outlines_for_svg_and_png() {
         (26, 26, 46, 255)
     );
     assert!(svg.contains("fill=\"#1a1a2e\""));
-    // This crop is inside the first card header and excludes the FK stroke.
     let dark_in_title = (44..54)
         .flat_map(|y| (43..90).map(move |x| (x, y)))
         .any(|(x, y)| {

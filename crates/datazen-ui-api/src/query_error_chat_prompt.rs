@@ -45,8 +45,6 @@ fn build_prompt_parts(
     lines.join("\n")
 }
 
-/// Build an unsent, redacted Native chat draft from the failed result's
-/// approved owner context; the UI checks that owner before calling this.
 pub fn build_native_query_error_chat_prompt(
     sql: &str,
     error_message: &str,

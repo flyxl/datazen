@@ -1,15 +1,3 @@
-//! The host's workflows and dashboards (N13): two JSON files under the data
-//! directory, written atomically. The workflow definitions go through the
-//! registry use case (`datazen::workflow::application::registry`), the
-//! dashboard rows through the dashboard domain rules
-//! (`datazen::dashboard::domain::repository`) — the stores only move rows;
-//! every rule that decides what a saved workflow or a dashboard contains
-//! stays in the use cases, never here.
-//!
-//! The native host is single-tenant: one organization (`desktop`), one pair
-//! of files. The repository contracts carry an [`OrganizationScope`] for
-//! multi-tenant hosts; this store ignores it — the adapter only ever passes
-//! the one scope.
 
 mod board_catalog;
 mod board_disk;
@@ -76,8 +64,6 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-/// The sole dashboard identity surfaced by the native host.
-/// Old report callers retain their implicit creation compatibility.
 pub(crate) const DEFAULT_DASHBOARD_ID: &str = "default";
 
 const UNSUPPORTED_BOARDS: &str = "This native workspace can only open its default dashboard. Existing dashboards were not changed.";
@@ -101,14 +87,10 @@ fn empty_dashboard(id: &str, name: &str) -> Dashboard {
     }
 }
 
-/// The one organization a desktop process recognizes.
 pub(crate) fn host_scope() -> OrganizationScope {
     OrganizationScope::from_context(crate::host_request_context())
 }
 
-/// The UI's widget ids (N13): the first 16 hex characters of the widget's
-/// UUID — a stable `u64` for the same widget across restarts, the shape the
-/// UI's port speaks.
 pub(crate) fn widget_ui_id(id: &str) -> u64 {
     id.replace('-', "")
         .get(..16)
@@ -116,19 +98,14 @@ pub(crate) fn widget_ui_id(id: &str) -> u64 {
         .unwrap_or(0)
 }
 
-/// The workflow store: a JSON array of definition records, written
-/// atomically. The registry use case reads and writes through the
-/// repository contract; this side only moves rows.
 #[derive(Clone)]
 pub struct FileWorkflowStore {
     path: PathBuf,
-    /// Same directory chosen by host assembly for this store, resolved once.
     edit_root: Option<PathBuf>,
     state: Arc<Mutex<Vec<WorkflowDefinitionRecord>>>,
     strict_stock_append: bool,
 }
 
-/// Exact original Workflow history provenance; no duplicated output or SQL.
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct DashboardWorkflowCapture {
@@ -138,8 +115,6 @@ struct DashboardWorkflowCapture {
     run_id: String,
 }
 
-/// The dashboard document: the dashboard rows and the widget rows, one JSON
-/// file, written atomically.
 #[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
 struct DashboardDocument {
     #[serde(default)]
@@ -171,9 +146,6 @@ impl DashboardDocument {
     }
 }
 
-/// The dashboard store: one JSON file of dashboard and widget rows. The
-/// domain rules (what a dashboard contains, when a widget is removed) live
-/// in `datazen::dashboard`; this side only persists rows.
 pub struct FileDashboardStore {
     path: PathBuf,
     state: Mutex<DashboardDocument>,
@@ -235,10 +207,6 @@ impl FileDashboardStore {
     }
 }
 
-/// The dashboard use case's view of the host (N13): dashboards through the
-/// domain rules over the file store, workflows through the registry use
-/// case. `create_widget_from_sql` decides everything; this object only
-/// answers for the rows.
 pub(crate) struct HostWidgets {
     registry: Arc<WorkflowRegistry>,
     store: Arc<FileDashboardStore>,
@@ -279,8 +247,6 @@ impl WidgetCreationHost for HostWidgets {
         match dashboard_rules::get_dashboard(scope, self.store.as_ref(), id) {
             Ok(dashboard) => Ok(dashboard),
             Err(DashboardRepositoryError::NotFound(_)) => {
-                // A native install starts with one dashboard; its row comes
-                // into existence the first time a widget needs it.
                 let dashboard = empty_dashboard(id, "Dashboard");
                 dashboard_rules::save_dashboard(scope, self.store.as_ref(), dashboard.clone())
                     .map_err(|error| error.to_string())?;
@@ -310,8 +276,6 @@ impl WidgetCreationHost for HostWidgets {
         scope: &OrganizationScope,
         id: &str,
     ) -> Result<(String, WorkflowVisibility), String> {
-        // The registry's own store answers: a widget's workflow is a saved
-        // workflow like any other, read through the same handle.
         self.registry
             .store()
             .get_workflow(scope, id)?
@@ -340,9 +304,6 @@ impl WidgetCreationHost for HostWidgets {
     }
 }
 
-/// The widget the UI's save form builds (N13): the view mode the port's bar
-/// chart reads. The UI's form has no view-mode input, so a saved widget is
-/// a chart.
 pub(crate) fn form_view_mode() -> ViewMode {
     ViewMode::Chart
 }

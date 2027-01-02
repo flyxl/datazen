@@ -1,5 +1,3 @@
-//! Real settings-route owner of the prompt editor. The host returns an
-//! epoch-scoped snapshot only after a local operation completes.
 use datazen_ui_api::{
     native_prompts::{NativePromptChange, NativePromptRequest, NativePromptView, PromptScenario},
     AdapterJob,
@@ -38,8 +36,6 @@ impl AppState {
         self.prompt_settings.clock = now;
         if active != self.prompt_settings.mounted {
             self.prompt_settings.mounted = active;
-            // PromptSettingsSection remounts with the global filter and closes
-            // stale dialogs/edits. Its serial never resets.
             self.prompt_settings.editor = PromptSettingsSectionState::new();
             self.prompt_settings.error = None;
             self.prompt_settings.edit_focus = None;
@@ -167,8 +163,6 @@ impl AppState {
         if ui.pending.is_some() || ui.editor.confirm.is_open() {
             return;
         }
-        // This click runs after the view's locale scope has been restored.
-        // Resolve the warning and dialog title in the same locale as the card.
         let _ = crate::i18n::with_language(language, || ui.editor.begin_reset(idx));
     }
 
@@ -189,14 +183,12 @@ impl AppState {
         let Some(plan) = ui.editor.answer_reset_plan(dialog, ok) else {
             return;
         };
-        // Move the reviewed request itself, including its original scope.
         if matches!(&plan.change, NativePromptChange::Reset { .. }) {
             self.start_prompt_request(plan);
         }
     }
 }
 
-/// The window modal layer owns reset geometry and native Escape/focus handling.
 pub(crate) fn mount_reset_confirmation(state: &AppState, dark: bool, layer: &mut Vec<El>) {
     let ui = &state.prompt_settings;
     if !state.in_settings_section("prompts")
@@ -231,8 +223,6 @@ pub(super) fn view(state: &AppState, dark: bool) -> El {
         *label_counts.entry(label.clone()).or_insert(0usize) += 1;
     }
     for (driver, label) in &mut options {
-        // The kit returns the displayed label; keep any aliased driver names
-        // unambiguous rather than silently choosing the first registry key.
         if label_counts.get(label).copied().unwrap_or(0) > 1
             || label.as_str() == t("settings.prompts.allDrivers")
         {

@@ -1,5 +1,3 @@
-//! Contract tests of the production owned renderer, not its historical JSON VM.
-//! The actual Table/Query owners and writes remain covered by data_grid and E2E.
 use super::{owned_quick_look_key, DetailPanel, DetailPanelState, OwnedField, OwnedValue};
 use crate::i18n::with_language;
 use datazen_ui_api::BuiltinLanguage;
@@ -128,9 +126,6 @@ fn click(rt: &mut Runtime<Scene>, key: &str) {
         rect[2] > 0.0 && rect[3] > 0.0,
         "{key} must have a hit target"
     );
-    // The pinned Rune click API settles the drawn geometry, moves the
-    // pointer, and refuses an absent or fully clipped hit target. find()
-    // alone gives a raw drawn-box centre, not the visible click point.
     rt.try_click(key)
         .unwrap_or_else(|error| panic!("{key} has no actual hit target at {rect:?}: {error}"));
 }

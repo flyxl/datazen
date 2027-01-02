@@ -1,23 +1,3 @@
-//! T026-S2 independent audit: `BackupWindow` execution actions +
-//! three-column rendering (`BackupWindow.tsx`).
-//!
-//! Written against the React sources (`BackupWindow.tsx`,
-//! `lib/backupProgress.ts`, `lib/sqlFileExecution.ts`, the dialect
-//! tables, the driver metas, `ConfirmDialog`), not against the
-//! coder's tests. It pins the gaps the coder's 54 tests leave open:
-//! the log pump's byte-boundary truncation on multi-byte lines, the
-//! `format-custom` → `.dump` extension the dialects no longer offer,
-//! the restore-progress `None`-payload path, the re-arm head, and
-//! the badge tones / confirm dialog the coder only spot-checked.
-//!
-//! Finding F1 (BLOCKING): `audit_long_multibyte_log_line_…`
-//! fails on the tested commit — `trim_line` slices a `&str` at byte
-//! 4096, which panics when that byte falls inside a multi-byte
-//! character (deterministic for an all-CJK line: 4096 = 1365*3+1).
-//! See the audit report; the remaining tests are green.
-//!
-//! Retest note: F1 fixed by 98fa993db (char-boundary back-off in
-//! `trim_line`); this test now passes — see the retest report.
 
 use rune::{Cx, El, Env, Runtime};
 
@@ -50,17 +30,9 @@ fn progress(current: u64, total: u64, name: &str, phase: BackupProgressPhase) ->
     }
 }
 
-// ---------------------------------------------------------------------------
-// Pure logic: the log pump's byte boundary (finding F1)
-// ---------------------------------------------------------------------------
 
 #[test]
 fn audit_long_multibyte_log_line_truncates_without_panicking() {
-    // React `trimLine` slices by UTF-16 code unit; the Rust mirror
-    // slices `&line[..4096]` by byte. A 2000-character CJK line is
-    // 6000 bytes, and byte 4096 lands inside character 1366
-    // (bytes 4095..4098) — slicing there must truncate at a char
-    // boundary, never panic.
     let long = "中".repeat(2000);
     let lines = append_progress_log(&[], &long);
     assert_eq!(lines.len(), 1);
@@ -78,8 +50,6 @@ fn audit_long_multibyte_log_line_truncates_without_panicking() {
         "the kept head is still the original text"
     );
 
-    // The same straddle with an ASCII head: byte 4095 is 'x', bytes
-    // 4096..4098 are one CJK character.
     let mixed = format!("{}{}", "x".repeat(4095), "中".repeat(100));
     let lines = append_progress_log(&[], &mixed);
     assert_eq!(lines.len(), 1);
@@ -88,23 +58,15 @@ fn audit_long_multibyte_log_line_truncates_without_panicking() {
 
 #[test]
 fn audit_long_ascii_line_truncates_at_the_byte_boundary() {
-    // Control for the test above: the ASCII case the coder already
-    // covers keeps working — 5000 'x' become 4096 + the marker.
     let long = "x".repeat(5000);
     let lines = append_progress_log(&[], &long);
     assert_eq!(lines.len(), 1);
     assert_eq!(lines[0].len(), 4096 + "… (truncated)".len());
 }
 
-// ---------------------------------------------------------------------------
-// Pure logic: run-state machine gaps
-// ---------------------------------------------------------------------------
 
 #[test]
 fn audit_format_custom_still_maps_to_the_dump_extension() {
-    // React `handleBackup` still honours `format-custom` → `.dump`
-    // even though no dialect offers it any more (S1 keeps the
-    // branch); gzip wins over it.
     let mut vm = BackupWindowVm::default();
     vm.enabled_options.insert("format-custom".to_owned());
     assert_eq!(vm.file_extension(), "dump");
@@ -116,9 +78,6 @@ fn audit_format_custom_still_maps_to_the_dump_extension() {
 
 #[test]
 fn audit_apply_restore_progress_without_payload_keeps_progress() {
-    // React `runSqlFileExecution` calls `onProgress(null, line)` —
-    // a null payload leaves the progress bar's state alone and only
-    // the status line moves.
     let mut vm = BackupWindowVm::default();
     let mut pump = BackupLogPump::new();
     let payload = progress(1, 2, "orders", BackupProgressPhase::Object);
@@ -137,7 +96,6 @@ fn audit_apply_restore_progress_without_payload_keeps_progress() {
         Some("still working")
     );
 
-    // The host helper is exactly the formatter the listener uses.
     assert_eq!(
         restore_progress_line(&progress(2, 0, "orders", BackupProgressPhase::Object)),
         format_restore_progress(&progress(2, 0, "orders", BackupProgressPhase::Object)),
@@ -150,8 +108,6 @@ fn audit_apply_restore_progress_without_payload_keeps_progress() {
 
 #[test]
 fn audit_begin_backup_rearms_cleanly_after_a_finished_run() {
-    // A second run starts from a clean head even after the first
-    // run finished: the log resets to the single preparing line.
     let mut vm = BackupWindowVm::default();
     vm.db_session_id = Some("sess-1".to_owned());
     vm.selected_db = Some("app".to_owned());
@@ -169,9 +125,6 @@ fn audit_begin_backup_rearms_cleanly_after_a_finished_run() {
     assert_eq!(vm.progress_log, [t("backup.progressPreparing")]);
 }
 
-// ---------------------------------------------------------------------------
-// Runtime: badge tones + confirm dialog (coder only spot-checked)
-// ---------------------------------------------------------------------------
 
 struct AuditProbe {
     vm: BackupWindowVm,
@@ -193,9 +146,6 @@ impl AuditProbe {
 }
 
 fn audit_view(s: &AuditProbe, _cx: &mut Cx<AuditProbe>) -> El {
-    // Only the edit bindings are wired (a field without `on_edit`
-    // cannot take focus in a debug probe); every action callback
-    // stays unwired, like the coder's `unwired_view`.
     let mut builder = BackupWindow::<AuditProbe>::new(&s.vm, &s.edits)
         .on_file_name_edit(|st: &mut AuditProbe| st.edits.file_name_edit())
         .on_search_conn_edit(|st: &mut AuditProbe| st.edits.search_conn_edit())
@@ -249,10 +199,6 @@ fn any_text(rt: &Runtime<AuditProbe>, text: &str) -> bool {
 
 #[test]
 fn audit_badge_tones_cover_all_five_tone_classes() {
-    // The coder's badge test only renders the success and neutral
-    // tones. Every `iconBg` in the driver metas maps to a tone in
-    // `db_type_badge`: warning / accent / success / danger /
-    // neutral — all five must show on the tile.
     let mut vm = BackupWindowVm::default();
     vm.apply_connections_loaded(
         vec![
@@ -295,10 +241,6 @@ fn audit_badge_tones_cover_all_five_tone_classes() {
 
 #[test]
 fn audit_restore_confirm_dialog_renders_title_message_and_buttons() {
-    // `ConfirmDialog` (`packages/ui/src/ConfirmDialog.tsx`): ghost
-    // cancel + danger confirm with the default `common.*` labels,
-    // `max-w-lg` (512pt), and the warning triangle — the Rust
-    // dialog must carry the same content and keys.
     let mut probe = AuditProbe::new(BackupWindowVm::new(true));
     probe.restore_confirm = Some(RestoreConfirm {
         title: t("common.restoreDatabase").to_owned(),
@@ -320,12 +262,9 @@ fn audit_restore_confirm_dialog_renders_title_message_and_buttons() {
         )));
     assert!(has_key(&rt, "confirm-dialog-cancel"));
     assert!(has_key(&rt, "confirm-dialog-ok"));
-    // The labels live on the buttons' text children, like the
-    // coder's `any_text` uses elsewhere.
     assert!(any_text(&rt, t("common.cancel")));
     assert!(any_text(&rt, t("common.confirm")));
 
-    // No confirm pending: nothing mounts.
     let rt = runtime(AuditProbe::new(BackupWindowVm::new(true)), DESIGN);
     assert!(!has_key(&rt, "backup-restore-confirm"));
     assert!(!has_key(&rt, "confirm-dialog-cancel"));
@@ -333,8 +272,6 @@ fn audit_restore_confirm_dialog_renders_title_message_and_buttons() {
 
 #[test]
 fn audit_log_copy_button_only_renders_with_a_nonempty_log() {
-    // React renders `<ProgressLog>` (with its copy button) only
-    // when `progressLog.length > 0`; the empty case is a spacer.
     let mut probe = AuditProbe::new(BackupWindowVm::default());
     let rt = runtime(probe, DESIGN);
     assert!(!has_key(&rt, "backup-progress-log-copy"));

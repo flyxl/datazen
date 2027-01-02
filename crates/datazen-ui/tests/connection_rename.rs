@@ -202,7 +202,6 @@ fn rename_revoke_on_delayed_connect_or_owner_navigation_never_saves() {
         engine: "sqlite".into(),
         host: None,
     }]);
-    // Model the pending window before an OpenConnection reply assigns a session.
     rt.state.connect_loading = Some(1);
     rt.frame(0.0);
     assert!(!rt.state.session_open());
@@ -225,7 +224,6 @@ fn rename_revoke_on_delayed_connect_or_owner_navigation_never_saves() {
     rt.state.connect_loading = None;
     rt.invalidate();
     open_rename(&mut rt);
-    // Actual app transition used by the Settings route, not a field overwrite.
     rt.state.open_settings(None);
     rt.invalidate();
     rt.frame(0.0);

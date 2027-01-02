@@ -1,6 +1,3 @@
-//! T489: `PanelTabBar` port — React testids/roles, tab label composition,
-//! selection/close/keyboard actions, the pinned 48pt header height and
-//! rect-based geometry at both window sizes in both themes.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -53,8 +50,6 @@ fn scene(panels: Vec<PanelTabVm>, dark: bool) -> Scene {
 fn view(s: &Scene, _cx: &mut Cx<Scene>) -> El {
     let actions = s.actions.clone();
     let callback = Rc::new(move |state: &mut Scene, action| {
-        // React's host sets activePanelId in onSelectPanel; the roving focus
-        // target only becomes focusable once that state lands.
         if let PanelTabAction::Select(id) = &action {
             state.active = Some(id.clone());
         }
@@ -101,7 +96,6 @@ fn press<S>(rt: &mut Runtime<S>, key: Key) {
     }
 }
 
-// --- keys, labels and a11y ----------------------------------------------------
 
 #[test]
 fn empty_panel_list_mounts_nothing() {
@@ -136,8 +130,6 @@ fn tablist_roles_labels_and_close_titles_match_react() {
         Some(t("panel.closeTab").replace("{title}", first_label).as_str()),
         "close uses the exact panel.closeTab key with the composed title"
     );
-    // The second panel has no database of its own; React falls back to the
-    // session database from the schema store.
     assert_eq!(
         element(&rt, "panel-tab-select-panel-two").label.as_deref(),
         Some("Local · session_db · Query 2")
@@ -164,7 +156,6 @@ fn localized_panel_types_use_exact_keys() {
     );
 }
 
-// --- actions ------------------------------------------------------------------
 
 #[test]
 fn pressing_a_tab_selects_it_and_close_emits_close() {
@@ -188,7 +179,6 @@ fn pressing_a_tab_selects_it_and_close_emits_close() {
 #[test]
 fn arrow_home_and_end_move_selection_with_wraparound() {
     let mut rt = runtime(scene(panels(), true), DESIGN);
-    // A click gives the active tab keyboard focus, as React's ref.focus() does.
     click(&mut rt, "panel-tab-select-panel-one");
     rt.state.actions.borrow_mut().clear();
 
@@ -216,7 +206,6 @@ fn arrow_home_and_end_move_selection_with_wraparound() {
     assert_eq!(rt.state.actions.borrow().first(), Some(&PanelTabAction::Select("panel-one".to_owned())));
 }
 
-// --- pinned height + geometry -------------------------------------------------
 
 #[test]
 fn bar_is_a_pinned_48pt_header_and_fits_both_sizes_in_both_themes() {
@@ -243,9 +232,3 @@ fn bar_is_a_pinned_48pt_header_and_fits_both_sizes_in_both_themes() {
         }
     }
 }
-
-// Reverse verification (mutation -> observed failure text -> restored):
-// 1. Dropping the session-database fallback made `tablist_roles_labels_and_close_titles_match_react`
-//    fail on the second tab's composed label.
-// 2. Changing BAR_HEIGHT to 40 made `bar_is_a_pinned_48pt_header...` fail with
-//    `the tab bar keeps its h-12 height`.

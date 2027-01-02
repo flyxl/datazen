@@ -158,7 +158,6 @@ pub(super) fn destructive_items(state: &AppState, request: &Request) -> Vec<Item
         return Vec::new();
     };
 
-    // Match the tree menu's danger group: truncate precedes drop.
     let truncate = state
         .desktop
         .native_truncate_table_available(target)
@@ -179,7 +178,6 @@ pub(super) fn destructive_items(state: &AppState, request: &Request) -> Vec<Item
             {
                 return;
             }
-            // Opening the confirmation rechecks action availability and relation kind.
             super::confirmation::open(
                 state, action.clone(), attachment.attachment_token.clone(), request.opener, tx,
             );

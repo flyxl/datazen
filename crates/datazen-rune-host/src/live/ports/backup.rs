@@ -102,8 +102,6 @@ impl datazen_ui_api::ports::BackupPort for LiveAdapter {
         if !local_db::supports(&config.database_type) {
             return Err(local_db::backup::UNSUPPORTED.into());
         }
-        // Hold the live generation check through dispatch. The immutable file
-        // identity is checked again on the worker's own read-only handle.
         let session = self
             .session
             .lock()

@@ -1,11 +1,9 @@
-//! The desktop demo's connection list and editable, paged tables.
 
 use crate::{
     ColumnFilter, ColumnSort, ConnectionProfile, DesktopAdapter, MemoryWorkspace, TablePage,
     WorkspaceApi,
 };
 
-/// The in-memory adapter used by the demo launcher and UI tests.
 #[derive(Default)]
 pub struct DemoAdapter {
     workspace: MemoryWorkspace,
@@ -13,7 +11,6 @@ pub struct DemoAdapter {
 }
 
 impl DemoAdapter {
-    /// Show these profiles while serving the demo workspace's tables.
     pub fn with_connections(connections: Vec<ConnectionProfile>) -> Self {
         Self {
             connection_override: Some(connections),
@@ -55,8 +52,6 @@ impl crate::ports::TablePort for DemoAdapter {
         _table: &str,
         edits: &[(u32, String, String)],
     ) -> Result<u32, String> {
-        // Row numbers are relative to the last page read. If staging fails,
-        // keep the already staged edits available for the next attempt.
         for (row, column, value) in edits {
             self.workspace.stage_cell(*row, column, value.clone())?;
         }

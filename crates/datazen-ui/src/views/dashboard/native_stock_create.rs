@@ -1,5 +1,3 @@
-//! Default desktop new hidden-SQL widget: mount the existing React-port drawer,
-//! bind its editable SQL surface and dispatch the selected database with the recipe.
 use super::chart_widget_tile::TileViewMode;
 use super::widget_editor_drawer::{
     self as drawer, WidgetEditorDrawer, WidgetEditorDrawerState, WidgetSaveVm,
@@ -151,8 +149,6 @@ impl AppState {
         let Some(draft) = self.dashboard_sql_add.as_ref() else {
             return;
         };
-        // The migrated drawer captures the rendered payload in its Save button.
-        // Reject a delayed press if any field has since changed in the same lease.
         if !draft.can_save() || draft.drawer.save_payload().as_ref() != Some(&payload) {
             return;
         }
@@ -217,8 +213,6 @@ pub(crate) fn overlay(state: &AppState, dark: bool, layer: &mut Vec<El>) {
                 .as_mut()
                 .filter(|d| d.owner.lease == sql_owner)
             {
-                // CodeEditor notifies only on a committed text change, not
-                // on caret motion or an uncommitted composition.
                 d.clear_preview();
             }
         })

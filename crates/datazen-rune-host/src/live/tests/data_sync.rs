@@ -51,8 +51,6 @@ fn formal_schema_diff_finds_missing_column_and_reviewed_transfer_copies_exact_ro
         id: &str,
         side: TransferSide,
     ) -> TransferEndpoint {
-        // Even local SQLite selects a database through the Transfer wizard's
-        // generic catalog lane. The selected tables belong to the later plan.
         assert!(port.begin_job(AdapterJob::ReadNativeTransfer {
             epoch: 1,
             side,

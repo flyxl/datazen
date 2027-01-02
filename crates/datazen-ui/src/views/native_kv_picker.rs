@@ -1,4 +1,3 @@
-//! Archive dialogs belong to one live connection, generation and database pane.
 use super::AppState;
 use rune::{FileDialogOptions, FileDialogResult, Tx};
 use std::path::PathBuf;
@@ -52,7 +51,6 @@ impl DatabasePickerKind {
         }
         .filter("Redis ZIP", &["zip"]);
         let answer = move |s: &mut AppState, picked: FileDialogResult, _: &mut Tx| {
-            // Retire this ticket on cancellation or error, without consuming a newer dialog.
             if !s
                 .native_kv
                 .as_mut()

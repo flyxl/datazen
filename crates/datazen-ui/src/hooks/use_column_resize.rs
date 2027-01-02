@@ -1,29 +1,16 @@
-//! Shared initial sizing for tables, query results and workflow steps.
-//! Measure rendered UTF-16 units, matching the React grid.
 
 use serde_json::Value;
 
-/// The untyped fallback width (React `DEFAULT_COL_WIDTH`).
 pub const DEFAULT_COL_WIDTH: f32 = 150.0;
-/// The drag floor (React `MIN_COL_WIDTH`).
 pub const MIN_COL_WIDTH: f32 = 60.0;
-/// The measurement clamp (React `MAX_COL_WIDTH`).
 pub const MAX_COL_WIDTH: f32 = 400.0;
-/// Header char width estimate (React `HEADER_CHAR_PX`).
 pub const HEADER_CHAR_PX: f32 = 6.5;
-/// Data char width estimate (React `DATA_CHAR_PX`).
 pub const DATA_CHAR_PX: f32 = 7.5;
-/// Cell horizontal padding (React `CELL_PADDING`).
 pub const CELL_PADDING: f32 = 24.0;
-/// Header content gap (React `HEADER_CONTENT_GAP`).
 pub const HEADER_CONTENT_GAP: f32 = 8.0;
-/// How many rows the data sample measures (React `SAMPLE_ROWS`).
 pub const SAMPLE_ROWS: usize = 20;
-/// The always-present sort menu button's reservation.
 pub const SORT_CONTROL_WIDTH: f32 = 24.0;
 
-/// One column's inputs for the width heuristic (React
-/// `{ name, type? }`).
 #[derive(Clone, Copy, Debug)]
 pub struct ColumnWidthInput<'a> {
     pub name: &'a str,
@@ -36,7 +23,6 @@ impl<'a> ColumnWidthInput<'a> {
     }
 }
 
-/// Read a cell's display length without copying the row.
 pub trait WidthSample {
     fn display_units(&self) -> usize;
 }

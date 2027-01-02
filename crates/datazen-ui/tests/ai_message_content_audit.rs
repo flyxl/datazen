@@ -1,15 +1,3 @@
-//! T167 tester audit: an independent read of `AiMessageContent.tsx`
-//! against the Rune port. This file does not reuse the coder's probe or
-//! assertions — it re-derives them from the React source and asserts
-//! through the runtime's own channels (element rects / texts, the
-//! laid-out link boxes, the render clock's `loop_phase`), never through
-//! the component's report of itself.
-//!
-//! Audit scope: the segment-split truth of `lib/aiMessageBlocks.ts`'s
-//! `FENCE_RE`, the streaming behaviour (`animate-pulse` + the hidden
-//! toolbar), the slot-snapshot rendering (fullscreen and dialect-open
-//! states), the citation allow-list, and the two-window fit (960x640 and
-//! 1440x816, no horizontal overflow — the task's DoD #4).
 
 use std::rc::Rc;
 
@@ -48,7 +36,6 @@ fn texts<S>(rt: &Runtime<S>) -> Vec<String> {
         .collect()
 }
 
-/// The audit host: content, slot snapshot, wiring, event records.
 #[derive(Default)]
 struct Audit {
     dark: bool,
@@ -152,7 +139,6 @@ fn assert_no_horizontal_overflow<S>(rt: &Runtime<S>, w: f32, label: &str) {
     }
 }
 
-// --- the FENCE_RE truth (lib/aiMessageBlocks.ts) ---
 
 #[test]
 fn fence_without_a_language_tag_yields_an_empty_language() {
@@ -180,9 +166,6 @@ fn fence_language_allows_word_chars_and_dashes() {
 
 #[test]
 fn an_inline_fence_without_a_newline_is_not_a_code_segment() {
-    // FENCE_RE reads ```lang\s*\n — a fence inside one line has no
-    // newline after the tag, so the regex never matches and the whole
-    // run stays one text segment.
     let segments = parse_message_segments("intro ```sql mid``` outro");
     assert_eq!(segments.len(), 1);
     assert_eq!(
@@ -230,14 +213,11 @@ fn multi_line_code_keeps_its_internal_newlines() {
     );
 }
 
-// --- streaming behaviour ---
 
 #[test]
 fn streaming_pulses_the_root_at_the_tailwind_pulse_period() {
     let audit = Audit::case("streaming words", "postgresql", true);
     let mut rt = runtime(audit, 960.0, 640.0);
-    // The 2s pulse (opacity 1 -> 0.5 -> 1) reports a phase from the render
-    // clock once time advances past 0.
     rt.frame(0.5);
     let root = element(&rt, "ai-message-content");
     assert!(
@@ -264,14 +244,12 @@ fn non_streaming_shows_the_toolbar() {
     assert!(has_key(&rt, "ai-message-content-code-0-copy"));
 }
 
-// --- the slot snapshot drives the rendered block state ---
 
 #[test]
 fn a_fullscreen_slot_renders_the_fullscreen_tree() {
     let mut audit = Audit::case("```sql\nSELECT 1\n```", "postgresql", false);
     audit.slots[0].toggle_fullscreen();
     let rt = runtime(audit, 960.0, 640.0);
-    // The modal covers the inline root while preserving its original opener.
     assert!(has_key(&rt, "ai-message-content-code-0-fullscreen"));
     assert!(rt.elements().iter().any(|node| {
         node.key.as_deref() == Some("ai-message-content-code-0-fullscreen-toggle") && node.inert
@@ -283,9 +261,6 @@ fn a_dialect_open_slot_opens_the_listbox_in_the_layer() {
     let mut audit = Audit::case("```sql\nSELECT 1\n```", "postgresql", false);
     audit.slots[0].toggle_dialect_open();
     let rt = runtime(audit, 960.0, 640.0);
-    // The dialect listbox renders through the layer the build fills; the
-    // select's field is present either way, and the open state is the
-    // slot's (the trigger reports the open state in its own tree).
     assert!(has_key(
         &rt,
         "ai-message-content-code-0-dialect-field-trigger"
@@ -297,8 +272,6 @@ fn a_dialect_open_slot_opens_the_listbox_in_the_layer() {
 #[test]
 fn the_slot_dialect_seeds_the_block_not_the_builder_default() {
     let mut audit = Audit::case("```sql\nSELECT 1\n```", "mysql", false);
-    // The builder's sql_dialect below is postgresql; the slot (seeded
-    // mysql) must win — React's useState(sqlDialect) semantics.
     audit.slots[0] = AiCodeBlockState::new("mysql");
     let rt = runtime(audit, 960.0, 640.0);
     assert!(
@@ -308,13 +281,11 @@ fn the_slot_dialect_seeds_the_block_not_the_builder_default() {
     );
 }
 
-// --- the citation allow-list ---
 
 #[test]
 fn only_listed_references_become_links() {
     let audit = Audit::case("a [M1] b [M4] c [M9]", "postgresql", false);
     let mut rt = runtime(audit, 960.0, 640.0);
-    // M1 and M4 are in the references; M9 is not.
     assert!(rt.find("memory-M1").is_some());
     assert!(rt.find("memory-M4").is_some());
     assert!(rt.find("memory-M9").is_none());
@@ -345,7 +316,6 @@ fn click_text(rt: &mut Runtime<Audit>) {
     rt.frame(1.0 / 60.0);
 }
 
-// --- the two-window fit (DoD #4) ---
 
 #[test]
 fn no_horizontal_overflow_at_960_and_1440() {
@@ -388,7 +358,6 @@ fn mixed_message_fits_both_windows() {
     }
 }
 
-// --- the ChatBubble wiring boundary ---
 
 fn bubble_audit_view(state: &Audit, _cx: &mut Cx<Audit>) -> El {
     let message = AiChatMessage::new(AiChatRole::Assistant, state.content.clone());
@@ -411,13 +380,9 @@ fn bubble_audit_view(state: &Audit, _cx: &mut Cx<Audit>) -> El {
 }
 
 fn bubble_state(state: &Audit) -> ChatBubbleState {
-    // The bubble state owns the same slots as the audit host (seeded the
-    // way set_messages would seed them).
     let mut bubble = ChatBubbleState::default();
     let dialect = "mysql";
     bubble.sync_code_blocks(&state.content, dialect);
-    // sync_code_blocks re-seeds with its own dialect; the audit slots
-    // carry the same snapshot lengths.
     bubble
 }
 
@@ -442,8 +407,6 @@ fn the_bubble_seeds_slots_with_its_dialect_and_renders_the_block() {
 
 #[test]
 fn the_bubble_dialect_seed_follows_set_messages_semantics() {
-    // set_messages seeds with the recorded dialect: assert the seed count
-    // and dialect through the list state the way the panel does.
     let mut list =
         datazen_ui::components::ai::ai_chat_message_list_state::AiChatMessageListState::default();
     list.set_sql_dialect("clickhouse");
@@ -452,7 +415,6 @@ fn the_bubble_dialect_seed_follows_set_messages_semantics() {
         "```sql\nSELECT 1\n```\n```sql\nSELECT 2\n```",
     )];
     list.set_messages(messages);
-    // Two fenced blocks seed two slots, each with the recorded dialect.
     let probe = list.bubble_state(0);
     assert_eq!(probe.code_blocks().len(), 2);
     assert_eq!(

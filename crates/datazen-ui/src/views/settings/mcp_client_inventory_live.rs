@@ -1,5 +1,3 @@
-//! Real Native saved inventory only. Do not mount the full editor before its
-//! process/config controls have a corresponding host capability.
 use crate::ui::prelude::*;
 use datazen_ui_api::{NativeMcpClientInventoryError, NativeMcpRuntimeSupport};
 use rune::tok::{self, type_};
@@ -7,7 +5,6 @@ use rune::tok::{self, type_};
 use crate::{i18n::t, AppState};
 
 pub(super) fn view(state: &AppState, theme: tok::Theme, dark: bool) -> El {
-    // Only hosts without the full editor may use the legacy stdio editor.
     let editable =
         !state.native_mcp_client.available && state.desktop.supports_native_mcp_stdio_edit();
     let note = |key: &str, message: &str| {

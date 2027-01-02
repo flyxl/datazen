@@ -1,4 +1,3 @@
-//! Controls, run history, and fullscreen presentation for a workflow tile.
 use super::super::{
     native_overlay,
     native_projection_axes::{self, AxisPopup, AxisView},
@@ -62,8 +61,6 @@ pub(in crate::views::dashboard) fn visible(
     })
 }
 
-/// Pending SQL reports put their already-qualified actions in the card's
-/// header. Same buttons, scoped callbacks and focus keys; no live reads here.
 pub(in crate::views::dashboard) fn pending_chrome(
     state: &AppState,
     target: &Target,
@@ -303,8 +300,6 @@ pub(in crate::views::dashboard) fn overlay(
             .color(k.c.danger.fg)
     });
     if let Some(table) = view.detail.as_ref() {
-        // Presentation belongs only to this loaded archival record. It
-        // neither mutates the live widget preference nor uses its result.
         if view.pending_report && !view.failed && !feature.pending {
             detail.push_some(view.selected_run.as_ref(), |execution| {
                 history_views(&view.target, view.scope, execution, view.history_chart, k)

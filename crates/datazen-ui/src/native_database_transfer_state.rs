@@ -1,4 +1,3 @@
-//! Database transfer wizard state for the detached production port.
 use std::collections::{BTreeMap, HashSet};
 
 use datazen_ui_api::{
@@ -524,8 +523,6 @@ impl AppState {
         }
         match self.database_transfer_request() {
             Ok(mut request) => {
-                // Show the generated preview first, including when a loaded profile
-                // contains an edit that needs correcting before execution.
                 for table in &mut request.tables {
                     table.ddl_override = None;
                 }

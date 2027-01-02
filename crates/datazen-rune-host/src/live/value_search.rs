@@ -1,4 +1,3 @@
-//! Live table value search across the authorized attachment.
 use super::*;
 
 pub(super) async fn value_search_scan(

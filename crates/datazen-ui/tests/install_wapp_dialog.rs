@@ -1,8 +1,3 @@
-//! T022: the `InstallWappDialog` port — the two-step flow observed through
-//! the real `datazen_ui::view` (the root modal layer mounts the dialog, exactly
-//! as React's portal does), the zh-CN labels, the native pickers the two
-//! browse presses open, the honest host seams, React's disabled gates, the
-//! close/reset path, and the geometry at both window sizes.
 
 use datazen_ui::i18n::t;
 use datazen_ui::test_support::*;
@@ -38,8 +33,6 @@ fn escape(rt: &mut Runtime<AppState>) {
     });
     rt.frame(0.0);
     rt.frame(0.0);
-    // The dismissed layer rides an exit transition; real time completes it
-    // (a zero-delta frame holds the fade at its start).
     rt.frame(0.5);
 }
 
@@ -57,14 +50,12 @@ fn dialog_runtime(state: AppState, size: (f32, f32), dark: bool) -> Runtime<AppS
     rt
 }
 
-/// A runtime with the dialog open on the select step.
 fn opened(size: (f32, f32)) -> Runtime<AppState> {
     let mut state = AppState::default();
     state.open_install_wapp_dialog();
     dialog_runtime(state, size, true)
 }
 
-/// One inspected package, per the fields the review step renders.
 fn preview(permissions: &[&str], author: Option<&str>, description: Option<&str>) -> ReviewedWapp {
     ReviewedWapp {
         pick_token: "pick-7".into(),
@@ -77,7 +68,6 @@ fn preview(permissions: &[&str], author: Option<&str>, description: Option<&str>
     }
 }
 
-/// The same package manifest used by `e2e/fixtures/sample-wapp`.
 fn sample_preview() -> ReviewedWapp {
     ReviewedWapp {
         pick_token: "sample-wapp-fixture".into(),
@@ -97,8 +87,6 @@ fn sample_preview() -> ReviewedWapp {
     }
 }
 
-/// Advance to the review step through the inspect seam's transition (the
-/// call the future host wiring makes once the adapter answers).
 fn reviewed(rt: &mut Runtime<AppState>) {
     rt.state.install_wapp_inspected(preview(
         &["context:connections", "storage:local"],
@@ -118,7 +106,6 @@ fn reviewed_sample(rt: &mut Runtime<AppState>) {
 #[test]
 fn the_select_step_renders_reacts_structure_with_the_zh_table() {
     let rt = opened((960.0, 640.0));
-    // The panel is the dialog, named by its title, at React's max-w-xl.
     let panel = element(&rt, "install-wapp-dialog");
     assert_eq!(panel.role, "dialog");
     assert_eq!(
@@ -135,7 +122,6 @@ fn the_select_step_renders_reacts_structure_with_the_zh_table() {
         element(&rt, "install-wapp-dialog-title").text.as_deref(),
         Some(t("extensions.install.title"))
     );
-    // The description line under the title renders its zh-CN value.
     assert!(
         rt.elements()
             .iter()
@@ -143,7 +129,6 @@ fn the_select_step_renders_reacts_structure_with_the_zh_table() {
         "the description renders the zh-CN value"
     );
 
-    // The pick prompt and the two picks, in React's order.
     assert_eq!(
         element(&rt, "extension-install-prompt").text.as_deref(),
         Some(t("extensions.install.pickPrompt"))
@@ -165,7 +150,6 @@ fn the_select_step_renders_reacts_structure_with_the_zh_table() {
         zip.rect[0] < folder.rect[0],
         "zip precedes folder, as in React"
     );
-    // React's md buttons (h-9) sit gap-2 (8pt) apart.
     assert!(
         (zip.rect[3] - 36.0).abs() < 0.5 && (folder.rect[3] - 36.0).abs() < 0.5,
         "both picks are 36pt tall: zip {:?}, folder {:?}",
@@ -179,7 +163,6 @@ fn the_select_step_renders_reacts_structure_with_the_zh_table() {
         folder.rect
     );
 
-    // The select footer's one button: the shared cancel.
     let cancel = element(&rt, "extension-install-cancel");
     assert_eq!(cancel.role, "button");
     assert_eq!(
@@ -188,7 +171,6 @@ fn the_select_step_renders_reacts_structure_with_the_zh_table() {
         "the cancel reads the shared zh-CN table"
     );
 
-    // No review content and no error before anything happened.
     assert!(!has_key(&rt, "extension-install-review"));
     assert!(!has_key(&rt, "extension-install-error"));
     assert!(!has_key(&rt, "extension-install-back"));
@@ -294,8 +276,6 @@ fn the_pick_presses_open_the_native_pickers_and_the_seam_answers_the_error() {
     let mut rt = opened((960.0, 640.0));
     click(&mut rt, "extension-install-browse-zip");
 
-    // The native picker: an Open dialog with the host's own zip filter
-    // (`commands/wapps/mod.rs`: `("Wapp package", ["zip"])`).
     let (kind, options) = rt
         .file_dialog()
         .unwrap_or_else(|| panic!("the zip pick asked for a dialog"));
@@ -304,7 +284,6 @@ fn the_pick_presses_open_the_native_pickers_and_the_seam_answers_the_error() {
     assert_eq!(options.filters[0].0, "Wapp package");
     assert_eq!(options.filters[0].1, vec!["zip".to_owned()]);
 
-    // While the pick is in flight the buttons swap to the inspecting label.
     let busy = element(&rt, "extension-install-browse-zip");
     assert_eq!(
         busy.label.as_deref(),
@@ -313,8 +292,6 @@ fn the_pick_presses_open_the_native_pickers_and_the_seam_answers_the_error() {
     );
     assert!(!busy.focusable, "an in-flight pick refuses another press");
 
-    // A second pick while one is in flight is a silent no-op (React:
-    // `if (inspecting || installing) return;`), not a second dialog.
     click(&mut rt, "extension-install-browse-folder");
     let (kind, _) = rt
         .file_dialog()
@@ -325,8 +302,6 @@ fn the_pick_presses_open_the_native_pickers_and_the_seam_answers_the_error() {
         "the refused second press stays silent"
     );
 
-    // The picked path hands the inspect seam the package: the host use case
-    // is not wired (T073), so the answer is React's catch branch.
     rt.resolve_file_dialog(Some("/packages/datazen.demo.zip".into()))
         .unwrap_or_else(|error| panic!("the pick answers: {error}"));
     rt.frame(0.0);
@@ -350,7 +325,6 @@ fn the_pick_presses_open_the_native_pickers_and_the_seam_answers_the_error() {
         "the finally cleared the mark"
     );
     assert!(rt.state.install_wapp_preview.is_none());
-    // The picks come back enabled with their own labels.
     assert_eq!(
         element(&rt, "extension-install-browse-zip")
             .label
@@ -358,7 +332,6 @@ fn the_pick_presses_open_the_native_pickers_and_the_seam_answers_the_error() {
         Some(t("extensions.install.browseZip"))
     );
 
-    // The folder pick asks for the folder flavor instead.
     let mut rt = opened((960.0, 640.0));
     click(&mut rt, "extension-install-browse-folder");
     let (kind, options) = rt
@@ -395,7 +368,6 @@ fn a_cancelled_pick_stays_on_the_select_step_with_no_error() {
 #[test]
 fn an_unavailable_picker_leaves_the_error_branch_and_clears_the_mark() {
     let mut rt = opened((960.0, 640.0));
-    // A picker the desktop cannot show answers Err — React's catch.
     rt.state.install_wapp_inspecting = true;
     rt.state.answer_install_wapp_pick(Err(rune::FileDialogError(
         "the desktop has no portal".into(),
@@ -488,7 +460,6 @@ fn the_review_step_renders_the_inspected_manifest() {
             .as_deref(),
         Some(t("extensions.install.permissions"))
     );
-    // One neutral badge per requested permission.
     for perm in ["context:connections", "storage:local"] {
         let badge = element(&rt, &format!("extension-install-permission-{perm}"));
         assert_eq!(badge.role, "status", "the badge base's role");
@@ -503,7 +474,6 @@ fn the_review_step_renders_the_inspected_manifest() {
         "a manifest with permissions shows no empty sentence"
     );
 
-    // The review footer: back (ghost) before confirm (primary).
     let back = element(&rt, "extension-install-back");
     assert_eq!(back.role, "button");
     assert_eq!(back.label.as_deref(), Some(t("extensions.install.back")));
@@ -523,7 +493,6 @@ fn the_review_step_renders_the_inspected_manifest() {
         confirm.rect
     );
 
-    // The select body left with the review.
     assert!(!has_key(&rt, "extension-install-picks"));
     assert!(!has_key(&rt, "extension-install-cancel"));
     assert!(!has_key(&rt, "extension-install-prompt"));
@@ -544,7 +513,6 @@ fn the_review_step_without_author_description_or_permissions() {
         !has_key(&rt, "extension-install-description"),
         "no description line without a manifest description"
     );
-    // React's empty branch: the sentence, not a badge row.
     assert_eq!(
         element(&rt, "extension-install-no-permissions")
             .text
@@ -561,8 +529,6 @@ fn the_review_step_without_author_description_or_permissions() {
         })
         .count();
     assert_eq!(badges, 0, "no permission badges in the empty branch");
-    // The confirm stays enabled without permissions: React's gate is the
-    // manifest and the pick token, not the permission list.
     assert!(element(&rt, "extension-install-confirm").focusable);
 }
 
@@ -593,8 +559,6 @@ fn the_confirm_press_runs_the_unavailable_action_failure_branch_back_to_select()
     let mut rt = opened((960.0, 640.0));
     reviewed(&mut rt);
     click(&mut rt, "extension-install-confirm");
-    // React's catch: `backToSelect()` then `setError(...)` — the error
-    // renders on the select step, the review left behind.
     assert_eq!(rt.state.install_wapp_step, InstallWappStep::Select);
     assert!(rt.state.install_wapp_preview.is_none());
     assert!(!rt.state.install_wapp_installing);
@@ -630,13 +594,11 @@ fn the_installing_marks_swap_the_confirm_label_and_disable_both_actions() {
         !confirm.focusable,
         "React disables the confirm while installing"
     );
-    // React: `disabled={installing}` on the back button too.
     assert!(
         !element(&rt, "extension-install-back").focusable,
         "back is disabled while installing"
     );
 
-    // A disabled press does nothing: the review stays put.
     click(&mut rt, "extension-install-confirm");
     assert_eq!(
         rt.state.install_wapp_step,
@@ -655,13 +617,11 @@ fn escape_closes_the_dialog_and_resets_the_flow() {
     rt.frame(0.0);
     escape(&mut rt);
     assert!(!rt.state.install_wapp_open, "escape closed the dialog");
-    // React unmounts the component, so every local field starts over.
     assert_eq!(rt.state.install_wapp_step, InstallWappStep::Select);
     assert!(rt.state.install_wapp_preview.is_none());
     assert!(rt.state.install_wapp_error.is_none());
     assert!(!rt.state.install_wapp_inspecting);
     assert!(!rt.state.install_wapp_installing);
-    // The whole layer unmounts — a leftover scrim would swallow the page.
     for key in [
         "install-wapp-dialog",
         "install-wapp-dialog-scrim",
@@ -676,9 +636,6 @@ fn escape_closes_the_dialog_and_resets_the_flow() {
 
 #[test]
 fn the_install_success_transition_resets_and_closes() {
-    // The seam's success answer (`install_wapp_succeeded`) is the transition
-    // the future host wiring calls after the store refresh; React's success
-    // branch closes the dialog with the pick data gone.
     let mut rt = opened((960.0, 640.0));
     reviewed(&mut rt);
     rt.state.install_wapp_succeeded();
@@ -699,7 +656,6 @@ fn the_dialog_fits_both_window_sizes_and_both_themes() {
             let mut state = AppState::default();
             state.open_install_wapp_dialog();
             let mut rt = dialog_runtime(state, (w, h), dark);
-            // The review step is the taller body: fit it in both skins.
             rt.state.install_wapp_inspected(preview(
                 &["context:connections", "storage:local", "ui:notify"],
                 Some("DataZen Labs"),
@@ -738,8 +694,6 @@ fn the_dialog_fits_both_window_sizes_and_both_themes() {
 
 #[test]
 fn no_i18n_key_echoes_into_the_rendered_tree() {
-    // `t()` falls back to the key itself when a translation is missing; the
-    // rendered tree must show the zh-CN values, never a dotted key.
     let mut rt = opened((960.0, 640.0));
     reviewed(&mut rt);
     for e in rt.elements() {

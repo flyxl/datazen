@@ -1,4 +1,3 @@
-//! Prepare a new, read-only Data Sync comparison from an uncertain history record.
 
 use datazen_driver_bundle::file as local_db;
 use std::path::Path;
@@ -109,7 +108,6 @@ async fn prepare_scope(
         _ => None,
     };
     if let (Some(pair), Some(profile)) = (pair, verified) {
-        // The profile may have changed while catalogs were read.
         if read_sync_profile(data_dir, &profile.id).as_ref() == Some(profile) {
             return Ok(pair);
         }

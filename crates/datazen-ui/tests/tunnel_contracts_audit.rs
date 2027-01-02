@@ -1,14 +1,8 @@
-//! T318 independent audit: tunnel contracts.
-//!
-//! Probes guard branches the coder's suite does not: numeric parsing on
-//! realistic port strings and the inline-valid guards' exact branches.
 
 use datazen_ui::components::connection::tunnel_field_contracts::{
     http_proxy_inline_valid, is_positive_port, ssh_inline_valid, websocket_inline_valid,
 };
 
-/// Numeric/edge port strings: trim, scientific notation and finite checks
-/// follow JS `Number()` for the forms a port field realistically receives.
 #[test]
 fn port_validation_covers_realistic_numeric_forms() {
     assert!(is_positive_port("5432"));
@@ -22,7 +16,6 @@ fn port_validation_covers_realistic_numeric_forms() {
     assert!(!is_positive_port("12abc"));
 }
 
-/// The three inline-valid guards use the exact React branch conditions.
 #[test]
 fn inline_valid_guards_match_react_branches() {
     assert!(ssh_inline_valid(true, "h", "u"));

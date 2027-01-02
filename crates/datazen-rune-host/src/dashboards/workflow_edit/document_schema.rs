@@ -1,4 +1,3 @@
-//! Shared document vocabulary and conservative template binding validation.
 
 use super::{bounded_text, Error, Value, MAX_STEPS};
 use datazen::sql_template::{render_sql_template_with_resolver, SqlTemplateDialect};
@@ -28,9 +27,6 @@ pub(super) fn optional(
     Ok(())
 }
 
-// Unrepresented fields are carried from the original, never from a newly
-// serialized projected DTO. If the list/SQL changes, opaque dependants with
-// their own template grammar cannot be proven and fail closed.
 pub(super) fn has_opaque_reference(value: &Value, skip: &[&str]) -> bool {
     value.as_mapping().is_none_or(|fields| {
         fields.iter().any(|(k, v)| {
@@ -119,10 +115,6 @@ pub(super) fn validate_variable_bindings(draft: &Draft, mut binding: impl FnMut(
         probe.set_variable(&variable.name, sample);
     }
 
-    // The profile is not resolved at save time. Require templated SQL to pass
-    // both quote modes of the same pure renderer used by Workflow execution.
-    // Probe values and step results are never stored, logged, or sent to a driver.
-    // A step's actual result type is only known at run time.
     for step in &draft.steps {
         if step.kind == StepKind::Query && step.sql.contains("{{") {
             for dialect in [

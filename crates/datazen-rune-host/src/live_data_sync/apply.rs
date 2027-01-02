@@ -1,4 +1,3 @@
-//! Durable application of a detached window's exact reviewed change selection.
 use std::{
     collections::HashMap,
     fs::OpenOptions,
@@ -302,12 +301,10 @@ impl HostConnectionConfigs for Configs {
     }
 }
 
-/// Borrow the strictly ordered selection from the frozen authoritative blocks.
 pub(super) fn selected_blocks<'a>(
     artifact: &'a ChangeSetArtifact,
     indices: &'a [usize],
 ) -> Option<impl Iterator<Item = &'a ChangeBlock> + 'a> {
-    // The greatest bound proves every lookup once ordering is established.
     if indices.windows(2).any(|pair| pair[0] >= pair[1])
         || indices.last().is_some_and(|&i| i >= artifact.blocks.len())
     {
@@ -316,7 +313,6 @@ pub(super) fn selected_blocks<'a>(
     Some(indices.iter().map(|&i| &artifact.blocks[i]))
 }
 
-/// Keep the artifact and subset inside this one accepted job's execution.
 struct Artifact {
     full: Arc<ChangeSetArtifact>,
     selected_indices: Vec<usize>,

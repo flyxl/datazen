@@ -1,4 +1,3 @@
-//! Typed history grouping and painted controls of the mounted query library.
 
 use super::{HistoryScope, HISTORY_SEARCH_KEY, SCOPE_ALL_KEY, SCOPE_CURRENT_KEY};
 use crate::ui::prelude::*;
@@ -8,8 +7,6 @@ use datazen_ui_api::{
 
 const UNKNOWN_DB_KEY: &str = "__unknown_db__";
 
-/// References to the actual delivered rows and their original page indices.
-/// No SQL, database, timestamp or ID is copied into a second view model.
 pub(crate) struct HistorySection<'a> {
     key: &'a str,
     pub label: Option<&'a str>,
@@ -42,7 +39,6 @@ fn group_history<'a>(
             }),
         }
     }
-    // Preserve the first entry's timestamp and stable group order on ties.
     let newest = |group: &HistorySection<'_>| {
         group.items.first().and_then(|(_, entry)| {
             crate::support::formatters::parse_zoned_instant(&entry.record.executed_at)
@@ -60,8 +56,6 @@ fn find_group(groups: &[HistorySection<'_>], database: Option<&str>) -> Option<u
     groups.iter().position(|group| group.key == key)
 }
 
-/// The legacy adapter returns a bounded, unfiltered snapshot; scope/search
-/// remain the same local rules as before, but consume one borrowed grouping.
 pub(crate) fn legacy_sections<'a>(
     entries: &'a [ToolbarQueryHistoryEntry],
     database: Option<&str>,
@@ -93,8 +87,6 @@ pub(crate) fn legacy_sections<'a>(
     (groups, fallback)
 }
 
-/// The typed worker already applied the full-range scope/search. Preserve
-/// its exact group ordering and database membership; do not locally refilter.
 pub(crate) fn searched_sections<'a>(
     page: &'a ToolbarQueryHistorySearchPage,
     unknown_label: &'a str,
@@ -199,7 +191,6 @@ pub(crate) fn scope_row<S: 'static>(
         ))
 }
 
-/// Actual mounted History row body; the caller owns row identity and actions.
 pub(crate) fn history_entry_content(
     sql: &str,
     success: bool,

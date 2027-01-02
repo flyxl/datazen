@@ -1,4 +1,3 @@
-//! Typed integer and scalar projections of the bounded terminal report archive.
 use super::{
     list_exact, list_matching, publish_checked, read_bounded, read_record, valid_names, Key,
     RunSummary, ScalarPayload, StoredScalar, Terminal, TerminalSeries,
@@ -10,8 +9,6 @@ use datazen_driver_api::retained_report::{
 use std::fs::File;
 use uuid::Uuid;
 
-// A checked driver identity is deliberately not the legacy SQLite identity.
-// Keep the wire key unchanged; the driver domain-separates its digest.
 pub(crate) struct IntegerTableHistory(Key);
 
 impl IntegerTableHistory {

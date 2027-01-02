@@ -42,8 +42,6 @@ fn a_connection_without_an_address_cannot_be_saved() {
         .is_err());
     assert_eq!(workspace.connections().len(), before, "nothing was saved");
 
-    // The credential fields ride along without changing the memory
-    // port's semantics (E5: the draft is the shared shape).
     let mut postgres = draft("Remote Postgres", "postgres", "db.example.com:5432");
     postgres.username = "app".into();
     postgres.database = "analytics".into();
@@ -54,7 +52,6 @@ fn a_connection_without_an_address_cannot_be_saved() {
     assert_eq!(saved.engine, "postgres");
     assert_eq!(workspace.connections().len(), before + 1);
 
-    // A duplicate name gets its own id; both are in the port, not the keychain.
     workspace
         .save_connection(&draft("Remote Postgres", "mysql", "db2.example.com:3306"))
         .unwrap();
@@ -66,8 +63,6 @@ fn a_connection_without_an_address_cannot_be_saved() {
 
 #[test]
 fn replica_session_omits_the_demo_analytics_schema() {
-    // The still-used demo connection/catalog behavior is distinct from the
-    // retired pretend Sync/SchemaDiff execution.
     let mut workspace = MemoryWorkspace::new();
     workspace.connect("replica").unwrap();
     let session = workspace.session().unwrap();

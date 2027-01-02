@@ -1,5 +1,3 @@
-//! Workflow execution against the live session. The ordinary and AI callers
-//! keep their own admission checks, cancellation and row limits.
 use super::{local_db, LiveSession, QueuedSqlAdmission};
 use datazen::{
     connection::{application::ConnectionService, domain::ConnectionRepository},
@@ -33,7 +31,6 @@ pub(super) fn query_result(
     let truncated = result.rows.len() > limit;
     result.rows.truncate(limit);
     let mut report = MultiQueryResult::single_statement_with_truncation(sql, result, truncated);
-    // Workflow reports track driver time per step. There is no separate wall clock.
     report.total_time_ms = 0;
     serde_json::to_value(report).map(CommandResult::new)
 }
@@ -64,8 +61,6 @@ impl WorkflowAttachment<'_> {
 pub(super) struct LiveWorkflowHost<'a> {
     pub(super) session: Arc<Mutex<LiveSession>>,
     pub(super) attachment: WorkflowAttachment<'a>,
-    /// The connection store, for the connection names the report carries:
-    /// the host builds its own use case over the shared repository.
     pub(super) repository: Arc<dyn ConnectionRepository>,
 }
 
@@ -89,8 +84,6 @@ impl WorkflowHost for LiveWorkflowHost<'_> {
         _permission_mode: Option<datazen::execution::domain::permission::McpPermissionMode>,
         deadline: Option<tokio::time::Instant>,
     ) -> Result<CommandResult, WorkflowError> {
-        // The deadline is the engine's contract: a command that cannot start
-        // before it passes is refused here, not run past it.
         if deadline.is_some_and(|deadline| deadline <= tokio::time::Instant::now()) {
             return Err(WorkflowError::Step(
                 "the workflow deadline passed before the command ran".into(),
@@ -112,8 +105,6 @@ impl WorkflowHost for LiveWorkflowHost<'_> {
                 session.connection.clone().unwrap_or_default(),
             )
         };
-        // The step's connection — or the workflow's — must be the live one;
-        // the engine's report names connections, the host runs one.
         let resolved = datazen::workflow::application::command_runtime::resolve_connection_id(
             step,
             workflow_connection,
@@ -172,7 +163,6 @@ impl WorkflowHost for LiveWorkflowHost<'_> {
     }
 
     async fn complete_ai(&self, _prompt: String) -> Result<String, WorkflowError> {
-        // The honest answer: the native host has no AI backend configured.
         Err(WorkflowError::Step(
             "AI is not configured in the native host".into(),
         ))

@@ -1,4 +1,3 @@
-//! Native query-error diagnosis, scoped to the failed result's editor target.
 use datazen_ui_api::{
     native_query_diagnosis::{NativeQueryDiagnosisRequest, NativeQueryDiagnosisUpdate},
     NativeQueryDatabase,
@@ -16,7 +15,6 @@ pub(crate) struct State {
     target: Option<NativeQueryDatabase>,
 }
 
-/// One borrowed authority for the failed result, its editor and live target.
 pub(crate) struct FailedQueryOwner<'a> {
     pub(crate) editor_tab: u32,
     pub(crate) target: &'a NativeQueryDatabase,
@@ -57,9 +55,6 @@ impl AppState {
         self.query_error_diagnosis.visible_for = Some(result_id);
         self.query_error_diagnosis.owner_editor_tab = Some(editor_tab);
         self.query_error_diagnosis.target = Some(target);
-        // A saved model can exist before anyone mounts Settings or chat.
-        // Only this explicit action reads the real profile metadata; render
-        // and idle refresh never contact a model or a profile file.
         self.refresh_native_ai_profile_snapshot();
         self.query_error_diagnosis.panel.is_configured = self.native_ai_profiles.configured();
         if !self.query_error_diagnosis.panel.is_configured {

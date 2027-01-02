@@ -1,21 +1,3 @@
-//! Field inference for chart results, ported from
-//! `packages/frontend/src/lib/chart/fieldInference.ts`.
-//!
-//! ## Deviations
-//!
-//! * **`Date.parse` fallback is narrower than JS.** The `YYYY-MM-DD`
-//!   prefix test is verbatim. The second clause (`!isNaN(Date.parse(s))
-//!   && s.length > 4`) accepts RFC3339 and RFC2822 only. JS parses a
-//!   pile of implementation-defined strings (`"Jan 1, 2020"`, bare
-//!   years) that this port does not.
-//! * **`Number(s)` does not accept hex, binary or octal.** `"0x10"` is
-//!   16 in JS and a non-numeric string here, so a column of those values
-//!   is categorical. Decimal, exponent and the exact spellings
-//!   `Infinity` / `+Infinity` / `-Infinity` match JS. `infinity` and
-//!   `NaN` do not count as numeric, matching `isNaN(Number(s))`.
-//! * **Substring quirks are kept.** `/int/` matches `interval`,
-//!   `/time/` matches `runtime`. Those columns take the regex branch
-//!   and never look at samples.
 
 use std::cmp::Ordering;
 
@@ -23,9 +5,6 @@ use chrono::DateTime;
 
 pub use datazen_ui_api::InferredFieldType;
 
-/// A cell the inference looks at. Objects become [`ChartValue::Object`]
-/// (`String(obj)` is `[object Object]`). Arrays keep their elements so
-/// `String(array)` is the join, as in JS.
 #[derive(Clone, Debug, PartialEq)]
 pub enum ChartValue {
     Null,
@@ -36,22 +15,18 @@ pub enum ChartValue {
     Object,
 }
 
-/// `ColumnInfo` minus `nullable`, which inference never reads.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ChartColumn {
     pub name: String,
     pub data_type: String,
 }
 
-/// The slice of `StatementResult` inference reads: columns and rows.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ChartResult {
     pub columns: Vec<ChartColumn>,
     pub rows: Vec<Vec<ChartValue>>,
 }
 
-/// `ChartField`. `sample_values` are the JS `String(value)` forms: the
-/// React set is built from `samples.map(String)`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ChartField {
     pub name: String,
@@ -61,7 +36,6 @@ pub struct ChartField {
     pub sample_values: Vec<String>,
 }
 
-/// `inferFieldType`.
 pub fn infer_field_type(column: &ChartColumn, sample_values: &[ChartValue]) -> InferredFieldType {
     let dt = column.data_type.to_lowercase();
     if dt.contains("bool") {
@@ -95,15 +69,10 @@ pub fn infer_field_type(column: &ChartColumn, sample_values: &[ChartValue]) -> I
     InferredFieldType::Categorical
 }
 
-/// `inferAllFields`. Samples are the first 50 rows. Distinct values are
-/// insertion-ordered `String(value)` of the non-null samples; the field
-/// keeps the first five.
 pub fn infer_all_fields(result: &ChartResult) -> Vec<ChartField> {
     infer_rows(&result.columns, &result.rows, Clone::clone)
 }
 
-/// Convert only the cells used by inference. Both native and dashboard
-/// results keep their own representation for arrays and objects.
 pub(crate) fn infer_rows<T>(
     columns: &[ChartColumn],
     rows: &[Vec<T>],
@@ -138,7 +107,6 @@ pub(crate) fn infer_rows<T>(
         .collect()
 }
 
-/// `isChartableResult`: at least one row, one column, and one numeric field.
 pub fn is_chartable_result(result: &ChartResult) -> bool {
     if result.rows.is_empty() || result.columns.is_empty() {
         return false;
@@ -156,7 +124,6 @@ fn is_null(value: &ChartValue) -> bool {
     matches!(value, ChartValue::Null)
 }
 
-/// `/int|serial|double|numeric|decimal|real|float|money|bigint|smallint/`
 fn is_numeric_type(dt: &str) -> bool {
     const KEYS: &[&str] = &[
         "int", "serial", "double", "numeric", "decimal", "real", "float", "money", "bigint",
@@ -165,13 +132,10 @@ fn is_numeric_type(dt: &str) -> bool {
     KEYS.iter().any(|key| dt.contains(key))
 }
 
-/// `/timestamp|date|time/`
 fn is_datetime_type(dt: &str) -> bool {
     dt.contains("timestamp") || dt.contains("date") || dt.contains("time")
 }
 
-/// `isNumericLike`. A JS number (including NaN and Infinity) is numeric
-/// before the string parse. Strings use `Number(trim(s))`, empty rejected.
 fn is_numeric_like(value: &ChartValue) -> bool {
     match value {
         ChartValue::Number(_) => true,
@@ -183,13 +147,6 @@ fn is_numeric_like(value: &ChartValue) -> bool {
     }
 }
 
-/// `Number(s)` for a trimmed string.
-///
-/// JS accepts `Infinity`, `+Infinity`, `-Infinity`, decimal and exponent
-/// forms, and (unlike this port) hex/binary/octal prefixes. It does
-/// **not** accept `infinity`, `inf` or `NaN` as numbers. Rust's `f64`
-/// parser is the opposite on those spellings, so they are rejected
-/// before `parse`.
 fn js_number(text: &str) -> Option<f64> {
     match text {
         "Infinity" | "+Infinity" => return Some(f64::INFINITY),
@@ -202,9 +159,6 @@ fn js_number(text: &str) -> Option<f64> {
     text.parse::<f64>().ok().filter(|n| !n.is_nan())
 }
 
-/// `infinity` / `inf` / `nan` (any case, optional sign) and `0x` / `0b` /
-/// `0o` prefixes. Hex, binary and octal are a documented deviation: JS
-/// `Number("0x10")` is 16, this port returns none.
 fn js_rejects_but_rust_parses(text: &str) -> bool {
     let unsigned = text.trim_start_matches(['+', '-']);
     if unsigned.eq_ignore_ascii_case("infinity")
@@ -219,7 +173,6 @@ fn js_rejects_but_rust_parses(text: &str) -> bool {
         && matches!(bytes[1], b'x' | b'X' | b'b' | b'B' | b'o' | b'O')
 }
 
-/// `isDateLike`.
 fn is_date_like(text: &str) -> bool {
     if has_iso_date_prefix(text) {
         return true;
@@ -241,17 +194,12 @@ fn js_date_parse_ok(text: &str) -> bool {
     DateTime::parse_from_rfc3339(text).is_ok() || DateTime::parse_from_rfc2822(text).is_ok()
 }
 
-/// `String(value)` for the distinct-set. Numbers use V8's `String(number)`:
-/// scientific notation when the exponent is `<= -7` or `>= 21`, with `+`
-/// on a positive exponent (`1e-7`, `1e+21`).
 pub fn js_string(value: &ChartValue) -> String {
     match value {
         ChartValue::Null => "null".to_owned(),
         ChartValue::Bool(flag) => flag.to_string(),
         ChartValue::Number(number) => js_number_text(*number),
         ChartValue::String(text) => text.clone(),
-        // Array.join renders null as an empty element. A standalone null
-        // still uses String(null) above.
         ChartValue::Array(items) => items
             .iter()
             .map(|item| match item {
@@ -264,10 +212,6 @@ pub fn js_string(value: &ChartValue) -> String {
     }
 }
 
-/// V8 `String(number)`. `-0` is `0`. A finite non-zero value uses the
-/// shortest round-trip digits, then decimal notation while the scientific
-/// exponent is in `-6..=20` and exponential notation otherwise. A tie
-/// between two shortest spellings takes the even last digit.
 pub fn js_number_text(number: f64) -> String {
     if number.is_nan() {
         return "NaN".to_owned();
@@ -300,9 +244,6 @@ pub fn js_number_text(number: f64) -> String {
     }
 }
 
-/// Shortest digits from Rust's debug printer, as `(significand, scientific
-/// exponent)`. Debug and V8 agree on those digits except on a halfway tie,
-/// which [`prefer_even_tie`] then resolves.
 fn significand_from_debug(abs: f64) -> Option<(String, i32)> {
     normalize_debug(&format!("{abs:?}"))
 }
@@ -449,8 +390,6 @@ fn format_js_exp(sig: &str, exp: i32) -> String {
     }
 }
 
-/// `|sig * 10^(exp-len+1) - abs|` scaled onto a common integer, so two
-/// candidates that share `exp` and length compare by limb equality.
 fn scaled_distance(abs: f64, sig: &str, exp: i32) -> Option<Vec<u32>> {
     let digits: u128 = sig.parse().ok()?;
     let len = i32::try_from(sig.len()).ok()?;

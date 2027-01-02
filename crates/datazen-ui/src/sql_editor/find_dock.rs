@@ -1,5 +1,3 @@
-//! The live Query editor's scoped, opt-in Find/Replace panel. This is
-//! independent of searching loaded result rows and of the plain YAML editor.
 
 use crate::ui::prelude::*;
 use datazen_ui_api::native_query_regex::Operation;
@@ -39,8 +37,6 @@ pub(crate) fn open(state: &mut AppState, tx: &mut Tx) {
     if state.sql.composition().is_some() {
         return;
     }
-    // Like the original editor, dock Find in one layout commit rather
-    // than letting the outgoing viewport overlap the new controls.
     tx.instant();
     state.results.focused = false;
     state.sql.completion_close();
@@ -48,8 +44,6 @@ pub(crate) fn open(state: &mut AppState, tx: &mut Tx) {
         let main = state.sql.selection().main();
         let selected = &state.sql.doc()[main.from()..main.to()];
         if !selected.is_empty() && selected.encode_utf16().count() <= 100 {
-            // Keep ordinary single-line input while seeding the short
-            // multiline selection as CodeMirror's visible backslash-n.
             let query = selected.replace('\n', "\\n");
             if state.sql.find_input.text != query {
                 state.sql.find_input = rune::TextEdit::new(query);
@@ -126,8 +120,6 @@ pub(crate) fn canvas_key(state: &mut AppState, event: &KeyEvent, tx: &mut Tx) ->
 
 fn panel_key(state: &mut AppState, event: &KeyEvent, tx: &mut Tx) -> bool {
     if state.sql.find_open {
-        // A focused dock button, like a dock field, is not the SQL editor.
-        // Leave its plain Enter to Rune's button handling.
         (event.key == Key::Enter && event.mods.cmd) || canvas_key(state, event, tx)
     } else {
         false
@@ -139,8 +131,6 @@ fn find_key(state: &mut AppState, event: &KeyEvent, tx: &mut Tx) -> bool {
         if !event.mods.cmd && !event.mods.ctrl && !event.mods.alt && !event.mods.logo {
             navigate(state, tx, !event.mods.shift);
         }
-        // The focused input owns Return, including unsupported chords; only
-        // the editor/toolbar may run SQL.
         true
     } else {
         panel_key(state, event, tx)
@@ -239,8 +229,6 @@ pub(super) fn panel(
                 .key("sql-find-regex-status")
                 .role("status")
         });
-    // Pointer closures are built for one mounted draft. An old tree's action
-    // must not start a new request against the newly mounted Query.
     let owns = |owner: Option<crate::query_editor_tabs::QueryEditorViewport>| {
         move |s: &AppState| {
             s.sql.find_open && owner.as_ref().is_none_or(|o| o.owns_current_query(s))
@@ -255,8 +243,6 @@ pub(super) fn panel(
             .key("sql-find-unsafe-unicode")
             .role("status")
     });
-    // CodeMirror pins Close at the top right, last in keyboard order.
-    // Reserve a separate lane so scrollable controls cannot pass under it.
     let close_label = t("resultFind.close");
     let close_button = crate::ui::button::hinted_action("sql-find-close", close_label)
         .pin(

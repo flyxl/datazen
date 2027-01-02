@@ -1,5 +1,3 @@
-//! Render one graph card, including its title, accessory, columns and anchor
-//! events. The canvas owns world transforms and ordering of all children.
 use super::geometry::{contains, unique_node};
 use super::{
     emit, phase, GraphAction, GraphAnchor, GraphDecorations, GraphDrag, GraphNode, GraphPalette,
@@ -123,8 +121,6 @@ pub(super) fn render_node<S: 'static>(
         .grow(1.0)
         .truncate();
     header = if has_accessory {
-        // Opt-in cards move only via this actual title strip. Input clicks,
-        // drag selection and nested buttons are outside the graph drag hit target.
         header.child(
             row()
                 .key(format!("{prefix}-drag-title-{id}"))

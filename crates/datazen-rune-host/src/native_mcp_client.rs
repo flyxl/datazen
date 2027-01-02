@@ -1,8 +1,3 @@
-//! Native stdio client runtime for the shared MCP Client settings section.
-//!
-//! This is the Rune host adapter for the existing React `McpClientSection`.
-//! Configuration stays in the settings repository; this module owns only
-//! running child processes and their live tool inventory.
 
 use std::collections::HashMap;
 use std::time::Duration;
@@ -24,7 +19,6 @@ struct ClientEntry {
     service: RunningService<RoleClient, ()>,
 }
 
-/// Owns connected stdio MCP subprocesses for the Rune host lifetime.
 pub(crate) struct NativeMcpClientManager {
     clients: RwLock<HashMap<String, ClientEntry>>,
 }
@@ -54,7 +48,6 @@ impl NativeMcpClientManager {
 
         let mut process = tokio::process::Command::new(command);
         process.args(config.args.as_deref().unwrap_or_default());
-        // Only explicitly configured variables reach the child process.
         process.env_clear();
         if let Some(env) = &config.env {
             for (key, value) in env {

@@ -101,7 +101,6 @@ fn row_count_modes_persist_and_change_the_real_sqlite_read_job() {
     };
     adapter.write_native_row_count_mode(DoNotCount).unwrap();
     assert!(adapter.begin_job(read_job(2, 0)));
-    // Already enqueued reads retain the mode snapshotted at enqueue.
     adapter.write_native_row_count_mode(Exact).unwrap();
     let rows_only = poll_native_read(&mut adapter).unwrap();
     assert_eq!(rows_only.row_count, NativeTableRowCount::Unknown);
@@ -154,8 +153,6 @@ fn read_jobs_serve_real_pages_sorts_and_filters_from_sqlite() {
     let dir = temp_dir("read");
     let mut adapter = opened_adapter(&dir);
 
-    // Page 2 of 25: the second half of the 60 fixture rows, in id order
-    // (the read's default order).
     assert!(adapter.begin_job(AdapterJob::ReadTable {
         generation: 2,
         table: "users".into(),
@@ -173,8 +170,6 @@ fn read_jobs_serve_real_pages_sorts_and_filters_from_sqlite() {
     assert_eq!(page.rows[24][1], "user-49", "page 2 ends at row 49");
     assert_eq!(page.total_rows, 60, "the count is exact");
 
-    // A descending sort is served by SQL: the last page's first row is
-    // the highest id.
     assert!(adapter.begin_job(AdapterJob::ReadTable {
         generation: 3,
         table: "users".into(),
@@ -197,7 +192,6 @@ fn read_jobs_serve_real_pages_sorts_and_filters_from_sqlite() {
         "descending id: page 2 ends at 10"
     );
 
-    // A contains filter is served by SQL too: only the matching rows.
     assert!(adapter.begin_job(AdapterJob::ReadTable {
         generation: 4,
         table: "users".into(),
@@ -222,7 +216,6 @@ fn read_jobs_serve_real_pages_sorts_and_filters_from_sqlite() {
     );
     assert_eq!(page.total_rows, 10, "the count follows the filter");
 
-    // An unknown table is a failure, not an empty page.
     assert!(adapter.begin_job(AdapterJob::ReadTable {
         generation: 5,
         table: "nope".into(),
@@ -322,8 +315,6 @@ fn native_default_table_order_none_reads_keyless_sqlite_like_the_unordered_local
             <[_; 5]>::try_from(results).expect("five direct SQL results");
         ([natural_first, natural_second], [ordered_first, ordered_second], descending)
     });
-    // This is a constraint of the controlled SQLite fixture and plan,
-    // not a product promise that unordered rows follow insertion order.
     assert_ne!(
         natural[0], ordered[0],
         "this fixture distinguishes unordered from fallback ASC"
@@ -537,9 +528,6 @@ fn native_bare_name_read_refuses_a_catalog_collision_before_warming_schema() {
         .expect("the ordinary read warmed the schema")
         .clone();
 
-    // Inject only the conflicting catalog fact, never a substitute driver or
-    // opened target. A real bare-name dispatch must refuse before reading the
-    // original SQLite table a second time.
     adapter.session.lock().unwrap().table_targets.remember(
         "other_namespace",
         &TableInfo {

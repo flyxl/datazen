@@ -1,10 +1,3 @@
-//! T014 independent audit: fresh vectors for the export success panel.
-//!
-//! Deliberately different from the coder's `export_success_panel.rs`:
-//! minimum window + light theme, two panels sharing one view (key
-//! namespacing), an empty message, a 200-char message, and the total-height
-//! arithmetic that pins the panel to the batch dialog's inline twin
-//! (`py(24) + 48 + gap(8) + message + py(24)`).
 
 use rune::{col, Cx, El, Env, Runtime};
 
@@ -70,8 +63,6 @@ fn assert_inside_window<S: 'static>(rt: &Runtime<S>, size: (f32, f32)) {
 
 #[test]
 fn audit_exact_zh_text_and_geometry_at_min_light() {
-    // The key resolves to the literal zh-CN string in the React pack
-    // (`packages/frontend/src/locales/zh-CN/query.ts:760`), not just `has`.
     assert!(has("export.success"), "export.success exists in the pack");
     assert_eq!(t("export.success"), "导出成功", "the exact zh-CN text");
     let rt = runtime(t("export.success"), MIN, false);
@@ -92,8 +83,6 @@ fn audit_exact_zh_text_and_geometry_at_min_light() {
         "the resolved message renders verbatim"
     );
     assert_eq!(message.text_color, Some(k.c.text_base), "text-fg");
-    // Total height pins the panel to the batch dialog's inline twin:
-    // py(24) + 48pt circle + gap(8) + message + py(24).
     let expected = 24.0 + 48.0 + 8.0 + message.rect[3] + 24.0;
     assert!(
         (root.rect[3] - expected).abs() <= 0.5,
@@ -176,8 +165,6 @@ fn audit_empty_message_still_renders_the_circle() {
 
 #[test]
 fn audit_long_message_stays_inside_the_min_window() {
-    // A realistic long message — a full export path, ~55 chars — stays
-    // inside the minimum window, centred, with the circle intact.
     let message = "Table exported to /tmp/very/long/directory/name/out.csv";
     let rt = runtime(message, MIN, true);
     let icon = element(&rt, "audit-panel-icon");
@@ -193,13 +180,6 @@ fn audit_long_message_stays_inside_the_min_window() {
 
 #[test]
 fn audit_very_long_message_overflow_is_a_known_gap() {
-    // NON-BLOCKING gap, pinned so it stays visible: a ~200-char message
-    // overflows the window horizontally (the text lays out at its natural
-    // 1355pt width, centred, so x goes negative). React wraps the span
-    // inside its `flex-col items-center` parent; Rune's `text()` here has
-    // no wrap, so the panel does not. Real inputs are short — both React
-    // callers pass `t('export.success')` (4 chars zh-CN, 29 en) — so this
-    // only bites on caller-supplied prose far outside the contract.
     let long = "导出成功 · ".repeat(20);
     let rt = runtime(&long, MIN, true);
     let message = element(&rt, "audit-panel-message");
@@ -238,8 +218,6 @@ fn audit_check_sits_centred_inside_the_circle_in_both_themes() {
             Some(k.c.success.fg),
             "React text-green-400 on the check"
         );
-        // The registry draws the check at stroke-width 2 (React inline svg
-        // uses 2.5): the path itself must be React's exact `M20 6 9 17l-5-5`.
         assert!(
             datazen_ui::icons::ICON_CHECK.body.contains("M20 6 9 17l-5-5"),
             "ICON_CHECK carries React's exact check path"

@@ -1,5 +1,3 @@
-//! Opening the real Query NL-to-SQL control reads only its local model
-//! configuration; a fresh process need not visit Settings or Chat first.
 use super::*;
 use crate::views::ai::use_model_profile_draft::{default_safety_gate, SafetyPresetKey};
 use datazen_ui_api::{
@@ -108,8 +106,6 @@ fn cold_current_query_opens_configured_panel_without_a_provider_call() {
     assert!(!state.query_nl2sql.visible);
     assert_eq!(probe.borrow().reads, 1, "closing does not reload metadata");
 
-    // The next explicit open must not advertise a stale cached profile
-    // after it was removed or the local repository became unreadable.
     probe.borrow_mut().configured = false;
     state.toggle_query_nl2sql();
     assert!(!state.query_nl2sql.vm.is_configured);

@@ -84,8 +84,6 @@ fn index_change_executes_on_the_live_table_and_enforces_permissions() {
     ] {
         reject(&mut adapter, owner.clone(), create(index), Some(invalid));
     }
-    // Even when the supplied draft and plan match the actual alternative
-    // review, the opaque proof from a different reviewed execution is invalid.
     let mut forged = review(&mut adapter, owner.clone(), create("other_name")).unwrap().reviewed.unwrap();
     forged.proof = reviewed.proof.clone();
     reject(&mut adapter, owner.clone(), create("other_name"), Some(forged));
@@ -102,8 +100,6 @@ fn index_change_executes_on_the_live_table_and_enforces_permissions() {
         .unwrap();
     assert_eq!(index_columns(), ["note", "user_id"]);
     let duplicate = review(&mut adapter, owner.clone(), create(index)).unwrap().reviewed.unwrap();
-    // Preserve the existing explicit submit/retry behavior for externally
-    // conflicting names: preview is read-only, fresh submission refuses it.
     reject(&mut adapter, owner.clone(), create(index), Some(duplicate));
     assert_eq!(index_columns(), ["note", "user_id"]);
 

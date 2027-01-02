@@ -1,4 +1,3 @@
-//! Workspace operations against the in-memory state.
 use super::*;
 
 impl WorkspaceApi for MemoryWorkspace {
@@ -50,10 +49,8 @@ impl WorkspaceApi for MemoryWorkspace {
             .find(|(name, _)| name == table)
             .ok_or_else(|| format!("unknown table {table}"))?;
         if stored.1.schema == "analytics" {
-            // The memory port cannot introspect the external analytics schema.
             return Ok(String::new());
         }
-        // (table_ddl continues below; the analytics branch is shared with columns)
         let lines: Vec<String> = stored
             .1
             .columns
@@ -203,7 +200,6 @@ impl WorkspaceApi for MemoryWorkspace {
             _ => {
                 let failed = entry.format == "broken" || entry.range == "no-such-table";
                 if entry.reads == 3 {
-                    // The terminal line lands once, on the transition.
                     if entry.format == "broken" {
                         entry.log.push("the port cannot write broken files".into());
                     } else if entry.range == "no-such-table" {
@@ -291,7 +287,6 @@ impl WorkspaceApi for MemoryWorkspace {
         if !self.widgets.iter().any(|widget| widget.id == id) {
             return Err(format!("no widget {id}"));
         }
-        // The memory port's demo series: a zero and a maximum, both visible.
         Ok(vec![
             ("mon".into(), 0),
             ("tue".into(), 3),
@@ -412,7 +407,6 @@ impl WorkspaceApi for MemoryWorkspace {
                     .get(index)
                     .cloned()
                     .unwrap_or_else(|| "text".into()),
-                // The demo port keeps the first column a key, the rest nullable.
                 nullable: index != 0,
             })
             .collect())

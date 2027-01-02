@@ -1,6 +1,3 @@
-//! T057: `components/query/QueryArtifactExport.tsx` port — dedup / visibility
-//! / labels, the busy-saved-error state machine, and the mounted bar
-//! (buttons, partial note, status lines, in-flight guard, window fit).
 
 use rune::{col, Cx, El, Env, Runtime};
 
@@ -153,7 +150,6 @@ fn assert_no_horizontal_overflow<S>(rt: &Runtime<S>, w: f32, h: f32, label: &str
     );
 }
 
-// ---- pure helpers: dedup, visibility, labels, completeness ----
 
 #[test]
 fn dedup_keeps_first_seen_order_and_drops_repeats() {
@@ -169,8 +165,6 @@ fn dedup_keeps_first_seen_order_and_drops_repeats() {
 
 #[test]
 fn should_render_is_false_while_pending_or_with_no_ids() {
-    // React's early return: pending renders null even with ids, and an empty
-    // (or all-duplicate-collapsed) list renders null even when complete.
     assert!(!should_render(&artifacts(
         &["artifact-1"],
         ResultCompleteness::Pending
@@ -239,7 +233,6 @@ fn every_artifact_export_key_resolves() {
     }
 }
 
-// ---- state machine: the in-flight guard and the three outcomes ----
 
 #[test]
 fn begin_export_guards_reentry_and_clears_the_previous_outcome() {
@@ -252,7 +245,6 @@ fn begin_export_guards_reentry_and_clears_the_previous_outcome() {
     assert!(state.busy);
     assert!(!state.saved);
     assert_eq!(state.error, None);
-    // React's `if (inFlight.current) return`: the second entry changes nothing.
     assert!(!state.begin_export());
     assert!(state.busy);
 }
@@ -272,8 +264,6 @@ fn a_saved_receipt_marks_saved_and_clears_busy() {
 
 #[test]
 fn a_cancelled_receipt_is_a_normal_exit_with_no_mark() {
-    // React: cancelled native dialogs leave no saved mark and no error, and
-    // the bar stays usable for a retry.
     let mut state = ArtifactExportState::default();
     assert!(state.begin_export());
     state.finish_export(&ArtifactExportReceipt::Cancelled);
@@ -291,7 +281,6 @@ fn a_rejection_shows_the_message_and_leaves_a_retry() {
     assert!(!state.busy);
     assert!(!state.saved);
     assert_eq!(state.error.as_deref(), Some("Synthetic export failure"));
-    // The retry clears the error, exactly as React's setError(null) on entry.
     assert!(state.begin_export());
     assert_eq!(state.error, None);
     state.finish_export(&ArtifactExportReceipt::Saved {
@@ -315,7 +304,6 @@ fn export_error_message_falls_back_when_the_failure_carries_none() {
     );
 }
 
-// ---- mounted bar: visibility, buttons, status lines ----
 
 #[test]
 fn pending_artifacts_render_nothing() {
@@ -362,7 +350,6 @@ fn duplicate_ids_collapse_to_numbered_buttons() {
         Scene::with(artifacts(&["a", "b", "a"], ResultCompleteness::Complete)),
         (800.0, 600.0),
     );
-    // Two buttons, not three: the repeated id gets one button.
     assert!(has_key(&rt, &format!("{PREFIX}-button-0")));
     assert!(has_key(&rt, &format!("{PREFIX}-button-1")));
     assert!(!has_key(&rt, &format!("{PREFIX}-button-2")));
@@ -407,8 +394,6 @@ fn the_in_flight_guard_blocks_a_second_press_while_busy() {
     click(&mut rt, &format!("{PREFIX}-button-0"));
     assert_eq!(rt.state.exports, vec!["artifact-1".to_string()]);
     assert!(rt.state.state.busy);
-    // The rebuilt bar leaves the press handler off while busy, so the second
-    // press at the same spot records nothing.
     click(&mut rt, &format!("{PREFIX}-button-0"));
     assert_eq!(rt.state.exports, vec!["artifact-1".to_string()]);
 }

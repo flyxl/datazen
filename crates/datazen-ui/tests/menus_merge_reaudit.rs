@@ -1,7 +1,3 @@
-//! Independent re-audit of T0-07 Menu base on merged mainline (feat/rune-native-ui-migration).
-//!
-//! Focus: close_on_select/Esc/outside close counts, key naming, edge/bounds evidence,
-//! keyboard/mouse parity probes, and consumer-gap documentation support.
 
 use rune::{col, row, El, Env, Key, KeyEvent, Mods, PointerPress, Runtime};
 
@@ -161,8 +157,6 @@ fn long_menu_30_items_at_bottom_right_records_bounds_behavior() {
         oob.len(),
         oob.first()
     );
-    // Evidence probe: record overflow/clamping behavior. Rune-kit may leave tall anchored menus
-    // partially outside bounds (known limitation per ui/menu.rs docs and menus_audit ignored case).
     assert!(max_bottom > 0.0, "menu laid out");
 }
 
@@ -250,14 +244,12 @@ fn disabled_item_ignores_keyboard_enter_and_mouse_click() {
     }
     let mut rt = Runtime::new(S { open: true, ..S::default() }, view, (960.0, 640.0), env());
     rt.frame(0.0);
-    // Mouse on disabled (item1)
     if let Some((x, y)) = rt.find("dis-item1") {
         rt.pointer_down(x + 2.0, y + 2.0);
         rt.pointer_up(x + 2.0, y + 2.0);
         rt.frame(0.0);
     }
     assert!(rt.state.selected.iter().all(|s| s != "nope"), "mouse must not trigger disabled item: {:?}", rt.state.selected);
-    // Keyboard traversal should never trigger disabled
     for _ in 0..6 {
         rt.key(KeyEvent { key: Key::Down, mods: Mods::default() });
         rt.frame(0.0);
@@ -290,7 +282,6 @@ fn keyboard_and_mouse_select_same_enabled_item_value() {
         for el in layer { out = out.child(el); }
         out
     }
-    // Mouse: click Alpha (item0)
     let mut rt = Runtime::new(S { open: true, ..S::default() }, view, (960.0, 640.0), env());
     rt.frame(0.0);
     let (x, y) = rt.find("par-item0").expect("alpha item");
@@ -299,8 +290,6 @@ fn keyboard_and_mouse_select_same_enabled_item_value() {
     rt.frame(0.0);
     let mouse = rt.state.selected.clone();
 
-    // Keyboard: first Down+Enter should reach an enabled item; to target Alpha deterministically,
-    // reopen and use Down from initial highlight (behavior may start at first item).
     let mut rt2 = Runtime::new(S { open: true, ..S::default() }, view, (960.0, 640.0), env());
     rt2.frame(0.0);
     rt2.key(KeyEvent { key: Key::Down, mods: Mods::default() });

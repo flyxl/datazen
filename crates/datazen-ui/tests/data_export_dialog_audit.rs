@@ -1,14 +1,3 @@
-//! T132 independent audit: the grid data-export dialog port
-//! (`components/data_table/data_export_dialog.rs` +
-//! `components/data_table/data_export_dialog_options.rs`).
-//!
-//! Fresh vectors against a mounted modal and its VM: the open-reset
-//! contract, the scope/format gating and fallbacks, the export-button gate,
-//! the request the host receives, the locked warning, the disabled-format
-//! reason lines, the two settled states, the summary's live counts, key
-//! uniqueness, no i18n key echo, and window bounds at 960×640 / 1440×816 in
-//! both themes. The scene holds the dialog VM in the app state `S`, exactly
-//! as a real host would.
 
 use rune::{col, Cx, El, Env, KeyEvent, Key, Mods, Runtime};
 
@@ -29,7 +18,6 @@ const KEY: &str = "data-export-dialog";
 struct Scene {
     vm: DataExportVm,
     dark: bool,
-    // recorded callbacks
     closes: usize,
     scopes: Vec<ExportScope>,
     formats: Vec<DataFormat>,
@@ -59,7 +47,6 @@ impl Default for Scene {
             ],
             ..DataExportVm::default()
         };
-        // The host's open ritual: take every column, start on the page scope.
         vm.reset_on_open();
         Self {
             vm,
@@ -193,12 +180,10 @@ fn scene_with_status(status: DataExportStatus) -> Scene {
     scene
 }
 
-// ---- VM: the open-reset contract --------------------------------------------
 
 #[test]
 fn reset_on_open_restores_the_callers_scope_and_every_column_but_keeps_the_format() {
     let mut scene = Scene::default();
-    // Dirty the dialog the way a finished run leaves it.
     scene.vm.format = DataFormat::Json;
     scene.vm.scope = ExportScope::EntireTable;
     scene.vm.initial_scope = Some(ExportScope::FilteredTable);
@@ -211,14 +196,12 @@ fn reset_on_open_restores_the_callers_scope_and_every_column_but_keeps_the_forma
 
     scene.vm.reset_on_open();
 
-    // Everything the React effect resets, resets.
     assert_eq!(scene.vm.status, DataExportStatus::Form);
     assert_eq!(scene.vm.error, None);
     assert!(!scene.vm.cancelling);
     assert!(!scene.vm.partial_deleted);
     assert_eq!(scene.vm.scope, ExportScope::FilteredTable);
     assert_eq!(scene.vm.selected_cols.len(), 3);
-    // The format deliberately survives, as in React.
     assert_eq!(scene.vm.format, DataFormat::Json);
 }
 
@@ -230,7 +213,6 @@ fn a_closed_dialog_mounts_nothing() {
     assert!(maybe(&rt, KEY).is_none(), "the panel is not mounted");
 }
 
-// ---- VM: the scope gates ------------------------------------------------------
 
 #[test]
 fn the_entire_scope_needs_a_full_table_driver_a_session_and_a_real_table() {
@@ -271,50 +253,41 @@ fn the_filtered_scope_exists_exactly_when_its_builder_does() {
 
 #[test]
 fn an_impossible_scope_settles_back_on_the_page_scope() {
-    // The entire scope the driver does not serve.
     let mut scene = Scene::default();
     scene.vm.scope = ExportScope::EntireTable;
     scene.vm.capability = DataExportCapability::LoadedOnly;
     assert_eq!(scene.vm.settled_scope(), ExportScope::CurrentPage);
 
-    // The filtered scope whose builder disappeared.
     let mut scene = Scene::default();
     scene.vm.scope = ExportScope::FilteredTable;
     scene.vm.has_filtered_builder = false;
     assert_eq!(scene.vm.settled_scope(), ExportScope::CurrentPage);
 
-    // A servable scope stays.
     let mut scene = Scene::default();
     scene.vm.scope = ExportScope::EntireTable;
     scene.vm.has_filtered_builder = true;
     assert_eq!(scene.vm.settled_scope(), ExportScope::EntireTable);
 }
 
-// ---- VM: the format fallback ---------------------------------------------------
 
 #[test]
 fn an_unavailable_format_settles_on_csv_but_a_served_one_stays() {
-    // Parquet has no writer on the provided scopes.
     let mut scene = Scene::default();
     scene.vm.format = DataFormat::Parquet;
     assert_eq!(scene.vm.settled_format(), DataFormat::Csv);
 
-    // SQL UPDATE needs a key column for its WHERE.
     scene.vm.format = DataFormat::SqlUpdate;
     scene.vm.primary_key_columns.clear();
     assert_eq!(scene.vm.settled_format(), DataFormat::Csv);
 
-    // A served pick stays put.
     scene.vm.format = DataFormat::Json;
     assert_eq!(scene.vm.settled_format(), DataFormat::Json);
 
-    // The key column restores SQL UPDATE on a provided scope.
     scene.vm.format = DataFormat::SqlUpdate;
     scene.vm.primary_key_columns = vec!["id".to_owned()];
     assert_eq!(scene.vm.settled_format(), DataFormat::SqlUpdate);
 }
 
-// ---- VM: the export-button gate -------------------------------------------------
 
 #[test]
 fn the_export_button_gates_on_runs_locks_empty_rows_and_empty_columns() {
@@ -329,8 +302,6 @@ fn the_export_button_gates_on_runs_locks_empty_rows_and_empty_columns() {
     assert!(scene.vm.export_disabled(), "a locked driver exports nothing");
     scene.vm.capability = DataExportCapability::FullTable;
 
-    // An empty page blocks the page scope; the streaming scopes do not
-    // check the loaded rows (the server has them).
     scene.vm.rows_len = 0;
     assert!(scene.vm.export_disabled());
     scene.vm.scope = ExportScope::EntireTable;
@@ -340,10 +311,8 @@ fn the_export_button_gates_on_runs_locks_empty_rows_and_empty_columns() {
     assert!(scene.vm.export_disabled(), "an empty selection exports nothing");
     scene.vm.selected_rows_len = 5;
 
-    // An empty column selection exports nothing (DBR-06).
     scene.vm.selected_cols.clear();
     assert!(scene.vm.export_disabled());
-    // A selection scope answers the loaded rows, not the page rows.
     scene.vm.selected_cols = vec!["id".to_owned()];
     scene.vm.rows_len = 40;
     assert!(!scene.vm.export_disabled());
@@ -352,13 +321,9 @@ fn the_export_button_gates_on_runs_locks_empty_rows_and_empty_columns() {
 #[test]
 fn the_row_count_follows_the_scope_it_answers() {
     let mut scene = Scene::default();
-    // The page scope reports the loaded rows.
     assert_eq!(scene.vm.row_count(), 40);
-    // The selected scope reports the selection.
     scene.vm.scope = ExportScope::Selected;
     assert_eq!(scene.vm.row_count(), 5);
-    // The streaming scopes report the server's total, or the loaded rows
-    // until the server answers.
     scene.vm.scope = ExportScope::EntireTable;
     assert_eq!(scene.vm.row_count(), 1_000_000);
     scene.vm.total_rows = None;
@@ -367,21 +332,14 @@ fn the_row_count_follows_the_scope_it_answers() {
 
 #[test]
 fn the_picked_columns_keep_the_display_order() {
-    // A scrambled selection still answers in the grid's column order —
-    // the order the export writes (DBR-06).
     let mut scene = Scene::default();
     scene.vm.selected_cols = vec!["email".to_owned(), "id".to_owned()];
     assert_eq!(scene.vm.selected_column_names(), ["id", "email"]);
 }
 
-// ---- options: fresh vectors ------------------------------------------------------
 
 #[test]
 fn three_disabled_reasons_dedupe_in_first_appearance_order() {
-    // Web, a streaming scope, and no key column: every rule fires. The list
-    // order is csv / tsv / json / markdown / xlsx / parquet / sql_insert /
-    // sql_update, so the web reason appears first (tsv), parquet's
-    // rust-only rule second, and the no-key rule last (sql_update).
     let options = build_format_options(ExportScope::EntireTable, false, false);
     assert_eq!(
         disabled_reason_keys(&options),
@@ -393,7 +351,6 @@ fn three_disabled_reasons_dedupe_in_first_appearance_order() {
     );
 }
 
-// ---- mounted dialog -------------------------------------------------------------
 
 #[test]
 fn the_dialog_mounts_its_parts_and_the_summary_answers_the_live_counts() {
@@ -411,12 +368,9 @@ fn the_dialog_mounts_its_parts_and_the_summary_answers_the_live_counts() {
     ] {
         assert!(maybe(&rt, key).is_some(), "{key} is mounted");
     }
-    // The picker rows sit under the re-keyed prefix, PK chip on the key
-    // column, and the type label next to the name.
     assert!(has(&rt, &format!("{KEY}-columns-column-id-pk")));
     assert_eq!(text_of(&rt, &format!("{KEY}-columns-column-id-type")), "integer");
 
-    // The summary: 40 rows on the page scope, 3 picked columns, CSV.
     let summary = text_of(&rt, &format!("{KEY}-summary-line"));
     let expected_line = t("export.willExport")
         .replace("{rows}", "40")
@@ -428,11 +382,8 @@ fn the_dialog_mounts_its_parts_and_the_summary_answers_the_live_counts() {
         "the fallback format labels the summary"
     );
 
-    // No error is mounted on a clean form, and no locked warning either.
     assert!(!has(&rt, &format!("{KEY}-error")));
     assert!(!has(&rt, &format!("{KEY}-locked-warning")));
-    // The description carries the real table's name (React shows it only for
-    // a real table; the header's description text has no key of its own).
     assert!(has_text(
         &rt,
         &t("export.description").replace("{table}", "users")
@@ -451,7 +402,6 @@ fn an_export_press_hands_the_host_the_complete_request() {
     let request = &requests[0];
     assert_eq!(request.scope, ExportScope::CurrentPage);
     assert_eq!(request.format, DataFormat::Csv);
-    // Display order, not selection order.
     assert_eq!(
         request.columns,
         vec!["id".to_owned(), "name".to_owned()]
@@ -474,14 +424,12 @@ fn a_locked_driver_mounts_the_warning_and_a_disabled_export_button() {
         text_of(&rt, &format!("{KEY}-locked-warning-text")),
         t("export.disabledByDriver")
     );
-    // The locked export button is disabled, and the raw keys never echo.
     assert!(!element(&rt, &format!("{KEY}-footer-export")).focusable);
     assert!(!has_text(&rt, "export.disabledByDriver"));
 }
 
 #[test]
 fn web_streaming_without_a_key_column_mounts_three_reason_lines() {
-    // A servable web streaming scope: full driver, live session, real table.
     let mut scene = Scene::default();
     scene.vm.capability = DataExportCapability::FullTable;
     scene.vm.primary_key_columns.clear();
@@ -489,9 +437,6 @@ fn web_streaming_without_a_key_column_mounts_three_reason_lines() {
     scene.vm.scope = ExportScope::EntireTable;
     let rt = runtime(scene, (1440.0, 816.0));
 
-    // Web + streaming + no key: three reason lines, in the option list's
-    // first-appearance order (web first at tsv, parquet's rust-only rule
-    // second, the no-key rule last at sql_update).
     assert_eq!(
         text_of(&rt, &format!("{KEY}-format-reason-0")),
         t("export.formatDisabledWebSqlScope")
@@ -505,7 +450,6 @@ fn web_streaming_without_a_key_column_mounts_three_reason_lines() {
         t("export.formatDisabledNoKey")
     );
     assert!(!has(&rt, &format!("{KEY}-format-reason-3")));
-    // The raw i18n keys never echo on screen.
     assert!(!has_text(&rt, "export.formatDisabledWebSqlScope"));
     assert!(!has_text(&rt, "export.formatDisabledNoKey"));
 }
@@ -522,7 +466,6 @@ fn the_aborted_state_reports_the_partial_files_fate_both_ways() {
         } else {
             t("export.cancelledPartialKept")
         };
-        // The two messages are the two fates; check the exact one.
         let actual = text_of(&rt, &format!("{KEY}-aborted-text"));
         assert_eq!(actual, expected, "partial_deleted = {deleted}");
         assert!(has(&rt, &format!("{KEY}-footer-close")));
@@ -570,9 +513,6 @@ fn the_dialog_keeps_unique_keys_and_stays_inside_both_windows_in_both_themes() {
                 let mut seen = std::collections::HashSet::new();
                 let mut dupes = Vec::new();
                 for e in rt.elements() {
-                    // Kit-internal auto keys ("control", "label", …) live
-                    // outside the dialog's prefix; only the dialog's own keys
-                    // must be unique.
                     if let Some(k) = e.key.clone() {
                         if k.starts_with(KEY) && !seen.insert(k.clone()) {
                             dupes.push(k);

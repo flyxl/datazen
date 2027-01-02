@@ -1,6 +1,3 @@
-//! Strict subset of saved Workflow SQL; only typed identifiers leave this module.
-//! Admission is not a run receipt. The driver independently proves main's mode,
-//! ordinary table shape and INTEGER PRIMARY KEY on the exact execution handle.
 
 #[derive(Debug, PartialEq, Eq)]
 pub(super) struct Projection<'a> {
@@ -19,9 +16,6 @@ pub(super) fn parse_pending(sql: &str) -> Option<Projection<'_>> {
     if sql.len() > 1024 || !sql.is_ascii() {
         return None;
     }
-    // Exact grammar (keywords case insensitive; identifiers case preserving):
-    // SELECT "pk" [, "ordinary_integer"...] FROM main."table" ORDER BY "pk" ASC LIMIT n [;]
-    // No aliases, comments, unqualified tables, parameters or implicit limits.
     let sql = sql.trim_ascii();
     let sql = sql.strip_suffix(';').unwrap_or(sql).trim_ascii_end();
     let from = sql

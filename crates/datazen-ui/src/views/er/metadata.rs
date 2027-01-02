@@ -1,4 +1,3 @@
-//! Active ER metadata is a single scoped result, never the Structure cache.
 use crate::AppState;
 use datazen_ui_api::native_er_catalog::{
     Column, Error, ForeignKey, Identity, Pending, Request, Table,
@@ -26,8 +25,6 @@ pub(crate) struct ReadyCache {
     pub(super) prediction_error: Cell<bool>,
 }
 
-/// Only the current receipt can enable the live ER overlay. The prediction
-/// engine runs once per receipt, on demand after an explicit preference.
 pub(crate) fn prediction(
     state: &AppState,
 ) -> Option<(
@@ -53,8 +50,6 @@ pub(crate) fn prediction(
 }
 
 fn matches(state: &AppState, req: &Request) -> bool {
-    // The receipt owns the exact attachment and manifest. A Ready graph can
-    // relayout and advance its pointer-event epoch without losing its facts.
     state
         .er_schema
         .as_ref()
@@ -99,8 +94,6 @@ pub(crate) fn begin(state: &mut AppState, tables: &[String]) -> bool {
         })
         .filter(|req| matches(state, req))
     else {
-        // Nonrelational/offline adapters have no attachment; a live catalog
-        // with a missing/stale attachment is not permission to read bare names.
         state.er_metadata = State::Unavailable;
         return true;
     };
@@ -144,8 +137,6 @@ fn complete(request: &Request, output: Vec<Table>) -> Option<BTreeMap<String, Ta
 pub(crate) fn poll(state: &mut AppState, tx: &mut rune::Tx) -> bool {
     if let State::Ready(req, _, _) = &state.er_metadata {
         if !matches(state, req) {
-            // Retire this receipt permanently; a later manifest that happens
-            // to cycle back cannot resurrect the old metadata.
             state.er_metadata = State::Unavailable;
             return true;
         }
@@ -169,7 +160,6 @@ pub(crate) fn poll(state: &mut AppState, tx: &mut rune::Tx) -> bool {
             let tables = request.tables.len();
             if let Err(error) = &reply.result {
                 if permits_legacy(*error, state.selected_bound_table().is_some()) {
-                    // Consume the pending request before starting any legacy work.
                     state.er_metadata = State::Legacy;
                     for table in &request.tables {
                         state.begin_structure_read(table);

@@ -1,4 +1,3 @@
-//! Independent checks of the actual retained read-only definition and UI.
 #[path = "object_definition_fixture/mod.rs"]
 mod fixture;
 use datazen_ui::i18n::t;

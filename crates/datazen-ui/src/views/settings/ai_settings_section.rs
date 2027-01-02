@@ -1,74 +1,5 @@
-//! Port of `packages/frontend/src/windows/settings/AiSettingsSection.tsx`
-//! (T172) — the settings window's AI section shell.
-//!
-//! The section composes the AI subtree: the context-directory row, the
-//! configured-models block (header with the configured badge and the add
-//! button, the empty state or the profile list, the model-profile dialog),
-//! and the global strict-egress safeguard whose disable path runs a
-//! warning confirmation. The content sections between (AiContextSettings,
-//! SkillsSection, MemorySection, AiToolBridgeSection) are React siblings
-//! this shell mounts — the engine section takes them as prebuilt children
-//! so each lands with its own task (AiContextSettings is T015, live; T408
-//! Skills, T360 Memory and T198 ToolBridge are pending; the host passes
-//! what exists and the `{settingsConfig && …}` gating stays here).
-//!
-//! ## What maps where
-//!
-//! - `ContextDirSetting` becomes the context-dir half of
-//!   [`AiSettingsSectionState`]: the local draft resyncs from
-//!   `settings.contextDir` (the `useEffect` dep — the host calls
-//!   [`AiSettingsSectionState::resync_context_dir`] per frame with the
-//!   persisted value), `contextCommands.getDir()`'s answer lands through
-//!   [`AiSettingsSectionState::note_default_context_dir`] (the host's
-//!   load; `None` until it answers), and the save arms a 2s
-//!   saved-deadline the way `ai_context_settings` does
-//!   (`saved_until = tx.clock() + 2.0`, `tx.wake_after`).
-//! - `pickPath` (`lib/pathPicker.ts`, T571) is a seam: the browse button
-//!   is [`Self::on_browse_context_dir`]; the host opens the folder
-//!   dialog and writes the answer into the draft.
-//! - `settingsCommands.openContextDir` (T388) is
-//!   [`Self::on_open_context_dir`], a seam callback.
-//! - The mount effect (`loadProviders` + `loadConfig`) is the host's
-//!   section-entry step — the store's begin/complete pairs are the
-//!   ai_store's; nothing here owns them.
-//! - The profile handlers: add/edit are pure state (the dialog's open
-//!   flag + editing profile); duplicate/set-default/delete call the
-//!   host, which drives `ai_store` (`save_profile`,
-//!   `begin_set_active_profile`, `delete_profile`). The duplication's
-//!   `crypto.randomUUID()` is a host seam; the profiles themselves are
-//!   the api crate's full [`AiModelProfile`] (the shape
-//!   `ModelProfileListItem` and the dialog already consume), so the
-//!   `` `${name || model} (Copy)` `` fallback reads the real fields.
-//! - The strict-egress toggle: `checked = aiStrictEgress !== false`
-//!   (undefined reads checked); disabling a currently-`true` strict
-//!   egress arms the warning confirm
-//!   ([`AiSettingsSectionState::toggle_strict_egress`] — React's
-//!   truthiness check, so `undefined → false` skips the confirm exactly
-//!   as the `&&` does). The confirm's resolution is the host's
-//!   [`Self::on_egress_confirm_resolved`]: `resolve_egress_confirm` then
-//!   the settings write on OK (React's `if (!ok) return;`).
-//! - The title follows React's 13/600 muted SectionTitle style, with the
-//!   hint on the tooltip base. Strict egress reuses `settings_ui::toggle_row`
-//!   so its switch and hint match the other Settings rows.
-//!
-//! Known deltas (documented, not silent): kit button sizes stand in for
-//! Tailwind's pixel classes (h-9 → `ExtraLarge` 36pt, size="sm" → `Large` 28pt);
-//! React's `secondary` maps to `Outline` and `primary` to `Submit` (the
-//! T022 mapping every port uses); `uppercase tracking-wider` renders
-//! without case or tracking (the zh-CN strings carry no case);
-//! the empty state's dashed border renders as a plain bordered box.
-//!
-//! ## Keys
-//!
-//! React `data-testid` values stay verbatim: `add-ai-model-button`,
-//! `ai-models-empty`, `ai-models-list`. Unlabeled parts derive from the
-//! section key (`key`, default `"ai-settings-section"`): the context-dir
-//! row `<key>-dir`, its input/save/browse/open buttons
-//! `<key>-dir-input`/`<key>-dir-save`/`<key>-dir-browse`/`<key>-dir-open`,
-//! the configured badge `<key>-configured`, the error line
-//! `<key>-error`, and the egress row `<key>-egress`.
 
-#![allow(dead_code)] // reusable port; the settings view track wires the "ai" section
+#![allow(dead_code)]
 
 use crate::ui::prelude::*;
 use std::rc::Rc;
@@ -84,43 +15,23 @@ use crate::views::settings::ai::model_profile_list_item::ModelProfileListItem;
 use crate::views::settings::settings_ui::{toggle_row, ToggleRow as ToggleRowSpec};
 use datazen_ui_api::{AiModelProfile, AiSettingsConfig};
 
-/// React's `setTimeout(() => setSaved(false), 2000)` — the context-dir
-/// save feedback window, in seconds.
 pub const CONTEXT_DIR_SAVED_WINDOW: f64 = 2.0;
 
-// ---------------------------------------------------------------------------
-// The section state (React's useState fields, owned)
-// ---------------------------------------------------------------------------
 
-/// What the strict-egress toggle decided (React's async IIFE branches).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EgressToggle {
-    /// The disable path armed the warning confirm (the request id).
     NeedsConfirm(u64),
-    /// Apply immediately (enabling, or disabling from a non-`true` value —
-    /// React's `&& settings.aiStrictEgress` truthiness check).
     Apply(bool),
 }
 
-/// The section's own state: the context-dir draft and its saved
-/// feedback, the model-profile dialog, and the relaxed-egress confirm.
 #[derive(Clone, Default)]
 pub struct AiSettingsSectionState {
-    /// `localDir` (the draft, `PathInput`'s value).
     pub context_dir_draft: TextEdit,
-    /// The `settings.contextDir` the draft last resynced from (the
-    /// `useEffect` dep; the host drives the resync per frame).
     pub resynced_context_dir: String,
-    /// `defaultDir` — `contextCommands.getDir()`'s answer; `None` until
-    /// the host's load lands (React's empty-string start).
     pub default_context_dir: Option<String>,
-    /// The save feedback deadline (`saved` while `tx.clock()` is behind).
     pub context_dir_saved_until: Option<f64>,
-    /// `dialogOpen` — while true the model-profile dialog renders.
     pub dialog_open: bool,
-    /// `editingProfile` — `None` adds, `Some` edits that profile.
     pub editing_profile: Option<AiModelProfile>,
-    /// The relaxed-egress confirmation (`useConfirmDialog`'s instance).
     pub egress_confirm: ConfirmDialogState,
 }
 
@@ -129,9 +40,6 @@ impl AiSettingsSectionState {
         Self::default()
     }
 
-    /// The `useEffect [settings.contextDir]` resync: a changed persisted
-    /// value replaces the draft (a fresh `TextEdit` from the value is
-    /// React's `setLocalDir` reset).
     pub fn resync_context_dir(&mut self, persisted: &str) {
         if self.resynced_context_dir != persisted {
             self.resynced_context_dir = persisted.to_owned();
@@ -139,55 +47,39 @@ impl AiSettingsSectionState {
         }
     }
 
-    /// The Settings page's mount effect initializes its local path draft
-    /// from the persisted setting, even when it matches a prior visit.
     pub fn reset_context_dir_draft(&mut self, persisted: &str) {
         self.resynced_context_dir = persisted.to_owned();
         self.context_dir_draft = TextEdit::new(persisted.to_owned());
     }
 
-    /// `contextCommands.getDir()`'s answer (the mount effect's load).
     pub fn note_default_context_dir(&mut self, dir: Option<String>) {
         self.default_context_dir = dir;
     }
 
-    /// The save press's state half: arm the 2s feedback window and hand
-    /// the draft back. The host persists
-    /// `{...settings, contextDir: draft}` and calls
-    /// `tx.wake_after(CONTEXT_DIR_SAVED_WINDOW)`.
     pub fn begin_save_context_dir(&mut self, now: f64) -> String {
         self.context_dir_saved_until = Some(now + CONTEXT_DIR_SAVED_WINDOW);
         self.context_dir_draft.text.clone()
     }
 
-    /// Whether the save feedback is still showing (the button's label).
     pub fn context_dir_saved(&self, now: f64) -> bool {
         self.context_dir_saved_until
             .is_some_and(|until| now < until)
     }
 
-    /// `handleAddModel` — open the dialog with no editing profile.
     pub fn begin_add_model(&mut self) {
         self.editing_profile = None;
         self.dialog_open = true;
     }
 
-    /// `handleEditModel` — open the dialog editing `profile`.
     pub fn begin_edit_model(&mut self, profile: AiModelProfile) {
         self.editing_profile = Some(profile);
         self.dialog_open = true;
     }
 
-    /// The dialog's `onClose`.
     pub fn close_model_dialog(&mut self) {
         self.dialog_open = false;
     }
 
-    /// The ToggleRow's `onChange` (the decision half): disabling a
-    /// currently-`true` strict egress arms the warning confirm; every
-    /// other transition applies directly. React's truthiness check is
-    /// `settings.aiStrictEgress` — `Some(true)` only (undefined and
-    /// false are falsy and skip the confirm).
     pub fn toggle_strict_egress(&mut self, enabled: bool, current: Option<bool>) -> EgressToggle {
         self.toggle_strict_egress_with_copy(
             enabled,
@@ -197,7 +89,6 @@ impl AiSettingsSectionState {
         )
     }
 
-    /// Same transition with strings captured from the active view locale.
     pub fn toggle_strict_egress_with_copy(
         &mut self,
         enabled: bool,
@@ -218,77 +109,42 @@ impl AiSettingsSectionState {
         }
     }
 
-    /// The confirm's resolution (`if (!ok) return;`): clear the pending
-    /// request and report whether the relaxed-egress write goes through.
     pub fn resolve_egress_confirm(&mut self, result: bool) -> bool {
         matches!(self.egress_confirm.answer_pending(result), Some(true))
     }
 }
 
-// ---------------------------------------------------------------------------
-// The section component (built per frame over the host's `S`)
-// ---------------------------------------------------------------------------
 
-/// The AI settings section (React `AiSettingsSection`).
 pub struct AiSettingsSection<'a, S: 'static> {
     key: &'a str,
     state: &'a AiSettingsSectionState,
-    /// The store's `settingsConfig` (the content sections' load gate).
     settings_config: Option<&'a AiSettingsConfig>,
-    /// `isConfigured` (the header badge).
     is_configured: bool,
-    /// `configError` (the red line under the header).
     config_error: Option<&'a str>,
-    /// `settings.aiStrictEgress` (`None` = undefined → checked).
     strict_egress: Option<bool>,
-    /// Whether the global safeguard belongs on this narrow settings slice.
     show_global_egress: bool,
-    /// Caller-computed from the saved deadline; the view reads no clock.
     context_dir_saved: bool,
     models_only: bool,
-    /// The prebuilt content sections (each lands with its own task):
-    /// AiContextSettings (T015), Skills (T408), Memory (T360) — rendered
-    /// only while `settings_config` is present, and ToolBridge (T198) —
-    /// rendered unconditionally.
     context_settings: Option<El>,
     skills_section: Option<El>,
     memory_section: Option<El>,
     tool_bridge_section: Option<El>,
-    /// The model-profile dialog's appearance (T065's component over the
-    /// host's slots); painted into the layer only while open.
     model_dialog: Option<Rc<dyn Fn(&S, bool, &mut Vec<El>)>>,
-    // callbacks
     context_dir_edit: Option<Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut TextEdit + 'static>>,
     callbacks: Callbacks<S>,
 }
 
 crate::ui::callback_group! {
     Callbacks<S> for AiSettingsSection<'_, S> {
-        /// The context-dir save press: persist
-        /// `{...settings, contextDir: draft}`, arm the 2s feedback and
-        /// `tx.wake_after` it.
         on_save_context_dir(&mut S, &mut Tx);
-        /// The `PathInput`'s browse (`pickPath` — the folder dialog; T571's
-        /// seam).
         on_browse_context_dir(&mut S, &mut Tx);
-        /// `settingsCommands.openContextDir()` (T388's seam).
         on_open_context_dir(&mut S);
-        /// The header's add-model press (`handleAddModel`).
         on_add_model(&mut S);
-        /// A row's edit press (`handleEditModel`).
         on_edit_model(&mut S, AiModelProfile);
-        /// A row's duplicate press. The host resolves the exact saved id
-        /// and builds the copy from its authoritative profile store.
         on_duplicate_model(&mut S, String);
-        /// Set default on the authoritative saved profile by id.
         on_set_default(&mut S, String);
-        /// A row's delete press (`handleDeleteModel`).
         on_delete_model(&mut S, String);
-        /// The strict-egress toggle's press (the decision runs in the
-        /// section state; the host applies the direct branch).
         on_toggle_strict_egress(&mut S, bool, String, String);
-        /// The relaxed-egress confirm's resolution: clear the pending
-        /// request and apply the write on OK.
         on_egress_confirm_resolved(&mut S, bool);
     }
 }
@@ -316,48 +172,32 @@ impl<'a, S: 'static> AiSettingsSection<'a, S> {
     }
 
     crate::ui::setters! {
-        /// The store's `settingsConfig` projection.
         pub settings_config: Option<&'a AiSettingsConfig>;
-        /// `isConfigured` — the header badge's text.
         pub is_configured: bool;
-        /// `configError` — the red line under the models header.
         pub config_error: Option<&'a str>;
-        /// Whether the context-dir save feedback window is still open.
         pub context_dir_saved: bool;
-        /// The AiContextSettings section (T015), prebuilt; gated on
-        /// `settingsConfig` exactly as React's `{settingsConfig && …}`.
         pub context_settings: Option<El>;
-        /// The SkillsSection (T408's seam; `None` until it lands).
         pub skills_section: Option<El>;
-        /// The MemorySection (T360's seam; `None` until it lands).
         pub memory_section: Option<El>;
-        /// The AiToolBridgeSection (T198's seam; `None` until it lands).
-        /// React mounts it unconditionally — no `settingsConfig` gate.
         pub tool_bridge_section: Option<El>;
     }
 
-    /// Render the model profile controls without unrelated settings ports.
     pub(crate) fn models_only(mut self) -> Self {
         self.models_only = true;
         self
     }
 
-    /// `settings.aiStrictEgress` — `None` is React's undefined.
     pub fn strict_egress(mut self, value: Option<bool>) -> Self {
         self.strict_egress = value;
         self.show_global_egress = true;
         self
     }
 
-    /// The model-profile dialog's appearance (T065's component; the host
-    /// builds it with its form slots). Painted into the layer only while
-    /// the section's dialog is open.
     pub fn model_dialog(mut self, build: impl Fn(&S, bool, &mut Vec<El>) + 'static) -> Self {
         self.model_dialog = Some(Rc::new(build));
         self
     }
 
-    /// The `PathInput`'s `TextEdit` in `S` (the context-dir draft).
     pub fn context_dir_edit(
         mut self,
         f: impl for<'b> Fn(&'b mut S) -> &'b mut TextEdit + Clone + 'static,
@@ -366,15 +206,11 @@ impl<'a, S: 'static> AiSettingsSection<'a, S> {
         self
     }
 
-    /// Build the section. The tooltips, the model dialog and the
-    /// relaxed-egress confirm land in `layer` (the floating overlay the
-    /// caller composes).
     pub fn build(self, s: &S, dark: bool, layer: &mut Vec<El>) -> El {
         let k = kit(dark);
         let key = self.key;
         let state = self.state;
 
-        // The store's projections.
         let profiles: &[AiModelProfile] = self
             .settings_config
             .map(|c| c.profiles.as_slice())
@@ -387,8 +223,6 @@ impl<'a, S: 'static> AiSettingsSection<'a, S> {
         let mut section = layout::stack(key.to_owned(), 24.0);
 
         if !self.models_only {
-            // React's first SectionTitle is t('context.openDir') — verbatim,
-            // odd as a directory-setting title.
             section = section.child(section_title(
                 &k,
                 layer,
@@ -397,7 +231,6 @@ impl<'a, S: 'static> AiSettingsSection<'a, S> {
                 "",
             ));
 
-            // ContextDirSetting: PathInput (grow) + save + open-dir.
             let mut dir_row = layout::aligned_row(format!("{key}-dir"), 8.0);
             let mut field = crate::ui::path_input::path_field(
                 format!("{key}-dir-input"),
@@ -410,7 +243,6 @@ impl<'a, S: 'static> AiSettingsSection<'a, S> {
                 let edit = edit.clone();
                 field = field.on_edit(move |s: &mut S| edit(s));
             }
-            // placeholder: defaultDir || t('context.dirSettingDesc')
             let placeholder = state
                 .default_context_dir
                 .clone()
@@ -438,7 +270,7 @@ impl<'a, S: 'static> AiSettingsSection<'a, S> {
                 t("common.save")
             };
             let mut save_button = Button::new(save_label)
-                .variant(ButtonVariant::Outline) // React secondary (T022 mapping)
+                .variant(ButtonVariant::Outline)
                 .control_size(ControlSize::ExtraLarge);
             if let Some(on_save) = &self.callbacks.on_save_context_dir {
                 let on_save = Rc::clone(on_save);
@@ -449,23 +281,19 @@ impl<'a, S: 'static> AiSettingsSection<'a, S> {
             let mut open_button = IconButton::new(&ICON_FOLDER_OPEN)
                 .variant(IconButtonVariant::Ghost)
                 .control_size(ControlSize::ExtraLarge)
-                .label(t("context.openDir")); // React's title + aria-label
+                .label(t("context.openDir"));
             open_button = open_button.on_optional_press(&self.callbacks.on_open_context_dir);
             dir_row = dir_row.child(open_button.build_keyed(&k, format!("{key}-dir-open")));
             section = section.child(dir_row);
         }
 
-        // The configured content sections: `{settingsConfig && <…/>}`.
         if self.settings_config.is_some() {
             section.extend_children(self.context_settings);
             section.extend_children(self.skills_section);
             section.extend_children(self.memory_section);
         }
-        // AiToolBridgeSection mounts unconditionally.
         section.extend_children(self.tool_bridge_section);
 
-        // The models header: title + hint, the configured badge, the add
-        // button.
         let header_title = section_title(
             &k,
             layer,
@@ -485,7 +313,7 @@ impl<'a, S: 'static> AiSettingsSection<'a, S> {
             )
             .key(format!("{key}-configured"));
         let add_button = Button::new(t("settings.ai.addModel"))
-            .variant(ButtonVariant::Submit) // React primary (T022 mapping)
+            .variant(ButtonVariant::Submit)
             .control_size(ControlSize::Large)
             .icon(&ICON_PLUS)
             .on_optional_press(&self.callbacks.on_add_model);
@@ -498,17 +326,15 @@ impl<'a, S: 'static> AiSettingsSection<'a, S> {
                 .child(add_button.build_keyed(&k, "add-ai-model-button")),
         );
 
-        // The error line (React text-red-500).
         section.push_some(self.config_error, |error| {
             k.error_text(error.to_owned(), tok::type_::LABEL)
                 .selectable(true)
                 .key(format!("{key}-error"))
         });
 
-        // The empty state or the profile list.
         if profiles.is_empty() {
             let empty_add = Button::new(t("settings.ai.addModel"))
-                .variant(ButtonVariant::Outline) // React secondary
+                .variant(ButtonVariant::Outline)
                 .control_size(ControlSize::Large)
                 .icon(&ICON_PLUS)
                 .on_optional_press(&self.callbacks.on_add_model);
@@ -532,8 +358,6 @@ impl<'a, S: 'static> AiSettingsSection<'a, S> {
                 let mut item = ModelProfileListItem::<S>::new(profile)
                     .is_default(profile.is_default == Some(true) || profile.id == active_profile_id)
                     .is_active(profile.id == active_profile_id);
-                // Edit retains the complete original redacted snapshot for
-                // stale checks. Commands resolved by the host need only id.
                 if let Some(on_set_default) = &self.callbacks.on_set_default {
                     let on_set_default = Rc::clone(on_set_default);
                     let id = profile.id.clone();
@@ -559,7 +383,6 @@ impl<'a, S: 'static> AiSettingsSection<'a, S> {
             section = section.child(list);
         }
 
-        // The global strict-egress safeguard (checked = `!== false`).
         if !self.models_only || self.show_global_egress {
             let checked = self.strict_egress != Some(false);
             let on_toggle = self
@@ -592,16 +415,12 @@ impl<'a, S: 'static> AiSettingsSection<'a, S> {
             );
         }
 
-        // The model-profile dialog (the layer, only while open — React's
-        // `{dialogOpen && <ModelProfileDialog …/>}`).
         if state.dialog_open {
             if let Some(build_dialog) = &self.model_dialog {
                 build_dialog(s, dark, layer);
             }
         }
 
-        // The relaxed-egress confirm (React's trailing
-        // `{confirmRelaxedEgressDialog}`).
         let mut confirm_host =
             ConfirmDialogHost::<S>::new(&state.egress_confirm).settings_warning_style();
         if let Some(on_resolved) = &self.callbacks.on_egress_confirm_resolved {
@@ -616,9 +435,6 @@ impl<'a, S: 'static> AiSettingsSection<'a, S> {
     }
 }
 
-/// React's SectionTitle stand-in (settingsUi.tsx is T399's): 13/600
-/// muted, the hint as a "?" tooltip trigger — the `ai_context_settings`
-/// precedent, verbatim. Shared by the settings subtree's sections.
 pub fn section_title(k: &Kit, layer: &mut Vec<El>, key: String, title: &str, hint: &str) -> El {
     let mut heading = layout::full_row(key.clone())
         .min_h(20.0)

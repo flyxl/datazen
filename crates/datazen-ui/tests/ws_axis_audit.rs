@@ -1,9 +1,3 @@
-//! T300 independent audit: WebSocketTunnelFields + AxisConfigurator.
-//!
-//! Probes branches the coder's suite does not: WS text-edit routing and the
-//! accessor-free select path, group-by/add-series hiding conditions, and
-//! aggregation/sort/Y-select edits. Observations come from the runtime tree
-//! and the host's recorded config callbacks.
 
 use std::collections::HashMap;
 
@@ -129,7 +123,6 @@ fn choose_second_option(rt: &mut Runtime<Probe>, trigger: &str) {
     rt.frame(1.0);
 }
 
-/// WS text fields route keystrokes into the host state (URL, timeout, token).
 #[test]
 fn ws_text_edits_route_into_the_host_state() {
     let mut rt = runtime(ws_view, Probe::default());
@@ -144,8 +137,6 @@ fn ws_text_edits_route_into_the_host_state() {
     assert_eq!(rt.state.ws.auth_token.text, "secret");
 }
 
-/// Without mode accessors the select stays inert: pressing the trigger must
-/// not panic and must not report a mode change.
 #[test]
 fn ws_mode_without_accessors_is_inert() {
     let mut p = Probe::default();
@@ -155,8 +146,6 @@ fn ws_mode_without_accessors_is_inert() {
     assert!(rt.state.modes.is_empty(), "no mode reported without an accessor");
 }
 
-/// React hides group-by when there are no categorical (or datetime) fields,
-/// and hides add-series when every numeric field is already used.
 #[test]
 fn axis_hides_group_by_without_categorical_and_add_series_when_exhausted() {
     let mut p = Probe::default();
@@ -168,13 +157,10 @@ fn axis_hides_group_by_without_categorical_and_add_series_when_exhausted() {
     p.config.y_axes = vec!["revenue".to_owned(), "orders".to_owned()];
     let mut rt = runtime(axis_view, p);
     assert!(!has(&rt, "chart-axis-add-series"), "all numeric fields used → no add-series");
-    // Two series still expose remove controls.
     assert!(has(&rt, "chart-axis-y-remove-0"));
     assert!(has(&rt, "chart-axis-y-remove-1"));
 }
 
-/// Aggregation and sort select edits emit whole configs with the exact React
-/// enum values; a Y select edit rewrites that series slot.
 #[test]
 fn axis_agg_sort_and_y_select_edits_emit_configs() {
     let mut rt = runtime(axis_view, Probe::default());
@@ -198,7 +184,6 @@ fn axis_agg_sort_and_y_select_edits_emit_configs() {
     );
 }
 
-/// Group-by edits and palette data: the eight palettes are the exact React set.
 #[test]
 fn axis_group_by_edit_and_palette_data() {
     let mut rt = runtime(axis_view, Probe::default());
@@ -212,7 +197,6 @@ fn axis_group_by_edit_and_palette_data() {
     assert!(COLOR_PALETTES.iter().all(|(_, colors)| colors.len() >= 4));
 }
 
-/// No fabricated IPC and no invented i18n keys in either new module.
 #[test]
 fn no_fake_ipc_or_invented_keys() {
     for src in [
@@ -229,8 +213,6 @@ fn no_fake_ipc_or_invented_keys() {
     }
 }
 
-/// Pie/scatter still render a single empty Y series; datetime fields count as
-/// categorical for group-by (React's `categorical` filter includes datetime).
 #[test]
 fn axis_datetime_counts_as_categorical() {
     let mut p = Probe::default();

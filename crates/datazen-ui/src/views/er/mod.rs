@@ -1,4 +1,3 @@
-//! Relation diagram metadata, prediction, layout and rendering helpers.
 
 pub mod build_er_graph;
 mod diagram;

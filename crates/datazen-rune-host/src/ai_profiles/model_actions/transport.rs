@@ -1,5 +1,3 @@
-//! Strictly one credential-free local Ollama origin. Uses shared protocol and provider code.
-//! The caller must not dispatch unless an explicit current dialog action owns the request.
 use super::model_actions::{models, Action, Job, Outcome, Refusal, OLLAMA};
 use datazen::ai::{
     http::{EgressPolicy, HttpClient},
@@ -19,7 +17,6 @@ impl EgressPolicy for LocalOnly {
 }
 impl Job {
     pub(crate) async fn execute(&self) -> Result<Outcome, Refusal> {
-        // A policy client disables environment proxies, pins IP and refuses redirects.
         let http = HttpClient::with_policy(Arc::new(LocalOnly));
         tokio::time::timeout(Duration::from_secs(10), async {
             if self.ticket.action == Action::Validate

@@ -1,4 +1,3 @@
-//! Native driver-command dialogs for creating databases and schemas.
 
 use crate::worker_reply;
 use crate::{

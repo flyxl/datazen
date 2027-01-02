@@ -1,4 +1,3 @@
-//! Proven native and retained-result field rendering and edit/Quick Look controls.
 use super::{
     owned_column_presentation, DetailPanel, BUTTON_PAD, EDITOR_MIN_H, FIELD_GAP, FIELD_ICON,
     FIELD_LABEL_GAP, FIELD_PAD_X, FIELD_PAD_Y, HEADER_GAP, INPUT_PAD_X, INPUT_PAD_Y, PRE_MAX_H,
@@ -9,10 +8,8 @@ use crate::ui::{field::FieldFrame, prelude::*};
 use rune::{text_input, Key, ScrollSpec, TextEdit};
 use std::rc::Rc;
 
-/// Proven transport alternatives, not inferred from painted grid strings.
 pub(crate) enum OwnedValue<'a> {
     Text(&'a str),
-    /// Viewer presentation only; never a Quick Look/clipboard candidate.
     StagedText(&'a str),
     StagedNull,
     Scalar(&'a str),
@@ -40,7 +37,6 @@ pub(crate) struct OwnedField<'a> {
     pub editable_text: bool,
 }
 
-/// Shared long-TEXT input shape; the live owner supplies all editing events.
 pub(crate) fn owned_inline_text_input(edit: &TextEdit, key: String, label: &str, dark: bool) -> El {
     let k = kit(dark);
     text_input(edit, k.ty.mono)
@@ -83,8 +79,6 @@ impl<'a, S: 'static> DetailPanel<'a, S> {
                         .flex_width()
                         .truncate(),
                 );
-            // Match the reference's trailing type/action cluster; type,
-            // Quick Look, and column presentation stay together.
             let mut meta = crate::ui::layout::control_group(format!("{id}-meta"), FIELD_GAP);
             if let Some(ty) = field.declared_type {
                 meta = meta.child(
@@ -195,7 +189,6 @@ impl<'a, S: 'static> DetailPanel<'a, S> {
                             key,
                             format!("{} {}", t("common.edit"), field.name),
                         )
-                        // A delivered empty string still needs a real hit target.
                         .min_h(16.0)
                         .focus_ring(2.0, 1.0, k.c.border_focus)
                         .child(display.flex_width())

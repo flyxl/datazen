@@ -1,21 +1,3 @@
-//! Port of `windows/connection/structure/StructurePlanPreview.tsx`.
-//!
-//! React previews a structure change plan: a header (`common.sqlPreview` +
-//! close), an optional warnings block, the statement count and a scrollable
-//! list of statements (risk label, summary, SQL). An empty plan shows
-//! `structEditor.emptyPlan`. Risk maps to a semantic colour: additive ->
-//! success, destructive -> danger, rewrite -> warning. This port keeps that
-//! shape and routes the close action through an injected host port — no fake
-//! IPC. A loading branch is a documented local stand-in (React's parent gates
-//! mounting); it shows a spinner and `common.loading`.
-//!
-//! ## Keys
-//!
-//! `struct-plan-preview` is React's `testId`; the rest are named after its
-//! elements (`struct-plan-header`, `struct-plan-warnings`, `struct-plan-statement-{i}`, ...).
-//!
-//! The connection-bound editor mounts this preview with the reviewed driver
-//! plan. Presentation never rewrites the plan used for execution.
 
 use crate::ui::prelude::*;
 use std::rc::Rc;
@@ -25,7 +7,6 @@ use crate::ui::spinner::{Spinner, SpinnerSize};
 
 pub const ROOT_KEY: &str = "struct-plan-preview";
 
-/// Borrow the driver plan. A create-table label is presentation only.
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub struct StructurePlanPreviewVm<'a> {
     pub plan: Option<&'a StructureChangePlan>,
@@ -42,12 +23,10 @@ impl StructurePlanPreviewVm<'_> {
         self.plan.map_or(&[], |plan| plan.warnings.as_slice())
     }
 
-    /// React's warnings block gate.
     pub fn has_warnings(&self) -> bool {
         !self.warnings().is_empty()
     }
 
-    /// React's statement-count line: `"{count} {t('structEditor.statements')}"`.
     pub fn count_text(&self) -> String {
         format!(
             "{} {}",
@@ -56,13 +35,11 @@ impl StructurePlanPreviewVm<'_> {
         )
     }
 
-    /// The semantic colour token for a risk (React `riskClass`).
     pub fn risk_is_destructive(risk: StatementRisk) -> bool {
         risk == StatementRisk::Destructive
     }
 }
 
-/// The sole React callback (`onClose`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StructurePlanAction {
     Close,
@@ -70,7 +47,6 @@ pub enum StructurePlanAction {
 
 pub type StructurePlanActionFn<S> = Rc<dyn Fn(&mut S, StructurePlanAction) + 'static>;
 
-/// Build the preview into `layer`.
 pub fn build<S: 'static>(
     vm: &StructurePlanPreviewVm<'_>,
     on_action: &Option<StructurePlanActionFn<S>>,

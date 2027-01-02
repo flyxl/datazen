@@ -1,4 +1,3 @@
-//! Native Settings → AI memory management over the host's encrypted store.
 
 use datazen_ui_api::{
     native_ai_profiles::NativeAiProfileEdit, AiMemoryCloudPolicy, AiMemorySettings, AiMemoryStatus,

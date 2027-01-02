@@ -1,4 +1,3 @@
-//! Explicit stock Dashboard table actions.
 pub use super::native_dashboard_workflow_widget::{RunSummary, Target};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -50,7 +49,6 @@ pub enum Outcome {
     Unavailable,
 }
 
-/// Opaque equality-only witness, never accepted as execution authority.
 #[derive(Clone, PartialEq, Eq)]
 pub struct DisplayLease([u8; 16]);
 impl DisplayLease {

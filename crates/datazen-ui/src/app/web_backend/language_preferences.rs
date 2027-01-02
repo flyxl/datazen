@@ -1,5 +1,3 @@
-//! Actual Web preference port: enqueue requests, keep raw observed data
-//! in the single adapter owner, and wake the mounted shared UI.
 
 use super::*;
 

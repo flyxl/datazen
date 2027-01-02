@@ -1,4 +1,3 @@
-//! Review and remove one dashboard entity through the local Dashboard store.
 
 use datazen_ui_api::native_dashboard_delete::{Error, Review, Target};
 use sha2::{Digest, Sha256};

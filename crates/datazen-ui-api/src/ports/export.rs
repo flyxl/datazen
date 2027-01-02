@@ -8,10 +8,6 @@ pub trait ExportPort {
             _destination: std::path::PathBuf,
             _bytes: Vec<u8>,
         ) -> Result<std::sync::mpsc::Receiver<NativeBinaryFileSaveOutcome>, String>;
-        /// Start an export of one table through the host (N11). `path` (T2) is
-        /// the user's picked save location; `None` keeps the host's default
-        /// directory. The default answers the fixed error; only an explicit
-        /// demo UI may fall back to its memory workspace.
         fn start_export(
             &mut self,
             _table: &str,
@@ -25,7 +21,6 @@ pub trait ExportPort {
         false;
         fn supports_owned_binary_file_save(&self) -> bool;
         fn supports_native_grid_export(&self) -> bool;
-        /// The Settings whole-table export and its host-owned progress.
         fn supports_settings_table_export(&self) -> bool;
     }
 

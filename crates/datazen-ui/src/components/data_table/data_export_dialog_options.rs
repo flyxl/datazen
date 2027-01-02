@@ -1,43 +1,8 @@
-//! T132 options layer: the shared export-dialog vocabulary, ported from
-//! `packages/frontend/src/lib/exportDialogShared.ts` (the parts the grid
-//! `DataExportDialog` consumes) plus the `ExportScope` half of
-//! `packages/frontend/src/lib/exportData.ts` (the type module is otherwise
-//! retired — its implementation moved to the data fetchers, which are a host
-//! concern).
-//!
-//! What lives here is pure: the format vocabulary in React's
-//! `ARRAY_EXPORT_FORMAT_OPTIONS` order, the DBR-06 availability rules of
-//! `buildExportFormatOptions`, the scope labels of `buildExportScopeOptions`,
-//! and the de-duplicated disabled-format reasons the dialog paints under the
-//! format select. Nothing reads app state; the dialog's VM feeds the inputs.
-//!
-//! ## Deliberate deviations from the React module
-//!
-//! * The kit `Select` has no per-option disabled state (a whole-control
-//!   `disabled` only). The availability still rules: the dialog's choose
-//!   handler ignores a disabled pick — the same defensive rule React applies
-//!   to keyboard input on the raw select (`handleFormatChange` drops a
-//!   disabled arrival) — and the disabled options' reasons stay on screen the
-//!   whole time the range makes them unavailable, which is the DBR-06
-//!   behaviour that matters. What is lost is only the grey-out of the row
-//!   itself inside the listbox.
-//! * The grid and connection-level dialogs have different format lists but
-//!   the same availability policy. Keep each list in its existing order and
-//!   use one allocation-free policy per format.
-//! * `buildExportScopeOptions` resolves labels eagerly (`t()` plus
-//!   `replace`), so it returns owned `String`s, not React's template
-//!   callbacks.
-//!
-//! The API owns the four scope values used by this dialog.
 
 use crate::components::connection::batch_export_dialog::DataFormat;
 use crate::i18n::t;
 pub use datazen_ui_api::ExportScope;
 
-/// React's `ARRAY_EXPORT_FORMAT_OPTIONS`: the DataTable export formats, in
-/// order. Item 3d: SQL UPDATE is offered — both export dialogs pass the
-/// primary key when known, and the Rust exporter falls back to the first
-/// column otherwise (the old frontend rule).
 pub const ARRAY_EXPORT_FORMATS: [DataFormat; 8] = [
     DataFormat::Csv,
     DataFormat::Tsv,
@@ -49,38 +14,13 @@ pub const ARRAY_EXPORT_FORMATS: [DataFormat; 8] = [
     DataFormat::SqlUpdate,
 ];
 
-/// One format entry with its availability (React's `ExportFormatOption`).
-/// An unavailable format stays listed, with its reason on screen — never
-/// hidden, never silently reset (DBR-06, restored for the new architecture).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ExportFormatOption {
-    /// The format the entry offers.
     pub format: DataFormat,
-    /// Offered but unavailable. The kit listbox cannot grey the row out, so
-    /// the dialog refuses the pick instead (see the module docs).
     pub disabled: bool,
-    /// i18n key of the explanation shown while this format is disabled.
     pub disabled_reason_key: Option<&'static str>,
 }
 
-/// Port of `buildExportFormatOptions` for the grid dialog's format list.
-///
-/// The rules, in React's order (the first match wins per entry, so a
-/// key-less SQL UPDATE on a web streaming scope carries the no-key reason
-/// while its neighbours carry the web reason — both explanations stay on
-/// screen, exactly as DBR-06 showed):
-///
-/// 1. SQL UPDATE without a key column: its WHERE has nothing to bind, so it
-///    is disabled with `export.formatDisabledNoKey` rather than silently
-///    writing `WHERE <first column> = …`.
-/// 2. Parquet off the desktop streaming scopes (PRD §4 F8): the only writer
-///    is the Rust batch exporter, so the provided scopes and all of web are
-///    greyed out with `export.formatDisabledParquetRustOnly`.
-/// 3. Web streaming scopes: the web exporter assembles CSV only, so every
-///    other format is disabled with `export.formatDisabledWebSqlScope`.
-///
-/// XLSX is never disabled (both roads serve it: SheetJS-equivalent in-memory
-/// formatting for provided scopes, the Rust writer for SQL scopes).
 pub fn build_format_options(
     scope: ExportScope,
     is_desktop: bool,
@@ -92,8 +32,6 @@ pub fn build_format_options(
         .collect()
 }
 
-/// Shared per-format policy. The caller still owns its scope, selection/key
-/// eligibility and available format list.
 pub(crate) fn format_availability(
     format: DataFormat,
     streaming: bool,
@@ -117,7 +55,6 @@ pub(crate) fn format_availability(
     }
 }
 
-/// The entry a scope/format lookup lands on, if the list has it.
 pub fn format_option<'a>(
     options: &'a [ExportFormatOption],
     format: DataFormat,
@@ -125,9 +62,6 @@ pub fn format_option<'a>(
     options.iter().find(|o| o.format == format)
 }
 
-/// The reasons of the disabled formats, each shown once (React's
-/// `disabledFormatReasons`: a `Set` over the disabled entries, in list
-/// order).
 pub fn disabled_reason_keys(options: &[ExportFormatOption]) -> Vec<&'static str> {
     let mut keys: Vec<&'static str> = Vec::new();
     for option in options {
@@ -140,27 +74,13 @@ pub fn disabled_reason_keys(options: &[ExportFormatOption]) -> Vec<&'static str>
     keys
 }
 
-/// One scope entry of the range select (React's option object).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ExportScopeOption {
     pub scope: ExportScope,
-    /// The label with its counts baked in (React builds it from `t()`).
     pub label: String,
-    /// React disables the "selected rows" option when nothing is selected;
-    /// the pick is refused in the dialog (the kit cannot grey the row).
     pub disabled: bool,
 }
 
-/// Port of `buildExportScopeOptions`: the range options with their live
-/// counts, in React's order — page, selected, filtered, entire.
-///
-/// `entire` is `Some(total)` when the entire-table scope is offered (the
-/// caller passed `{ totalRows }`), carrying the server's row count when it
-/// reported one (`totalRows` may legitimately be unknown: `None` renders the
-/// plain label without counts, React's `total == null` branch); `None` omits
-/// the scope. `filtered` offers the DB-15 scope — the caller passes it only
-/// when a filtered statement builder exists, so the scope never appears for a
-/// table whose filtered read cannot be built.
 pub fn build_scope_options(
     row_count: usize,
     selected_count: usize,
@@ -191,7 +111,6 @@ pub fn build_scope_options(
         options.push(ExportScopeOption {
             scope: ExportScope::EntireTable,
             label: match total {
-                // React renders counts only for a non-negative known total.
                 Some(total) => format!("{} ({total} {rows})", t("export.entireTable")),
                 None => t("export.entireTable").to_owned(),
             },
@@ -233,8 +152,6 @@ mod tests {
 
     #[test]
     fn desktop_current_page_offers_every_format_but_parquet() {
-        // The provided scopes have no frontend Parquet writer (PRD §4 F8),
-        // so Parquet is the one greyed-out entry even here.
         let options = build_format_options(ExportScope::CurrentPage, true, true);
         assert_eq!(options.len(), 8);
         for entry in &options {
@@ -247,8 +164,6 @@ mod tests {
                 );
             }
         }
-        // The desktop streaming scope, by contrast, serves Parquet: nothing
-        // but a key-less SQL UPDATE is greyed there.
         let streaming = build_format_options(ExportScope::EntireTable, true, true);
         assert!(streaming.iter().all(|o| !o.disabled));
         assert!(disabled_reason_keys(&streaming).is_empty());
@@ -266,8 +181,6 @@ mod tests {
                 Some("export.formatDisabledNoKey")
             ))
         );
-        // The no-key rule is specific: it wins even on a web streaming scope,
-        // where the other non-CSV formats carry the web reason instead.
         let web = build_format_options(ExportScope::EntireTable, false, false);
         let web_update = format_option(&web, DataFormat::SqlUpdate)
             .copied()
@@ -284,19 +197,16 @@ mod tests {
 
     #[test]
     fn parquet_is_rust_only_and_greyed_off_the_desktop_streaming_scopes() {
-        // The desktop streaming scope serves it.
         let streaming = build_format_options(ExportScope::EntireTable, true, true);
         assert_eq!(
             format_option(&streaming, DataFormat::Parquet).map(|o| o.disabled),
             Some(false)
         );
-        // A provided scope does not, even on desktop.
         let provided = build_format_options(ExportScope::CurrentPage, true, true);
         assert_eq!(
             format_option(&provided, DataFormat::Parquet).map(|o| o.disabled),
             Some(true)
         );
-        // Neither does web.
         let web = build_format_options(ExportScope::EntireTable, false, true);
         assert_eq!(
             format_option(&web, DataFormat::Parquet).map(|o| o.disabled_reason_key),
@@ -313,8 +223,6 @@ mod tests {
             if expected {
                 continue;
             }
-            // Parquet's Rust-only rule (rule 2) wins over the web rule
-            // (rule 3), the same first-match order React evaluates in.
             let expected_reason = if entry.format == DataFormat::Parquet {
                 "export.formatDisabledParquetRustOnly"
             } else {
@@ -326,9 +234,6 @@ mod tests {
 
     #[test]
     fn xlsx_is_never_disabled_except_on_web_streaming_scopes() {
-        // No rule targets XLSX itself: desktop serves it everywhere, and web
-        // serves it on the provided scopes. Only web's CSV-only streaming
-        // scopes (rule 3) sweep it up with every other non-CSV format.
         for scope in [ExportScope::CurrentPage, ExportScope::Selected] {
             for is_desktop in [true, false] {
                 let options = build_format_options(scope, is_desktop, true);
@@ -391,7 +296,6 @@ mod tests {
         ] {
             assert_eq!(ExportScope::from_value(scope.value()), scope);
         }
-        // The unknown branch falls back to the page scope, like the default.
         assert_eq!(ExportScope::from_value("nope"), ExportScope::CurrentPage);
     }
 
@@ -413,13 +317,11 @@ mod tests {
 
     #[test]
     fn the_filtered_and_entire_scopes_appear_only_when_offered() {
-        // Neither offered.
         let base = build_scope_options(10, 2, None, false);
         assert_eq!(
             base.iter().map(|o| o.scope).collect::<Vec<_>>(),
             vec![ExportScope::CurrentPage, ExportScope::Selected]
         );
-        // Both offered, with a known total.
         let both = build_scope_options(10, 2, Some(Some(1_000_000)), true);
         assert_eq!(
             both.iter().map(|o| o.scope).collect::<Vec<_>>(),
@@ -431,7 +333,6 @@ mod tests {
             ]
         );
         assert!(both[3].label.contains("1000000"));
-        // An unknown total renders the plain entire-table label.
         let unknown = build_scope_options(10, 2, Some(None), true);
         assert_eq!(unknown[3].label, t("export.entireTable"));
     }

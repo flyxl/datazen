@@ -13,7 +13,6 @@ fn answer(port: &mut dyn DesktopAdapter) -> AdapterDelivery {
     let deadline = Instant::now() + Duration::from_secs(15);
     loop {
         for reply in port.poll_jobs() {
-            // Apply can publish progress in the same poll as its final reply.
             match reply {
                 AdapterDelivery::NativeDataSyncJobProgress { epoch, .. } => assert_eq!(epoch, 2),
                 other => return other,
@@ -463,9 +462,9 @@ fn formal_detached_sync_compares_exact_rows_and_previews_selected_changes_read_o
         recordset: None,
     };
     for (value, inserts, updates, deletes) in [
-        ("changed", 0, 1, 0), // The existing target has a different predicate value.
-        ("old", 0, 0, 0),     // The source key still exists outside the filter.
-        ("delete", 0, 0, 1),  // The matching target key is genuinely absent in source.
+        ("changed", 0, 1, 0),
+        ("old", 0, 0, 0),
+        ("delete", 0, 0, 1),
     ] {
         let Response::Compared(scoped) =
             request(port.as_mut(), scoped_compare(note_is(value))).unwrap()

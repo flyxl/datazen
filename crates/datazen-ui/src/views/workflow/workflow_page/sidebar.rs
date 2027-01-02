@@ -13,21 +13,14 @@ use crate::views::workflow::page_model::{
 use rune::{el, Color, PointerPress, ScrollSpec};
 use std::rc::Rc;
 
-/// The toolbar's `border-b border-edge px-3 py-2` (the embedded branch).
 const TOOLBAR_PAD_X: f32 = 12.0;
 const TOOLBAR_PAD_Y: f32 = 8.0;
-/// The toolbar button's `h-6 w-6 !px-0` with the `h-3 w-3` glyph.
 const TOOLBAR_BUTTON: f32 = 24.0;
 const TOOLBAR_ICON: f32 = 12.0;
-const SIDE_TAB_HEIGHT: f32 = 32.0; // text-xs (16px line-height) + py-2
+const SIDE_TAB_HEIGHT: f32 = 32.0;
 const SIDE_TAB_UNDERLINE: f32 = 2.0;
 
-// ── the toolbar ──────────────────────────────────────────────────────────────
 
-/// React's `workflowToolbar` (the embedded branch: `border-b px-3 py-2`) —
-/// reload, create, ai-create, the open-dir button (rendered only while the
-/// dir seam has a value — React's own `workflowsDir &&` conditional) and the
-/// docs button.
 pub(super) fn workflow_toolbar(state: &AppState, k: &Kit) -> El {
     let mut toolbar = layout::full_row("workflow-toolbar")
         .shrink()
@@ -82,10 +75,6 @@ pub(super) fn workflow_toolbar(state: &AppState, k: &Kit) -> El {
     ))
 }
 
-/// One icon-only toolbar button (React's `h-6 w-6 !px-0` secondary buttons
-/// with the `h-3 w-3` glyph and a `title` tooltip) — the chart view's export
-/// button shape: an `El` row with the button role, the tooltip as the label,
-/// and the kit's hover overlay.
 fn toolbar_icon_button(
     key: &'static str,
     tooltip: &str,
@@ -102,12 +91,7 @@ fn toolbar_icon_button(
         .on_press(on_press)
 }
 
-// ── the sidebar ──────────────────────────────────────────────────────────────
 
-/// The left sidebar — the two side tabs (React's underline indicators), the
-/// feedback line, the operation error banner (the `ErrorBanner` port's strip
-/// variant — its first production consumer), and the workflows list or the
-/// history list below.
 pub(super) fn workflow_sidebar(
     state: &AppState,
     k: &Kit,
@@ -125,8 +109,6 @@ pub(super) fn workflow_sidebar(
         .border_layout()
         .child(side_tab_header(state, k));
 
-    // Preserve legacy text feedback. A native saved edit instead carries its
-    // actual outcome until this view has the correct rendering language.
     let feedback = if !state.workflow_feedback.is_empty() {
         Some((
             state.workflow_feedback.as_str(),
@@ -163,8 +145,6 @@ pub(super) fn workflow_sidebar(
         );
     }
 
-    // React: the `ErrorBanner variant="strip"` with the alert glyph and the
-    // dismiss control (`common.close`).
     if let Some(error) = state
         .workflow_operation_error
         .as_ref()
@@ -193,7 +173,6 @@ pub(super) fn workflow_sidebar(
         sidebar = sidebar.child(typography::faint_caption(k, t("workflows.inventoryReadOnly").to_owned())
             .key("workflow-inventory-readonly-hint").wrap().px(8.0));
     }
-    // React: `flex-1 overflow-y-auto` — the list scrolls its own column.
     let history_active = state.workflow_side_tab == WorkflowSideTab::History;
     if history_active && state.workflow_history_loading() {
         sidebar = sidebar.child(typography::faint_caption(k, t("workflows.loading").to_owned())
@@ -202,7 +181,6 @@ pub(super) fn workflow_sidebar(
     let list = if history_active && state.workflow_history_loading() && state.workflow_history_items.is_empty() {
         el().key("workflow-history-pending-list")
     } else if history_active && state.workflow_history_read.failed {
-        // The error banner above is authoritative; no false empty-history text.
         el().key("workflow-history-unavailable")
     } else if history_active {
         WorkflowHistoryList::<AppState>::new(
@@ -224,13 +202,9 @@ pub(super) fn workflow_sidebar(
     )
 }
 
-/// The side tab header — React's two `flex-1` tab buttons with the history
-/// icon and the accent underline on the active one.
 fn side_tab_header(state: &AppState, k: &Kit) -> El {
     layout::full_row("workflow-side-tabs")
         .shrink()
-        // The interactive buttons themselves split the complete inner width.
-        // Growing a button in an intrinsic-width wrapper left a dead region.
         .equal_columns(2)
         .child(side_tab_button(
             "workflow-side-tab-workflows",
@@ -252,8 +226,6 @@ fn side_tab_header(state: &AppState, k: &Kit) -> El {
         .border_layout()
 }
 
-/// One full-width sidebar tab; the two-pixel selection indicator is an
-/// overlay inside the hit area, not a separate row that changes its height.
 fn side_tab_button(
     key: &'static str,
     label: &str,
@@ -311,10 +283,6 @@ fn side_tab_button(
         )
 }
 
-/// React's `WorkflowSidebarList` — the loading spinner, the workflow rows
-/// (wand glyph, name + scheduled clock + description, the hover edit/delete
-/// affordances, the secondary-press context-menu seam) and the empty
-/// sentence.
 fn workflow_sidebar_list(state: &AppState, k: &Kit, dark: bool, layer: &mut Vec<El>) -> El {
     if state.workflow_list_loading {
         return layout::full_row("workflow-list-loading")
@@ -359,12 +327,6 @@ fn workflow_sidebar_list(state: &AppState, k: &Kit, dark: bool, layer: &mut Vec<
     list
 }
 
-/// One workflow row (React's `group flex items-center gap-2 rounded-md px-3
-/// py-2` row): the wand glyph, the name (with the scheduled clock) and
-/// description, and the edit/delete affordances React reveals on hover (the
-/// `hidden group-hover:flex` reveal is a DOM trick — the port keeps them
-/// visible, the history-section ruling). The row's secondary press records
-/// the context-menu seam's trigger.
 fn workflow_row(
     state: &AppState,
     workflow: &WorkflowListItem,
@@ -374,8 +336,6 @@ fn workflow_row(
     layer: &mut Vec<El>,
 ) -> El {
     let id = workflow.id.clone();
-    // Render identity is not the legacy title used by callbacks. Put saved
-    // IDs under a different prefix and encode them without path separators.
     let saved_key = workflow.saved_id.as_ref().map(|id| {
         const HEX: &[u8; 16] = b"0123456789abcdef";
         let mut encoded = String::with_capacity(id.len() * 2);
@@ -405,7 +365,6 @@ fn workflow_row(
         .focusable(true)
         .role("button")
         .label(workflow.name.clone())
-        // React: active `bg-accent/10 text-accent`, else the raised hover.
         .fill(if active {
             k.alpha(k.c.bg_accent, 0.1)
         } else {
@@ -545,9 +504,6 @@ fn workflow_row(
         .w_full()
 }
 
-/// One hover affordance button (React's `p-0.5 rounded` icon buttons; React's
-/// shared `workflow-item-edit` testid becomes the per-row key —
-/// `Runtime::find` needs unique keys to reach the second row's button).
 fn row_action_button(
     row_widget_key: &str,
     action: &str,

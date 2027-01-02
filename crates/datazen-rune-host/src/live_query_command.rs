@@ -1,4 +1,3 @@
-//! Receipt-scoped SQL command output for the live Rune workspace.
 use super::{ConnectionId, Counter, ExecutionTarget, LiveSession, RuntimeConnectionUseCases};
 use datazen::execution::application::ConnectionUseCases;
 use datazen::execution::application::requests::{
@@ -11,7 +10,6 @@ use datazen::execution::{
 use datazen::shared::context::OwnerRef;
 use std::sync::{Arc, Mutex};
 
-/// Worker-local bridge; never changes the published failure text or order.
 pub(super) struct QueryReadOnlyObservation<'a> {
     pub backend: &'a crate::backend::HostSessionBackend,
     pub owned: bool,
@@ -27,8 +25,6 @@ pub(super) async fn explain_query_observed(
     stop: &std::sync::atomic::AtomicBool,
     note_execution: impl Fn(bool),
 ) -> Result<datazen_ui_api::ExplainResult, String> {
-    // The opted-in driver also checks its dialect splitter; never accept an EXPLAIN
-    // statement as input, so this action cannot request ANALYZE.
     let supported =
         datazen::execution::domain::sql_guard::sql_main_keyword(sql).is_some_and(|keyword| {
             matches!(
@@ -94,8 +90,6 @@ pub(super) async fn explain_query_observed(
     plan.ok_or_else(|| "The server returned no query plan.".into())
 }
 
-/// Submit one command against the validated live target, wait for its exact
-/// receipt, and consume its published chunks in order.
 pub(super) async fn consume_query_command(
     runtime: &Arc<RuntimeConnectionUseCases>,
     profiles: &Arc<crate::backend::HostProfiles>,
@@ -306,8 +300,6 @@ async fn capture_observed(
     mut consume: impl FnMut(serde_json::Value) -> Result<(), String>,
 ) -> Result<Option<PublishedQueryArtifact>, String> {
     let ctx = crate::host_request_context();
-    // The serial host worker is occupied by this query. Read cancellation
-    // intent outside its job queue and apply it only to this exact receipt.
     use datazen::execution::CancelDisposition;
     use std::sync::atomic::Ordering;
     let mut stop_seen = false;

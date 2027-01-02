@@ -1,4 +1,3 @@
-//! Verify the public schema diff identity key against the source UI's wire contract.
 use datazen_ui::commands::schema_diff::identity::{
     schema_diff_object_identity_key, SchemaDiffObjectIdentityVm, SchemaDiffObjectKindVm,
 };
@@ -36,9 +35,6 @@ fn trigger(target_name: &str) -> SchemaDiffObjectIdentityVm {
     }
 }
 
-/// React test 1: overloaded routines (same name, different signature)
-/// and relation-bound triggers (same name, different target relation)
-/// stay distinct — the reason the key exists.
 #[test]
 fn overloads_and_relation_bound_triggers_stay_distinct() {
     let integer_routine = function("public", "lookup_order", "integer");
@@ -55,10 +51,6 @@ fn overloads_and_relation_bound_triggers_stay_distinct() {
     );
 }
 
-/// React test 2: absent optional identity fields key the same as
-/// explicit `null` fields. TypeScript needs the `?? null` fold for
-/// that; `Option::None` already is the folded value — and the exact
-/// wire form is pinned so the fold stays observable.
 #[test]
 fn absent_optionals_normalize_like_nulls() {
     assert_eq!(
@@ -67,8 +59,6 @@ fn absent_optionals_normalize_like_nulls() {
     );
 }
 
-/// `?? null` normalizes only null/undefined: an empty-string optional
-/// is a real value and must not collapse onto `null`.
 #[test]
 fn empty_string_optionals_stay_distinct_from_null() {
     let empty_schema = SchemaDiffObjectIdentityVm {
@@ -85,8 +75,6 @@ fn empty_string_optionals_stay_distinct_from_null() {
     );
 }
 
-/// The key is `JSON.stringify` byte for byte: compact separators,
-/// double-quoted strings, `null` for the optionals.
 #[test]
 fn key_format_is_json_stringify() {
     assert_eq!(
@@ -99,9 +87,6 @@ fn key_format_is_json_stringify() {
     );
 }
 
-/// Every identity field participates: changing any one of the six
-/// slots changes the key, and the six single-field mutations stay
-/// pairwise distinct (field order is part of the contract).
 #[test]
 fn every_field_participates() {
     let base = function("public", "lookup_order", "integer");
@@ -147,8 +132,6 @@ fn every_field_participates() {
     assert_eq!(keys.len(), variants.len());
 }
 
-/// The closed union's six kinds wire-spell to the React literals and
-/// never collide for one name.
 #[test]
 fn the_six_kinds_are_distinct() {
     let kinds = [
@@ -176,11 +159,6 @@ fn the_six_kinds_are_distinct() {
     assert_eq!(keys.len(), 6);
 }
 
-/// JSON escaping matches `JSON.stringify` exactly: quotes and
-/// backslashes escape, the five control short-escapes apply, other
-/// control chars become lowercase `\u00xx`, non-ASCII stays raw
-/// UTF-8 — and escaping is injective, so names differing only in
-/// escapable characters never share a key.
 #[test]
 fn json_escaping_matches_json_stringify() {
     let key_of = |name: &str| schema_diff_object_identity_key(&view(name));

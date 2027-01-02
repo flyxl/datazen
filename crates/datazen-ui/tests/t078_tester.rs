@@ -1,10 +1,3 @@
-//! Independent T078 retest. Expected strings were taken from Node
-//! (`Number`, `toLocaleString('en-US')`, `Number#toFixed`, `String`,
-//! `Date.parse`) against `lib/chart/fieldInference.ts` and `format.ts`.
-//!
-//! Header deviations that this file treats as specified, not as failures:
-//! hex/binary/octal `Number` rejected, `Date.parse` limited to RFC3339 and
-//! RFC2822, en-US grouping, axis truncation by Unicode scalar.
 
 use datazen_ui::support::chart_field_inference::{
     infer_all_fields, infer_field_type, is_chartable_result, js_string, ChartColumn, ChartResult,
@@ -70,7 +63,6 @@ fn format_compact_and_percent_match_node_for_ordinary_magnitudes() {
 
 #[test]
 fn compact_9_95_matches_v8_to_fixed() {
-    // Node: (9.95).toFixed(1) === "9.9", so formatCompact(9.95) === "9.9".
     assert_eq!(format_compact(Some(9.95)), "9.9");
 }
 
@@ -81,14 +73,12 @@ fn compact_8_95_matches_v8_to_fixed() {
 
 #[test]
 fn compact_1e30_uses_v8_exponential_to_fixed() {
-    // Node: (1e30 / 1e9).toFixed(1) === "1e+21".
     assert_eq!(format_compact(Some(1e30)), "1e+21B");
     assert_eq!(format_compact(Some(-1e30)), "-1e+21B");
 }
 
 #[test]
 fn percent_1e19_uses_v8_exponential_to_fixed() {
-    // Node: (1e19 * 100).toFixed(1) === "1e+21".
     assert_eq!(format_percent(Some(1e19)), "1e+21%");
 }
 
@@ -112,8 +102,6 @@ fn epoch_window_is_inclusive_and_axis_truncates_ascii_at_18_plus_ellipsis() {
     );
     assert_eq!(format_axis_tick(&ChartValue::Null), "");
     assert_eq!(format_axis_tick(&ChartValue::Bool(true)), "true");
-    // Documented scalar-vs-UTF-16 deviation: 11 emoji is JS length 22
-    // (would truncate) and 11 scalars (kept).
     let emoji = "😀".repeat(11);
     assert_eq!(format_axis_tick(&ChartValue::String(emoji.clone())), emoji);
 }
@@ -181,19 +169,15 @@ fn inference_order_samples_and_documented_number_and_date_narrowing() {
         infer_field_type(&col("n", "text"), &[ChartValue::String("infinity".into())]),
         InferredFieldType::Categorical
     );
-    // Documented: Number("0x10") is 16 in JS; this port stays categorical.
     let hex = text_col(&["0x10", "0x20"]);
     assert_eq!(
         infer_all_fields(&hex)[0].inferred_type,
         InferredFieldType::Categorical
     );
-    // Prefix regex wins even when the calendar date is impossible.
     assert_eq!(
         infer_field_type(&col("d", "text"), &[ChartValue::String("2020-13-99".into())]),
         InferredFieldType::Datetime
     );
-    // Documented narrower Date.parse: "Jan 1, 2020" and "2020/01/02" are
-    // date-like in JS and categorical here.
     assert_eq!(
         infer_field_type(&col("d", "text"), &[ChartValue::String("Jan 1, 2020".into())]),
         InferredFieldType::Categorical

@@ -60,7 +60,6 @@ pub(super) fn publish_in(
     value.write_all(bytes)?;
     value.sync_all()?;
     verify_directory(parent_fd, parent)?;
-    // Publish through both open directories, exclusively at the approved leaf.
     renameat_with(
         &stage.directory,
         STAGED_FILE,

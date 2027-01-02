@@ -1,4 +1,3 @@
-//! Privilege selector checks for parsing, duplicate labels and mounted spacing.
 
 use datazen_ui::components::admin::{privilege_groups, PrivilegeGroup, PrivilegeSelector};
 use rune::{col, Cx, El, Env, Runtime};
@@ -31,14 +30,9 @@ fn text_of<S>(rt: &Runtime<S>, key: &str) -> String {
     maybe(rt, key).and_then(|e| e.text).unwrap_or_default()
 }
 
-// ---- PrivilegeSelector: parse rejection arms ---------------------------
 
 #[test]
 fn audit_privilege_groups_rejects_arrays_and_non_array_privileges() {
-    // React's `readDatazenExtension` rejects an array `x-datazen`
-    // (`typeof [] === 'object'` but `Array.isArray` is true), and
-    // `privilegeGroups` skips array entries and drops a group whose
-    // `privileges` is not an array.
     assert!(privilege_groups(&json!({"x-datazen": []})).is_empty());
     let groups = privilege_groups(&json!({"x-datazen": {"privilegeGroups": [
         ["SELECT"],
@@ -56,16 +50,12 @@ fn audit_privilege_groups_rejects_arrays_and_non_array_privileges() {
 
 #[test]
 fn audit_same_label_groups_share_a_key() {
-    // React's `key={group.label || 'default'}` collides for two
-    // groups with the same label; the port's `PrivilegeGroup::key`
-    // collides the same way.
     let a = PrivilegeGroup::new("Tables", ["SELECT"]);
     let b = PrivilegeGroup::new("Tables", ["INSERT"]);
     assert_eq!(a.key(), b.key());
     assert_eq!(a.key(), "Tables");
 }
 
-// ---- PrivilegeSelector: mounted collision + spacing --------------------
 
 #[derive(Default)]
 struct PrivScene {
@@ -92,9 +82,6 @@ fn mount_priv(scene: PrivScene) -> Runtime<PrivScene> {
 
 #[test]
 fn audit_same_label_groups_both_render_their_items() {
-    // Two groups with the same label collide on the section key
-    // (see the test above); React still renders both sections, so
-    // both groups' items must be laid out here too.
     let rt = mount_priv(PrivScene {
         groups: vec![
             PrivilegeGroup::new("Tables", ["SELECT"]),
@@ -114,8 +101,6 @@ fn audit_same_label_groups_both_render_their_items() {
 
 #[test]
 fn audit_labelled_group_spacing_is_twelve_below_and_six_above_grid() {
-    // React: a labelled group has `mb-3` (12pt) below the section and
-    // the label has `mb-1.5` (6pt) above the grid.
     let rt = mount_priv(PrivScene {
         groups: vec![
             PrivilegeGroup::new("Tables", ["SELECT"]),

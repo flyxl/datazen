@@ -1,12 +1,3 @@
-//! T261: the scatter chart engine — the numeric X/Y domains and the point
-//! mapping into the view box, null/NaN gaps, both `formatCompact` axes, the
-//! single palette colour, the plain tooltip/cursor, the hit raster's point
-//! routing, and the 960×640 / 1440×816 window fit.
-//!
-//! Tree observations come from `rt.elements()` (runtime-measured
-//! rects/text/colour), pressed and hovered through the runtime's own pointer
-//! pipeline; the pure plan (`scatter_chart_plan` over the area engine's shared
-//! lean slices) is asserted directly, where the exact geometry lives.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -71,8 +62,6 @@ fn assert_in_window<S>(rt: &Runtime<S>, w: f32, h: f32, label: &str) {
     );
 }
 
-/// A drawable point against its wanted view-box fractions (f32 arithmetic, so
-/// the pins compare with slack).
 fn assert_point(actual: Option<[f32; 2]>, want: [f32; 2], label: &str) {
     let a = actual.unwrap_or_else(|| panic!("{label} is a drawable point, got None"));
     for i in 0..2 {
@@ -83,7 +72,6 @@ fn assert_point(actual: Option<[f32; 2]>, want: [f32; 2], label: &str) {
     }
 }
 
-// ---- Fixtures ----------------------------------------------------------------
 
 fn point(x: f64, y: f64) -> ChartDataPoint {
     ChartDataPoint::new()
@@ -91,12 +79,10 @@ fn point(x: f64, y: f64) -> ChartDataPoint {
         .with("y", ChartValue::Number(y))
 }
 
-/// Three points on a 0..10 × 0..20 grid — the domain/mapping fixture.
 fn grid_data() -> Vec<ChartDataPoint> {
     vec![point(0.0, 0.0), point(5.0, 10.0), point(10.0, 20.0)]
 }
 
-/// Well-separated points whose mapped centres own distinct raster cells.
 fn spread_data() -> Vec<ChartDataPoint> {
     vec![point(2.0, 3.0), point(8.0, 9.0), point(15.0, 14.0)]
 }
@@ -110,8 +96,6 @@ fn config() -> ChartConfig {
     }
 }
 
-/// A recording `formatCompact` seam: every value it sees is pushed and echoed
-/// as `c:{value}` — the observer for which numbers reached the formatter.
 fn recording_compact(seen: &Rc<RefCell<Vec<f64>>>) -> Rc<dyn Fn(f64) -> String> {
     let seen = seen.clone();
     Rc::new(move |v: f64| {
@@ -124,9 +108,6 @@ fn plan(data: &[ChartDataPoint], cfg: &ChartConfig) -> ScatterChartPlan {
     scatter_chart_plan(data, cfg, true, &FormatSeams::default())
 }
 
-/// The raster cell whose centre is nearest a drawable point, with an assertion
-/// that the point really owns that cell (so a stray HIT_RADIUS mutation dies
-/// here rather than making a routing test flaky).
 fn cell_for_point(plan: &ScatterChartPlan, row: usize) -> String {
     let [px, py] = plan.points[row].unwrap_or_else(|| panic!("row {row} is drawable"));
     let c = ((px * HIT_GRID as f32) as usize).min(HIT_GRID - 1);
@@ -143,7 +124,6 @@ fn cell_for_point(plan: &ScatterChartPlan, row: usize) -> String {
     format!("{HIT_CELL_PREFIX}{r}-{c}")
 }
 
-// ---- Probe view ---------------------------------------------------------------
 
 #[derive(Clone)]
 struct Scenario {
@@ -243,7 +223,6 @@ fn hover_key_center(rt: &mut Runtime<ChartState>, key: &str) {
     rt.frame(1.0 / 60.0);
 }
 
-// ---- Factory dispatch ---------------------------------------------------------
 
 #[test]
 fn the_factory_routes_scatter_to_the_engine_and_other_types_to_placeholders() {
@@ -276,7 +255,6 @@ fn the_factory_routes_scatter_to_the_engine_and_other_types_to_placeholders() {
     assert!(!has_key(&rt_bar, ROOT_KEY), "no scatter frame for Bar");
 }
 
-// ---- Domains + point mapping ---------------------------------------------------
 
 #[test]
 fn points_map_both_numeric_domains_into_the_view_box() {
@@ -285,7 +263,6 @@ fn points_map_both_numeric_domains_into_the_view_box() {
     assert_eq!(p.points.len(), 3, "one slot per data row");
     assert_eq!(p.x_domain, [0.0, 10.0]);
     assert_eq!(p.y_domain, [0.0, 20.0]);
-    // x = (xv - x0) / xspan; y = 1 - (yv - y0) / yspan.
     assert_point(p.points[0], [0.0, 1.0], "row 0 = domain min corner");
     assert_point(p.points[1], [0.5, 0.5], "row 1 = domain mid");
     assert_point(p.points[2], [1.0, 0.0], "row 2 = domain max corner");
@@ -293,7 +270,6 @@ fn points_map_both_numeric_domains_into_the_view_box() {
 
 #[test]
 fn each_axis_derives_its_own_domain_from_its_own_finite_values() {
-    // X is all positive → [0, max]; Y spans zero → [min, max].
     let data = vec![point(10.0, -5.0), point(20.0, 0.0), point(30.0, 5.0)];
     let p = plan(&data, &config());
     assert_eq!(p.x_domain, [0.0, 30.0]);
@@ -301,7 +277,6 @@ fn each_axis_derives_its_own_domain_from_its_own_finite_values() {
     assert_point(p.points[0], [10.0 / 30.0, 1.0], "x=10 of 30, y=min");
     assert_point(p.points[2], [1.0, 0.0], "x=max, y=max");
 
-    // A flat column widens by one (recharts' default-domain lean slice).
     let flat = vec![point(5.0, 5.0), point(5.0, 5.0)];
     let p = plan(&flat, &config());
     assert_eq!(p.x_domain, [5.0, 6.0]);
@@ -315,18 +290,17 @@ fn null_nan_absent_and_text_nan_rows_leave_gaps_without_touching_the_domains() {
         point(0.0, 0.0),
         ChartDataPoint::new()
             .with("x", ChartValue::Number(4.0))
-            .with("y", ChartValue::Null), // null y
+            .with("y", ChartValue::Null),
         ChartDataPoint::new()
             .with("x", ChartValue::Number(5.0))
-            .with("y", ChartValue::Number(f64::NAN)), // NaN y
+            .with("y", ChartValue::Number(f64::NAN)),
         ChartDataPoint::new()
-            .with("x", ChartValue::Text("n/a".into())) // NaN-parse x
+            .with("x", ChartValue::Text("n/a".into()))
             .with("y", ChartValue::Number(10.0)),
-        ChartDataPoint::new().with("x", ChartValue::Number(6.0)), // absent y
+        ChartDataPoint::new().with("x", ChartValue::Number(6.0)),
         point(10.0, 20.0),
     ];
     let p = plan(&data, &config());
-    // Only the two fully-finite rows contribute to either domain.
     assert_eq!(p.x_domain, [0.0, 10.0]);
     assert_eq!(p.y_domain, [0.0, 20.0]);
     assert!(p.points[0].is_some() && p.points[5].is_some());
@@ -335,7 +309,6 @@ fn null_nan_absent_and_text_nan_rows_leave_gaps_without_touching_the_domains() {
     }
 }
 
-// ---- The formatCompact axes ----------------------------------------------------
 
 #[test]
 fn both_axes_ticks_are_five_formatcompact_values_and_the_grid_follows_them() {
@@ -357,7 +330,6 @@ fn both_axes_ticks_are_five_formatcompact_values_and_the_grid_follows_them() {
     assert_eq!(p.grid_xs, vec![0.0, 0.25, 0.5, 0.75, 1.0]);
     assert_eq!(p.grid_ys, vec![0.0, 0.25, 0.5, 0.75, 1.0]);
 
-    // Exactly the two ladders' values reached the one seam (no formatAxisTick).
     let mut wanted = xs;
     wanted.extend(ys);
     let mut got = seen.borrow().clone();
@@ -366,7 +338,6 @@ fn both_axes_ticks_are_five_formatcompact_values_and_the_grid_follows_them() {
     assert_eq!(got, wanted, "each tick value was formatted once");
 }
 
-// ---- Colour + legend -----------------------------------------------------------
 
 #[test]
 fn every_dot_shares_the_single_palette_slot_and_the_legend_gate_is_show_legend() {
@@ -376,7 +347,6 @@ fn every_dot_shares_the_single_palette_slot_and_the_legend_gate_is_show_legend()
     assert_eq!(p.color, palette[0], "React 67: fill={{colors[0]}} for all dots");
     assert_eq!(p.legend_name, "y", "the single entry is labelled by yAxes[0]");
 
-    // A different colour scheme still maps to the same lean palette slot.
     let mut other = config();
     other.color_scheme = "ocean".into();
     assert_eq!(plan(&grid_data(), &other).color, palette[0]);
@@ -411,14 +381,12 @@ fn the_legend_is_a_plain_entry_not_a_hidden_series_toggle() {
     assert_eq!(engine.hovered_point(), None);
 }
 
-// ---- Hit routing + tooltip ------------------------------------------------------
 
 #[test]
 fn pressing_a_point_cell_routes_its_data_row_index() {
     let p = plan(&spread_data(), &config());
     let mut rt = runtime(scatter_scenario(spread_data()), (960.0, 640.0));
 
-    // React 70: onClick(_, index) hands the data row, not the coordinate.
     click_key_center(&mut rt, &cell_for_point(&p, 1));
     assert_eq!(rt.state.clicks, vec![1]);
     click_key_center(&mut rt, &cell_for_point(&p, 2));
@@ -426,8 +394,6 @@ fn pressing_a_point_cell_routes_its_data_row_index() {
     click_key_center(&mut rt, &cell_for_point(&p, 0));
     assert_eq!(rt.state.clicks, vec![1, 2, 0]);
 
-    // The raster tiles the plot: 16 rows × 16 cells.
-    // The zone, the 16 row keys and the 16×16 cells all share the prefix.
     assert_eq!(
         keys_with(&rt, HIT_CELL_PREFIX).len(),
         HIT_GRID * HIT_GRID + HIT_GRID + 1
@@ -438,7 +404,6 @@ fn pressing_a_point_cell_routes_its_data_row_index() {
 #[test]
 fn a_cell_between_dots_routes_nothing() {
     let p = plan(&spread_data(), &config());
-    // The top-left corner of the plot is far from every point of this fixture.
     assert_eq!(dot_at(&p, 0.03125, 0.03125), None);
     let mut rt = runtime(scatter_scenario(spread_data()), (960.0, 640.0));
     let before = rt.state.clicks.len();
@@ -464,7 +429,6 @@ fn hovering_a_point_mounts_both_coordinate_lines_the_cursor_and_leaving_clears()
     assert_eq!(element(&rt, "scatter-chart-tooltip-item-1").text.as_deref(), Some("y : 9"));
     assert_eq!(engine.hovered_point(), Some(1), "recharts' activeTooltipIndex");
 
-    // The box lives in the hovered cell, at the declared (2, 8) inset.
     let cell_rect = element(&rt, &cell).rect;
     let tip = element(&rt, TOOLTIP_KEY);
     assert!(
@@ -473,8 +437,6 @@ fn hovering_a_point_mounts_both_coordinate_lines_the_cursor_and_leaving_clears()
         tip.rect,
         cell_rect
     );
-    // Absolute literals (not TOOLTIP_DX / the 8pt DY themselves): a probe
-    // flipping either inset must turn this test red.
     assert!(
         (tip.rect[0] - (cell_rect[0] + 2.0)).abs() <= 0.5,
         "the 2pt horizontal inset: {:?} in {:?}",
@@ -507,8 +469,6 @@ fn the_tooltip_uses_the_raw_slot_display_not_the_tick_formatter() {
 
 #[test]
 fn an_empty_x_key_column_makes_the_x_tooltip_line_the_value_alone() {
-    // config.xAxis = Some("") with an empty-name slot: entry_line drops the
-    // ' : ' separator (the mutation that makes the join unconditional dies).
     let data = vec![ChartDataPoint::new()
         .with("", ChartValue::Number(7.0))
         .with("y", ChartValue::Number(3.0))];
@@ -541,7 +501,6 @@ fn data_shrinking_under_a_hover_unmounts_the_tooltip() {
     assert!(!has_key(&rt, CURSOR_KEY));
 }
 
-// ---- Plot frame ------------------------------------------------------------------
 
 #[test]
 fn the_grid_axes_dots_and_raster_share_the_plot_rect_and_ticks_hit_their_fractions() {
@@ -560,8 +519,6 @@ fn the_grid_axes_dots_and_raster_share_the_plot_rect_and_ticks_hit_their_fractio
     let x_axis = element(&rt, X_AXIS_KEY).rect;
     assert!((x_axis[3] - 30.0).abs() <= 0.5, "recharts' default XAxis height");
 
-    // Inner X ticks (fractions 0.25/0.5/0.75) land exactly at those fractions;
-    // the two edge labels are inset half a gap to stay inside the plot.
     let ticks: Vec<rune::ElementInfo> = (0..NUM_TICKS)
         .map(|t| element(&rt, &format!("{X_AXIS_KEY}-tick-{t}")))
         .collect();
@@ -572,7 +529,6 @@ fn the_grid_axes_dots_and_raster_share_the_plot_rect_and_ticks_hit_their_fractio
             ticks[t].rect
         );
     }
-    // Y ticks run top to bottom, the first is the domain max.
     let y_ticks: Vec<rune::ElementInfo> = (0..NUM_TICKS)
         .map(|t| element(&rt, &format!("{Y_AXIS_KEY}-tick-{t}")))
         .collect();
@@ -606,14 +562,9 @@ fn an_empty_chart_keeps_an_honest_frame() {
     assert!(has_key(&rt, LEGEND_KEY), "the single entry still shows");
 }
 
-// ==== T261 audit round: mutation-friendly literal pins ==========================
 
 #[test]
 fn the_dot_gon_and_the_hit_raster_literals_are_pinned_by_their_geometry() {
-    // Absolute literal pins (a relative `disc.len() == DOT_GON_SIDES` would
-    // survive a 16→12 flip): a probe changing any of these four constants
-    // turns this test red. The generated polygon's opening vertex is checked
-    // against the pinned radius as an observable-geometry cross-check.
     let disc = gon([0.5, 0.5], DOT_RADIUS, DOT_GON_SIDES);
     assert_eq!(DOT_GON_SIDES, 16, "16-gon for ZAxis range [40,40]");
     assert_eq!(disc.len(), 16, "the painted disc has 16 vertices");
@@ -633,9 +584,6 @@ fn the_dot_gon_and_the_hit_raster_literals_are_pinned_by_their_geometry() {
 
 #[test]
 fn a_null_row_owns_no_hit_cell_even_near_a_drawable_neighbour() {
-    // A point at (2,2) and a null-y row at (2.5, ·): the null row has no dot,
-    // so a cell near its x still routes to the drawable point, never a phantom
-    // gap row. Probing "null rows still get a point" dies here.
     let data = vec![
         point(2.0, 2.0),
         ChartDataPoint::new()
@@ -651,8 +599,6 @@ fn a_null_row_owns_no_hit_cell_even_near_a_drawable_neighbour() {
             assert_eq!(dot_at(&p, *px, *py), Some(row));
         }
     }
-    // The null row's own x fraction sits between the two dots; it is never
-    // returned as an owner (only existing drawable rows are).
     let owners: Vec<usize> = (0..HIT_GRID)
         .flat_map(|r| {
             let p = &p;

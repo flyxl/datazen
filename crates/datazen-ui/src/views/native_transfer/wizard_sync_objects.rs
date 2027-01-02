@@ -1,4 +1,3 @@
-//! The Sync Objects step projects the active native catalogs into the shared mapping panel.
 use crate::ui::layout;
 use crate::ui::layout::Flexible;
 use crate::ui::typography::styled_text;
@@ -140,8 +139,6 @@ fn selected_pair(state: &AppState) -> Option<(TransferEndpoint, TransferEndpoint
     selected_endpoint(&draft.source).zip(selected_endpoint(&draft.target))
 }
 
-/// Catalog table names are exact within their already resolved database and schema.
-/// The explicitly selected anchor reserves both of its names for this mapping.
 fn mapping_names<'a>(
     state: &'a AppState,
     (source, target): &'a (TransferEndpoint, TransferEndpoint),
@@ -189,7 +186,6 @@ pub(super) fn selected_mapping_candidates(state: &AppState) -> Vec<TablePair> {
         .unwrap_or_default()
 }
 
-/// Preserve the candidate order and the actual automatic single-side tail.
 fn mapping_rows<'a>(
     inspections: Option<&'a [MappingInspection]>,
     candidates: &[PairNames<'_>],
@@ -228,8 +224,6 @@ pub(super) fn view(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
         .as_ref()
         .map(|anchor| mapping_names(state, anchor))
         .unwrap_or_default();
-    // The nonformal/recovery path has only its explicitly selected anchor.
-    // The formal path borrows the exact inspected verdicts in candidate order.
     let anchor_row = candidates
         .first()
         .copied()
@@ -327,8 +321,6 @@ pub(super) fn view(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
     layout::flexible_stack("data-sync-objects", 12.0)
         .children(sync_history_scope::view(state, theme, dark))
         .child(step.build(dark))
-        // Formal Sync already exposes the full inspect mapping list here;
-        // the endpoint table pickers duplicate that selection surface.
         .children(if state.using_formal_sync() {
             None
         } else {
@@ -338,8 +330,6 @@ pub(super) fn view(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
 }
 
 fn open_migration_tool(state: &mut AppState, tx: &mut Tx, tool: NativeTool) {
-    // The mapping buttons are the same real navigation actions as the Tools menu.
-    // A child uses the parent to keep its own inspected draft intact.
     let open = move |parent: &mut AppState, _parent_tx: &mut Tx| match tool {
         NativeTool::SchemaDiff => {
             #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
@@ -369,9 +359,6 @@ fn open_migration_tool(state: &mut AppState, tx: &mut Tx, tool: NativeTool) {
     open(state, tx);
 }
 
-/// Server catalogs already carry the full table list. Let users choose the
-/// Native Sync anchor directly, using the same table selection action as the
-/// migration endpoint picker; SQLite keeps its identity-checked file picker.
 fn server_table_choices(state: &AppState, dark: bool) -> Option<El> {
     let theme = app_theme(dark);
     let mut sections = Vec::new();
@@ -445,7 +432,6 @@ fn server_table_choices(state: &AppState, dark: bool) -> Option<El> {
         .then(|| layout::stack("data-sync-server-table-choices", 8.0).children(sections))
 }
 
-/// Keep the existing picker for a recovered scope or catalogs with alternatives.
 fn table_choices(state: &AppState, dark: bool) -> Option<El> {
     let native = &state.native_transfer;
     let has_options = |side: TransferSide| {

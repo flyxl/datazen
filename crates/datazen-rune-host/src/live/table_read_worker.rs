@@ -1,4 +1,3 @@
-//! Worker entry points delivering ordinary and exact-bound table pages.
 use super::*;
 
 pub(super) fn ordinary_delivery(

@@ -1,4 +1,3 @@
-//! A detached Transfer window owns a single reviewed database plan.
 #[path = "live_database_transfer/execution.rs"]
 mod execution;
 #[path = "live_database_transfer/job_runtime.rs"]
@@ -211,8 +210,6 @@ const UNAVAILABLE: &str = "The transfer review is unavailable.";
 fn recovery_target_digest(target: &TransferEndpoint) -> String {
     let mut digest = Sha256::new();
     digest.update(b"datazen/native-transfer/recovery-target/v1\0");
-    // Plans can change foreign-key dependencies across schemas. Keep the
-    // fence at the driver-verified physical database boundary.
     digest.update(target.identity.as_bytes());
     format!("{:x}", digest.finalize())
 }

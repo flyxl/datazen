@@ -1,26 +1,3 @@
-//! Port of `packages/frontend/src/components/connection/WebSocketTunnelFields.tsx`.
-//!
-//! React renders four controlled inputs (URL, mode, timeout, auth token) plus a
-//! localized hint. The mode is a two-option select whose `onChange` normalizes
-//! anything but `"raw_binary"` back to `"datazen_v1"`; [`WsMode::from_value`]
-//! keeps that exact rule. There is deliberately no validation-error node: React
-//! renders none. The form owns `validationErrors.wsUrl` (`newConn.required`),
-//! and [`is_ws_url_valid`] mirrors that form rule as a pure helper so a caller
-//! can pin it without inventing a test id.
-//!
-//! ## Contract
-//!
-//! [`WebSocketValue`] is `WebSocketTunnelFieldsValue` re-exported from
-//! `tunnel_field_contracts`, the single definition site; the mode normalization
-//! and URL validation helpers live there too. Existing callers keep the old
-//! local names; remove the re-export when they import the contract directly.
-//!
-//! ## Keys (React `data-testid` preserved)
-//!
-//! `new-conn-ws-fields`, `new-conn-ws-url`, `new-conn-ws-mode`,
-//! `new-conn-ws-timeout`, `new-conn-ws-token`. The hint has no React test id;
-//! `new-conn-ws-hint` follows the sibling `new-conn-http-proxy-hint` key so it
-//! can be observed in the runtime tree.
 
 use crate::ui::prelude::*;
 use std::rc::Rc;
@@ -37,8 +14,6 @@ pub use super::tunnel_field_contracts::{
 
 type ModeFn<S> = Rc<dyn Fn(&mut S, WsMode) + 'static>;
 
-/// Builder for the ported field group. `S` owns the text edits and handles the
-/// mode change; no IPC or network call happens here.
 pub struct WebSocketTunnelFields<'a, S: 'static> {
     value: &'a WebSocketValue,
     url: EditFn<S>,

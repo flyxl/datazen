@@ -47,7 +47,6 @@ fn every_result_name_and_secret_prefix_suffix_pair_is_pinned() {
             assert!(is_sensitive_key(&key), "{}", key);
         }
     }
-    // camelCase spellings take the `keyWords` split before the pattern.
     assert!(is_sensitive_key("apiToken"));
     assert!(is_sensitive_key("signingKey"));
     assert!(is_sensitive_key("refreshCredential"));
@@ -55,8 +54,6 @@ fn every_result_name_and_secret_prefix_suffix_pair_is_pinned() {
 
 #[test]
 fn assignments_uri_and_bearer_secrets_are_redacted() {
-    // React replaces the whole matched assignment (key + separator +
-    // value) with `[REDACTED]`, so the key itself disappears too.
     assert_eq!(
         redact_sensitive_plain_text("password= hunter2 ; host=db"),
         "[REDACTED] ; host=db"
@@ -69,14 +66,10 @@ fn assignments_uri_and_bearer_secrets_are_redacted() {
         redact_sensitive_plain_text("postgres://alice:s3cr3t@db.local/x"),
         "postgres://[REDACTED]@db.local/x"
     );
-    // The Bearer pass runs first; then `Authorization:` is itself a
-    // sensitive assignment, so its value (the first Bearer token word)
-    // is redacted again.
     assert_eq!(
         redact_sensitive_plain_text("Authorization: Bearer abc.def"),
         "[REDACTED] [REDACTED]"
     );
-    // A non-sensitive assignment keeps its value verbatim.
     assert_eq!(
         redact_sensitive_plain_text("host=db.local"),
         "host=db.local"
@@ -115,8 +108,6 @@ fn json_shaped_text_uses_the_structured_redactor() {
     let parsed: Value = serde_json::from_str(&redacted).unwrap();
     assert_eq!(parsed["host"], "db.local");
     assert!(parsed.get("token").is_none());
-    // Non-JSON text falls through to the plain-text redactor (which
-    // drops the matched key/separator along with the value).
     assert_eq!(redact_sensitive_text("token=abc"), "[REDACTED]");
 }
 
@@ -135,8 +126,6 @@ fn depth_array_and_key_bounds_hold() {
     let sanitized: Value =
         serde_json::from_str(&redact_sensitive_text(&Value::Object(object).to_string())).unwrap();
     assert_eq!(sanitized.as_object().map(Map::len), Some(100));
-    // UTF-16 truncation matches JS `.slice(0, 4000)`: a surrogate pair
-    // counts as two units, not one scalar value.
     let long = "x".repeat(4_100);
     assert_eq!(redact_sensitive_text(&long).chars().count(), 4_000);
     assert_eq!(

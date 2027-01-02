@@ -1,7 +1,3 @@
-//! A deliberately narrow first-run import: one credential-free local database row from
-//! a connection export the kernel parser accepts (DataZen, TablePlus, DBX).
-//! No generic LiveAdapter import, and no client-config takeover: the file flow
-//! only, exactly like the verified first-run claims.
 use datazen_driver_bundle::file as local_db;
 use rustix::fs::{open, Mode, OFlags};
 use sha2::{Digest, Sha256};
@@ -19,9 +15,6 @@ fn rejected() -> io::Error {
     io::Error::other("Unsupported or changed connection export")
 }
 
-/// The export extensions the first-run file flow accepts — React's
-/// `ConnectionImportFields` formats hint (DataZen / TablePlus / DBX), plus the
-/// plaintext DBX JSON export the verified claims cover.
 const EXPORT_EXTENSIONS: [&str; 4] = [
     "json",
     "datazenconnection",
@@ -93,13 +86,6 @@ pub struct ImportPreview {
 }
 
 impl ImportPreview {
-    /// Parse the export through the kernel's import parser (the same one
-    /// React's file flow uses), then gate the result to the first-run scope:
-    /// exactly one bundled file connection, an absolute local database path, and
-    /// no credentials, host, port, tunnel or driver options anywhere. The
-    /// kernel parse replaces the old DBX-only envelope shape gate; the row
-    /// gate plus the file-identity revision below remain the security
-    /// boundary.
     pub fn inspect(path: &Path, password: &str) -> io::Result<Self> {
         let (bytes, revision) = read_export(path)?;
         let password = (!password.is_empty()).then_some(password);
@@ -147,7 +133,6 @@ impl ImportPreview {
         })
     }
 
-    /// The summary's source label (React's `result.sourceFormat`).
     pub fn format(&self) -> &'static str {
         datazen::connection_import::format_label(self.format)
     }
@@ -160,15 +145,11 @@ impl ImportPreview {
         }
     }
 
-    /// Separate explicit Test of the exact previewed database path.
     pub fn test(&self) -> io::Result<ManualDatabaseFile> {
         self.verify_export()?;
         ManualDatabaseFile::probe(&self.name, &self.database)
     }
 
-    /// The import submit's one-shot verification (the T346 `ImportAtPath`
-    /// effect): parse-gate the export, then read-only test its database. The
-    /// returned pair is the commit's proof.
     pub fn verify(path: &Path, password: &str) -> io::Result<(ImportPreview, ManualDatabaseFile)> {
         let preview = Self::inspect(path, password)?;
         let verified = preview.test()?;

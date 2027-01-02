@@ -1,4 +1,3 @@
-//! The connection-scoped Clear trigger and explicit reviewed confirmation.
 use crate::ui::prelude::*;
 use crate::{
     i18n::t,
@@ -20,9 +19,6 @@ pub(super) fn header_controls(state: &AppState, dark: bool) -> Option<El> {
     let running = state.toolbar_history_clear_running();
     let notice = state.toolbar_history_clear_notice();
     let awaiting_review = state.toolbar_history_clear_awaiting_review();
-    // Like the React sidebar, an established empty connection does not show
-    // a trash button. Do keep the existing target for a real in-flight clear
-    // or its completion/cancel feedback; the header context menu is separate.
     if !running && notice.is_none() && awaiting_review.is_none()
         && super::query_history::confirmed_empty(state, state.uses_toolbar_history_search())
     {
@@ -113,10 +109,6 @@ pub(super) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
     };
     let cancel = move |s: &mut AppState, _: &mut Tx| s.dismiss_toolbar_history_clear(epoch, true);
     let confirm = move |s: &mut AppState, _: &mut Tx| s.confirm_toolbar_history_clear(epoch);
-    // The review recipe keeps this dialog's own geometry, message style and
-    // Enter contract; the footer keys and message key stay as the audits
-    // found them. Enter may activate the explicitly focused Danger button,
-    // never the dialog/editor fallback; the initial focus is Cancel.
     ConfirmDialog::<AppState>::new(
         "toolbar-history-clear-dialog",
         t("query.historyClearTitle"),

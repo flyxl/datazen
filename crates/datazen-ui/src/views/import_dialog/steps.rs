@@ -1,7 +1,3 @@
-//! Configuration steps of the import wizard (React `ImportDialog.tsx` lines
-//! 448–847): file picker + format options, parse diagnostics, target table +
-//! mapping table/warnings, and the conflict-strategy / commit-mode settings.
-//! Preview, progress and result live in [`super::preview`].
 
 use crate::ui::prelude::*;
 use rune::{tok, ScrollSpec, TextCase};
@@ -16,11 +12,8 @@ use crate::ui::copyable::CopyableError;
 use crate::ui::dialog::focused_enter;
 use crate::ui::toggle::{Checkbox, RadioGroup, RadioItem};
 
-/// React's `IMPORT_ENCODINGS` (`lib/importData.ts`).
 const ENCODINGS: [&str; 6] = ["utf-8", "gbk", "gb18030", "big5", "shift_jis", "latin1"];
 
-/// Reuse the same open-state and action wiring across format fields. Each
-/// option carries its value with its label, including localized enum choices.
 struct Fields<'a, S> {
     vm: &'a ImportDialogVm,
     on_action: &'a Option<ImportActionFn<S>>,
@@ -71,8 +64,6 @@ impl<S: 'static> Fields<'_, S> {
     }
 }
 
-/// File row + the format-specific option row. Only one format cluster mounts,
-/// exactly as React's `file && format === '…'` guards do.
 pub fn build_file_and_format<S: 'static>(
     vm: &ImportDialogVm,
     on_action: &Option<ImportActionFn<S>>,
@@ -215,8 +206,6 @@ fn labelled(label: &str, control: El, dark: bool) -> El {
         .child(control)
 }
 
-/// Target table + match mode, target-column diagnostics, the mapping table
-/// and all four informational/warning lines.
 pub fn build_target_and_mapping<S: 'static>(
     vm: &ImportDialogVm,
     on_action: &Option<ImportActionFn<S>>,
@@ -500,7 +489,6 @@ fn mapping_cell(content: impl Into<String>, width: f32, header: bool, dark: bool
         .child(styled_text(content, font, ink).w_full().truncate())
 }
 
-/// Warning banners use the theme's warning tokens and the shared alert glyph.
 fn warning(key: &str, message: String, dark: bool) -> El {
     let k = kit(dark);
     layout::aligned_row(key, 8.0)
@@ -515,8 +503,6 @@ fn warning(key: &str, message: String, dark: bool) -> El {
         )
 }
 
-/// The two radio groups from React's execution-settings section. Only shown
-/// while a parse with rows exists and target columns are loaded (config phase).
 pub fn build_execution<S: 'static>(
     vm: &ImportDialogVm,
     on_action: &Option<ImportActionFn<S>>,
@@ -601,6 +587,4 @@ fn press<S: 'static>(
     emit(on_action, action)
 }
 
-// Keep the sample-row cap referenced from this module so a future drift in the
-// React constant fails loudly instead of silently changing the sample cell.
 const _: () = assert!(SAMPLE_ROWS == 5);

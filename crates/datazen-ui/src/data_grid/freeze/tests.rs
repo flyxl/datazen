@@ -80,7 +80,6 @@ fn click(rt: &mut rune::Runtime<AppState>, key: &str) {
     let (x, y) = rt.find(key).unwrap_or_else(|| panic!("missing {key}"));
     rt.pointer_down(x, y);
     rt.pointer_up(x, y);
-    // Process the press first so settle_all also sees newly inserted controls.
     rt.frame(1.0 / 60.0);
     rt.settle_all();
     rt.frame(0.0);
@@ -108,8 +107,6 @@ fn action_is_bound_to_the_open_popup_and_keeps_raw_prefix_and_selection() {
         ["id", "first name"]
     );
 
-    // Sorting/page loads keep the same table/tab owner but invalidate
-    // a menu that referred to the previous page.
     state.next_read_generation();
     apply(&mut state, current, false);
     assert_eq!(frozen_columns(&state), Some(2));

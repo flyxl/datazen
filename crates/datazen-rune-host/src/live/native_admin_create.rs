@@ -1,4 +1,3 @@
-//! Live driver-command boundary for the shared Native admin-create dialog.
 
 use super::{
     sql_jobs::{Access, SqlAction},

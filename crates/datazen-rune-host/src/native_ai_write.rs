@@ -1,4 +1,3 @@
-//! Exact, one-time native AI write reviews, bound to the original live attachment.
 use std::{
     collections::HashMap,
     fs::{self, OpenOptions},
@@ -405,7 +404,6 @@ impl ReviewHost {
         let mut pending = self.pending.lock().map_err(|_| ApprovalError)?;
         if let Some(record) = pending.remove(id) {
             self.store.deny(id, Utc::now()).map_err(|_| ApprovalError)?;
-            // The decision takes effect even if the audit file becomes unavailable.
             let _ = self.audit(id, &record, "denied", None);
         }
         Ok(())
@@ -419,8 +417,6 @@ impl ReviewHost {
             .get(&request.token)
             .cloned()
             .ok_or(ApprovalError)?;
-        // The runtime resolves a fresh profile for resource acquisition and
-        // again for command dispatch. Bind those reads to the reviewed profile.
         let _profile = self
             .execution_backend
             .profile_review
@@ -486,8 +482,6 @@ impl ReviewHost {
                 } else if kind == Some("statementMetadata")
                     || (kind.is_none() && chunk["rows"].is_array())
                 {
-                    // Legacy providers carry their final total in the row
-                    // chunk. A separately published summary takes precedence.
                     counts.entry(index).or_insert(rows);
                 }
                 Ok(())

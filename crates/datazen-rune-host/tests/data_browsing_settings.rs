@@ -1,4 +1,3 @@
-//! Mount the real preset through the stock settings port and a disposable profile.
 use std::{fs, path::Path, sync::Arc};
 
 use datazen_rune_host::{FileConnectionRepository, LiveAdapter};
@@ -81,7 +80,6 @@ fn default_page_size_edge_keeps_the_real_presets_cancel_and_profile_write() {
         page(&mut rt);
         assert_eq!(rt.state.dark_theme(), dark);
         let field = element(&rt, SELECT);
-        // The scrolling body is centered in the space left by the scrollbar.
         let body = element(&rt, "settings-scrolling-body-dataBrowsing");
         assert_eq!(body.rect[2], 672.0);
         assert_eq!(
@@ -221,8 +219,6 @@ fn mounted_page_size_saves_against_the_latest_disk_preferences_and_restores_afte
         })
         .expect("mounted preset option");
 
-    // Change an unrelated preference and extension data after the live
-    // adapter has loaded and the user has already opened the real picker.
     let mut latest = original;
     latest["ui"]["queryMaxRows"] = json!(321);
     latest["otherOwner"] = json!({"revision": 2, "extra": [1, 2]});

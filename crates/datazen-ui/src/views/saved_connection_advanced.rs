@@ -1,4 +1,3 @@
-//! Bind the shared advanced accordion to the saved-connection draft.
 
 use crate::components::connection::{
     connection_advanced_settings::{

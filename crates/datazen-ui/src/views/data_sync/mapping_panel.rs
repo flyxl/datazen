@@ -1,58 +1,3 @@
-//! T336: `windows/data-sync/MappingPanel.tsx` ported to Rune.
-//!
-//! The mapping table of the Data Sync wizard's objects step: one row per
-//! inspected table pair, the include checkbox, the status label and per-row action
-//! buttons, the incompatible reason line, and the expandable source-filter
-//! / recordset editors. The host owns the actual inspected table's draft
-//! and provides a single bound editor slot and toggle.
-//!
-//! ## Keys
-//!
-//! React `data-testid` becomes the element key; per-row parts take the
-//! row's composite base (`data-sync-mapping-row-{source}->{target}`) so
-//! sibling rows cannot collide:
-//!
-//! | part | key |
-//! |---|---|
-//! | root (internal) | `data-sync-mapping-panel` |
-//! | title span (internal) | `…-title` |
-//! | summary span (React test id) | `data-sync-mapping-summary` |
-//! | list container (internal) | `…-list` |
-//! | header strip (internal) | `…-header` |
-//! | one row | `data-sync-mapping-row-{source}->{target}` |
-//! | row checkbox | `{base}-include` |
-//! | row name | `{base}-name` |
-//! | row status | `{base}-status` |
-//! | source-filter button | `{base}-data-sync-source-filter` |
-//! | recordset button | `{base}-data-sync-recordset` |
-//! | schema-diff button | `{base}-schema-diff` |
-//! | open-transfer button | `{base}-data-sync-open-transfer` |
-//! | incompatible reason | `{base}-reason` |
-//! | incompatible hint | `data-sync-incompatible-hint` |
-//!
-//! ## Documented deviations from React
-//!
-//! * **`rows.length === 0 → null`** becomes `build` returning an empty
-//!   root — the panel keeps its key but paints nothing (no child, zero
-//!   height), which is the same "not visible" outcome React's `null` has.
-//! * **`truncate`** becomes the text's own clipping (the name/status
-//!   cells stay single-line, `min_w(0)` on the flexible cell); Rune has no
-//!   text-overflow ellipsis primitive, so long names clip at the cell
-//!   edge exactly as React clips (without the ellipsis glyph).
-//! * **`title={...}` tooltips** (the checkbox hint, the reason's full
-//!   text) ride the elements' help text channel where the kit exposes it;
-//!   where it does not, the visible text carries the same string (the
-//!   reason line is the full text anyway — React truncates it visually
-//!   but keeps the full string in the tooltip, and Rune's clip does the
-//!   visual half).
-//! * **`text-amber-600 dark:text-amber-400`** is the kit warning
-//!   foreground (the crate's amber mapping, T073/T148 precedent); the
-//!   `bg-amber-500/5` row wash is the warning foreground at 5% alpha —
-//!   no new color literal.
-//! * The two "expand" buttons share the filter_table toggle: React's
-//!   two buttons set the same state; each row has at most one expanded
-//!   editor section, and pressing the row's own button again collapses
-//!   it (`current === row.sourceTable ? null : row.sourceTable`).
 
 use crate::ui::prelude::*;
 use std::collections::HashSet;
@@ -74,7 +19,6 @@ const RECORDSET_WIDTH: f32 = 50.0;
 const SCHEMA_DIFF_WIDTH: f32 = 56.0;
 const DATA_TRANSFER_WIDTH: f32 = 58.0;
 
-/// One bound scope editor and its two buttons' shared action.
 pub(crate) struct ScopeBinding<S: 'static> {
     render: Rc<dyn Fn(&str) -> Option<El>>,
     toggle: Rc<dyn Fn(&mut S, String)>,
@@ -92,8 +36,6 @@ impl<S: 'static> ScopeBinding<S> {
     }
 }
 
-/// The panel builder. `S` is the host state that owns the disabled set,
-/// the navigation actions and the source filters.
 pub struct MappingPanel<'a, S: 'static> {
     rows: Vec<&'a MappingInspection>,
     disabled_tables: &'a HashSet<String>,
@@ -104,15 +46,12 @@ pub struct MappingPanel<'a, S: 'static> {
 
 crate::ui::callback_group! {
     Callbacks<S> for MappingPanel<'_, S> {
-        /// `onToggleDisabled(sourceTable)`.
         on_toggle_disabled(&mut S, String);
-        /// Optional `onOpenDataTransfer()` navigation, including sibling windows.
         on_open_data_transfer_tx(&mut S, &mut Tx);
     }
 }
 
 impl<'a, S: 'static> MappingPanel<'a, S> {
-    /// React requires the Schema Diff action; do not construct a visible no-op.
     pub fn new(
         rows: Vec<&'a MappingInspection>,
         disabled_tables: &'a HashSet<String>,
@@ -141,11 +80,9 @@ impl<'a, S: 'static> MappingPanel<'a, S> {
         let mut root = layout::full_column("data-sync-mapping-panel")
             .px(16.0)
             .py(8.0)
-            // React's border-box includes its 1pt bottom rule in the outer size.
             .pb(9.0)
             .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base);
         if self.rows.is_empty() {
-            // React's `return null`: no children, zero height.
             return root;
         }
         let summary = summarize_mappings(
@@ -159,8 +96,6 @@ impl<'a, S: 'static> MappingPanel<'a, S> {
         root
     }
 
-    /// The Objects section title and the mapping summary
-    /// counters, `mb-2 flex items-center gap-2`.
     fn title_row(
         &self,
         k: &Kit,
@@ -193,8 +128,6 @@ impl<'a, S: 'static> MappingPanel<'a, S> {
             )
     }
 
-    /// The scrollable table: `max-h-36 overflow-auto rounded-lg border
-    /// border-edge` — 144pt of scroll with an 8pt radius.
     fn table_list(&self, k: &Kit) -> El {
         const VIEWPORT: &str = "data-sync-mapping-panel-list";
         const CONTENT: &str = "data-sync-mapping-panel-list-content";
@@ -215,9 +148,6 @@ impl<'a, S: 'static> MappingPanel<'a, S> {
         crate::ui::scrollbars::vertical_panel::<S>(list, VIEWPORT, CONTENT, k)
     }
 
-    /// The header strip: `bg-surface-alt px-3 py-1.5` with the checkbox
-    /// gutter (w-6), the table-name column, the right-aligned status column
-    /// (w-40) and the actions gutter (w-24).
     fn header_row(&self, k: &Kit, actions_width: f32) -> El {
         layout::aligned_row("data-sync-mapping-panel-header", 12.0)
             .fill(k.c.surface_weak)
@@ -265,8 +195,6 @@ impl<'a, S: 'static> MappingPanel<'a, S> {
         )
     }
 
-    /// One table row: the include checkbox, the name, the status cell, the
-    /// actions, the incompatible reason, and (expanded) the editors.
     fn table_row(&self, k: &Kit, table_row: &MappingInspection, actions_width: f32) -> El {
         let base = Self::row_key(table_row);
         let status = mapping_status(table_row, self.disabled_tables);
@@ -281,9 +209,6 @@ impl<'a, S: 'static> MappingPanel<'a, S> {
             DataSyncMappingStatus::Matched | DataSyncMappingStatus::Disabled
         );
 
-        // React's row div carries `border-t border-edge px-3 py-1.5`, the
-        // INCOMPATIBLE amber wash and the disabled dim — the div with the
-        // test id and the source/target attributes.
         let mut line = layout::aligned_row(format!("{base}-cells"), 12.0).px(12.0);
         line = if reason.is_some() {
             line.pt(6.0)
@@ -312,11 +237,9 @@ impl<'a, S: 'static> MappingPanel<'a, S> {
         if reason.is_some() {
             cell = cell.pb(6.0);
         }
-        // `bg-amber-500/5` on INCOMPATIBLE rows — the outer row div's class.
         if status == DataSyncMappingStatus::Incompatible {
             cell = cell.fill(k.alpha(k.c.warning.fg, 0.05));
         }
-        // `opacity-60` on disabled rows — the outer row div's class.
         if is_disabled {
             cell = cell.opacity(0.6);
         }
@@ -347,9 +270,6 @@ impl<'a, S: 'static> MappingPanel<'a, S> {
         cell
     }
 
-    /// The include checkbox: `checked={!isDisabled}`, `disabled={!canToggle}`,
-    /// toggling calls `onToggleDisabled` — only a MATCHED/DISABLED row with
-    /// a source table can.
     fn include_checkbox(
         &self,
         k: &Kit,
@@ -382,9 +302,6 @@ impl<'a, S: 'static> MappingPanel<'a, S> {
         )
     }
 
-    /// The actions cell: MATCHED rows with filter wiring get the two expand
-    /// buttons; INCOMPATIBLE rows get the schema-diff button and (when
-    /// wired) the open-transfer button.
     fn actions_cell(
         &self,
         k: &Kit,
@@ -479,7 +396,6 @@ impl<'a, S: 'static> MappingPanel<'a, S> {
             .px(8.0)
     }
 
-    /// The incompatible hint line with the external-link glyph.
     fn incompatible_hint(&self, k: &Kit) -> El {
         layout::aligned_row("data-sync-incompatible-hint", 4.0)
             .pt(8.0)

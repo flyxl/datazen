@@ -1,64 +1,3 @@
-//! The NL2SQL panel, ported from React
-//! `packages/frontend/src/components/ai/Nl2SqlPanel.tsx` (T280).
-//!
-//! The natural-language-to-SQL composer under the SQL editor: the
-//! unconfigured notice, the AI input row with its generate/stop/copy/
-//! clear buttons, the SQL preview area, the used-memory chip with its
-//! citations and expanded list, and the error bar.
-//!
-//! ## What maps where
-//!
-//! | React | here |
-//! |---|---|
-//! | `useAiStore((s) => s.nl2sql / nl2sqlError / isConfigured)` | the VM fields (the host copies the store slice) |
-//! | `memoryMode ?? memoryModeFor(settingsConfig?.memory)` | the host's effective mode — a prop override or the settings fallback, computed before the VM (the AiChatPanel state's precedent) |
-//! | the SQL write effect (70-76) | [`sql_write_action`] — a pure query the host applies through its `onSqlChange` channel when the nl2sql slice changes |
-//! | `handleGenerate` (78-104) | [`can_generate`] + the [`Nl2SqlPanel::on_generate`] seam — the host builds the request (with [`split_context_items`], the memory mode and scope) and drives the store |
-//! | `handleStop` (106-110) | [`Nl2SqlPanel::on_stop`] — the cancel with the request id |
-//! | `handleCopySql` (112-116) | [`Nl2SqlPanel::on_copy`] — the host owns the copied cell (`COPIED_FEEDBACK_MS` = 2000, React 28) |
-//! | `clearNl2Sql` | [`Nl2SqlPanel::on_clear`] |
-//! | `openSettingsWindow('ai')` (141) | [`Nl2SqlPanel::on_open_ai_settings`] — the ExplainPanel's seam precedent |
-//! | `setContextItems` (92, 165) | the input state's own items (T137's contract) — the generate seam clears them, the host's half |
-//! | `focusMemory` (122-131) | the host's focused-reference cell (the chat bubble's `memory_focused` precedent); the `scrollIntoView`/`focus` half is the host's timer seam |
-//! | `AiInput` (156-170) | the ported [`AiInput`] over the host-held `AiInputState`, `hideSubmit` (169), the select-database-first placeholder (161) |
-//! | `AiEgressNotice` (153) | the ported notice over the input's context items |
-//! | `SqlCodeBlock` (222) | the ported block over a host-held `SqlCodeBlockState` |
-//! | the memory chip / citations / expanded list (227-277) | the chat bubble's own memory-section precedent, with the panel's own citation buttons and `ai-memory-citation-{reference}` keys |
-//!
-//! ## Keys
-//!
-//! | part | key |
-//! |---|---|
-//! | root (internal) | `nl2sql-panel` |
-//! | the unconfigured bar (internal) | `nl2sql-panel-not-configured` |
-//! | the settings button (internal) | `nl2sql-panel-open-settings` |
-//! | the generate button (internal) | `nl2sql-generate` |
-//! | the stop button (internal) | `nl2sql-stop` |
-//! | the copy button (internal) | `nl2sql-copy` |
-//! | the clear button (internal) | `nl2sql-clear` |
-//! | the preview card (internal) | `nl2sql-preview-card` |
-//! | the preview header label (internal) | `nl2sql-preview-label` |
-//! | the preview spinner (internal) | `nl2sql-preview-spinner` |
-//! | the memory card (internal) | `nl2sql-memory-card` |
-//! | the memory chip (React test id) | `ai-memory-chip` |
-//! | one citation (React test id) | `ai-memory-citation-{reference}` |
-//! | the expanded list (React test id) | `ai-memory-expanded` |
-//! | one expanded row (React test id) | `ai-memory-item-{reference}` |
-//! | the error bar (internal) | `nl2sql-error` |
-//!
-//! ## Documented deviations from React
-//!
-//! * **The effect is a pure query.** The SQL write effect fires when
-//!   generation finishes with a new SQL string; a render pass cannot
-//!   write host state, so [`sql_write_action`] returns the write the
-//!   host performs (and updates its `last_written` cell).
-//! * **The copy feedback is the host's cell**, driven by
-//!   `COPIED_FEEDBACK_MS` = 2000 (this panel's own constant; the
-//!   query error panel's is 1500 — each component's React value).
-//! * **`select-text` on the error bar** is the runtime's default text
-//!   selection channel; no port half exists.
-//! * **The citation rows are mono 10pt buttons** — the same shape the
-//!   expanded rows' references use.
 
 use crate::ui::prelude::*;
 use std::rc::Rc;
@@ -73,50 +12,27 @@ use crate::components::sql_code_block::read_only_sql_code_block;
 use crate::icons::{ICON_BOOK_OPEN, ICON_CHECK, ICON_COPY, ICON_SPARKLES, ICON_SQUARE, ICON_TRASH};
 use crate::ui::spinner::{Spinner, SpinnerSize, SpinnerTone};
 
-/// How long the copy button keeps its check icon before reverting
-/// (React 28).
 pub const COPIED_FEEDBACK_MS: u64 = 2000;
 
-/// The panel's data: the store slice (the host copies it), the
-/// configured flag, the copy feedback, and the memory list's open and
-/// focused cells.
 #[derive(Clone, Debug, Default)]
 pub struct Nl2SqlPanelVm {
-    /// `nl2sql.input`.
     pub input: String,
-    /// `nl2sql.isGenerating`.
     pub is_generating: bool,
-    /// `nl2sql.streamingPreview` — the preview while generating.
     pub streaming_preview: String,
-    /// `nl2sql.generatedSql`.
     pub generated_sql: String,
-    /// `nl2sql.memoryUsed ?? []`.
     pub memory_used: Vec<AiMemoryReference>,
-    /// `nl2sql.requestId` — the stop button's target.
     pub request_id: Option<String>,
-    /// `nl2sqlError`.
     pub error: Option<String>,
-    /// `isConfigured`.
     pub is_configured: bool,
-    /// `copied` — the copy feedback cell (`useCopyFeedback`).
     pub copied: bool,
-    /// `memoryOpen` — the expanded list's `useState`.
     pub memory_open: bool,
-    /// The focused memory reference (`focusMemory`'s cell).
     pub memory_focused: Option<String>,
 }
 
-/// React 79's guard: `!nl2sql.input.trim() || nl2sql.isGenerating ||
-/// !database` refuses the generate.
 pub fn can_generate(input: &str, is_generating: bool, database: &str) -> bool {
     !input.trim().is_empty() && !is_generating && !database.is_empty()
 }
 
-/// The SQL write effect (React 70-76) as a pure query: the SQL the host
-/// writes into the editor — `Some(sql)` when generation finished with a
-/// generated SQL that differs from the last written one, `None`
-/// otherwise (still generating, no SQL yet, or already written).
-/// The host updates its `last_written` cell when it performs the write.
 pub fn sql_write_action(
     is_generating: bool,
     generated_sql: &str,
@@ -128,11 +44,6 @@ pub fn sql_write_action(
     Some(generated_sql.to_owned())
 }
 
-/// `splitContextItems` (`lib/contextItems.ts:3-14`): the files and the
-/// tables of a context list — tables by id, files and dirs by path
-/// (falling back to the id). The chat panel's host keeps its own
-/// request construction; this port of the panel owns the named helper
-/// the React source shares.
 pub fn split_context_items(items: &[ContextItem]) -> (Vec<String>, Vec<String>) {
     let mut context_files: Vec<String> = Vec::new();
     let mut context_tables: Vec<String> = Vec::new();
@@ -142,10 +53,6 @@ pub fn split_context_items(items: &[ContextItem]) -> (Vec<String>, Vec<String>) 
                 context_tables.push(item.id.clone());
             }
             ContextKind::File | ContextKind::Dir => {
-                // React reads `it.path ?? it.id`; the minimal ContextItem
-                // mirror the egress notice's port ruled on carries no
-                // path, so the id is the fallback the source itself
-                // defines.
                 context_files.push(item.id.clone());
             }
         }
@@ -153,10 +60,6 @@ pub fn split_context_items(items: &[ContextItem]) -> (Vec<String>, Vec<String>) 
     (context_files, context_tables)
 }
 
-/// React 118-120: what SQL the preview shows — the streaming preview
-/// while generating, the generated SQL otherwise; `None` when there
-/// is nothing to show (`showPreview`'s own two disjuncts folded in:
-/// generating OR a generated SQL).
 pub fn preview_sql(vm: &Nl2SqlPanelVm) -> Option<String> {
     preview_sql_borrowed(vm).map(str::to_owned)
 }
@@ -170,13 +73,9 @@ fn preview_sql_borrowed(vm: &Nl2SqlPanelVm) -> Option<&str> {
     (!sql.is_empty()).then_some(sql.as_str())
 }
 
-/// The NL2SQL panel. `S` is the host state that owns the input state,
-/// the SQL code block's state, and every action.
 pub struct Nl2SqlPanel<'a, S: 'static> {
     vm: &'a Nl2SqlPanelVm,
     input: &'a AiInputState,
-    /// The host's database prop (the empty string is the
-    /// not-selected state).
     database: String,
     dark: bool,
     input_state_access: Option<Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut AiInputState>>,
@@ -193,31 +92,18 @@ pub struct Nl2SqlPanel<'a, S: 'static> {
 
 crate::ui::callback_group! {
     Callbacks<S> for Nl2SqlPanel<'_, S> {
-        /// `handleGenerate`: the generate press (the host builds the
-        /// request through `split_context_items` and drives the store).
         on_generate(&mut S);
-        /// `handleStop`: the stop press (the host cancels the request id).
         on_stop(&mut S);
-        /// `handleCopySql`: the copy press (the host owns the copied cell
-        /// and the clipboard).
         on_copy(&mut S);
-        /// Copy callback with the event transaction, for host clipboard writes.
         on_copy_tx(&mut S, &mut Tx);
-        /// `clearNl2Sql`.
         on_clear(&mut S);
-        /// `openSettingsWindow('ai')` — the unconfigured bar's button.
         on_open_ai_settings(&mut S);
-        /// The memory chip's press (`setMemoryOpen((open) => !open)`).
         on_toggle_memory(&mut S);
-        /// A citation's press (`focusMemory(reference)` — the host's
-        /// focus cell).
         on_focus_memory(&mut S, String);
     }
 }
 
 impl<'a, S: 'static> Nl2SqlPanel<'a, S> {
-    /// The panel over its VM, the shared input state, and the database
-    /// prop.
     pub fn new(vm: &'a Nl2SqlPanelVm, input: &'a AiInputState, database: &str) -> Self {
         Self {
             vm,
@@ -238,11 +124,9 @@ impl<'a, S: 'static> Nl2SqlPanel<'a, S> {
     }
 
     crate::ui::setters! {
-        /// The panel's theme.
         pub dark: bool;
     }
 
-    /// Bind the shared [`AiInputState`] to the host, so the migrated field is editable.
     pub fn input_state_access(
         mut self,
         access: impl for<'b> Fn(&'b mut S) -> &'b mut AiInputState + Clone + 'static,
@@ -252,12 +136,9 @@ impl<'a, S: 'static> Nl2SqlPanel<'a, S> {
     }
 
     crate::ui::callbacks! {
-        /// Publish context-chip changes to the host state.
         on_items_change(&mut S, Vec<ContextItem>);
     }
 
-    /// Mount the migrated ContextPicker below the input and bind its state,
-    /// selection, close, and input-key forwarding behavior to the host.
     pub fn context_picker(
         mut self,
         picker: &'a ContextPickerState,
@@ -278,19 +159,14 @@ impl<'a, S: 'static> Nl2SqlPanel<'a, S> {
         self
     }
 
-    /// The panel over the host's dialect key (kept for external callers).
-    /// The read-only preview borrows its original SQL; the existing renderer
-    /// never used the dialect marker to choose paint tokens.
     pub fn build(self, k: &Kit, _dialect: &str) -> El {
-        // React 133-148: the unconfigured bar — the notice and the
-        // settings button, nothing else.
         if !self.vm.is_configured {
             return self.not_configured_bar(k);
         }
         let mut panel = layout::full_column("nl2sql-panel")
             .shrink()
             .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base)
-            .fill(k.c.layer_01) // bg-surface-alt (the T141 ruling)
+            .fill(k.c.layer_01)
             .child(self.egress_row(k))
             .child(self.input_row(k));
         if let (Some(picker), Some(query), Some(state_access)) = (
@@ -323,7 +199,6 @@ impl<'a, S: 'static> Nl2SqlPanel<'a, S> {
         panel
     }
 
-    /// React 133-148: the unconfigured bar.
     fn not_configured_bar(&self, k: &Kit) -> El {
         let mut settings = button::small(t("settings.ai.goToConfigure"), ButtonVariant::Submit)
             .icon(&crate::icons::ICON_SETTINGS);
@@ -350,9 +225,6 @@ impl<'a, S: 'static> Nl2SqlPanel<'a, S> {
             .child(settings.build_keyed(k, "nl2sql-panel-open-settings"))
     }
 
-    /// React 152-154: the egress notice row over the input's context
-    /// items — the notice mounts only when it has something to say
-    /// (its own `Option<El>` contract).
     fn egress_row(&self, k: &Kit) -> El {
         let notice =
             AiEgressNotice::new(self.input.items(), None, Some(&self.database)).build(self.dark);
@@ -364,8 +236,6 @@ impl<'a, S: 'static> Nl2SqlPanel<'a, S> {
         row
     }
 
-    /// React 155-210: the input row — the AI input and the action
-    /// buttons.
     fn input_row(&self, k: &Kit) -> El {
         let vm = self.vm;
         let mut buttons = row().key("nl2sql-panel-actions").shrink().gap(4.0);
@@ -410,9 +280,6 @@ impl<'a, S: 'static> Nl2SqlPanel<'a, S> {
                 buttons = buttons.child(clear.build_keyed(k, "nl2sql-clear"));
             }
         }
-        // React 156-170: the AI input — the select-database-first
-        // placeholder (161), the !database || isGenerating disable
-        // (162), the generating loader (163), and hideSubmit (169).
         let mut input = AiInput::<S>::new(self.input)
             .placeholder(t("nl2sql.selectDatabaseFirst"))
             .disabled(self.database.is_empty() || self.vm.is_generating)
@@ -444,9 +311,6 @@ impl<'a, S: 'static> Nl2SqlPanel<'a, S> {
             .child(buttons)
     }
 
-    /// React 213-225: the preview card — the header (the preview or
-    /// result label and the generating spinner) over the SQL code
-    /// block.
     fn preview_card(&self, k: &Kit, sql: &str) -> El {
         let vm = self.vm;
         let mut header = layout::full_row("nl2sql-preview-header")
@@ -490,8 +354,6 @@ impl<'a, S: 'static> Nl2SqlPanel<'a, S> {
             )
     }
 
-    /// React 227-277: the memory card — the chip with its count and
-    /// chevron, the citation buttons, and the expanded list.
     fn memory_card(&self, k: &Kit) -> El {
         let vm = self.vm;
         let count = vm.memory_used.len();
@@ -583,7 +445,6 @@ impl<'a, S: 'static> Nl2SqlPanel<'a, S> {
         card
     }
 
-    /// React 279-283: the error bar.
     fn error_bar(&self, k: &Kit, error: String) -> El {
         layout::full_row("nl2sql-error")
             .shrink()

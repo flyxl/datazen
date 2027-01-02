@@ -1,5 +1,3 @@
-//! Width and owner fences for the split inside a mounted Redis database pane.
-//! The ordinary Navigator and SQL splitters own separate state and settings.
 
 use crate::ui::layout::Flexible;
 use rune::{el, tok::Theme, Drag, El, Phase, Tx};
@@ -27,8 +25,6 @@ struct Bounds {
 impl Bounds {
     fn inside(width: u32) -> Self {
         let usable = width.saturating_sub(THICKNESS);
-        // Prefer a useful console/detail width. In a very cramped dock both
-        // panes share the squeeze rather than asking flex to overflow.
         let right = MIN_RIGHT.min(usable.saturating_mul(60) / 100);
         let max = usable.saturating_sub(right).min(MAX_LEFT);
         Self {
@@ -155,8 +151,6 @@ pub(super) fn view(app: &AppState, vm: &KvWorkbench, left: El, right: El, theme:
                         if let Some(next) =
                             drag_commit(drag.cancelled(), drag.dx, start, bounds.min, bounds.max)
                         {
-                            // A click, resize, or a drag stuck at the clamp is
-                            // not a change to the user's preferred width.
                             if next != bounds.render(start) {
                                 let _ = state.set_layout_size(KEY, next);
                             }
@@ -189,9 +183,6 @@ pub(super) fn view(app: &AppState, vm: &KvWorkbench, left: El, right: El, theme:
         .flex_height()
         .on_layout_tx(
             move |state: &mut AppState, [_, _, measured, _], tx: &mut Tx| {
-                // A container resize retires an in-progress drag even if the
-                // press/release still target the same separator element. Never
-                // clear another splitter's preview or persist from layout.
                 let redis_drag = state
                     .splitter_preview
                     .as_ref()

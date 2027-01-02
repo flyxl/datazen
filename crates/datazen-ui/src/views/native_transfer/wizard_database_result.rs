@@ -1,8 +1,3 @@
-//! Native database-transfer terminal state using the React-ported verdict panel.
-//!
-//! Prefer the durable Job projection for drivers that support the shared Job
-//! contract. Keep the compact receipt path for legacy and unsupported drivers;
-//! never invent a Job id, recovery verdict, or commit evidence.
 
 use std::borrow::Cow;
 

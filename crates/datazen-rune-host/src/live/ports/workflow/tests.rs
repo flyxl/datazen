@@ -14,8 +14,6 @@ fn typed_command_catalog_preserves_the_old_wire_projection_and_moves_real_schema
         .unwrap();
     let driver = runtime.block_on(registry.get(&"sqlite".into())).unwrap();
     let mut defs = discovery_definitions(driver.as_ref());
-    // Cover every enum/default and the optional I/O presentation, including
-    // combinations not all present in the SQLite discovery list.
     for (category, risk) in [
         ("query", None),
         ("mutate", Some("write")),

@@ -1,4 +1,3 @@
-//! Test the real scoped render callsites with isolated immutable snapshots.
 
 use super::view_locale::ViewLocale;
 use datazen_ui_api::{BuiltinLanguage, LanguagePackMessages};
@@ -13,7 +12,6 @@ use super::settings_content::SettingsContent;
 use super::settings_content_state::SettingsContentState;
 
 fn sample() -> LanguagePackMessages {
-    // Same three exact strings as the checked-in ja.zip; no I/O in the view.
     LanguagePackMessages {
         code: "ja".into(),
         label: "日本語".into(),
@@ -143,8 +141,6 @@ fn scene_view(s: &Scene, _cx: &mut Cx<Scene>) -> El {
         };
         let mut layers = Vec::new();
         if s.open {
-            // The real Dialog builder declines to mount without a close
-            // handler. Use the same dismissible path as the stock dialog.
             InstallLanguagePackDialog::<Scene>::new(&s.dialog, true)
                 .with_locale_witness(local)
                 .on_close(|state: &mut Scene| state.open = false)
@@ -266,9 +262,6 @@ fn opt_in_locale_mounts_real_general_and_dialog_and_does_not_cross_render_owners
             .elements()
             .iter()
             .any(|entry| !entry.exiting && entry.key.as_deref() == Some(cancel_key)));
-        // Simulate a refresh from the render owner's authority through the
-        // runtime update API. A direct out-of-handler write does not ask
-        // Rune to rebuild this scene on its next frame.
         first.update(|scene, _| scene.pack = None);
         first.frame(0.016);
         let title = crate::i18n::with_language(builtin, || {

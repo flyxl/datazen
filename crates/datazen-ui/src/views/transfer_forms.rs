@@ -8,7 +8,6 @@ use datazen_ui_api::ProgressSnapshot;
 use rune::tok::{self};
 use rune::{FileDialogOptions, TextEdit};
 
-/// The backup page: start, stop, and the same progress panel as exports.
 pub fn backup_section(state: &AppState, theme: tok::Theme) -> El {
     let start = row()
         .key("backup-start")
@@ -51,8 +50,6 @@ pub fn backup_section(state: &AppState, theme: tok::Theme) -> El {
     section
 }
 
-/// The import wizard's first two steps: source, then target table. No target,
-/// no next step.
 pub fn import_section(state: &AppState, theme: tok::Theme, dark: bool) -> El {
     if state.desktop.supports_native_transfer() && state.import_step != 0 {
         return super::native_csv_import::view(state, theme, dark);
@@ -80,8 +77,6 @@ pub fn import_section(state: &AppState, theme: tok::Theme, dark: bool) -> El {
                     crate::ui::toolbar::compact_action("import-browse", theme)
                         .child(typography::label(theme, "Browse…"))
                         .on_press(|_state: &mut AppState, tx: &mut Tx| {
-                            // T2: an Open dialog fills the source input; a
-                            // dialog that cannot show says so honestly.
                             let options = FileDialogOptions {
                                 title: "Choose an import source".into(),
                                 ..Default::default()
@@ -216,8 +211,6 @@ pub fn export_section(state: &AppState, theme: tok::Theme, dark: bool) -> El {
     section
 }
 
-/// One job's progress drawn from a single snapshot: status, percent, the log.
-/// Export and backup share this component.
 pub fn progress_panel(snapshot: &ProgressSnapshot, prefix: &str, theme: tok::Theme) -> El {
     let mut panel = layout::stack(format!("{prefix}-progress"), 4.0)
         .px(8.0)

@@ -1,4 +1,3 @@
-//! Settings wiring for the shared SSH fields and the saved-definition port.
 use crate::ui::button::KeyedButton;
 use crate::ui::layout::Flexible;
 use datazen_ui_api::{NativeSshDefinition, NativeSshEdit};

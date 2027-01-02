@@ -1,4 +1,3 @@
-//! Real mounted Settings switch, backed by the stock disposable settings store.
 use std::{fs, path::Path, sync::Arc};
 
 use datazen_rune_host::{FileConnectionRepository, LiveAdapter};
@@ -15,7 +14,6 @@ fn settled(rt: &mut Runtime<AppState>) {
 }
 
 fn press(rt: &mut Runtime<AppState>, key: &str) {
-    // A result row can be clipped by the editor split. Hit its visible part.
     let [left, top, width, height] = find(rt, key).visible;
     assert!(width > 0. && height > 0., "not visible: {key}");
     let (x, y) = (left + width / 2., top + height / 2.);
@@ -113,7 +111,6 @@ fn live_grid_striping_switch_uses_exact_key_and_rejects_failed_atomic_write() {
             expected
         );
 
-        // Atomic store failure cannot flip the visible/cached value.
         let collision = path.with_extension("json.tmp");
         fs::create_dir(&collision).unwrap();
         press(&mut rt, SWITCH);
@@ -151,7 +148,6 @@ fn live_grid_striping_switch_uses_exact_key_and_rejects_failed_atomic_write() {
             expected
         );
 
-        // A current malformed document must never be overwritten by the valid boot cache.
         let corrupt = b"{ incomplete";
         fs::write(&path, corrupt).unwrap();
         press(&mut reopened, SWITCH);
@@ -275,8 +271,6 @@ fn live_row_number_setting_changes_the_actual_table_and_query_grids_without_chan
     );
     assert_eq!(rt.state.grid.copy_tsv(), "2\tBob");
 
-    // Both row-background and ordinary cell clicks go through actual pointer
-    // hit testing with the gutter off. A cell drag remains a cell range.
     press(&mut rt, "grid-row-background-0");
     assert_eq!(rt.state.grid.selected_row(), Some(0));
     assert_eq!(rt.state.grid.copy_tsv(), "1\tAda");
@@ -330,7 +324,6 @@ fn live_row_number_setting_changes_the_actual_table_and_query_grids_without_chan
             .tabs
             .open(TabKind::Query, "Result")
             .expect("result tab");
-        // Mount a delivered result in the real host's saved-connection path.
         state.desktop_connection = Some("mounted-saved-query".into());
         let generation = state.next_query_generation();
         state.deliver_query_result(generation, page.clone());
@@ -346,7 +339,6 @@ fn live_row_number_setting_changes_the_actual_table_and_query_grids_without_chan
     press(&mut rt, "result-cell-1-1");
     assert_eq!(rt.state.results.grid.as_ref().unwrap().copy_tsv(), "Bob");
     assert_eq!(copy_by_key(&mut rt, &clipboard).as_deref(), Some("Bob"));
-    // Persist a split, without recreating the result tree or reselecting a cell.
     rt.update(|state, _| {
         state
             .set_layout_size(datazen_ui::constants::QUERY_EDITOR_HEIGHT_KEY, 240)
@@ -442,8 +434,6 @@ fn live_grid_density_selector_keeps_durable_choice_on_failed_save() {
         expected
     );
 
-    // Exercise real keyboard copy from a cell actually laid out at relaxed
-    // query-result density (the separate Native journey loads real SQLite).
     reopened.on_key = Some(datazen_ui::app_key);
     let clipboard = rune::clipboard::memory();
     reopened.use_clipboard(&clipboard);
@@ -481,7 +471,6 @@ fn mounted_striping_strict_save_refuses_blank_then_preserves_latest_peer_fields_
     let mut rt = open(profile.path(), false);
     assert_switch(&rt, true);
 
-    // An existing but blank file is not permission to replace the profile.
     let blank = b" \n";
     fs::write(&path, blank).unwrap();
     press(&mut rt, SWITCH);
@@ -489,7 +478,6 @@ fn mounted_striping_strict_save_refuses_blank_then_preserves_latest_peer_fields_
     assert_eq!(fs::read(&path).unwrap(), blank);
     let _ = find(&rt, "settings-error");
 
-    // A peer has restored preferences while the original Settings is open.
     let mut latest = initial;
     latest["ui"]["tablePageSize"] = json!(100);
     latest["unrelated"] = json!({"revision":2,"keep":[1,2]});

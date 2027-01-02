@@ -1,4 +1,3 @@
-//! Manual/captured report creation admission, owner, actions and button.
 use super::*;
 
 const ADD: &str = "dashboard-exact-add-report";

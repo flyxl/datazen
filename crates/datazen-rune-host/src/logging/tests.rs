@@ -90,7 +90,6 @@ impl Write for Capture {
     }
 }
 
-// A new scoped subscriber is the startup boundary; don't mutate globals.
 fn run_startup(data_dir: &Path, rust_log: Option<&str>) -> String {
     let document = crate::settings::read_log_document(data_dir);
     let level = document

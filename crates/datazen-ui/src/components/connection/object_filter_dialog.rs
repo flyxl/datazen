@@ -1,20 +1,3 @@
-//! Port of `packages/frontend/src/components/connection/ObjectFilterDialog.tsx`.
-//!
-//! A small modal that edits three object-filter preferences (hide system
-//! schemas plus include/exclude name patterns) and hands the resulting config
-//! back to the host. React owns four `useState` values and awaits `onSave`;
-//! Rune keeps the values in [`ObjectFilterVm`] owned by `S` and reports the two
-//! user intents through [`ObjectFilterAction`] to an injected host callback —
-//! no fake IPC, promise or thread.
-//!
-//! Opening the dialog copies the connection's saved filter into the VM (React's
-//! `useEffect` on `[open, connection]`). [`ObjectFilterVm::open`] is the explicit
-//! equivalent; the host calls it when the dialog is shown.
-//!
-//! ## Keys
-//!
-//! React's only testid is `object-filter-dialog` (the panel). The controls use
-//! the `object-filter-*` prefix; every visible string is an exact locale key.
 
 use crate::ui::prelude::*;
 use std::rc::Rc;
@@ -25,7 +8,6 @@ use crate::ui::bind_action as press;
 use crate::ui::dialog::{focused_enter, Dialog};
 use crate::ui::toggle::Checkbox;
 
-/// The three editable preferences, mirroring React's `ObjectFilterPrefs`.
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub struct ObjectFilterPrefs {
     pub hide_system_schemas: bool,
@@ -33,15 +15,12 @@ pub struct ObjectFilterPrefs {
     pub table_name_exclude: String,
 }
 
-/// The dialog's observable state.
 #[derive(Clone, Debug)]
 pub struct ObjectFilterVm {
     pub open: bool,
-    /// React's local `hideSystemSchemas`.
     pub hide_system_schemas: bool,
     pub table_name_include: TextEdit,
     pub table_name_exclude: TextEdit,
-    /// `saving` disables Save while the host persists.
     pub saving: bool,
 }
 
@@ -58,7 +37,6 @@ impl Default for ObjectFilterVm {
 }
 
 impl ObjectFilterVm {
-    /// React's effect: seed the form from the connection's saved filter.
     pub fn open(&mut self, saved: &ObjectFilterPrefs) {
         self.open = true;
         self.hide_system_schemas = saved.hide_system_schemas;
@@ -74,8 +52,6 @@ impl ObjectFilterVm {
         self.saving = false;
     }
 
-    /// React's trimmed config: empty strings become `None` (absent optional
-    /// fields), exactly like the `|| undefined` in `handleSave`.
     pub fn trimmed_prefs(&self) -> ObjectFilterPrefs {
         ObjectFilterPrefs {
             hide_system_schemas: self.hide_system_schemas,
@@ -85,11 +61,9 @@ impl ObjectFilterVm {
     }
 }
 
-/// The two user intents. The host performs the save command and closes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ObjectFilterAction {
     Close,
-    /// The checkbox only edits local state (React's `setHideSystemSchemas`).
     ToggleHide(bool),
     Save(ObjectFilterPrefs),
 }
@@ -130,7 +104,6 @@ fn footer_button<S: 'static>(
     focused_enter(button, key.to_owned(), move |state, _| activate(state))
 }
 
-/// Builder for the ported dialog.
 pub struct ObjectFilterDialog<'a, S: 'static> {
     vm: &'a ObjectFilterVm,
     error: Option<&'a str>,
@@ -159,8 +132,6 @@ impl<'a, S: 'static> ObjectFilterDialog<'a, S> {
         on_action(&mut S, ObjectFilterAction);
     }
 
-    /// Stock owned modal only: X, Enter on X, Escape and footer Cancel
-    /// share a transaction so the caller can hand focus back on dismissal.
     pub(crate) fn on_dismiss_tx(mut self, f: impl Fn(&mut S, &mut Tx) + 'static) -> Self {
         self.dismiss_tx = Some(Rc::new(f));
         self
@@ -322,8 +293,3 @@ impl<'a, S: 'static> ObjectFilterDialog<'a, S> {
         root
     }
 }
-
-// Leftover L1 (removal stage): when the connection navigator host mounts this
-// dialog, bind `on_vm` to its state slice and translate `ObjectFilterAction`
-// into the `objectFilter` lib command plus the connection update; drop the
-// per-item allows then. No IPC is performed here.

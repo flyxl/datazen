@@ -1,10 +1,7 @@
-//! Page size, query row limit and their shared numeric popover.
 use super::super::settings_content_state::PAGE_SIZE_OPTIONS;
 use super::*;
 use crate::ui::select::open_on_enter;
 
-// Original presets stay in order; Native additionally discloses its existing
-// validated custom size rather than placing a duplicate editor in the route.
 
 const CUSTOM_VALUE: &str = "__custom_rows__";
 const PAGE_SIZE_TRIGGER: &str = "settings-page-size-preset-trigger";
@@ -59,8 +56,6 @@ pub(super) fn result_limit_select(
     k: &Kit,
     overlays: &mut Vec<El>,
 ) -> El {
-    // The React reference also offers 50,000. The native result publisher
-    // only admits 1..=10,000, including the lookahead row contract.
     let presets: Vec<_> = RESULT_LIMIT_OPTIONS
         .iter()
         .copied()
@@ -94,7 +89,7 @@ pub(super) fn result_limit_select(
                     Some(rows) => rows,
                     None => return,
                 },
-                Err(_) => rows, // legacy host: no native toggle
+                Err(_) => rows,
             };
             if value == CUSTOM_VALUE {
                 state.max_rows_input = TextEdit::new(current.to_string());
@@ -124,7 +119,6 @@ fn row_choices(
     Select::from_pairs(key, options.chain([custom])).current(Some(&caption(current)))
 }
 
-// A late event must not close a different picker or write to a previous route.
 fn preset(
     state: &AppState,
     k: &Kit,
@@ -174,8 +168,6 @@ fn data_browsing_route(state: &AppState) -> bool {
     state.in_settings_section("dataBrowsing")
 }
 
-/// Both native number editors share the same modal behavior. Only the
-/// active one owns focus, its own draft and a transient validation error.
 #[derive(Clone, Copy)]
 enum CustomRows {
     Page,
@@ -332,8 +324,6 @@ fn commit_custom_rows(state: &mut AppState, tx: &mut Tx) {
     let Some(field) = CustomRows::open(state) else {
         return;
     };
-    // Reject stale events after disabling a live cap; a legacy host has
-    // no separate switch. Both setters validate before a profile write.
     if matches!(field, CustomRows::Result)
         && state
             .desktop

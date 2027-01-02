@@ -4,7 +4,6 @@ use crate::ui::typography::KitText;
 use crate::views::settings::settings_ui::{field_kit, plain_row, select_trigger};
 
 impl<'a, S: 'static> SettingsContent<'a, S> {
-    /// The content pane (`data-testid="settings-content"`).
     pub(super) fn build_content(
         &mut self,
         k: &Kit,
@@ -20,9 +19,6 @@ impl<'a, S: 'static> SettingsContent<'a, S> {
                 .children(self.native_startup_diagnostics.take()),
             _ => unreachable!("Settings section {active} requires its live body"),
         };
-        // The selects' open listboxes ride the overlay layer (the
-        // section convention: the pane carries the layer's elements
-        // as trailing children).
         settings_content_pane(
             k,
             active,
@@ -31,7 +27,6 @@ impl<'a, S: 'static> SettingsContent<'a, S> {
         )
     }
 
-    /// The general section.
     pub(super) fn general_section(
         &mut self,
         k: &Kit,
@@ -59,8 +54,6 @@ impl<'a, S: 'static> SettingsContent<'a, S> {
             .is_none_or(|status| status.phase == Phase::Ready);
         let mut body = Self::section_stack(k, "general", general_title);
 
-        // The Native field is unchanged. An asynchronous owner may have no
-        // confirmed built-in locale (loading or a custom stored locale).
         let select = Select::from_pairs(
             LANGUAGE_SELECT,
             self.language_options
@@ -113,14 +106,10 @@ impl<'a, S: 'static> SettingsContent<'a, S> {
 
         body = body.children(self.language_packs_card.take());
 
-        // `{(capabilities?.updater ?? true) && <UpdateSection />}`
         if updater_enabled(self.capabilities) {
             body = body.children(self.update_section.take());
         }
 
-        // `{appVersion && <p>DataZen v{appVersion}</p>}` — a rejected
-        // (or skipped — the `build-constant` gate) read never lands,
-        // so the About line simply stays hidden.
         if let Some(version) = &self.state.app_version {
             body = body.child(
                 layout::full_column("settings-app-version")
@@ -133,7 +122,6 @@ impl<'a, S: 'static> SettingsContent<'a, S> {
         body
     }
 
-    /// The behavior section.
     pub(super) fn behavior_section(
         &mut self,
         k: &Kit,
@@ -169,7 +157,6 @@ impl<'a, S: 'static> SettingsContent<'a, S> {
                 "settings-confirm-dangerous",
                 "settings.confirmDangerousExecution",
                 Some("settings.confirmDangerousExecutionHint"),
-                // `confirmDangerousExecution !== false`
                 behavior.confirm_dangerous_execution,
                 SettingsField::ConfirmDangerousExecution,
             ),
@@ -190,8 +177,6 @@ impl<'a, S: 'static> SettingsContent<'a, S> {
             ));
         }
 
-        // `{availableSections.some(s => s.id === 'logging') &&
-        // <DataCleanupSection />}`
         if sections.iter().any(|section| section.id == "logging") {
             body = body.children(self.section.take());
         }
@@ -203,15 +188,10 @@ impl<'a, S: 'static> SettingsContent<'a, S> {
 const LANGUAGE_SELECT: &str = "settings-language-select";
 const LANGUAGE_TRIGGER: &str = "settings-language-select-trigger";
 
-/// Keep Rune's listbox, selection, dismissal and focus restoration. Only
-/// the two General language surfaces use the original Select's geometry.
 fn language_select(select: Select, kit: &Kit, layer: &mut Vec<El>) -> El {
     let mut overlays = Vec::new();
     let trigger = select_trigger(select, &field_kit(kit), &mut overlays);
 
-    // An opened kit Select mounts its dismissal scrim first and then its
-    // anchored surface. Match the live trigger width, not the kit's 160pt
-    // menu minimum (or a hardcoded desktop width); subscribe only to width.
     if let Some(surface) = overlays.pop() {
         let surface = surface
             .anchored_fit(

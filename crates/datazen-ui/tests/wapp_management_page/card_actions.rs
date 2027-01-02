@@ -2,11 +2,6 @@ use super::*;
 
 #[test]
 fn the_remove_success_transition_drops_the_row_and_refreshes() {
-    // The store's remove success — the row leaves, the tabs close, and the
-    // refresh runs (`WappManagementPage.tsx:196-198`:
-    // `await remove(wapp.id)` then `await get().fetch()`) — is the
-    // `wapp_removed` transition the host wiring will call; the refresh
-    // lands the fetch's honest seam error in the store's error row.
     let mut rt = page_runtime_with_list(vec![wapp(), theme_wapp()], (1440.0, 900.0), true, false);
     rt.state.wapp_removed("acme.bill-audit");
     rt.invalidate();
@@ -31,11 +26,6 @@ fn the_remove_success_transition_drops_the_row_and_refreshes() {
 
 #[test]
 fn the_toggle_flips_the_switch_and_lands_the_seam_error() {
-    // React (`WappManagementPage.test.tsx:251-282`): the toggle press runs
-    // the store's `setEnabled`; a failure surfaces the store's error in the
-    // page's catch slot. The optimistic flip survives, exactly as React's
-    // does — observed through the Open action's enabled gate, the tree's
-    // focusability channel.
     let mut rt = page_runtime(vec![wapp()], (1440.0, 900.0), true);
 
     assert!(element(&rt, "extension-card-acme.bill-audit-open").focusable);
@@ -50,9 +40,6 @@ fn the_toggle_flips_the_switch_and_lands_the_seam_error() {
         "the optimistic flip disabled the wapp: its Open action went inert"
     );
 
-    // React's second branch (`WappManagementPage.test.tsx:262-270`):
-    // enabling a disabled plugin runs the same store call without closing
-    // tabs — here the flip back re-enables the Open action.
     click(&mut rt, "extension-card-acme.bill-audit-toggle");
     assert!(
         element(&rt, "extension-card-acme.bill-audit-open").focusable,
@@ -62,10 +49,6 @@ fn the_toggle_flips_the_switch_and_lands_the_seam_error() {
 
 #[test]
 fn api_mismatched_cards_are_dimmed_and_gated() {
-    // React (`WappManagementPage.test.tsx:349-361`): an API-mismatched wapp
-    // renders dimmed with the mismatch badge, and its toggle/open actions
-    // are blocked. The dim is the tree's opacity channel; the gate is the
-    // focusability channel (React asserts `disabled`).
     let mismatched = WappSummary {
         api_version: WAPP_API_VERSION + 1,
         ..wapp()
@@ -101,10 +84,6 @@ fn api_mismatched_cards_are_dimmed_and_gated() {
 
 #[test]
 fn a_disabled_wapp_is_dimmed_like_a_mismatched_one() {
-    // React's dim has two halves (`WappManagementPage.tsx:211`:
-    // `const dimmed = apiMismatch || !wapp.enabled`) — the mismatch half is
-    // pinned above; the enabled half dims the disabled card at the same
-    // 60%, its uninstall still live (React dims, it does not disable).
     let disabled = WappSummary {
         enabled: false,
         ..wapp()
@@ -125,9 +104,6 @@ fn a_disabled_wapp_is_dimmed_like_a_mismatched_one() {
 
 #[test]
 fn theme_only_cards_carry_the_hint_and_no_open_action() {
-    // React (`WappManagementPage.test.tsx:329-347`): a theme-only wapp's
-    // card carries the theme hint and badge and no Open action. The Theme
-    // chip selects the view (the Workspace default hides theme-only wapps).
     let mut rt = page_runtime(vec![theme_wapp()], (1440.0, 900.0), true);
     click(&mut rt, "extension-filter-theme");
 
@@ -153,10 +129,6 @@ fn theme_only_cards_carry_the_hint_and_no_open_action() {
 
 #[test]
 fn the_open_action_switches_to_the_workspace_section() {
-    // React (`WappManagementPage.test.tsx:311-327`): the Open press opens
-    // the wapp's first workspace page and switches the view to the
-    // workspace — the tabs seam carries the payload; the section switch is
-    // what the Rune build lands.
     let mut rt = page_runtime(vec![wapp()], (1440.0, 900.0), true);
     assert_eq!(rt.state.active, Section::Wapps);
 
@@ -171,8 +143,6 @@ fn the_open_action_switches_to_the_workspace_section() {
         "the management page left with the section"
     );
 
-    // The gate: `open_wapp_page` answers false for a wapp with no pages
-    // (the card renders no Open action for it either).
     let mut rt = page_runtime(vec![theme_wapp()], (1440.0, 900.0), true);
     assert!(
         !rt.state.open_wapp_page("acme.midnight"),

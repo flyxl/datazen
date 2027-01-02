@@ -11,7 +11,6 @@ use crate::{
     },
 };
 
-// Both sets of existing localization keys are static, including the fallback text.
 macro_rules! label {
     ($scope:expr,$name:literal) => {
         match $scope {
@@ -230,8 +229,6 @@ impl Scope {
         match self {
             Self::Query => {
                 let message = message.replace("{count}", &preview.query_count.to_string());
-                // The compact-review recipe keeps this dialog's own geometry,
-                // message style and small footer pair; keys survive the move.
                 ConfirmDialog::<AppState>::new(
                     "data-cleanup-query-confirm",
                     t("settings.dataCleanup.confirmTitle"),
@@ -252,8 +249,6 @@ impl Scope {
                 let message = message
                     .replace("{query}", &preview.query_count.to_string())
                     .replace("{workflow}", &preview.workflow_count.to_string());
-                // The compact-review recipe keeps this dialog's own geometry,
-                // message style and small footer pair; keys survive the move.
                 ConfirmDialog::<AppState>::new(
                     "data-cleanup-both-confirm",
                     t("settings.dataCleanup.confirmTitle"),

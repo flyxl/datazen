@@ -1,4 +1,3 @@
-//! Grid-specific projections of the shared column classifier.
 
 use datazen_ui_api::cell_types::matches_hint_name;
 pub use datazen_ui_api::cell_types::{
@@ -8,7 +7,6 @@ pub use datazen_ui_api::cell_types::{
 use CellType::{Bool, Bytes, Date, DateTime, Enum, Json, Number, Text, Time, Unknown, Uuid};
 
 crate::state_macros::named_enum! {
-    /// The render family of a value. `Null` belongs to the value, not the type.
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub enum DataTypeFamily {
         Null => "null",
@@ -22,7 +20,6 @@ crate::state_macros::named_enum! {
     pub fn as_str;
 }
 
-/// Type names that carry a zone: standard SQL plus the de-facto spellings.
 const DEFAULT_ZONED_TYPE_NAMES: &[&str] = &[
     "timestamp with time zone",
     "datetime with time zone",
@@ -31,7 +28,6 @@ const DEFAULT_ZONED_TYPE_NAMES: &[&str] = &[
     "datetimeoffset",
 ];
 
-/// Type names that denote an integer column (no fraction).
 const INTEGER_TYPE_TOKENS: &[&str] = &[
     "int",
     "int2",
@@ -62,8 +58,6 @@ const INTEGER_TYPE_TOKENS: &[&str] = &[
     "smallserial",
 ];
 
-/// The render family of a cell type. `null` is a property of the value, not
-/// of the type, so it is unreachable here.
 pub fn cell_type_to_data_type_family(cell_type: CellType) -> DataTypeFamily {
     match cell_type {
         Number => DataTypeFamily::Number,
@@ -75,14 +69,6 @@ pub fn cell_type_to_data_type_family(cell_type: CellType) -> DataTypeFamily {
     }
 }
 
-/// Whether the column's values carry a zone, using only the built-in names.
-/// Zoned values are edited as plain text: a date picker cannot carry an
-/// offset.
-///
-/// Callers that have the driver's [`CellTypeHints`] must use
-/// [`is_zoned_cell_type_with_hints`]: this entry point cannot see
-/// `hints.zoned_types`. It remains for the audit's name-only checks and for
-/// sites that genuinely have no hints.
 pub fn is_zoned_cell_type(data_type: &str) -> bool {
     let type_name = normalize_type_name(Some(data_type));
     if type_name.is_empty() {
@@ -93,8 +79,6 @@ pub fn is_zoned_cell_type(data_type: &str) -> bool {
         .any(|name| type_name.contains(name))
 }
 
-/// Canonical zoned check: built-in names plus the driver's `zoned_types`.
-/// Prefer this over [`is_zoned_cell_type`] whenever hints are available.
 pub fn is_zoned_cell_type_with_hints(data_type: &str, hints: Option<&CellTypeHints>) -> bool {
     if is_zoned_cell_type(data_type) {
         return true;
@@ -110,8 +94,6 @@ pub fn is_zoned_cell_type_with_hints(data_type: &str, hints: Option<&CellTypeHin
         .unwrap_or(false)
 }
 
-/// Whether the driver declared this column type as not writable in place.
-/// Only the driver can answer this, so there is no shared default.
 pub fn is_read_only_cell_type(data_type: Option<&str>, hints: Option<&CellTypeHints>) -> bool {
     let type_name = normalize_type_name(data_type);
     if type_name.is_empty() {
@@ -127,8 +109,6 @@ pub fn is_read_only_cell_type(data_type: Option<&str>, hints: Option<&CellTypeHi
         .unwrap_or(false)
 }
 
-/// Whether the column holds whole numbers. The answer comes from the type
-/// name because `CellType` folds integers and decimals into one `Number`.
 pub fn is_integer_cell_type(data_type: Option<&str>, hints: Option<&CellTypeHints>) -> bool {
     let type_name = normalize_type_name(data_type);
     if type_name.is_empty() {
@@ -207,7 +187,6 @@ mod tests {
 
     #[test]
     fn json_precedes_binary_rules() {
-        // A composite name like `binary json` must not be stolen by `binary`.
         assert_eq!(resolve_cell_type(Some("binary json"), None), Json);
         assert_eq!(resolve_cell_type(Some("text[]"), None), Json);
         assert_eq!(resolve_cell_type(Some("integer array"), None), Json);

@@ -1,37 +1,9 @@
-//! The DataZen tooltip and hover card over `rune-kit` overlays.
-//!
-//! The trigger stays in place and the floating content is pushed into `layer` while `open`,
-//! anchored to the trigger (the same two-part build as `ui/select.rs`). Mount the layer at the
-//! root with `rune_kit::root` so the overlay paints above the page.
-//!
-//! ## State and keyboard
-//!
-//! Tooltip and hover card are **state-driven** surfaces: the app owns `open` and flips it on
-//! hover/focus/press intent. This base does not add implicit keyboard open/close handlers;
-//! keep the trigger element itself focusable/interactive in the caller when keyboard access is
-//! required.
-//!
-//! ## HoverCard anchoring
-//!
-//! [`HoverCard`] is assembled from `rune_kit::popover::{anchored, raised}` (not kit
-//! `HoverCard::build`) so the anchor row is sized to the trigger content instead of spanning a
-//! full-width row. Positioning uses `popover::anchored` with `k.motion.overlay`, which applies
-//! the kit fit behavior for top/bottom placements, and the surface uses
-//! `popover::raised(k, content, k.radius.lg)` to match the kit raised look. `placement` is
-//! passed through; outward placements are expected to remain inside the window (flip/fit) as
-//! covered by overlay audit tests.
-//!
-//! [`Tooltip`] delegates to kit `Tooltip` for rendering/placement/appearance.
 
 use rune::{col, row, El};
 use rune_kit::{popover, Kit, Placement, Tooltip as KitTooltip, TooltipAppearance, TooltipStyle};
 
-/// The width a compact tooltip's plain text wraps at. The kit caps its Standard tooltip at
-/// 320pt (and the kit's Compact branch sets no cap at all); the compact hint follows the same
-/// measure so a long single-line hint never runs out of the window.
 const COMPACT_MAX_WIDTH: f32 = 320.0;
 
-/// A small hint anchored to a trigger.
 pub struct Tooltip {
     key: String,
     trigger: Option<El>,
@@ -63,13 +35,10 @@ impl Tooltip {
     }
 
     crate::ui::setters! {
-        /// Plain text content in the kit's font and ink for the chosen appearance.
         pub text: impl Into<String> => Into::into => Some;
-        /// Plain text content in the style's font and ink, whichever style builds the tooltip.
         pub label: impl Into<String> => Into::into => Some;
     }
 
-    /// Any extra content (keybinds, spans). Confirm at first real call site.
     pub fn child(mut self, child: El) -> Tooltip {
         self.children.push(child);
         self
@@ -81,7 +50,6 @@ impl Tooltip {
         pub open: bool;
     }
 
-    /// Builds the trigger, pushing the tooltip into `layer` while `open`.
     pub fn build(self, k: &Kit, layer: &mut Vec<El>) -> El {
         let mut kit = KitTooltip::new(&self.key)
             .appearance(self.appearance)
@@ -99,10 +67,6 @@ impl Tooltip {
         for child in self.children {
             kit = kit.child(child);
         }
-        // The kit's Compact appearance leaves `max_w` unset, so a long single-line hint lays
-        // out at its full unwrapped width and leaves the window. Build through the style so
-        // the same 320pt measure the Standard tooltip uses applies to the compact hint too;
-        // placement, flip and the kit's own children are untouched.
         let style = TooltipStyle::from_kit(k, self.appearance);
         let style = if self.appearance == TooltipAppearance::Compact {
             style.max_width(COMPACT_MAX_WIDTH)
@@ -113,7 +77,6 @@ impl Tooltip {
     }
 }
 
-/// A rich preview card anchored to a trigger.
 pub struct HoverCard {
     key: String,
     trigger: Option<El>,
@@ -148,13 +111,8 @@ impl HoverCard {
         pub open: bool;
     }
 
-    /// Builds the trigger, pushing the card into `layer` while `open`.
-    ///
-    /// The anchor row is sized to the trigger (not a full-width row) so placement is measured
-    /// from the trigger bounds; content is positioned with `popover::anchored`.
     pub fn build(self, k: &Kit, layer: &mut Vec<El>) -> El {
         let anchor_key = format!("{}-trigger", self.key);
-        // Keep the anchor sized to the trigger content even inside a stretching column.
         let anchor = row().key(anchor_key.clone()).children(self.trigger);
         let trigger = row().child(anchor);
         if !self.open {

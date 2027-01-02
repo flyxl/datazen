@@ -26,36 +26,28 @@ fn mapping_gate_rules() {
         }
         table
     };
-    // An enabled, named, mapped row clears the gate.
     assert!(mapping_gate_allows_advance(&[gate_table(
         true, false, "t", true
     )]));
-    // A disabled row cannot (React 69-70).
     assert!(!mapping_gate_allows_advance(&[gate_table(
         false, false, "t", true
     )]));
-    // A create-new row behind whitespace is the refused shape (React 72).
     assert!(!mapping_gate_allows_advance(&[gate_table(
         true, true, " ", true
     )]));
     assert!(mapping_gate_allows_advance(&[gate_table(
         true, true, "typed", true
     )]));
-    // No active mappings: shut (tableHasActiveMappings, React 58-60).
     assert!(!mapping_gate_allows_advance(&[gate_table(
         true, false, "t", false
     )]));
-    // The block reason: only the unnamed create-new case is reported
-    // (React 92-100).
     let mut rows = vec![gate_table(true, true, " ", true)];
     assert_eq!(
         mapping_gate_block_reason(&rows),
         Some("transfer.mapping.targetNameRequired")
     );
-    // A table-less gate is "still working", not a dead end: no reason.
     rows.clear();
     assert_eq!(mapping_gate_block_reason(&rows), None);
-    // An unmapped enabled non-create row reports nothing either.
     assert_eq!(
         mapping_gate_block_reason(&[gate_table(true, false, "t", false)]),
         None

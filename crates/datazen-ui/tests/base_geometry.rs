@@ -1,17 +1,3 @@
-//! T0-12: base geometry regression.
-//!
-//! Every Phase-0 base is rendered inside one padded page frame at the minimum
-//! window (960×640) and at the design size (1440×816), in dark and light. Two
-//! invariants are checked on the runtime's own element list:
-//!
-//! 1. every element's rect stays inside the window (with a 0.5pt tolerance),
-//!    except the virtual scroll extents listed in [`EXCLUDED_EXTENTS`];
-//! 2. siblings under the same parent path never overlap, except when one rect
-//!    contains the other (a child inside its parent's box is layering, not a
-//!    collision) or when either has zero area.
-//!
-//! A failure prints the element key and rect, the window and the theme, so the
-//! report can point at the widget without re-running the scene.
 
 use rune::{col, row, text, Cx, El, Env, Runtime};
 use rune_kit::ControlSize;
@@ -31,15 +17,8 @@ use datazen_ui::ui::toggle::{Checkbox, RadioGroup, RadioItem, Switch};
 use datazen_ui::ui::tooltip::{HoverCard, Tooltip};
 use rune_kit::{Button, ButtonVariant, Placement};
 
-/// Virtual scroll extents: content that is intentionally taller than its
-/// viewport. The viewport itself (the dialog body) is still bounds-checked, and
-/// the dialog scene separately asserts that the body keeps its cap and the
-/// footer stays pinned; excluding the content here is not a blanket filter.
 const EXCLUDED_EXTENTS: &[&str] = &["geo-dialog-content"];
 
-/// Intentional layering inside one base, keyed by (prefix, prefix). The table
-/// header paints a 1pt rule on the bottom edge of its column boxes; that 1pt
-/// intersection is the divider, not two controls on top of each other.
 const ALLOWED_OVERLAPS: &[(&str, &str)] = &[("geo-table-head-rule", "geo-table-col-")];
 
 const MIN: (f32, f32) = (960.0, 640.0);
@@ -89,8 +68,6 @@ impl Scene {
         }
     }
 
-    /// The widget root whose subtree gets the sibling-overlap check. Overlay
-    /// surfaces are checked instead of the page they cover.
     fn sibling_root(self) -> &'static str {
         match self {
             Scene::TextFields => "geo-fields",

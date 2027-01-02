@@ -1,4 +1,3 @@
-//! View functions for the DataZen Rune UI.
 
 use super::*;
 use crate::ui::prelude::*;
@@ -9,10 +8,6 @@ use crate::state_def::AppState;
 use crate::types::{ResultView, Section, TableView};
 use rune::tok;
 
-// The windows/workspace subtree ports. One mod line per ported React file;
-// the workspace/ directory mirrors the React layout (WappIcon.tsx is its
-// first port — the manifest-icon-or-puzzle glyph the wapp page shell,
-// default cards, navigator and tab bar reuse).
 mod native_explain;
 pub(crate) mod native_query_export;
 mod pages_route;
@@ -28,33 +23,12 @@ mod query_results;
 mod query_snippets_menu;
 mod query_toolbar;
 pub mod wapp_icon;
-// T067: the host-side shell around a sandboxed wapp page — the lazy entry
-// resolve with its per-wapp cache, the 10s load watchdog, the reload/retry
-// recovery and the loading/missing/ready body branches.
 pub mod wapp_page_shell;
-// Native page-host seam for an isolated contributed page surface.
 pub mod wapp_page_host;
-// T111: the workspace mode's default right-hand view — the wapp-page card
-// grid (icon well, title, description, version byline) and the empty
-// state's jump-to-extensions shortcut.
 pub mod workspace_default_cards;
-// T145: the workspace mode's left rail — one item per page contributed by
-// an enabled wapp (icon, title, description) with the active tab tinted,
-// and the empty state's jump-to-extensions escape hatch.
 pub mod workspace_navigator;
-// T174: the workspace tab strip — one entry per open wapp page tab (icon,
-// truncated title, hover-revealed close) with the active tab's accent
-// underline; renders nothing while no tab is open.
 pub mod workspace_tab_bar;
-// T200: the workspace mode's capstone layout — the navigator rail, the
-// resize seam, the tab strip over the default card grid or the stacked
-// preserved shells, plus the three host effects (the initial wapp load,
-// the external-refresh diff-close, the `wapps:open-page` deep link).
 pub mod workspace_view;
-// T224: the workspace pages derivation — the flattened enabled-wapp ×
-// contributed-page rows (install order, per-page title fallback) plus the
-// `wapps:open-page` event name/payload, the tab key builder and the
-// resolve-then-open `openWappPage` the navigator, cards and deep link share.
 pub mod workspace_pages;
 
 pub(crate) fn poll_workspace_pages(state: &mut AppState, tx: &mut Tx) -> bool {
@@ -69,19 +43,11 @@ pub fn page_body(state: &AppState, theme: tok::Theme, dark: bool, layer: &mut Ve
         Section::Settings => settings_page(state, theme, dark, layer),
         Section::Tools => tools_page(state, theme, dark, layer),
         Section::Dashboards => dashboards_page(state, theme, dark, layer),
-        // T145: the workflow window's page port — the lite editor that stood
-        // here until this port swapped the whole section.
         Section::Workflows => workflow_page(state, theme, dark, layer),
         Section::Wapps => wapp_management_page(state, theme, dark),
     }
 }
 
-/// The areas the migration has not reached. Each says so, and says where
-/// the product still serves it: the React interface, which stays.
-/// The workspace is driven by the tabs: a query tab shows the SQL editor above the
-/// results, a loaded table page shows the grid, and anything else is an empty state.
-/// The old standalone editor and demo-grid sections are no longer product pages.
-/// ContentView composes the real Details and AI peers beside this body.
 pub fn workspace_body(state: &AppState, theme: tok::Theme, dark: bool, layer: &mut Vec<El>) -> El {
     if let Some(workbench) = &state.native_kv {
         return super::native_kv::workbench_view(state, workbench, theme, dark);
@@ -121,7 +87,6 @@ pub fn workspace_body(state: &AppState, theme: tok::Theme, dark: bool, layer: &m
             super::notice_row("bound-table-stale", t("ddl.loadFailed"), theme)
         }
     } else if table_selected && state.grid.has_page() {
-        // A retained table page is not active after its last tab is closed.
         table_workspace(state, theme, dark, layer)
     } else if let Some(home) =
         super::connection_workspace_home::connected_sql_home(state, theme, dark)
@@ -148,9 +113,6 @@ pub fn workspace_body(state: &AppState, theme: tok::Theme, dark: bool, layer: &m
     }
 }
 
-/// The ER page: one box per table of the open schema. Wide tables (more than 12
-/// columns) draw collapsed, showing the column count. Boxes drag; their
-/// positions live in UI state.
 pub fn workspace_empty(theme: tok::Theme) -> El {
     crate::ui::layout::full_column("workspace-empty")
         .h(220.0)
@@ -168,7 +130,6 @@ pub fn workspace_empty(theme: tok::Theme) -> El {
             .w_full(),
         )
 }
-/// A loaded file table page with a current profile.
 pub(super) fn live_file_table_page(state: &AppState) -> bool {
     state.live_native_table_page() && state.has_file_table_profile()
 }
@@ -197,9 +158,6 @@ pub fn table_workspace(state: &AppState, theme: tok::Theme, dark: bool, layer: &
                 )
         }
         TableView::Data => {
-            // React's DataTable scroll area inherits the parent bg-surface.
-            // Give this table canvas that role without changing the status
-            // wells, cells, or any query/result-preview surface.
             let table_chrome = live_file_table_page(state) || state.selected_bound_view();
             let live_table = state.live_native_table_page();
             crate::data_grid::filter_sql::mount(state, dark, layer);
@@ -239,7 +197,6 @@ pub fn table_workspace(state: &AppState, theme: tok::Theme, dark: bool, layer: &
         TableView::Data | TableView::Ddl | TableView::Columns | TableView::Indexes
     ) || state.selected_bound_view()
     {
-        // Give each scrolling pane the remaining workspace height.
         workspace.flex_height()
     } else {
         workspace
@@ -255,10 +212,6 @@ pub fn view_switcher(state: &AppState, dark: bool) -> El {
         ("view-fks", t("connWin.foreignKeys"), TableView::ForeignKeys),
         ("view-ddl", t("objectSearch.ddl"), TableView::Ddl),
     ];
-    // The original SubTabBar joins the data/structure panel with a square
-    // surface-alt strip. Each real action takes its own label width + 20pt
-    // insets; the focusable pressed control uses a 2pt bottom indicator
-    // instead of tinting the whole selected tab.
     let mut strip = crate::ui::layout::full_row("table-view-switcher")
         .h(37.0)
         .shrink()
@@ -334,9 +287,6 @@ pub fn view_switcher(state: &AppState, dark: bool) -> El {
     strip
 }
 
-/// E1: the honest state of one table's structure read — a read in flight,
-/// its failure sentence, or the "not loaded" hint for an entry that never
-/// landed. None when the four segments are there to draw.
 pub fn query_workspace(state: &AppState, theme: tok::Theme, dark: bool, layer: &mut Vec<El>) -> El {
     let saved_editor_h =
         splitter::splitter_size(state, QUERY_EDITOR_HEIGHT_KEY, QUERY_EDITOR_HEIGHT_DEFAULT) as f32;
@@ -467,8 +417,6 @@ pub fn query_workspace(state: &AppState, theme: tok::Theme, dark: bool, layer: &
         result_body
     };
 
-    // A saved/user-adjusted split only applies when something actually owns
-    // the space below it. The idle view has a single shortcut footer.
     let split = running
         || state.native_query_selected()
         || !state.results.tabs.is_empty()
@@ -515,7 +463,6 @@ pub fn query_workspace(state: &AppState, theme: tok::Theme, dark: bool, layer: &
         .children(notice);
 
     if bottom_history {
-        // History temporarily occupies the results area. Keep result tabs and their split untouched.
         let key = crate::constants::QUERY_HISTORY_HEIGHT_KEY;
         let max = rune::memo::layout_with("query-main", |rect| {
             (rect[3] as u32).saturating_sub(QUERY_EDITOR_HEIGHT_MIN + 60)
@@ -674,8 +621,6 @@ pub fn query_workspace(state: &AppState, theme: tok::Theme, dark: bool, layer: &
     };
     let width = splitter::splitter_size(state, QUERY_SIDEBAR_WIDTH_KEY, default_width);
     let pane = pane(panel, width, false);
-    // A standalone history panel already occupies the results area.
-    // The existing inner Snippets tab remains a saved-only pane.
     let lanes = match panel {
         Favorites | History => lanes
             .child(main)
@@ -763,7 +708,6 @@ fn query_sidebar(
     }
 
     use crate::types::QuerySidebarPanel::{Favorites, History, Snippets};
-    // The original right asides are surface-alt, not a raised control.
     let drawer_background = crate::ui::kit::kit(dark).c.layer_02;
     let (content, background) = match dock_panel {
         Favorites => (query_favorites_panel(state, theme, dark), drawer_background),
@@ -890,8 +834,6 @@ fn query_favorites_panel(state: &AppState, theme: tok::Theme, dark: bool) -> El 
     panel
 }
 
-/// Open an already verified Favorite. A new editor parks the originating draft;
-/// this never applies or runs SQL.
 fn open_toolbar_favorite(
     state: &mut AppState,
     tx: &mut rune::Tx,
@@ -934,7 +876,6 @@ fn query_snippets_panel(state: &AppState, theme: tok::Theme) -> El {
     panel
 }
 
-/// A5: the result workspace — table/chart toggle, find bar, status and body.
 pub fn query_selected(state: &AppState) -> bool {
     state.tabs.selected_query().is_some()
 }

@@ -44,7 +44,6 @@ fn writable_bootstrap_gets_one_exact_first_attach_scan_without_losing_jump() {
     assert_eq!(vm.keys[0].key, "stale bootstrap");
     assert!(!vm.pane.create_typed_keys);
 
-    // Overview Big Keys / Recent uses select() after activating the tab.
     let mut jump = vm.select("jumped key".into());
     jump.kind = KvReadKind::OverviewDetail {
         key: "jumped key".into(),
@@ -234,12 +233,11 @@ fn only_newest_picker_is_consumed_once_even_before_a_path_is_chosen() {
     assert!(first.token < second.token);
     assert!(!vm.take_database_picker(&first, DatabasePickerKind::Export));
     assert_eq!(vm.pending_picker.as_ref(), Some(&second));
-    // This is the same consume step used on both success and cancellation.
     assert!(vm.take_database_picker(&second, DatabasePickerKind::Import));
     assert!(!vm.take_database_picker(&second, DatabasePickerKind::Import));
 
     let last = vm.open_database_picker(DatabasePickerKind::Export).unwrap();
-    vm.retire_database_picker(); // Workspace hide also uses this transition.
+    vm.retire_database_picker();
     assert!(!vm.take_database_picker(&last, DatabasePickerKind::Export));
     let last = vm.open_database_picker(DatabasePickerKind::Import).unwrap();
     vm.writable = false;

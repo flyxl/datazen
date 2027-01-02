@@ -1,13 +1,3 @@
-//! T169 tester audit: an independent read of `McpApprovalHost.tsx`
-//! against the port, through the runtime's own channels (element keys /
-//! texts / rects) and serde round-trips — never the component's own
-//! report of itself.
-//!
-//! Audit scope: the wire contract round-trips both ways (the backend
-//! JSON parses into the mirror and back), the queue guard and FIFO
-//! resolution, the countdown's exact boundaries (a whole-second expiry,
-//! a hair under a second, exactly at the expiry), the timeout dedup,
-//! the mounted dialog's layer channel, and the two-window fit.
 
 use rune::{col, Cx, El, Env, Runtime};
 
@@ -39,7 +29,6 @@ fn stamp(offset_ms: i64) -> String {
         .unwrap_or_default()
 }
 
-/// The audit host, fed through the same surface the host process would.
 #[derive(Default)]
 struct Audit {
     dark: bool,
@@ -78,11 +67,9 @@ fn runtime(audit: Audit, w: f32, h: f32) -> Runtime<Audit> {
     rt
 }
 
-// --- the wire contract, both ways ---
 
 #[test]
 fn the_backend_json_round_trips_through_the_mirror() {
-    // The exact camelCase shape the backend's serde emits.
     let wire = r#"{
         "requestId": "req-9",
         "tool": "sql.exec",
@@ -120,19 +107,14 @@ fn every_decision_value_survives_a_json_round_trip() {
     }
 }
 
-// --- the queue and its resolution ---
 
 #[test]
 fn the_second_request_waits_until_the_first_resolves() {
     let mut state = McpApprovalHostState::default();
     state.push_request(fed_request("a", "req-1", stamp(60_000)));
-    // A re-delivery of the same id stays one entry (the listener's
-    // at-least-once delivery is the world the React guard lives in).
     state.push_request(fed_request("a", "req-1", stamp(60_000)));
     assert_eq!(state.queue_len(), 1);
     state.push_request(fed_request("b", "req-2", stamp(60_000)));
-    // A failing respond keeps the request queued (React leaves it on the
-    // error path); only a successful one pops it.
     state.begin_responding();
     state.fail_response(None);
     assert_eq!(state.current().map(|r| r.request_id.clone()), Some("req-1".to_owned()));
@@ -150,7 +132,6 @@ fn an_empty_tool_never_enters_the_queue_even_after_resolves() {
     assert!(state.current().is_none());
 }
 
-// --- the countdown's exact boundaries ---
 
 #[test]
 fn a_whole_second_remaining_reports_that_second() {
@@ -171,7 +152,6 @@ fn exactly_at_the_expiry_is_already_expired() {
     let mut state = McpApprovalHostState::default();
     state.push_request(fed_request("a", "req-1", stamp(5_000)));
     assert_eq!(state.seconds_left(5_000), 0);
-    // And the expiry check fires at that exact moment.
     assert_eq!(state.expire_check(5_000), Some("req-1".to_owned()));
 }
 
@@ -183,7 +163,6 @@ fn one_millisecond_before_the_expiry_still_reports_one_second() {
     assert_eq!(state.expire_check(4_999), None);
 }
 
-// --- the mounted dialog through the layer channel ---
 
 #[test]
 fn the_dialog_mounts_only_with_a_current_request() {
@@ -191,7 +170,6 @@ fn the_dialog_mounts_only_with_a_current_request() {
     audit.state.set_audit_error(Some("x".to_owned()));
     audit.now_ms = 0;
     let rt = runtime(audit, 960.0, 640.0);
-    // The toast shows, but no dialog: there is no current request.
     assert!(has_key(&rt, "mcp-approval-host-audit-toast"));
     assert!(!has_key(&rt, "mcp-approval-host-approval"));
 
@@ -224,12 +202,9 @@ fn a_request_without_sql_renders_no_sql_block() {
     audit.now_ms = 0;
     let rt = runtime(audit, 960.0, 640.0);
     assert!(!has_key(&rt, "mcp-approval-host-sql"));
-    // The arguments block always renders (React prints JSON even for
-    // null: "null").
     assert!(has_key(&rt, "mcp-approval-host-arguments"));
 }
 
-// --- the window fit (the task's DoD #4) ---
 
 #[test]
 fn the_host_fits_960_and_1440_windows() {

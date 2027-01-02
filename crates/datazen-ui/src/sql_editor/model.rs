@@ -55,7 +55,6 @@ pub(super) const KEYWORDS: &[&str] = &[
     "WITH",
 ];
 
-/// One selection range. `head` is the caret. `anchor` is the other end. Equal means a caret.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Sel {
     pub anchor: usize,
@@ -70,9 +69,6 @@ impl Sel {
         }
     }
 
-    /// A range over `from..to` that keeps the source's direction: reversed
-    /// sources stay `anchor > head`. Merging and comment edits both rewrite
-    /// endpoints in place, and CodeMirror keeps the anchor/head shape.
     pub fn directed(reversed: bool, from: usize, to: usize) -> Self {
         if reversed {
             Self {
@@ -96,7 +92,6 @@ impl Sel {
     }
 }
 
-/// CodeMirror's `EditorSelection`: ranges plus which one is main.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Selection {
     pub ranges: Vec<Sel>,
@@ -128,7 +123,6 @@ impl Selection {
     }
 }
 
-/// One undo step: the document and selection before a change.
 #[derive(Clone, Debug)]
 pub struct Snapshot {
     pub doc: String,
@@ -136,10 +130,8 @@ pub struct Snapshot {
     bracket_closers: Vec<BracketCloser>,
 }
 
-/// How many insert and delete steps the editor remembers.
 pub(super) const HISTORY_LIMIT: usize = 100;
 
-/// How many keyword completions the canvas list shows at most.
 pub(super) const COMPLETION_LIMIT: usize = 8;
 
 #[derive(Debug)]
@@ -147,15 +139,12 @@ pub struct SqlEditor {
     pub(super) document: TextEdit,
     pub(super) bound_selection: Option<Selection>,
     pub selection: Selection,
-    /// Marked text at the main caret. Not part of `doc` until commit.
     pub composition: Option<String>,
     pub focused: bool,
     pub(super) preferred_columns: Vec<usize>,
     pub(super) bracket_closers: BracketClosers,
-    /// Undo and redo cover character insertion and deletion only.
     pub undo_stack: Vec<Snapshot>,
     pub redo_stack: Vec<Snapshot>,
-    /// The Query-only find dock opens on demand; each draft owns its needle.
     pub(crate) goto_lease: Option<super::goto_line::Lease>,
     pub(super) goto_input: TextEdit,
     pub(super) document_revision: u64,
@@ -169,7 +158,6 @@ pub struct SqlEditor {
     pub(super) find_unsafe_range: bool,
     pub find_input: TextEdit,
     pub replace_input: TextEdit,
-    /// The open completion list, if any.
     pub completion: Option<Completion>,
     pub(super) snippet_session: Option<super::builtin_snippets::Session>,
 }
@@ -237,8 +225,6 @@ impl SqlEditor {
         &self.selection
     }
 
-    /// T1: the text of every non-empty range, joined by newlines the way a
-    /// multi-caret copy works; empty when every range is a caret.
     pub fn selected_text(&self) -> String {
         self.selection
             .ranges()
@@ -249,8 +235,6 @@ impl SqlEditor {
             .join("\n")
     }
 
-    /// T1: delete every non-empty range in one history step. All-caret
-    /// selections are a no-op, so a plain Command-X never bites.
     pub fn cut_selection(&mut self) {
         if self.composition().is_some()
             || self
@@ -293,7 +277,6 @@ impl SqlEditor {
         self.selection.main().head
     }
 
-    /// Extra carets, not the main one. Byte offsets into `doc`.
     pub fn extra_carets(&self) -> Vec<usize> {
         self.selection
             .ranges
@@ -304,7 +287,6 @@ impl SqlEditor {
             .collect()
     }
 
-    /// Put one caret at `byte`, replacing every range (a single selection).
     pub fn set_main_caret(&mut self, byte: usize) {
         self.preferred_columns.clear();
         self.completion_close();
@@ -313,9 +295,6 @@ impl SqlEditor {
         self.keep_bracket_closers_on_main_line();
     }
 
-    /// Put one range selection (anchor, head) as the only range. Used by the
-    /// SqlEditor component port (`toggleLineComment`/`insertAt` land a
-    /// selection, CodeMirror's `selection: {anchor, head}` dispatch).
     pub fn set_main_selection(&mut self, anchor: usize, head: usize) {
         self.preferred_columns.clear();
         self.completion_close();
@@ -328,14 +307,10 @@ impl SqlEditor {
         self.keep_bracket_closers_on_main_line();
     }
 
-    /// Replace `from..to` with `text` (clamped to char boundaries, remapping
-    /// the live ranges). The component port's `applyChange` entry; history
-    /// bookkeeping stays with the caller, as with CodeMirror transactions.
     pub fn replace_range(&mut self, from: usize, to: usize, text: &str) {
         self.apply_change(from, to, text);
     }
 
-    /// CodeMirror `addCursor`: a new caret, and it becomes the main range.
     pub fn add_cursor(&mut self, byte: usize) {
         self.preferred_columns.clear();
         self.completion_close();
@@ -359,8 +334,6 @@ impl SqlEditor {
         self.add_cursor(self.document.text.len());
     }
 
-    /// Same insertion at every range (`changeByRange`). A composition owns the caret, so
-    /// typing does not also go into the document.
     pub fn insert(&mut self, text: &str) {
         if self.composition().is_some() || text.is_empty() {
             return;
@@ -377,7 +350,6 @@ impl SqlEditor {
         self.delete_grapheme(true);
     }
 
-    /// Undo the last insert or delete; false when there is nothing to undo.
     pub fn undo(&mut self) -> bool {
         self.preferred_columns.clear();
         self.completion_close();
@@ -395,7 +367,6 @@ impl SqlEditor {
         }
     }
 
-    /// Redo the last undone insert or delete; false when there is nothing to redo.
     pub fn redo(&mut self) -> bool {
         self.preferred_columns.clear();
         self.completion_close();
@@ -423,8 +394,6 @@ impl SqlEditor {
         self.keep_bracket_closers_on_main_line();
     }
 
-    /// Find the next occurrence of `needle` from the main caret, wrapping around,
-    /// and select it. False when the needle is missing or empty.
     pub fn find_next(&mut self, needle: &str) -> bool {
         if needle.is_empty() {
             return false;
@@ -475,8 +444,6 @@ impl SqlEditor {
         self.replace_input.focused = false;
     }
 
-    /// Replace the main selection when it matches `needle`, then select the next
-    /// occurrence. False when the selection is not a match.
     pub fn replace_current(&mut self, needle: &str, replacement: &str) -> bool {
         let main = self.selection.main();
         if needle.is_empty() || main.from() == main.to() {
@@ -491,7 +458,6 @@ impl SqlEditor {
         true
     }
 
-    /// Replace every occurrence of `needle`; returns how many landed.
     pub fn replace_all(&mut self, needle: &str, replacement: &str) -> usize {
         if needle.is_empty() {
             return 0;
@@ -512,7 +478,6 @@ impl SqlEditor {
         positions.len()
     }
 
-    /// The find bar's Find: read the bar's needle.
     pub fn find_from_bar(&mut self) -> bool {
         if self.find_regex {
             return false;
@@ -521,8 +486,6 @@ impl SqlEditor {
         self.find_dock_literal(&super::plain_find::decode_input(&needle), true)
     }
 
-    /// The find bar's Replace: select the next occurrence or edit the one
-    /// already selected. True means the dock should reveal the selection.
     pub fn replace_current_from_bar(&mut self) -> bool {
         if self.find_regex {
             return false;
@@ -535,7 +498,6 @@ impl SqlEditor {
         )
     }
 
-    /// The find bar's Replace all.
     pub fn replace_all_from_bar(&mut self) -> usize {
         if self.find_regex {
             return 0;
@@ -560,7 +522,6 @@ impl SqlEditor {
         self.redo_stack.clear();
     }
 
-    /// `Ime::Preedit`. Empty ends the composition and leaves the document alone.
     pub fn preedit(&mut self, text: &str) {
         if text.is_empty() {
             self.document.cancel_composition();
@@ -573,8 +534,6 @@ impl SqlEditor {
         };
     }
 
-    /// `Ime::Commit`: the composed string replaces the main range only. Other ranges are mapped
-    /// through that change, which is what CodeMirror does when the input method updates the DOM.
     pub fn commit(&mut self, text: &str) {
         self.composition = None;
         if text.is_empty() {
@@ -695,7 +654,6 @@ pub(super) fn cmp_ignore_ascii_case(a: &str, b: &str) -> std::cmp::Ordering {
         .cmp(b.as_bytes().iter().map(|c| c.to_ascii_uppercase()))
 }
 
-/// The byte offset where the word (identifier characters) before `head` starts.
 pub(super) fn word_start(doc: &str, head: usize) -> usize {
     let bytes = doc.as_bytes();
     let mut i = head.min(doc.len());

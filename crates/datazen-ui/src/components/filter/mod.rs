@@ -1,4 +1,3 @@
-//! Shared filter rules, chips, named views and SQL preview.
 
 mod filter_between_input;
 mod filter_condition_chip;

@@ -1,7 +1,3 @@
-//! T336: `windows/data-sync/MappingPanel.tsx` port — the empty-row bail,
-//! the title/summary pair, the row cells (checkbox states, name, status
-//! labels), the conditional action buttons, the reason line, the
-//! expandable editors, and the callbacks through real presses.
 
 use std::collections::HashSet;
 
@@ -73,8 +69,6 @@ fn view(state: &PanelState, _cx: &mut Cx<PanelState>) -> El {
     col().w_full().h_full().child(panel.build(true))
 }
 
-/// Scope wiring present, transfer wiring absent: the matched rows get their
-/// expand buttons while the incompatible rows' transfer button stays hidden.
 fn view_filter_only(state: &PanelState, _cx: &mut Cx<PanelState>) -> El {
     let panel = MappingPanel::<PanelState>::new(
         state.rows.iter().collect(),
@@ -195,14 +189,12 @@ fn the_incompatible_status_and_reason_line() {
         text_of(&rt, &format!("{}-reason", base("legacy"))),
         "类型不兼容"
     );
-    // The hint appears with at least one incompatible row.
     assert!(has_key(&rt, "data-sync-incompatible-hint"));
 }
 
 #[test]
 fn matched_rows_without_filter_wiring_get_no_buttons() {
     let rows = vec![table("users", DataSyncMappingStatus::Matched)];
-    // callbacks: false leaves the inspected scope binding absent.
     let rt = mount(vm(rows, None), false, (960.0, 640.0));
     assert!(!has_key(
         &rt,
@@ -228,7 +220,6 @@ fn matched_rows_with_filter_wiring_get_both_buttons() {
     );
     assert_eq!(label_of(&rt, &recordset_key), t_str("sync.recordset"));
 
-    // A UNMAPPED_SOURCE row gets neither.
     let rows = vec![table("orphan", DataSyncMappingStatus::UnmappedSource)];
     let rt = mount(vm(rows, None), true, (960.0, 640.0));
     assert!(has_key(&rt, "data-sync-mapping-row-orphan->"));
@@ -248,7 +239,6 @@ fn incompatible_rows_get_schema_diff_and_conditional_transfer_buttons() {
         &format!("{}-data-sync-open-transfer", base("legacy"))
     ));
 
-    // Without the transfer callback the button is absent.
     let rows = vec![table("legacy", DataSyncMappingStatus::Incompatible)];
     let rt = mount_filter_only(vm(rows, None), (960.0, 640.0));
     assert!(has_key(&rt, &format!("{}-schema-diff", base("legacy"))));
@@ -331,11 +321,9 @@ fn presses_reach_the_wired_callbacks() {
     let rows = vec![matched, incompatible];
     let mut rt = mount(vm(rows, None), true, (960.0, 640.0));
 
-    // The include checkbox toggles the disabled set entry.
     click(&mut rt, &format!("{}-include", base("users")));
     assert_eq!(rt.state.toggled, vec!["users".to_owned()]);
 
-    // The expand buttons toggle the editor slot.
     click(
         &mut rt,
         &format!("{}-data-sync-source-filter", base("users")),
@@ -348,7 +336,6 @@ fn presses_reach_the_wired_callbacks() {
         "both buttons write the same cell"
     );
 
-    // The incompatible row's buttons navigate.
     click(&mut rt, &format!("{}-schema-diff", base("legacy")));
     assert_eq!(rt.state.schema_diff_opens, 1);
     click(
@@ -361,16 +348,12 @@ fn presses_reach_the_wired_callbacks() {
 #[test]
 fn the_editor_section_mounts_only_for_the_expanded_matched_row() {
     let rows = vec![table("users", DataSyncMappingStatus::Matched)];
-    // Not expanded: no editor.
     let rt = mount(vm(rows.clone(), None), true, (960.0, 640.0));
     assert!(!has_key(&rt, &format!("{}-editor", base("users"))));
 
-    // Expanded: the one host-owned editor slot. The production mounted scope
-    // test exercises the actual recordset and predicate sub-editors.
     let rt = mount(vm(rows, Some("users")), true, (960.0, 640.0));
     assert!(has_key(&rt, &format!("{}-editor", base("users"))));
 
-    // An expanded UNMAPPED row does not mount (status gate).
     let rows = vec![table("orphan", DataSyncMappingStatus::UnmappedSource)];
     let rt = mount(vm(rows, Some("orphan")), true, (960.0, 640.0));
     assert!(has_key(&rt, "data-sync-mapping-row-orphan->"));
@@ -385,8 +368,6 @@ fn disabled_rows_dim_and_cannot_toggle_unmatched() {
         table("orphan", DataSyncMappingStatus::UnmappedSource),
     ];
     let rt = mount(vm(rows, None), true, (960.0, 640.0));
-    // The DISABLED row's checkbox exists; the UNMAPPED row's is disabled
-    // (present, not toggleable — the checkbox's own disabled flag).
     assert!(has_key(&rt, "data-sync-mapping-row-logs->tgt_logs-include"));
     assert!(has_key(&rt, "data-sync-mapping-row-orphan->-include"));
 }

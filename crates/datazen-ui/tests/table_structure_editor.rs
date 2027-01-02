@@ -1,6 +1,3 @@
-//! T550: `TableStructureEditor` — mode titles, validity/capability gates,
-//! toolbar states/actions, unsupported/loading/error states, plan preview and
-//! rect geometry at both sizes in both palettes. No fake IPC.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -324,9 +321,6 @@ fn native_index_draft_uses_its_owner_and_local_remove_gate() {
     assert!(has_key(&rt, "structure-index-method-draft-1-hash"));
     click(&mut rt, "structure-index-method-draft-1-hash");
     assert_eq!(rt.state.vm.indexes[0].index_type.as_deref(), Some("hash"));
-    // Runtime::update publishes the external worker transition, whereas a
-    // direct mutation of the fixture's public state leaves the committed tree
-    // untouched until a handler invalidates it.
     rt.update(|probe, _| probe.vm.previewing = true);
     rt.frame(0.0);
     assert!(!element(&rt, "structure-index-remove-draft-1").focusable);

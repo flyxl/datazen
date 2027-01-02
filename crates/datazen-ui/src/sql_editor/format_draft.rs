@@ -1,5 +1,3 @@
-//! One formatter edit on the real Native editor's document/history model.
-//! The caller owns session/target, focus, and the injected formatter's budget.
 use std::{ops::Range, rc::Rc};
 
 use datazen_ui_api::native_sql_format::{
@@ -11,9 +9,6 @@ use crate::components::sql_editor::format_editor_document::{
     format_editor_output, project_lf, FormatEdit,
 };
 
-// A selected fragment is a different workload than its parent document.
-// The model takes a full document lease and an undo snapshot, so keep an
-// independent, finite editor-side bound instead of unbounded cloning.
 const NATIVE_FORMAT_DRAFT_LEASE_MAX_BYTES: usize = 1024 * 1024;
 
 pub(crate) struct FormatDraftSnapshot {
@@ -115,8 +110,6 @@ impl SqlEditor {
     }
 
     fn apply_format_edit(&mut self, edit: FormatEdit) -> bool {
-        // Indentation restoration can make different formatter output equal
-        // to the original again. Avoid changing the selection or history.
         if self.doc().get(edit.from..edit.to) == Some(edit.insert.as_str()) {
             return false;
         }

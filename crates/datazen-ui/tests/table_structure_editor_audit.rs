@@ -1,7 +1,3 @@
-//! Independent audit for T550: `TableStructureEditor` port.
-//!
-//! Cover the `enabled` capability gate, export preconditions, disabled-control
-//! tooltips and toolbar states the coder does not drive.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -227,7 +223,6 @@ fn unsupported_and_loading_geometry_at_both_sizes_and_palettes() {
     }
 }
 
-// ----- React parity assertions -----
 
 #[test]
 fn react_enabled_false_means_unsupported() {

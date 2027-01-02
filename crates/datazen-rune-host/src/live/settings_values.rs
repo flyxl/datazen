@@ -1,8 +1,5 @@
-//! Scalar Native settings interpretation and admitted default values.
 use super::*;
 
-/// Take the persisted app setting as part of this job's snapshot. Unknown or
-/// absent settings retain the existing driver policy; reading never writes.
 pub(super) fn native_table_default_order(document: &serde_json::Value) -> NativeTableDefaultOrder {
     use datazen_ui_api::DefaultTableSort;
     match effective_native_default_table_sort(document) {
@@ -40,9 +37,6 @@ pub(super) fn native_requested_row_count(
     use datazen_driver_api::CountStrategy;
     use datazen_ui_api::types::RowCountMode;
     match mode {
-        // The native catalog has no qualified table-size observation yet.
-        // Automatic uses the driver's declared/fallback strategy, not a
-        // guessed size or an extra count to decide whether to count.
         RowCountMode::Auto => None,
         RowCountMode::Exact => Some(CountStrategy::Exact),
         RowCountMode::Estimated => Some(CountStrategy::Estimated),
@@ -50,9 +44,6 @@ pub(super) fn native_requested_row_count(
     }
 }
 
-// What one setting write does to the document's ui object (L1): the
-// scalar settings set one flat key verbatim; a layout size sets a key
-// inside the layout sub-object.
 pub(super) enum UiWrite {
     Scalar(&'static str, serde_json::Value),
     AppPreference(&'static str, serde_json::Value),
@@ -74,7 +65,6 @@ pub(super) fn ui_write(setting: &datazen_ui_api::Setting) -> UiWrite {
             UiWrite::Scalar("language", serde_json::json!(locale.code()))
         }
         datazen_ui_api::Setting::EditorFontSize { points } => {
-            // React stores this exact name at app-settings level, not in Rune's UI bag.
             UiWrite::AppPreference("editorFontSize", serde_json::json!(points))
         }
         datazen_ui_api::Setting::EditorFontFamily { family } => {
@@ -120,12 +110,7 @@ pub(super) fn native_new_query_conflicts_with_format(
     matches!((new_query, format), (Ok(a), Some(b)) if a.same_keys(&b, rune::KeyPlatform::current()))
 }
 
-/// Default for the ordinary New Connection form, which has no explicit pool
-/// size field. Do not call this for imported/edited configs or live resources.
 pub(super) fn new_profile_pool_default(engine: &str, settings: &serde_json::Value) -> Option<u32> {
-    // Only these two linked canonical drivers have audited direct-pool
-    // consumers. Resource capabilities describe leased/fixed purposes, not
-    // the direct connect config knob; do not infer this from a pooled budget.
     datazen_driver_api::driver_server_profile(engine)?;
     stored_pool_default(settings).ok().flatten()
 }
@@ -196,9 +181,6 @@ pub(super) fn update_pool_default(
 pub(super) fn effective_native_select_limit(
     settings: &serde_json::Value,
 ) -> datazen_ui_api::NativeSelectLimit {
-    // The current SQLite and PostgreSQL publication cap admits one extra
-    // row for the truncation probe. Keep the existing 1..=10000 display
-    // range, including for top-level values imported from React.
     fn valid(value: Option<&serde_json::Value>) -> Option<u32> {
         value
             .and_then(serde_json::Value::as_u64)

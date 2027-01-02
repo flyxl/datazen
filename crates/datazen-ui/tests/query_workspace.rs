@@ -114,7 +114,6 @@ fn a3_multi_result_tabs_switch_and_pin_across_runs() {
     );
     assert_eq!(runtime.state.results.grid.as_ref().unwrap().cell(0, 0), "1");
 
-    // Second run creates another result tab and selects it.
     runtime.state.sql = sql_editor::SqlEditor::from_doc("select 1");
     runtime.state.run_query();
     assert_eq!(runtime.state.results.tabs.len(), 2);
@@ -122,12 +121,10 @@ fn a3_multi_result_tabs_switch_and_pin_across_runs() {
     assert_ne!(first, second);
     assert_eq!(runtime.state.results.selected, Some(second));
 
-    // Switch back to the first result tab and keep its grid content.
     assert!(runtime.state.select_query_result_tab(first));
     assert_eq!(runtime.state.results.selected, Some(first));
     assert_eq!(runtime.state.results.grid.as_ref().unwrap().cell(0, 0), "1");
 
-    // Pin the first tab; it remains present after a new run.
     runtime.state.toggle_pin_query_result_tab(first);
     assert!(runtime
         .state
@@ -369,7 +366,6 @@ fn narrow_query_toolbar_can_scroll_to_its_last_action() {
     rt.state.workspace.connect("local").unwrap();
     rt.state.open_query_tab("Query").unwrap();
     rt.frame(0.1);
-    // Favorites is the trailing action even without a live transaction.
     let toolbar = query_rect(&rt, "query-toolbar-scroll");
     let last_before = query_rect(&rt, "query-library-favorites-toggle");
     let edge = toolbar[0] + toolbar[2];
@@ -648,8 +644,6 @@ fn right_query_drawer_uses_the_existing_layout_key_and_physical_resize_direction
     settle(&mut rt);
     for opener in [FAVORITES] {
         tap_query(&mut rt, opener);
-        // Reopening can start a width transition on the input frame.
-        // Advance it, then settle before checking the exact drawn geometry.
         rt.frame(1.0 / 60.0);
         settle(&mut rt);
         assert_drawer(&rt, 240.0);
@@ -755,7 +749,6 @@ fn mounted_editor_font_slider_resizes_sql_glyphs_caret_and_gutter() {
     rt.state.sql.focus();
     rt.frame(0.1);
     assert_eq!(rt.state.editor_font_size(), 13);
-    // Rune CodeEditor paints the glyphs and caret inside its input.
     let metrics = |rt: &mut Runtime<AppState>| {
         tap_query(rt, "query-code-editor");
         rt.update(|state, _| state.sql.set_main_caret(3));
@@ -791,7 +784,6 @@ fn mounted_editor_font_slider_resizes_sql_glyphs_caret_and_gutter() {
     };
     let before = metrics(&mut rt);
 
-    // Enter the real route, which invalidates Rune's previous query frame.
     tap_query(&mut rt, "rail-settings");
     assert_eq!(rt.state.active, Section::Settings);
     tap_query(&mut rt, "settings-nav-editor");
@@ -828,8 +820,6 @@ fn mounted_editor_font_slider_resizes_sql_glyphs_caret_and_gutter() {
     rt.pointer_up(pos, y + height * 0.5);
     rt.frame(0.1);
     assert_eq!(rt.state.editor_font_size(), 20);
-    // The preference commits as soon as the drag lands, but presented bounds
-    // still follow Rune's layout spring. Compare the real thumb at rest.
     let moving_thumb = query_rect(&rt, "settings-font-size-thumb");
     rt.settle_all();
     rt.frame(0.0);
@@ -849,8 +839,6 @@ fn mounted_editor_font_slider_resizes_sql_glyphs_caret_and_gutter() {
     tap_query(&mut rt, "settings-back");
     assert_eq!(rt.state.active, Section::Workspace);
     assert_eq!(rt.state.sql.main_head(), 3, "the route preserved the caret");
-    // Re-focus the same model anchor (returning from Settings blurs the
-    // editor). Do not reposition the caret by clicking elsewhere in the doc.
     rt.update(|state, _| state.sql.focus());
     rt.settle_all();
     rt.frame(0.0);

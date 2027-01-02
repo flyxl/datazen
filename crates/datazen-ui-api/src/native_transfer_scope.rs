@@ -1,4 +1,3 @@
-//! Structured, read-only source selection for native Data Transfer.
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -27,8 +26,6 @@ pub struct Predicate {
 
 pub type Condition = datazen_sql::filters::Condition<Value>;
 
-// Preserve the native/profile full wire shape (absent optional fields are
-// written as null); the shared compact migration contract omits them.
 pub type Recordset = datazen_sql::recordset::Recordset<Value, true>;
 pub type Bound = datazen_sql::recordset::RecordsetBound<Value>;
 pub type TupleRange = datazen_sql::recordset::RecordsetTupleRange<Value, true>;
@@ -37,7 +34,6 @@ pub type TupleBound = datazen_sql::recordset::RecordsetTupleBound<Value>;
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SourceSelectionReview {
     pub estimated_rows: Option<u64>,
-    /// Driver placeholders retain their shape; the bound values stay private.
     pub predicate: Option<String>,
     pub recordset: Option<String>,
 }

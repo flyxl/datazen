@@ -1,4 +1,3 @@
-//! Bounded, read-only file Data Sync preview. It never creates an apply plan.
 use datazen_driver_bundle::file as local_db;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -19,10 +18,6 @@ use super::live_transfer::{with_read_tables, ReadTable};
 
 use local_db::{CATALOG, ENGINE as FAMILY, NAME};
 
-/// The file provider does not expose a repeatable-read handle through the shared keyset
-/// reader. A single SELECT per endpoint is exhaustive within this limit.
-/// Reject larger inputs rather than compare only their prefixes or mixing pages
-/// from different committed versions of either file.
 struct SingleRead {
     inner: DriverKeysetSource,
     oversized: bool,
@@ -80,7 +75,6 @@ async fn compare(
         &target.schema.table_name,
     )
     .map_err(|_| "The selected primary key is not supported for Data Sync preview.")?;
-    // Use a common projection by name, not the target's physical column order.
     let names: Vec<_> = source
         .schema
         .columns
@@ -139,7 +133,6 @@ async fn compare(
         if source_rows.oversized || target_rows.oversized {
             format!("Data Sync preview supports at most {NATIVE_SYNC_ROW_LIMIT} rows per table.")
         } else {
-            // Do not expose raw driver errors, paths or data in the UI.
             "Could not compare the rows. Verify supported primary keys and small row values.".into()
         }
     })?;
@@ -160,7 +153,6 @@ async fn compare(
     })
 }
 
-/// Report a small, deterministic metadata-only slice of the exact comparison.
 fn changed_column_summary<'a>(
     updates: impl Iterator<Item = &'a [String]>,
 ) -> (Vec<(String, usize)>, usize) {

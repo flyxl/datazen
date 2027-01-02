@@ -1,42 +1,3 @@
-//! Batch export dialog — port of
-//! `packages/frontend/src/windows/connection/BatchExportDialog.tsx`.
-//!
-//! A modal shell ([`Dialog`]) for exporting a set of selected tables. The React
-//! file's host dependencies (`requireTablesExporter`, `runBatchExportJob`,
-//! `loadTableExportData`, the `onExport` override and `IS_DESKTOP_BUILD`) are not
-//! Rune concerns: they are projected into [`BatchExportVm`] fields and the
-//! dialog's callbacks. No exporter is reimplemented here — a press on **Export**
-//! asks the host via [`BatchExportDialog::on_export`] with a complete
-//! [`ExportRequest`], and the host writes the resulting status/progress/error
-//! back into the VM. That mirrors React, where the same `status`/`progress`/
-//! `error` state is owned by the component and driven by the async job.
-//!
-//! Structure follows React's JSX top to bottom: the four body states
-//! (`success`, `aborted`, `exporting`, `form`) and the matching footer. The form
-//! is split into internal sub-structures — [`TableSelection`], [`ModeOptions`],
-//! [`FormatSelector`], [`OutputOptions`] — each a small builder that paints one
-//! block, so the modal keeps React's order without one giant paint function.
-//! The format block is omitted in `structure_only` mode, exactly like React's
-//! `{!formatDisabled && …}` guard.
-//!
-//! ## Keys
-//!
-//! | part | key |
-//! |------|-----|
-//! | panel / title / close / body / footer / scrim / layer | `<key>`, `<key>-title`, `<key>-close`, `<key>-body`, `<key>-footer`, `<key>-scrim`, `<key>-layer` (from [`Dialog`]) |
-//! | locked warning | `<key>-locked-warning` |
-//! | table section | `<key>-tables-label`, `<key>-select-all`, `<key>-clear-all`, `<key>-table-list`, `<key>-table-{name}`, `<key>-tables-empty` |
-//! | mode | `<key>-mode-group`, `<key>-mode-group-item-{i}` |
-//! | format | `<key>-format-label`, `<key>-format-field` (kit trigger `<key>-format-field-trigger`) |
-//! | output | `<key>-output-group`, `<key>-output-group-item-{i}` |
-//! | error | `<key>-error`, `<key>-error-text`, `<key>-error-copy` (from [`CopyableError`]) |
-//! | success | `<key>-success`, `<key>-success-icon`, `<key>-success-text` |
-//! | aborted | `<key>-aborted`, `<key>-aborted-text` (React's `data-testid="export-aborted-panel"`) |
-//! | exporting | `<key>-spinner`, `<key>-exporting-text`, `<key>-progress-track`, `<key>-progress-fill` |
-//! | footer | `<key>-footer-close`, `<key>-footer-cancel-export`, `<key>-footer-cancel`, `<key>-footer-export` |
-//!
-//! All colours, type and radii come from the kit palette; there are no raw
-//! colour literals here.
 
 use crate::ui::prelude::*;
 use std::rc::Rc;
@@ -55,7 +16,6 @@ pub use crate::components::export::ExportFormStatus as BatchExportStatus;
 
 pub use datazen_ui_api::native_batch_export::{BatchExportMode, DataFormat, OutputMode};
 
-/// React's `DataExportCapability`: batch export is only allowed for `full_table`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum DataExportCapability {
     None,
@@ -65,13 +25,11 @@ pub enum DataExportCapability {
 }
 
 impl DataExportCapability {
-    /// React's `supportsFullTableExport(capability)`.
     pub fn supports_full_table(self) -> bool {
         matches!(self, Self::FullTable)
     }
 }
 
-/// React's `progress` state: a writer-progress snapshot from the bound exporter.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ExportProgress {
     pub current: usize,
@@ -80,7 +38,6 @@ pub struct ExportProgress {
     pub rows_written: Option<u64>,
 }
 
-/// The complete argument React's `onExport` override receives.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ExportRequest {
     pub selected_tables: Vec<String>,
@@ -89,39 +46,28 @@ pub struct ExportRequest {
     pub output_mode: OutputMode,
 }
 
-/// Everything the dialog renders. The host keeps this in the app state `S` and
-/// projects it here; every interaction is a callback that mutates `S`.
 #[derive(Clone, Debug)]
 pub struct BatchExportVm {
     pub open: bool,
-    /// Bumped on each open so the body's scroll viewport resets (from [`Dialog`]).
     pub open_epoch: u64,
     pub db_session_id: String,
     pub database_type: Option<String>,
     pub database: Option<String>,
-    /// Fallback schema for the exported tables (PostgreSQL family).
     pub schema: Option<String>,
-    /// Available table names (from the schema store).
     pub tables: Vec<String>,
-    /// Optional pre-selected table names; the host applies this on open (React's effect).
     pub initial_selected: Vec<String>,
     pub selected: Vec<String>,
     pub mode: BatchExportMode,
     pub data_format: DataFormat,
     pub output_mode: OutputMode,
     pub status: BatchExportStatus,
-    /// The cancel was asked for and the run is winding down (DBR-06).
     pub cancelling: bool,
-    /// Whether the aborted run's partial file was deleted (reported honestly).
     pub partial_deleted: bool,
     pub progress: Option<ExportProgress>,
     pub error: Option<String>,
     pub capability: DataExportCapability,
-    /// React's `IS_DESKTOP_BUILD`: controls zip output and the cancel-export button.
     pub is_desktop: bool,
-    /// React's `onExport` override: when present the cancel-export button is hidden.
     pub has_export_override: bool,
-    /// Whether the kit format listbox is open (React's `Select` owns this internally).
     pub format_open: bool,
 }
 
@@ -139,7 +85,6 @@ impl Default for BatchExportVm {
             selected: Vec::new(),
             mode: BatchExportMode::default(),
             data_format: DataFormat::default(),
-            // React: `IS_DESKTOP_BUILD ? 'zip' : 'single'` (desktop is the default).
             output_mode: OutputMode::Zip,
             status: BatchExportStatus::default(),
             cancelling: false,
@@ -155,8 +100,6 @@ impl Default for BatchExportVm {
 }
 
 impl BatchExportVm {
-    /// React's `useEffect` on open: restore the pre-selection and clear all run state.
-    /// The host calls this when it flips `open` back on.
     pub fn reset_on_open(&mut self) {
         self.selected = self.initial_selected.clone();
         self.mode = BatchExportMode::DataAndStructure;
@@ -174,10 +117,6 @@ impl BatchExportVm {
         self.format_open = false;
     }
 
-    /// React's `allSelected`: a non-empty table list with every table selected.
-    /// The VM holds `selected` as a `Vec`, so a length compare would report a
-    /// duplicate (e.g. `["users","users"]`) as "all selected" — check membership
-    /// per table instead.
     pub fn all_selected(&self) -> bool {
         !self.tables.is_empty()
             && self
@@ -186,12 +125,10 @@ impl BatchExportVm {
                 .all(|t| self.selected.iter().any(|s| s == t))
     }
 
-    /// React's `formatDisabled`: structure-only exports have no data format.
     pub fn format_disabled(&self) -> bool {
         self.mode == BatchExportMode::StructureOnly
     }
 
-    /// React's `batchExportLocked`: the driver cannot export whole tables.
     pub fn locked(&self) -> bool {
         !self.capability.supports_full_table()
     }
@@ -206,7 +143,6 @@ pub type OutputFn<S> = Rc<dyn Fn(&mut S, OutputMode) + 'static>;
 pub type ExportFn<S> = Rc<dyn Fn(&mut S, ExportRequest, &mut Tx) + 'static>;
 pub type CopyFn<S> = Rc<dyn Fn(&mut S, &mut Tx) + 'static>;
 
-/// Builder for the dialog, generic over the app state `S` that owns the VM.
 pub struct BatchExportDialog<'a, S: 'static> {
     key: &'a str,
     vm: &'a BatchExportVm,
@@ -221,14 +157,11 @@ crate::ui::callback_group! {
         on_select_all(&mut S);
         on_clear_all(&mut S);
         on_mode(&mut S, BatchExportMode);
-        /// A chosen data format, as the stored value (React casts to `BatchExportDataFormat`).
         on_data_format(&mut S, DataFormat);
         on_format_open(&mut S);
         on_format_close(&mut S);
         on_output_mode(&mut S, OutputMode);
-        /// The cancel-export action (desktop, no override path only).
         on_cancel_export(&mut S);
-        /// Recorded after [`CopyableError`] has copied the error text.
         on_copy(&mut S, &mut Tx);
     }
 }
@@ -244,8 +177,6 @@ impl<'a, S: 'static> BatchExportDialog<'a, S> {
         }
     }
 
-    /// Header close / Escape / footer cancel. Suppressed while exporting, like
-    /// React's `onClose={exporting ? () => undefined : onClose}`.
     pub fn on_close(self, f: impl Fn(&mut S) + 'static) -> Self {
         self.on_close_tx(move |state, _| f(state))
     }
@@ -255,8 +186,6 @@ impl<'a, S: 'static> BatchExportDialog<'a, S> {
         self
     }
 
-    /// The export action. This is the only place a batch export is requested;
-    /// the host runs the job and writes `status`/`progress`/`error` back to the VM.
     pub fn on_export(self, f: impl Fn(&mut S, ExportRequest) + 'static) -> Self {
         self.on_export_tx(move |state, request, _| f(state, request))
     }
@@ -269,8 +198,6 @@ impl<'a, S: 'static> BatchExportDialog<'a, S> {
         self
     }
 
-    /// Paints the modal into `layer`. Format listbox overlays are appended by
-    /// [`FormatSelector`] so they sit above the scrim and panel.
     pub fn build(self, dark: bool, layer: &mut Vec<El>) {
         if !self.vm.open {
             return;
@@ -308,7 +235,6 @@ impl<'a, S: 'static> BatchExportDialog<'a, S> {
             dialog = dialog.child(child);
         }
 
-        // While exporting, Escape/press-outside must not dismiss (React's guard).
         let close = self.close.clone();
         dialog = dialog.on_close_tx_with_focused_enter(move |s: &mut S, tx| {
             if !exporting {
@@ -317,13 +243,10 @@ impl<'a, S: 'static> BatchExportDialog<'a, S> {
                 }
             }
         });
-        // `Dialog` also uses the same handler for its header close button, so
-        // the guard covers React's three dismissal paths at once.
         dialog.build(k, layer);
         layer.extend(popovers);
     }
 
-    // ---- footer ---------------------------------------------------------------
 
     fn footer(&self, k: &Kit, settled: bool, exporting: bool) -> Vec<El> {
         use crate::ui::dialog::focused_enter;
@@ -349,7 +272,6 @@ impl<'a, S: 'static> BatchExportDialog<'a, S> {
         }
 
         let mut buttons = Vec::new();
-        // React: `IS_DESKTOP_BUILD && !onExport` shows the cancel-export control.
         if vm.is_desktop && !vm.has_export_override {
             let label = if vm.cancelling {
                 t("export.cancelling")
@@ -417,7 +339,6 @@ impl<'a, S: 'static> BatchExportDialog<'a, S> {
         buttons
     }
 
-    // ---- body: the four React states -----------------------------------------
 
     fn body(
         &self,
@@ -532,7 +453,6 @@ impl<'a, S: 'static> BatchExportDialog<'a, S> {
         }
     }
 
-    // ---- body: the form and its sub-structures --------------------------------
 
     fn form(&self, k: &Kit, layer: &mut Vec<El>) -> Vec<El> {
         let key = self.key;
@@ -576,7 +496,6 @@ impl<'a, S: 'static> BatchExportDialog<'a, S> {
             }
             .build(k),
         );
-        // React: `{!formatDisabled && (<div>…<Select/></div>)}`.
         if !vm.format_disabled() {
             form = form.child(
                 FormatSelector {

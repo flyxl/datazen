@@ -1,8 +1,6 @@
-//! Native settings controls and their scoped preference and authorization receipts.
 
 use crate::{BuiltinLanguage, LanguagePackMessages};
 
-/// Bounded choices consumed by the mounted worksheet New Query action.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum NativeNewQueryShortcut {
     #[default]
@@ -27,16 +25,12 @@ impl NativeNewQueryShortcut {
     }
 }
 
-/// Committed foreign-key prediction preference for one native settings owner.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NativeFkPrediction {
     pub enabled: bool,
-    /// Opaque per-owner token replaced after each successful change.
     pub revision: u128,
 }
 
-/// Private native Settings-entry witness payload; deliberately no profile
-/// path, revisions, or authority tokens cross the adapter boundary.
 #[doc(hidden)]
 pub struct NativeGeneralLocaleEntryDelivery {
     pub generation: u64,

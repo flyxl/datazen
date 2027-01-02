@@ -1,5 +1,3 @@
-//! Real read -> typed page proof -> the existing preview/commit worker ->
-//! independently read the fixture. These are not UI gesture tests.
 use super::*;
 use datazen_ui_api::{CellEditBatch, CellEditPreview, NativeTablePage, RowEdit};
 
@@ -222,8 +220,6 @@ fn sqlite_exact_copied_batch_checks_composite_large_key_current_page_and_all_mem
     );
 }
 
-/// Opt-in actual PostgreSQL; the runner creates a fresh private loopback
-/// cluster and marker. No arbitrary configured database may be written.
 #[test]
 #[ignore = "requires fresh DATAZEN_PG_FIXTURE_CONFIG marker-validated loopback fixture"]
 fn postgres_exact_copied_batch_uses_primitive_key_and_refuses_old_bigint_string_projection() {
@@ -311,8 +307,6 @@ fn postgres_exact_copied_batch_uses_primitive_key_and_refuses_old_bigint_string_
     let review = preview(&mut adapter, 3, 20, batch.clone()).unwrap();
     assert_eq!(review.updates.len(), 2);
     assert_eq!(snapshot(&small), old_small);
-    // The actual Core plan must bind its proven primitive identity, not the
-    // displayed string. This goes through the ordinary native commit worker.
     assert_eq!(commit(&mut adapter, 3, batch).unwrap(), 2);
     assert_eq!(
         snapshot(&small),

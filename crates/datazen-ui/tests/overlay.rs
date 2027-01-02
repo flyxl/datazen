@@ -1,4 +1,3 @@
-//! T0-10: Toast / Tooltip / HoverCard base over `rune-kit`.
 
 use rune::{Cx, El, Env, Key, KeyEvent, Mods, Runtime};
 use rune_kit::Placement;
@@ -65,7 +64,6 @@ fn assert_inside<S>(rt: &Runtime<S>, width: f32, height: f32, label: &str) {
     );
 }
 
-// ---- Tooltip ------------------------------------------------------------------------------
 
 #[derive(Default)]
 struct TipState {
@@ -235,7 +233,6 @@ fn tooltip_stays_inside_the_window_near_edges_and_honours_placement() {
     }
 }
 
-// ---- HoverCard ----------------------------------------------------------------------------
 
 #[derive(Default)]
 struct CardState {
@@ -319,8 +316,6 @@ fn edge_card_view(state: &EdgeCardState, _cx: &mut Cx<EdgeCardState>) -> El {
 #[test]
 fn hover_card_stays_inside_the_window_near_edges() {
     for (width, height) in [(960.0, 640.0), (1440.0, 816.0)] {
-        // Choose placements that open away from the nearest edge so the card stays inside.
-        // edge: 1=bottom-right, 2=top-right, 3=bottom-left.
         for (placement, edge, label) in [
             (1u8, 1u8, "top-at-br"),
             (3u8, 1u8, "left-at-br"),
@@ -346,7 +341,6 @@ fn hover_card_stays_inside_the_window_near_edges() {
     }
 }
 
-// ---- Toast --------------------------------------------------------------------------------
 
 #[derive(Default)]
 struct ToastState {
@@ -378,7 +372,6 @@ fn toast_close_and_action_callbacks_fire_and_region_stacks_without_overlap() {
     let mut rt = Runtime::new(ToastState::default(), toast_view, (960.0, 640.0), env());
     rt.frame(0.0);
 
-    // Toast action is a focusable button; Tab should reach it (keyboard path).
     press(&mut rt, Key::Tab);
     assert!(focused(&rt).is_some(), "Tab focuses a control inside the toast region");
     let mut saw_action_focus = false;
@@ -398,7 +391,6 @@ fn toast_close_and_action_callbacks_fire_and_region_stacks_without_overlap() {
         saw_action_focus || saw_close_focus,
         "toast controls (action/close buttons) are reachable by Tab"
     );
-    // Activate the action via click to assert callback wiring.
     let action_rect = rt
         .elements()
         .into_iter()
@@ -409,7 +401,6 @@ fn toast_close_and_action_callbacks_fire_and_region_stacks_without_overlap() {
     assert_eq!(rt.state.actioned, 1, "action callback fired once");
     let _ = saw_action_focus;
 
-    // Close button for t1 is nested under the toast (kit: t1/top/close).
     rt.frame(0.0);
     let close_key = rt
         .elements()
@@ -426,7 +417,6 @@ fn toast_close_and_action_callbacks_fire_and_region_stacks_without_overlap() {
     click(&mut rt, &close_key);
     assert_eq!(rt.state.closed, 1, "on_close callback fired once");
 
-    // Region stacks toasts vertically without overlap.
     let r1 = element(&rt, "t1").rect;
     let r2 = element(&rt, "t2").rect;
     let r3 = element(&rt, "t3").rect;
@@ -447,7 +437,6 @@ fn toast_long_content_stays_inside_at_both_sizes() {
         let mut rt = Runtime::new(ToastState::default(), toast_view, (width, height), env());
         rt.frame(0.0);
         assert_inside(&rt, width, height, &format!("toast {width}x{height}"));
-        // Toast cards have fixed 320 width; region pinned 32 from right.
         let r = element(&rt, "t1").rect;
         assert!(
             r[2] <= 320.5,
@@ -456,12 +445,6 @@ fn toast_long_content_stays_inside_at_both_sizes() {
     }
 }
 
-// ---- Tooltip/HoverCard are state-driven (no implicit keyboard open) ------------------------
-//
-// The wrappers expose `open(bool)`; the app owns focus/hover state and flips it. The trigger
-// element itself remains whatever the caller passes in, so keyboard reachability of the trigger
-// is preserved by the caller (e.g. a focusable button). This matches `ui/select.rs` where
-// `on_toggle`/`on_close` are app-owned. No extra keyboard handler is required in this base.
 
 #[test]
 fn overlay_triggers_remain_keyboard_reachable_when_focusable() {

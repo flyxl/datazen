@@ -1,8 +1,3 @@
-//! Native host for the shared Workspace App postMessage bridge.
-//!
-//! WKWebView callbacks are handed to this worker so bridge commands never
-//! block Rune's UI loop. Replies are drained by the page host and posted back
-//! into the matching sandbox frame on the AppKit thread.
 
 use std::{
     collections::HashMap,

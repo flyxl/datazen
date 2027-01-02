@@ -635,9 +635,6 @@ impl datazen_ui_api::ports::DashboardEditorPort for LiveAdapter {
                 if self.native_dashboard_workflow_widget_scope(&target) != Some(*ticket) {
                     return Err(Error::Stale);
                 }
-                // This callback runs in the locked publisher and cannot call
-                // the dashboard store recursively. Its exact raw document was
-                // already compared there; only re-read external authority.
                 let eligible = || {
                     self.native_workflow_widget_owner()
                         .is_some_and(|(o, m)| o == owner && m == main)
@@ -730,10 +727,6 @@ impl datazen_ui_api::ports::DashboardEditorPort for LiveAdapter {
         if title.trim().is_empty() {
             return Err("a widget needs a title".into());
         }
-        // A native report has no database input. Only persist a source
-        // namespace established independently when this SQL lease opened.
-        // Keep that same lease locked through this synchronous local store
-        // operation, so reconnect cannot install a successor before save.
         let session = self
             .session
             .lock()
@@ -751,8 +744,6 @@ impl datazen_ui_api::ports::DashboardEditorPort for LiveAdapter {
             Arc::clone(&self.dashboard_store),
         )
         .with_report_database(database);
-        // The widget use case decides everything: the hidden workflow, the
-        // layout, the refresh policy; the two files land through it.
         let result = futures_executor::block_on(create_widget_from_sql(
             &crate::dashboards::host_scope(),
             &host,

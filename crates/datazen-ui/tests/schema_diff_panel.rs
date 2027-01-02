@@ -1,4 +1,3 @@
-//! T027: `SchemaDiffPanel` port — view branches, clipboard summary and bounds.
 
 use rune::{col, Cx, El, Env, Runtime};
 
@@ -48,9 +47,6 @@ fn assert_in_window<S>(rt: &Runtime<S>, w: f32, h: f32, label: &str) {
     );
 }
 
-// ---------------------------------------------------------------------------
-// Probe views
-// ---------------------------------------------------------------------------
 
 #[derive(Clone)]
 struct Probe {
@@ -85,8 +81,6 @@ fn kitchen_sink() -> TableSchemaDiffVm {
     TableSchemaDiffVm {
         table: "public.users".to_string(),
         target_only: false,
-        // Preferred fields intentionally differ from the legacy aliases: the
-        // panel must use these and ignore `added` / `removed`.
         missing_on_target: Some(vec![
             ColumnDiffVm::new("id", "INTEGER", true, true),
             ColumnDiffVm::new("email", "TEXT", false, false),
@@ -133,9 +127,6 @@ fn kitchen_sink() -> TableSchemaDiffVm {
     }
 }
 
-// ---------------------------------------------------------------------------
-// View branches
-// ---------------------------------------------------------------------------
 
 #[test]
 fn target_only_renders_the_danger_tinted_detail() {
@@ -195,7 +186,6 @@ fn all_sections_render_headers_and_exact_row_text() {
     let rt = run(kitchen_sink(), true, (1440.0, 816.0));
     let k = kit(true);
 
-    // Every section header, with the React color mapping.
     for (key, label_key, color) in [
         ("schema-diff-header-missing", "schemaDiff.missingOnTarget", k.c.success.fg),
         ("schema-diff-header-extra", "schemaDiff.extraOnTarget", k.c.danger.fg),
@@ -209,25 +199,20 @@ fn all_sections_render_headers_and_exact_row_text() {
         assert_eq!(el.text_color, Some(color), "{key} color");
     }
 
-    // `+`/`-` rows with every NOT NULL / PK suffix combination, and the
-    // preferred fields winning over the legacy aliases.
     assert_eq!(text_at(&rt, "schema-diff-missing-row-id"), "+ id (INTEGER, PK)");
     assert_eq!(text_at(&rt, "schema-diff-missing-row-email"), "+ email (TEXT, NOT NULL)");
     assert_eq!(text_at(&rt, "schema-diff-extra-row-old_col"), "- old_col (VARCHAR(20), NOT NULL)");
     assert!(!has_key(&rt, "schema-diff-missing-row-legacy_added"));
     assert!(!has_key(&rt, "schema-diff-extra-row-legacy_removed"));
 
-    // Changed card: name, source, target (`type` then `nullability` suffixes) and changes.
     assert_eq!(text_at(&rt, "schema-diff-changed-score-name"), "score");
     assert_eq!(text_at(&rt, "schema-diff-changed-score-source"), "源数据库: INTEGER");
     assert_eq!(text_at(&rt, "schema-diff-changed-score-target"), "目标数据库: BIGINT, NOT NULL");
     assert_eq!(text_at(&rt, "schema-diff-changed-score-changes"), "type, nullability");
 
-    // CHECK constraint rows.
     assert_eq!(text_at(&rt, "schema-diff-check-missing-row-ck_age"), "+ ck_age: CHECK (age > 0)");
     assert_eq!(text_at(&rt, "schema-diff-check-extra-row-ck_status"), "- ck_status: CHECK (status IN ('a','b'))");
 
-    // Table options: React renders `target -> source`; null becomes empty text.
     assert_eq!(text_at(&rt, "schema-diff-option-row-comment"), "~ comment: target note -> source note");
     assert_eq!(text_at(&rt, "schema-diff-option-row-engine"), "~ engine: MyISAM -> InnoDB");
     assert_eq!(text_at(&rt, "schema-diff-option-row-charset"), "~ charset:  -> ");
@@ -253,8 +238,6 @@ fn identical_fallback_only_when_everything_is_empty() {
         assert!(!has_key(&rt, key), "no section {key} in the identical case");
     }
 
-    // React tests `!tableOptions`: a present object suppresses the identical
-    // line even when its `changes` array is empty.
     let with_options = TableSchemaDiffVm {
         table: "t".to_string(),
         table_options: Some(TableOptionsDiffVm::default()),
@@ -265,9 +248,6 @@ fn identical_fallback_only_when_everything_is_empty() {
     assert!(!has_key(&rt, "schema-diff-identical"));
 }
 
-// ---------------------------------------------------------------------------
-// Plain-text clipboard summary
-// ---------------------------------------------------------------------------
 
 #[test]
 fn format_schema_diff_text_matches_react_exactly() {
@@ -293,7 +273,6 @@ fn format_schema_diff_text_matches_react_exactly() {
         }),
         "-- Schema diff: t\n(identical)"
     );
-    // No PK suffix in the text summary (React only appends NOT NULL).
     assert_eq!(
         format_schema_diff_text(&TableSchemaDiffVm {
             table: "pk".to_string(),
@@ -304,9 +283,6 @@ fn format_schema_diff_text_matches_react_exactly() {
     );
 }
 
-// ---------------------------------------------------------------------------
-// Bounds at both required window sizes
-// ---------------------------------------------------------------------------
 
 #[test]
 fn the_panel_stays_inside_both_windows() {

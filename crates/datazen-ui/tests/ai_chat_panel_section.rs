@@ -1,13 +1,3 @@
-//! T009-S7: AiChatPanel `Section` wiring (the panel shell mounted in
-//! the connection workspace, the toolbar toggle, and the host sync).
-//!
-//! Runtime tests render the real app view (`view` + `app_poll`) and
-//! read back the laid-out element tree — never the code's own report
-//! of itself. Geometry is asserted on `rt.elements()` rects, which
-//! come from the layout engine; the memory seed and the draft
-//! re-issue are asserted on the panel state the sync writes, with the
-//! host-owned field flipped in between to prove the seed (not the VM
-//! default) is what lands.
 
 use datazen_ui::app_poll;
 use datazen_ui::components::ai::{AiMemoryMode, AiPendingDraft};
@@ -60,8 +50,6 @@ fn focused_key<S>(rt: &Runtime<S>) -> Option<String> {
         .and_then(|e| e.key)
 }
 
-/// Tab through the focus order until `key` is focused (at most 120 stops),
-/// so keyboard tests do not depend on the exact tab order.
 fn focus_by_tab<S>(rt: &mut Runtime<S>, key: &str) {
     for _ in 0..120 {
         if focused_key(rt).as_deref() == Some(key) {
@@ -72,7 +60,6 @@ fn focus_by_tab<S>(rt: &mut Runtime<S>, key: &str) {
     panic!("{key} never took focus after 120 Tabs");
 }
 
-/// Every laid-out element stays inside the window horizontally.
 fn assert_no_horizontal_overflow<S>(rt: &Runtime<S>, w: f32, label: &str) {
     let mut outside = Vec::new();
     for e in rt.elements() {
@@ -91,11 +78,6 @@ fn assert_no_horizontal_overflow<S>(rt: &Runtime<S>, w: f32, label: &str) {
     );
 }
 
-/// The identity of an overflowing element for the open-vs-closed
-/// comparison: its key when it has one, else its path with the
-/// `workspace-with-ai-chat/workspace-content/` segment stripped —
-/// opening the panel wraps the content in that row, so the same
-/// anonymous node reports a longer path with the panel open.
 fn overflow_id(e: &rune::ElementInfo) -> String {
     match &e.key {
         Some(key) => key.clone(),
@@ -105,12 +87,6 @@ fn overflow_id(e: &rune::ElementInfo) -> String {
     }
 }
 
-/// The keys (or normalized paths, for anonymous nodes) of the elements
-/// that leave the window horizontally. The SQL editor is a horizontal scroller by
-/// design — `sql_editor_scrolls_a_surface_wider_than_the_viewport`
-/// pins its field wider than its viewport — so its scroll content is
-/// excluded here: the sweep's invariant is that opening the aside adds
-/// no *new* overflow, not that the editor's document fits the window.
 fn overflowing_keys<S>(rt: &Runtime<S>, w: f32) -> std::collections::BTreeSet<String> {
     let mut outside = std::collections::BTreeSet::new();
     let editor_path = rt
@@ -123,8 +99,6 @@ fn overflowing_keys<S>(rt: &Runtime<S>, w: f32) -> std::collections::BTreeSet<St
             continue;
         }
         if let Some(prefix) = &editor_path {
-            // The editor's own box and its scroll viewport stay
-            // asserted; only the scroll *content* under it is exempt.
             if e.path.starts_with(&format!("{prefix}/"))
                 && e.key.as_deref() != Some("sql-editor-scroll")
             {
@@ -139,16 +113,12 @@ fn overflowing_keys<S>(rt: &Runtime<S>, w: f32) -> std::collections::BTreeSet<St
     outside
 }
 
-/// A runtime with the real poll attached, so the host sync runs on frames.
 fn polled() -> Runtime<AppState> {
     let mut rt = runtime();
     rt.poll = Some(app_poll);
     rt
 }
 
-/// Open the workspace with the panel mounted. The `configured` flag is
-/// the host seed: production leaves it `false` (no aiStore yet), so the
-/// unconfigured view mounts; tests seed `true` for the full panel.
 fn open_panel(rt: &mut Runtime<AppState>, configured: bool) {
     rt.state.active = Section::Workspace;
     rt.state.ai_chat_panel.set_is_configured(configured);
@@ -171,8 +141,6 @@ fn the_ai_toggle_mounts_and_unmounts_the_panel_in_the_workspace_section() {
         "closed: no unconfigured view"
     );
 
-    // Production has no aiStore yet, so the mounted panel is the
-    // unconfigured view — the mount itself is what this pins.
     click(&mut rt, "conn-toolbar-ai");
     assert!(rt.state.ai_chat_open, "the toggle flips the host flag");
     assert!(has_key(&rt, "ai-chat-aside"), "open: aside mounts");
@@ -206,7 +174,6 @@ fn the_ai_toggle_mounts_and_unmounts_the_panel_in_the_workspace_section() {
         "closed again: unconfigured view unmounts"
     );
 
-    // The AI launcher belongs to the connected Databases toolbar.
     click(&mut rt, "rail-workspace");
     assert_eq!(rt.state.active, Section::WorkspacePages);
     assert!(
@@ -265,9 +232,6 @@ fn the_panel_does_not_mount_outside_the_workspace_section() {
 
 #[test]
 fn the_host_seeds_memory_enabled_from_its_own_setting() {
-    // Tester S6 non-blocking #3: the VM defaults `memory_enabled` to
-    // `true` (effective 'auto'), but React's memory is opt-in, so the
-    // host must seed from its own setting — never the VM default.
     use datazen_ui_api::{
         AiSettingsConfig, ColumnFilter, ColumnSort, ConnectionProfile, DesktopAdapter, TablePage,
     };
@@ -352,9 +316,6 @@ fn the_host_seeds_memory_enabled_from_its_own_setting() {
 
 #[test]
 fn the_draft_bridge_reissues_when_the_input_clears() {
-    // Tester S6 non-blocking #4: React's draft effect re-runs when
-    // `input` changes, so a draft parked as a conflict prefills as
-    // soon as the input clears.
     let mut rt = polled();
     open_panel(&mut rt, true);
     rt.state
@@ -382,9 +343,6 @@ fn the_draft_bridge_reissues_when_the_input_clears() {
         "parked: the host still holds the draft"
     );
 
-    // Dismissing the conflict while the input stays non-empty must
-    // stick: the issue key did not change, so the host re-issues
-    // nothing (React's effect deps did not change either).
     rt.state.ai_chat_panel.dismiss_conflict();
     rt.frame(0.0);
     assert!(
@@ -392,9 +350,6 @@ fn the_draft_bridge_reissues_when_the_input_clears() {
         "dismissed conflict stays dismissed while the input is non-empty"
     );
 
-    // Clearing the input flips the issue key: the host re-issues, the
-    // draft prefills, the ack lands, and the host clears its hold —
-    // all in the same poll pass.
     rt.state.ai_chat_panel.area_mut().set_input("");
     rt.frame(0.0);
     assert_eq!(
@@ -415,10 +370,6 @@ fn the_draft_bridge_reissues_when_the_input_clears() {
         !rt.state.ai_chat_panel.take_focus_input_request(),
         "the prefill's focus request was consumed by the host sync"
     );
-    // The caret lands in the input's inner editable: kit's TextInput
-    // keys it `input` under the `ai-input-text` field, and `tx.focus`
-    // takes the first focusable child — so the focused element's path
-    // must run through the field, not the field key itself.
     let focused = rt
         .elements()
         .into_iter()
@@ -447,9 +398,6 @@ fn closing_the_panel_cancels_the_in_flight_run_once() {
 
     click(&mut rt, "conn-toolbar-ai");
     assert!(!rt.state.ai_chat_open, "the toggle closed the panel");
-    // The poll runs before the frame's queued input is processed, so
-    // the unmount cancel lands on the next poll, not the click's own
-    // frame (production polls every frame, so the delay is one frame).
     rt.frame(0.0);
     assert_eq!(
         rt.state.ai_chat_panel.cancelled_request_ids(),
@@ -464,7 +412,6 @@ fn closing_the_panel_cancels_the_in_flight_run_once() {
         "hidden: the cancel does not repeat on later polls"
     );
 
-    // Leaving the section while open cancels the same way.
     click(&mut rt, "conn-toolbar-ai");
     rt.state
         .ai_chat_panel
@@ -545,8 +492,6 @@ fn the_auto_context_snapshot_follows_the_live_query_panel() {
     assert_eq!(preview.rows[0][0], datazen_ui_api::AiPreviewCell::String("1".into()));
     assert_eq!(preview.rows[1][1], datazen_ui_api::AiPreviewCell::String("Bob".into()));
 
-    // Leaving the query tab clears the host snapshot (React passes
-    // `undefined` when no query panel is active).
     let _ = rt
         .state
         .tabs
@@ -561,8 +506,6 @@ fn the_auto_context_snapshot_follows_the_live_query_panel() {
 
 #[test]
 fn dragging_the_handle_left_widens_the_aside() {
-    // The aside sits on the right edge, so dragging left grows it —
-    // React's `useResizable({ reverse: true })`.
     let mut rt = polled();
     open_panel(&mut rt, true);
     let before = element(&rt, "ai-chat-aside-body");
@@ -589,7 +532,6 @@ fn dragging_the_handle_left_widens_the_aside() {
 
 #[test]
 fn the_left_arrow_grows_the_reversed_handle() {
-    // Keyboard twin of the drag: on a right-edge handle Left grows.
     let mut rt = polled();
     open_panel(&mut rt, true);
     focus_by_tab(&mut rt, "splitter:ai-sidebar-width");
@@ -611,14 +553,6 @@ fn the_left_arrow_grows_the_reversed_handle() {
 
 #[test]
 fn the_panel_fits_both_window_sizes_in_both_themes() {
-    // §5 DoD: 960×640 and 1440×900, dark and light, configured and
-    // unconfigured. Two invariants: the aside itself stays inside the
-    // window, and opening it adds no *new* horizontal overflow — the
-    // query workspace already overflows at 960 without the panel (its
-    // toolbar row does not wrap) and the editor's scroll content is
-    // wider than its viewport by design, so the sweep compares the
-    // overflowing-key set against the panel-closed control instead of
-    // demanding zero overflow where the product never had it.
     for (width, height) in [(1440.0, 900.0), (960.0, 640.0)] {
         for dark in [true, false] {
             for configured in [true, false] {
@@ -670,8 +604,6 @@ fn the_panel_fits_both_window_sizes_in_both_themes() {
         }
     }
 
-    // Empty workspace (no tab open) at both sizes: no editor, no
-    // toolbar, so the strict form holds — nothing leaves the window.
     for (width, height) in [(1440.0, 900.0), (960.0, 640.0)] {
         let mut rt = Runtime::new(
             AppState::default(),
@@ -698,9 +630,6 @@ fn the_panel_fits_both_window_sizes_in_both_themes() {
 
 #[test]
 fn insert_ai_sql_replaces_the_query_editor_only_with_a_query_tab() {
-    // The `onInsertSql` host method, unit-tested directly: its UI
-    // trigger (an assistant message's insert action) does not exist
-    // until T169, so no runtime test can drive it.
     let mut state = AppState::default();
     let before = state.sql.doc().to_owned();
     state.insert_ai_sql("SELECT 1");
@@ -720,8 +649,6 @@ fn insert_ai_sql_replaces_the_query_editor_only_with_a_query_tab() {
 
 #[test]
 fn open_ai_new_query_opens_a_tab_prefilled_with_the_code() {
-    // The `onNewQuery` host method, unit-tested directly for the same
-    // T169 reason as `insert_ai_sql`.
     let mut state = AppState::default();
     state.open_ai_new_query("SELECT 2");
     assert!(query_selected(&state), "a query tab opened");
@@ -730,9 +657,6 @@ fn open_ai_new_query_opens_a_tab_prefilled_with_the_code() {
 
 #[test]
 fn open_ai_chat_draft_opens_the_panel_from_closed() {
-    // The `if !ai_chat_open` branch of the draft entry: a draft
-    // arriving while the panel is closed opens it (React's
-    // `openAiChatDraft` sets `aiChatOpen(true)`).
     let mut state = AppState::default();
     assert!(!state.ai_chat_open, "closed to start");
     state.open_ai_chat_draft(AiPendingDraft::new("d-9", "explain this"));
@@ -749,9 +673,6 @@ fn open_ai_chat_draft_opens_the_panel_from_closed() {
 
 #[test]
 fn a_connection_change_rekeys_the_panel_session() {
-    // The session-key effect: a new live connection id re-keys the
-    // session (`connectionId::database`), and the host sync reports
-    // the change.
     let mut rt = polled();
     open_panel(&mut rt, true);
     assert_eq!(

@@ -1,9 +1,3 @@
-//! T156: contract verification for React `lib/structureEditor/types.ts`.
-//!
-//! Pure value tests: every exported variant/field is constructed and round-
-//! tripped through the Rust mirror, the 17 boolean capability keys are pinned
-//! to their exact camelCase names, and the non-boolean capability fields are
-//! proven absent from the `StructureCapabilityFlag` mapped type.
 
 use datazen_ui::structure_editor::control_hints::is_control_enabled;
 use datazen_ui::structure_editor::types::{
@@ -148,7 +142,6 @@ fn the_seventeen_capability_flags_are_exactly_the_boolean_keys() {
         assert_eq!(flag.as_str(), key, "camelCase key at {index}");
         assert_eq!(StructureCapabilityFlag::from_str(key), Some(flag), "parse {key}");
     }
-    // The three non-boolean StructureCapabilities keys are not flags.
     for key in ["alterStrategy", "dialectId", "indexMethods", "create_table", ""] {
         assert_eq!(StructureCapabilityFlag::from_str(key), None, "not a flag: {key}");
     }
@@ -156,8 +149,6 @@ fn the_seventeen_capability_flags_are_exactly_the_boolean_keys() {
 
 #[test]
 fn a_flag_reads_only_its_own_boolean_field() {
-    // For every flag: exactly that one boolean field is reachable through
-    // is_control_enabled; the three non-boolean fields never change the read.
     for enabled in StructureCapabilityFlag::ALL {
         let mut caps = StructureCapabilities::default();
         set_flag(&mut caps, enabled, true);
@@ -311,11 +302,3 @@ fn the_reexported_ui_config_has_every_extension_points_field() {
     assert_eq!(legacy.enabled, Some(true));
     assert_eq!(legacy.default_column_type, "TEXT");
 }
-
-// Reverse verification (mutation -> observed failure text -> restored):
-// 1. Returning "sqlite_rebuild" from `AlterStrategy::as_str` for
-//    `SqliteRebuild` made `alter_strategy_round_trips_all_react_string_values`
-//    fail with: `left: "sqlite_rebuild" right: "sqliteRebuild"`.
-// 2. Returning "indexCommentX" for `StructureCapabilityFlag::IndexComment`
-//    made `the_seventeen_capability_flags_are_exactly_the_boolean_keys` fail
-//    with: `camelCase key at 16 / left: "indexCommentX" right: "indexComment"`.

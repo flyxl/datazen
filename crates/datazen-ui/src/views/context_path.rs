@@ -1,4 +1,3 @@
-//! Format the breadcrumb for the active workspace panel.
 pub fn format_context_path(
     connection_name: &str,
     database: Option<&str>,

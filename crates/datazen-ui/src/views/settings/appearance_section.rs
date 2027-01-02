@@ -1,50 +1,3 @@
-//! Port of `packages/frontend/src/windows/settings/AppearanceSection.tsx`
-//! (T222) — the settings window's appearance section.
-//!
-//! Two selects and three honesty lines: the color scheme
-//! (light/dark/system, the mode half of `settings.theme`), the theme
-//! pack (the built-in default plus every theme contributed by an
-//! **enabled** wapp), the orphan hint when the persisted wapp theme is
-//! no longer offered, and the apply error. The trailing block reserves
-//! the future appearance options (density, font size, …).
-//!
-//! ## What maps where
-//!
-//! - `encodeWappThemePackId` / `parseWappThemePackId` are
-//!   `lib/themePackApply.ts`'s (T633, segment 2) — the two pure
-//!   functions are carried here until that task absorbs them
-//!   (`wapp:{wappId}:{themeId}`, the strict parse).
-//! - `useWappStore`'s mount effect (`fetch()` — the theme list must not
-//!   stay an outdated snapshot when a wapp was installed in another
-//!   window) is the host's section-entry step, a seam.
-//! - `collectThemeOptions` keeps its React rule: only themes of
-//!   **enabled** wapps are switchable here.
-//! - `handleModeChange` keeps the pack (`{...theme, mode}`); the
-//!   `onThemeChange` prop (a draft override) is the same callback the
-//!   host routes when it owns the settings draft — the
-//!   `draftSettings ?? storedSettings` collapse.
-//! - `handleThemeChange`'s no-op guard (`packId === theme.packId`
-//!   re-applies nothing) reads the preference the render closed over —
-//!   exactly React's per-render closure; the choose closure captures
-//!   this build's snapshot.
-//! - The orphan check: a pack id that parses as a wapp theme but is not
-//!   in the offered list — the wapp was uninstalled or disabled.
-//! - `SectionTitle`/`SettingRow` (settingsUi.tsx, T399) and
-//!   `SettingHint` (T381) stand in as the settings subtree's shared
-//!   precedent does: the 13/600 muted title, the 160pt label column,
-//!   the "?" tooltip trigger.
-//!
-//! Known deltas (documented, not silent): `text-amber-500` maps the
-//! kit's warning ink. Hosts without a theme-pack adapter report the active
-//! built-in palette as read-only, without advertising third-party selection.
-//!
-//! ## Keys
-//!
-//! React `data-testid` values stay verbatim: `appearance-section`,
-//! `appearance-color-scheme-select`, `appearance-theme-select`,
-//! `appearance-orphan-hint`, `appearance-error`. Unlabeled parts
-//! derive: the scheme row `<key>-scheme-row`, the pack row
-//! `<key>-pack-row`, the reserved header `<key>-more`.
 
 use crate::views::settings::settings_ui::plain_row;
 use std::rc::Rc;
@@ -55,7 +8,6 @@ use rune::tok;
 use crate::ui::select::{open_on_enter, Select};
 use crate::views::settings::settings_ui::{field_kit, plain_title, setting_row};
 
-// CSS h-9 and text-sm/leading-5 in the original Settings fields.
 const FIELD_HEIGHT: f32 = 36.0;
 const FIELD_RADIUS: f32 = 9.0;
 const FIELD_TEXT: TextStyle = crate::ui::typography::BODY;
@@ -63,17 +15,12 @@ const FIELD_TEXT: TextStyle = crate::ui::typography::BODY;
 const MORE_TITLE_TEXT: TextStyle = crate::ui::typography::BODY_MEDIUM;
 const MORE_HELP_TEXT: TextStyle = TextStyle::new(11.0, 500.0).lh(16.0);
 
-/// Appearance uses the original Select's real border box, not the kit's
-/// half-point outside input shadow. Keep the kit's anchored listbox,
-/// accessibility, selection handlers and keyboard focus; change only the
-/// Appearance trigger skin.
 fn appearance_select(select: Select, kit: &rune_kit::Kit, layer: &mut Vec<El>) -> El {
     select
         .build(kit, layer)
         .h(FIELD_HEIGHT)
         .radius(FIELD_RADIUS)
         .border(1.0, kit.c.border_base)
-        // The field label now starts directly inside the trigger padding.
         .pl(11.0)
         .pr(8.0)
 }
@@ -81,14 +28,10 @@ fn appearance_select(select: Select, kit: &rune_kit::Kit, layer: &mut Vec<El>) -
 const SCHEME_SELECT: &str = "appearance-color-scheme-select";
 const SCHEME_TRIGGER: &str = "appearance-color-scheme-select-trigger";
 
-/// Fit only the live Color scheme menu to its field. The separate Theme
-/// Pack chooser keeps its own styling and all actions stay on Rune's
-/// existing modal listbox (including focus return and outside dismissal).
 fn appearance_scheme_select(select: Select, kit: &rune_kit::Kit, layer: &mut Vec<El>) -> El {
     let previous_layer_len = layer.len();
     let trigger = appearance_select(select, kit, layer);
     if layer.len() > previous_layer_len {
-        // The pinned kit appends the dismissal scrim before its menu.
         if let Some(surface) = layer.pop() {
             let surface = surface
                 .anchored_fit(SCHEME_TRIGGER, rune::Side::Bottom, rune::Align::Start, 4.0)
@@ -105,30 +48,23 @@ fn appearance_scheme_select(select: Select, kit: &rune_kit::Kit, layer: &mut Vec
     trigger
 }
 
-/// The sentinel option value representing the built-in default theme
-/// (packId = null).
 pub const BUILTIN_PACK_VALUE: &str = "__builtin__";
 
-// The host, the UI registry, and the settings picker use one pack ID contract.
 pub use datazen_ui_api::{encode_wapp_theme_pack_id, parse_wapp_theme_pack_id, WAPP_THEME_PACK_PREFIX};
 
 use crate::ui::theme::mode_key;
 pub use crate::ui::theme::{ThemeMode, ThemePreference};
 
-/// Theme choices read the same manifest entries as the workspace app list.
 pub use datazen_ui_api::types::wapp::WappThemeSummary as AppearanceWappTheme;
 
 use datazen_ui_api::types::wapp::WappSummary;
 
-/// One flattened theme option (React `ThemeOption`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ThemeOption {
     pub pack_id: String,
     pub label: String,
 }
 
-/// `collectThemeOptions`: flatten **enabled** wapps into a single
-/// theme-option list — a disabled wapp's themes are not switchable.
 pub fn collect_theme_options(wapps: &[WappSummary]) -> Vec<ThemeOption> {
     wapps
         .iter()
@@ -142,19 +78,12 @@ pub fn collect_theme_options(wapps: &[WappSummary]) -> Vec<ThemeOption> {
         .collect()
 }
 
-/// What a pack choice resolved to (`handleThemeChange`'s halves, the
-/// no-op guard applied).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PackChoice {
-    /// The builtin sentinel — `packId = null`.
     Builtin,
-    /// A wapp theme's encoded pack id.
     Pack(String),
 }
 
-/// Resolve a pick against the active preference (the guard, pure):
-/// `None` when the pick equals the active pack (the sentinel while
-/// builtin included) — nothing to apply.
 pub fn resolve_pack_choice(value: &str, active: &ThemePreference) -> Option<PackChoice> {
     let pack_id: Option<&str> = if value == BUILTIN_PACK_VALUE {
         None
@@ -170,19 +99,15 @@ pub fn resolve_pack_choice(value: &str, active: &ThemePreference) -> Option<Pack
     }
 }
 
-/// The appearance section (React `AppearanceSection`).
 pub struct AppearanceSection<'a, S: 'static> {
     key: &'a str,
     theme: &'a ThemePreference,
     wapps: &'a [WappSummary],
-    /// The last apply error (the red line).
     error: Option<&'a str>,
     modes: &'a [ThemeMode],
     show_theme_packs: bool,
     on_mode_change: Option<Rc<dyn Fn(&mut S, ThemeMode)>>,
     on_pack_change: Option<Rc<dyn Fn(&mut S, PackChoice)>>,
-    /// Which select's listbox is open (`None` closed, the single-open
-    /// rule the two Selects share).
     open_select: Option<Rc<dyn Fn(&S) -> Option<usize>>>,
     set_open: Option<Rc<dyn Fn(&mut S, Option<usize>)>>,
 }
@@ -203,7 +128,6 @@ impl<'a, S: 'static> AppearanceSection<'a, S> {
         }
     }
 
-    /// Restrict choices to the preferences the active host can persist and apply.
     pub fn supported_modes(mut self, modes: &'a [ThemeMode]) -> Self {
         self.modes = modes;
         self
@@ -211,21 +135,14 @@ impl<'a, S: 'static> AppearanceSection<'a, S> {
 
     crate::ui::setters! {
         pub show_theme_packs: bool;
-        /// The apply error line (`updateSettings`' rejection message).
         pub error: Option<&'a str>;
     }
 
     crate::ui::callbacks! {
-        /// A mode choice (`handleModeChange`: the pack is kept — the host
-        /// writes `{...theme, mode}`).
         on_mode_change(&mut S, ThemeMode);
-        /// A pack choice (`handleThemeChange`'s resolved half — the guard
-        /// already ran; `Unchanged` never reaches the host).
         on_pack_change(&mut S, PackChoice);
     }
 
-    /// The listbox plumbing: which of the two selects is open (None
-    /// closed; 0 the scheme, 1 the pack) and the setter.
     pub fn listbox(
         mut self,
         open: impl Fn(&S) -> Option<usize> + 'static,
@@ -236,7 +153,6 @@ impl<'a, S: 'static> AppearanceSection<'a, S> {
         self
     }
 
-    /// Build the section (tooltips land in `layer`).
     pub fn build(self, s: &S, dark: bool, layer: &mut Vec<El>) -> El {
         let k = kit(dark);
         let key = self.key;
@@ -254,9 +170,6 @@ impl<'a, S: 'static> AppearanceSection<'a, S> {
         } else {
             t("settings.nativeAppearance.scope")
         };
-        // This heading previously displayed the shared hint's glyph with its
-        // open flag permanently false. Use real native help here, retaining
-        // the mark and layout, and describe what this host actually offers.
         let heading = plain_title(k, format!("{key}-title"), heading_label).child(
             row()
                 .key(format!("{key}-title-hint-tooltip-trigger"))
@@ -275,7 +188,6 @@ impl<'a, S: 'static> AppearanceSection<'a, S> {
         );
         let mut section = crate::ui::layout::stack(key.to_owned(), 16.0).child(heading);
 
-        // -- The color scheme row --
         let mode_label = t(mode_key(self.theme.mode));
         let mut scheme_select = Select::from_pairs(
             SCHEME_SELECT,
@@ -291,9 +203,6 @@ impl<'a, S: 'static> AppearanceSection<'a, S> {
             self.on_mode_change.clone(),
         ) {
             let modes = self.modes.to_vec();
-            // One exclusive wiring: the toggle flips the one open slot, the
-            // dismissal closes it, a choice applies and closes (the React
-            // Select closes its listbox on a choose).
             scheme_select = scheme_select.exclusive(
                 s,
                 0,
@@ -306,17 +215,11 @@ impl<'a, S: 'static> AppearanceSection<'a, S> {
                 },
             );
         }
-        // The original Scheme listbox uses surface-alt, not the page's
-        // surface. Select reads layer_01 only for the opened listbox
-        // frame; use a local kit so all field, focus and option ink and
-        // the separate Theme Pack select remain unchanged.
         let mut scheme_kit = field_kit(k);
         scheme_kit.c.layer_01 = k.c.layer_02;
         let mut scheme_control = appearance_scheme_select(scheme_select, &scheme_kit, layer);
         if let Some(set_open) = self.set_open.clone() {
             let open_slot = self.open_select.clone();
-            // The React button opens on Return. Rune handles Space and
-            // arrows through the kit; leave the opened listbox in charge.
             scheme_control = open_on_enter(
                 scheme_control,
                 SCHEME_TRIGGER,
@@ -333,7 +236,6 @@ impl<'a, S: 'static> AppearanceSection<'a, S> {
         ));
 
         if self.show_theme_packs {
-            // -- The theme pack row --
             let pack_hint = theme_options
                 .is_empty()
                 .then(|| t("settings.appearance.emptyHint"));
@@ -351,8 +253,6 @@ impl<'a, S: 'static> AppearanceSection<'a, S> {
                 self.open_select.clone(),
                 self.on_pack_change.clone(),
             ) {
-                // The guard reads the preference this build closed over —
-                // React's per-render closure, verbatim.
                 let active = self.theme.clone();
                 pack_select = pack_select.exclusive(
                     s,
@@ -376,20 +276,16 @@ impl<'a, S: 'static> AppearanceSection<'a, S> {
                 pack_control,
             ));
 
-            // -- The orphan hint --
             if active_plugin_theme_missing {
                 section = section.child(
                     k.warning_text(
                         t("settings.appearance.missingHint").to_owned(),
                         tok::type_::LABEL,
-                    ) // React text-amber-500
+                    )
                     .key("appearance-orphan-hint"),
                 );
             }
         } else if active_pack_id.is_none() {
-            // This host actually uses the built-in palette. State the current
-            // pack without manufacturing a focusable select or promising a
-            // plugin install/apply action the host does not implement.
             let value = crate::ui::layout::full_row("appearance-builtin-theme-status")
                 .h(FIELD_HEIGHT)
                 .px(11.0)
@@ -404,10 +300,7 @@ impl<'a, S: 'static> AppearanceSection<'a, S> {
             ));
         }
 
-        // -- The apply error --
         if let Some(error) = self.error {
-            // The section uses gap-4 for its fields, but React's error is mt-3.
-            // Let filesystem diagnostics wrap instead of clipping a fixed row.
             section = section.child(
                 col()
                     .key("settings-error")
@@ -427,9 +320,6 @@ impl<'a, S: 'static> AppearanceSection<'a, S> {
             );
         }
 
-        // The section's 16pt gap plus this 16pt wrapper implements mt-8.
-        // Rune's painted inside border does not reserve layout space, so the
-        // 17pt content inset includes the CSS 1px border plus pt-4.
         let more_label = t("settings.appearance.more");
         let more_hint = t("settings.appearance.morePlaceholder");
         let more = row()
@@ -444,9 +334,6 @@ impl<'a, S: 'static> AppearanceSection<'a, S> {
                     .a11y_hidden(),
             )
             .child(
-                // Informational, not a control for unavailable settings.
-                // Provide real pointer help and a readable description rather
-                // than mounting a static fake button with no action.
                 row()
                     .key(format!("{key}-more-mark"))
                     .size(16.0, 16.0)

@@ -1,95 +1,4 @@
-//! Port of `packages/frontend/src/windows/settings/ai/useModelProfileDraft.ts`.
-//!
-//! The draft/validate/save state machine behind the settings'
-//! `ModelProfileDialog` and the first-run journey's AI step: the tab, the
-//! profile draft (provider, key, endpoint, model, custom protocol, local CLI
-//! paths, safety gate, default flag), the validate badge, the high-risk
-//! egress confirmation and the save payload. One implementation, so the
-//! journey can never drift from Settings → AI.
-//!
-//! ## What maps where
-//!
-//! - The hook's `useAiStore()` half is a host concern, not this struct's:
-//!   `providers` / `remoteModels` / `fetchingRemoteModels` / `validating` /
-//!   `configError` live in the caller's state (the `ai_store.rs` slice) and
-//!   are passed into the methods that read them; `fetchRemoteModels` /
-//!   `validateConfig` / `onSave` / `onSaved` become the host's effect
-//!   handling of the payloads this machine hands out. No IPC happens here.
-//! - `useState` fields become [`ModelProfileDraft`]: `tab`, `draft`,
-//!   `customProtocol`, `manualModelInput`, `validateOk` (a
-//!   `validate_ok_until` deadline), `showHighRiskModal`, `savingState`.
-//! - The `useEffect` on `[profile, open, clearError]` is [`ModelProfileDraft::reseed`]:
-//!   the host calls it when the dialog (re)opens or the target profile
-//!   changes. React resets `draft` (per branch), `tab` and `validateOk`;
-//!   `clearError()` is the caller's store clear. The effect does NOT reset
-//!   `customProtocol` (except when the profile is custom with an `extra`
-//!   protocol), `manualModelInput`, `showHighRiskModal` or `savingState` —
-//!   neither does the reseed; the stale-`customProtocol` quirk is ported
-//!   verbatim.
-//! - The provider-metadata effect ("fill the default endpoint once it
-//!   arrives") is [`ModelProfileDraft::fill_provider_defaults`]: the host
-//!   calls it whenever the provider list changes; it only fills blank
-//!   fields, so extra calls are harmless (React's effect is equally
-//!   idempotent).
-//! - `crypto.randomUUID()` is host-side (the `ai_context_settings.rs`
-//!   ruling): [`ModelProfileDraft::reseed`] takes the new profile's id from
-//!   the caller.
-//! - React's `setTimeout(() => setValidateOk(false), 3000)` is the
-//!   `validate_ok_until` deadline: [`ModelProfileDraft::note_validate`]
-//!   records `now + 3.0` and the host calls `tx.wake_after(3s)`; the view
-//!   reads [`ModelProfileDraft::validate_ok`] with a caller-computed `now`.
-//! - React's controlled inputs keep the draft fields as plain strings. The
-//!   port keeps `TextEdit` buffers (`name`, `api_key`, `endpoint`, `model`,
-//!   `max_tokens`, `local_cli_path`, `local_cli_workspace`) because Rune
-//!   inputs edit `TextEdit`s; `updateDraft(patch)` was a pure spread with no
-//!   side effects, so a direct buffer write is its exact counterpart.
-//!   `handleLocalCliPathChange`'s `setValidateOk(false)` half is
-//!   [`ModelProfileDraft::note_cli_path_edit`], which the CLI fields' edit
-//!   accessors call (the text half is the buffer write itself; the
-//!   `extra`-merge half is [`ModelProfileDraft::effective_extra`] below).
-//! - `extra` handling: React keeps `draft.extra` as a JSON object and
-//!   merges CLI-path keystrokes into it (`{...d.extra, [key]: value}`),
-//!   replaces it wholesale on protocol change and on provider change. The
-//!   port keeps `extra` as the passthrough blob and derives the effective
-//!   value at read time ([`effective_extra`]): custom ⇒ always exactly
-//!   `{protocol}` (React's save/protocol-change both write that shape),
-//!   local CLI ⇒ the stored blob with the two path keys overlaid from the
-//!   buffers (so unknown keys survive exactly as React's spread keeps
-//!   them), anything else ⇒ the stored blob unchanged.
-//! - `providerDefaults = useMemo(normalizeAiProviders(providers))` becomes
-//!   [`normalize_ai_providers`]. The provider list, canonical metadata
-//!   and backend overrides are shared with other UI clients through
-//!   `datazen_ui_api`. The draft owns the local form and safety settings.
-//! - `performSave`'s await is host-side: [`ModelProfileDraft::request_save`]
-//!   returns [`SaveRequest`] — either the payload for the host's save
-//!   callback or the high-risk confirmation (React's `'confirming'`
-//!   outcome); `'saved'` vs `'failed'` is the host's save result, which
-//!   decides whether the `onSaved` side effect (dialog close / journey
-//!   advance) runs. `savingState` stays a field the host flips around its
-//!   save ([`begin_save`] / [`end_save`]).
-//! - `maxTokens`' `parseInt(e.target.value, 10) || 200000` is
-//!   [`js_parse_int`] + the 200000 fallback ([`max_tokens_value`]).
-//!
-//! ## Known deltas (documented, not silent)
-//!
-//! - React's optional string fields distinguish absent from empty
-//!   (`apiKey: undefined` vs `apiKey: ''`). The port's [`save_payload`]
-//!   writes `None` for empty `apiKey`/`endpoint` where React would keep a
-//!   present-empty string, and always materializes `maxTokens` /
-//!   `isDefault` (React leaves them absent when editing a profile that had
-//!   none and the fields stay untouched). Every consumer treats absent and
-//!   empty alike; only the wire's key presence differs.
-//! - `validateConfig`'s payload keeps React's raw (untrimmed) field values;
-//!   the api-crate [`datazen_ui_api::AiProviderConfig`] is the typed mirror
-//!   of the object React passes, so the host converts at its seam.
-//!
-//! Keys: this is a logic port; the view modules (`model_profile_form.rs`,
-//! `model_profile_dialog.rs`, `model_profile_list_item.rs`) own the element
-//! keys. The React `data-testid`s they must keep are listed there.
 
-// The settings AI section (T172) and the first-run journey's AI step are the
-// production consumers; until they land the form/dialog/list-item ports and
-// this crate's tests are the only callers.
 
 use std::time::Duration;
 
@@ -101,32 +10,20 @@ use datazen_ui_api::{
     AiToolPermissionPolicy, ProviderListItem,
 };
 
-/// React's validate-badge timeout (`setTimeout(..., 3000)`), for the host's
-/// `tx.wake_after` and the `validate_ok_until` deadline.
 pub const VALIDATE_OK_FEEDBACK: Duration = Duration::from_millis(3000);
-/// React `createEmptyProfile`'s `maxTokens` (and the number input's parse
-/// fallback): 200000.
 pub const DEFAULT_MAX_TOKENS: u32 = 200_000;
 
-// ---- lib/aiSafetyPresets.ts slice ------------------------------------------
 
 crate::state_macros::named_enum! {
-    /// React `AiSafetyPresetType` (`lib/aiSafetyPresets.ts`): the three named
-    /// presets. `'custom'` is not a key — it is only ever a detection result
-    /// ([`crate::components::ai::AiSafetyPreset`]).
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub enum SafetyPresetKey {
         CloudStrict => "cloud_strict",
         EnterpriseBalanced => "enterprise_balanced",
         LocalTrust => "local_trust",
     }
-    /// The React literal (`'cloud_strict'` …).
     pub fn as_str;
 }
 
-/// React `AI_SAFETY_PRESETS[key]` / `getDefaultSafetyGate(key)`: the full
-/// twelve-field gate of a named preset (a fresh clone every call, like the
-/// spread).
 pub fn default_safety_gate(kind: SafetyPresetKey) -> AiSafetyGateConfig {
     let strict = AiSafetyGateConfig {
         redact_credentials: true,
@@ -163,11 +60,6 @@ pub fn default_safety_gate(kind: SafetyPresetKey) -> AiSafetyGateConfig {
     }
 }
 
-/// React `detectSafetyPreset(gate)` on the typed gate: each preset is an
-/// exact conjunction of the four policy fields, anything else is `custom`.
-/// The comparison itself reuses `components/ai/ai_chat_header.rs`'s
-/// [`crate::components::ai::detect_safety_preset`] (the T009-S3 port of the
-/// same function on its four-field gate view).
 pub fn detect_safety_preset(gate: &AiSafetyGateConfig) -> crate::components::ai::AiSafetyPreset {
     crate::components::ai::detect_safety_preset(&crate::components::ai::AiSafetyGate::new(
         gate.data_egress_level.as_str(),
@@ -177,10 +69,6 @@ pub fn detect_safety_preset(gate: &AiSafetyGateConfig) -> crate::components::ai:
     ))
 }
 
-/// React `isLocalEndpoint(endpoint)` (`lib/aiSafetyPresets.ts`): any of the
-/// local host markers, case-insensitive. An empty endpoint is NOT local
-/// (React's `if (!endpoint) return false`), so an unrestricted gate with a
-/// blank endpoint still triggers the high-risk confirmation.
 pub fn is_local_endpoint(endpoint: &str) -> bool {
     if endpoint.is_empty() {
         return false;
@@ -198,23 +86,15 @@ pub use datazen_ui_api::{
     normalize_ai_providers, provider_preset, LOCAL_CLI_PROVIDER_TYPES, PROVIDER_ORDER,
 };
 
-/// React `isLocalCliProvider(value)`.
 pub fn is_local_cli_provider(value: AiProviderType) -> bool {
     LOCAL_CLI_PROVIDER_TYPES.contains(&value)
 }
 
-/// The wire literal → typed provider, the counterpart of React's
-/// `val as AiProviderType` cast at the select's edge (an unknown literal
-/// answers `None`, where React would carry the bogus string).
 pub fn provider_type_from_str(value: &str) -> Option<AiProviderType> {
     PROVIDER_ORDER.into_iter().find(|t| t.as_str() == value)
 }
 
-// ---- pure helpers -----------------------------------------------------------
 
-/// React `normalizeCustomProtocol(value: unknown)`: accept the pre-T16
-/// `'anthropic'` spelling while saving canonical values; anything unknown
-/// falls back to `'open_ai_compatible'`.
 pub fn normalize_custom_protocol(value: &str) -> &'static str {
     match value {
         "anthropic" => "anthropic_compatible",
@@ -225,7 +105,6 @@ pub fn normalize_custom_protocol(value: &str) -> &'static str {
     }
 }
 
-/// The draft's tab (`useState<'basic' | 'safety'>`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum DraftTab {
     #[default]
@@ -233,16 +112,12 @@ pub enum DraftTab {
     Safety,
 }
 
-/// Which local-CLI path a keystroke edits (`handleLocalCliPathChange`'s key).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LocalCliPathField {
     ExecutablePath,
     WorkspaceDir,
 }
 
-/// The fetch-models request `fetchRemoteModels(protocol, endpoint, apiKey)`
-/// receives; `None` is React's early return (no endpoint, or no key on a
-/// non-Ollama provider).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FetchModelsRequest {
     pub protocol: String,
@@ -250,54 +125,36 @@ pub struct FetchModelsRequest {
     pub api_key: String,
 }
 
-/// What `requestSave` / `confirmHighRisk` ask the host to do. React's
-/// `'confirming'` outcome is the [`SaveRequest::ConfirmHighRisk`] arm; the
-/// `'saved'` / `'failed'` split is the host's save result.
 #[derive(Clone, Debug, PartialEq)]
 pub enum SaveRequest {
-    /// Show the high-risk egress confirmation; nothing is saved yet.
     ConfirmHighRisk,
-    /// Hand this payload to the save callback (`performSave`'s
-    /// `profileToSave`).
     Save(AiModelProfile),
 }
 
 crate::state_macros::state_with_defaults! {
-    /// Every `useState` of the React hook, plus the draft profile's editable
-    /// fields as `TextEdit` buffers (React's controlled inputs).
     #[derive(Clone, Debug)]
     pub struct ModelProfileDraft {
         pub tab: DraftTab = DraftTab::Basic,
-        /// `draft.id` (the profile being edited, or the host's fresh uuid).
         pub id: String,
         pub name: TextEdit = TextEdit::new(String::new()),
         pub provider_type: AiProviderType = AiProviderType::OpenAi,
         pub api_key: TextEdit = TextEdit::new(String::new()),
         pub endpoint: TextEdit = TextEdit::new(String::new()),
         pub model: TextEdit = TextEdit::new(String::new()),
-        /// The number input's buffer; [`Self::max_tokens_value`] applies the
-        /// `parseInt || 200000` rule.
         pub max_tokens: TextEdit = TextEdit::new(DEFAULT_MAX_TOKENS.to_string()),
-        /// `draft.extra` passthrough (see [`Self::effective_extra`]).
         pub extra: Option<Value>,
-        /// Buffers for `extra.executablePath` / `extra.workspaceDir`.
         pub local_cli_path: TextEdit = TextEdit::new(String::new()),
         pub local_cli_workspace: TextEdit = TextEdit::new(String::new()),
         pub safety_gate: AiSafetyGateConfig = default_safety_gate(SafetyPresetKey::CloudStrict),
         pub is_default: bool,
         pub custom_protocol: String = "open_ai_compatible".to_owned(),
         pub manual_model_input: bool,
-        /// When the validate badge expires (`tx.clock() + 3.0`); read via
-        /// [`Self::validate_ok`].
         pub validate_ok_until: Option<f64>,
         pub show_high_risk_modal: bool,
         pub saving: bool,
     }
 }
 
-/// React `createEmptyProfile(providers)`: a brand-new profile, seeded from
-/// the provider metadata when available. The id comes from the caller
-/// (`crypto.randomUUID()` is a host concern).
 pub fn create_empty_profile(id: &str, providers: &[ProviderListItem]) -> AiModelProfile {
     let default_provider = providers
         .iter()
@@ -319,14 +176,6 @@ pub fn create_empty_profile(id: &str, providers: &[ProviderListItem]) -> AiModel
 }
 
 impl ModelProfileDraft {
-    /// The `useEffect` on `[profile, open, clearError]`: re-seed the draft
-    /// from the target profile (or a fresh empty one under `new_id`), reset
-    /// the tab and the validate badge. `providers` is the store's raw list;
-    /// the empty profile seeds from its normalization. The caller clears its
-    /// store error afterwards (`clearError()`). What React's effect leaves
-    /// alone, this leaves alone: `customProtocol` (unless the profile is
-    /// custom with an `extra.protocol`), `manualModelInput`,
-    /// `showHighRiskModal`, `saving`.
     pub fn reseed(
         &mut self,
         profile: Option<&AiModelProfile>,
@@ -366,8 +215,6 @@ impl ModelProfileDraft {
         self.validate_ok_until = None;
     }
 
-    /// The provider-metadata effect: fill a blank endpoint / model from the
-    /// (now arrived) provider metadata, keeping what the user already typed.
     pub fn fill_provider_defaults(&mut self, providers: &[ProviderListItem]) {
         let Some(provider) = self.selected_provider(providers) else {
             return;
@@ -380,63 +227,45 @@ impl ModelProfileDraft {
         }
     }
 
-    // ---- derived values (the hook's computed locals) ------------------------
 
-    /// `isCustom`.
     pub fn is_custom(&self) -> bool {
         self.provider_type == AiProviderType::Custom
     }
 
-    /// `isOllama`.
     pub fn is_ollama(&self) -> bool {
         self.provider_type == AiProviderType::Ollama
     }
 
-    /// `isLocalCli`.
     pub fn is_local_cli(&self) -> bool {
         is_local_cli_provider(self.provider_type)
     }
 
-    /// `localCliPath` (`draft.extra?.executablePath` when it is a string):
-    /// the buffer is that input's state, kept equal by
-    /// [`Self::effective_extra`].
     pub fn local_cli_path(&self) -> &str {
         &self.local_cli_path.text
     }
 
-    /// `localCliWorkspace`.
     pub fn local_cli_workspace(&self) -> &str {
         &self.local_cli_workspace.text
     }
 
-    /// `selectedProvider`: the draft's provider in the normalized list
-    /// (`providerDefaults.find(...)`).
     pub fn selected_provider(&self, providers: &[ProviderListItem]) -> Option<ProviderListItem> {
         normalize_ai_providers(providers)
             .into_iter()
             .find(|p| p.provider_type == self.provider_type)
     }
 
-    /// `currentPreset = detectSafetyPreset(draft.safetyGate)`.
     pub fn current_preset(&self) -> crate::components::ai::AiSafetyPreset {
         detect_safety_preset(&self.safety_gate)
     }
 
-    /// `hasCredentials`: Ollama and local CLIs need no key.
     pub fn has_credentials(&self) -> bool {
         self.is_ollama() || self.is_local_cli() || !self.api_key.text.trim().is_empty()
     }
 
-    /// The validate badge shows while the deadline has not passed.
     pub fn validate_ok(&self, now: f64) -> bool {
         self.validate_ok_until.is_some_and(|until| until > now)
     }
 
-    /// `draft.maxTokens ?? 200000` under the input's
-    /// `parseInt(value, 10) || 200000` rule. A negative parse clamps to 0:
-    /// the api-crate mirror types the field `u32`, so React's negative
-    /// literals cannot round-trip (the input's `min=1000` already steered
-    /// away from them).
     pub fn max_tokens_value(&self) -> u32 {
         match crate::support::formatters::parse_decimal_prefix(&self.max_tokens.text) {
             Ok(value) => value.clamp(0, u32::MAX as i64) as u32,
@@ -444,8 +273,6 @@ impl ModelProfileDraft {
         }
     }
 
-    /// The effective `extra` the port saves / validates with: see the module
-    /// docs for the custom / local-CLI / passthrough derivation.
     pub fn effective_extra(&self) -> Option<Value> {
         if self.is_custom() {
             Some(json!({ "protocol": self.custom_protocol }))
@@ -464,13 +291,7 @@ impl ModelProfileDraft {
         }
     }
 
-    // ---- actions ------------------------------------------------------------
 
-    /// `handleProviderChange`: re-seed the draft's provider-dependent fields
-    /// from the chosen provider's metadata (falling back to the preset),
-    /// including the ollama key, the CLI blank endpoint, the strict default
-    /// gate and the matching `extra` shape; reset the protocol, the manual
-    /// model toggle and the validate badge.
     pub fn handle_provider_change(
         &mut self,
         provider_type: AiProviderType,
@@ -495,16 +316,12 @@ impl ModelProfileDraft {
             provider.default_endpoint.clone()
         });
         self.model = TextEdit::new(provider.default_model.unwrap_or_default());
-        // A local CLI is a client of a vendor model, not a trusted local
-        // endpoint; keep the same strict egress default as cloud presets.
         self.safety_gate = default_safety_gate(if is_ollama {
             SafetyPresetKey::LocalTrust
         } else {
             SafetyPresetKey::CloudStrict
         });
         self.extra = if is_cli {
-            // React writes `{executablePath: '', workspaceDir: ''}`; the
-            // buffers are that object's state (see `effective_extra`).
             Some(json!({ "executablePath": "", "workspaceDir": "" }))
         } else if provider_type == AiProviderType::Custom {
             Some(json!({ "protocol": protocol }))
@@ -518,21 +335,15 @@ impl ModelProfileDraft {
         self.validate_ok_until = None;
     }
 
-    /// `handleProtocolChange`: the custom-protocol choice replaces `extra`
-    /// with exactly `{protocol}` (the derivation enforces the same shape).
     pub fn handle_protocol_change(&mut self, value: &str) {
         self.custom_protocol = value.to_owned();
         self.extra = Some(json!({ "protocol": value }));
     }
 
-    /// `handleLocalCliPathChange`'s `setValidateOk(false)` half; the text
-    /// half is the buffer write the field's edit accessor performs, and the
-    /// `extra` merge is [`Self::effective_extra`].
     pub fn note_cli_path_edit(&mut self) {
         self.validate_ok_until = None;
     }
 
-    /// `handleFetchModels`'s guard and request: `None` is the early return.
     pub fn fetch_models_request(
         &self,
         providers: &[ProviderListItem],
@@ -564,9 +375,6 @@ impl ModelProfileDraft {
         })
     }
 
-    /// `handleValidate`'s payload: the raw field values, with the custom
-    /// protocol folded into `extra` (the api-crate mirror of the object
-    /// React passes to `validateConfig`).
     pub fn validate_payload(&self) -> AiProviderConfig {
         AiProviderConfig {
             provider_type: self.provider_type,
@@ -578,20 +386,14 @@ impl ModelProfileDraft {
         }
     }
 
-    /// The validate result: `ok` arms the 3s badge deadline (the host calls
-    /// `tx.wake_after(VALIDATE_OK_FEEDBACK)`); a failure clears it.
     pub fn note_validate(&mut self, ok: bool, now: f64) {
         self.validate_ok_until = ok.then_some(now + VALIDATE_OK_FEEDBACK.as_secs_f64());
     }
 
-    /// `applyPreset`: the draft's gate becomes the named preset.
     pub fn apply_preset(&mut self, kind: SafetyPresetKey) {
         self.safety_gate = default_safety_gate(kind);
     }
 
-    /// `updateGate(key, val)`: one gate field. The form's selects, sliders
-    /// and toggles each call their field's setter (React's generic key
-    /// spread decomposed into typed setters).
     pub fn set_gate_data_egress(&mut self, level: AiDataEgressLevel) {
         self.safety_gate.data_egress_level = level;
     }
@@ -632,9 +434,6 @@ impl ModelProfileDraft {
         self.safety_gate.require_sql_confirm = confirm;
     }
 
-    /// `performSave`'s `profileToSave`: the name fallback chain
-    /// (`name.trim() || model || selectedProvider.displayName || providerType`),
-    /// the custom protocol folded into `extra`, and the draft's fields.
     pub fn save_payload(&self, providers: &[ProviderListItem]) -> AiModelProfile {
         let config = self.validate_payload();
         let name = match self.name.text.trim() {
@@ -660,9 +459,6 @@ impl ModelProfileDraft {
         }
     }
 
-    /// `requestSave`: unrestricted egress on a remote endpoint asks for the
-    /// explicit confirmation first (`ModelProfileForm` renders that dialog);
-    /// otherwise the host receives the payload for its save callback.
     pub fn request_save(&mut self, providers: &[ProviderListItem]) -> SaveRequest {
         let is_egress_unrestricted =
             self.safety_gate.data_egress_level == AiDataEgressLevel::Unrestricted;
@@ -675,20 +471,15 @@ impl ModelProfileDraft {
         }
     }
 
-    /// `confirmHighRisk`: close the confirmation and hand the payload to the
-    /// host's save callback.
     pub fn confirm_high_risk(&mut self, providers: &[ProviderListItem]) -> SaveRequest {
         self.show_high_risk_modal = false;
         SaveRequest::Save(self.save_payload(providers))
     }
 
-    /// `performSave`'s `setSavingState(true)`; the host flips it back with
-    /// [`Self::end_save`] when its save resolves.
     pub fn begin_save(&mut self) {
         self.saving = true;
     }
 
-    /// `performSave`'s trailing `setSavingState(false)`.
     pub fn end_save(&mut self) {
         self.saving = false;
     }

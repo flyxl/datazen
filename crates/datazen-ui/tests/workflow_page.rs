@@ -1,13 +1,3 @@
-//! T145: the `WorkflowPage` port — the page-level assembly (the toolbar, the
-//! sidebar with its two side tabs, the panel tab bar, the variables +
-//! execute row, the step detail view and the dialogs' ask state), mounted
-//! through the real app (the section arm in `views/workspace.rs`): the main
-//! structure, the lite-editor swap's list pin, the edit pane's form-vs-yaml
-//! seam, the family mounts (the form, the history list, the shared action
-//! bar), the run panel over the real engine paths, the step detail's
-//! table/chart branches with the `ChartView` wiring over the page's lean
-//! pipeline, the confirm dialog's pending/resolve transitions and the
-//! context-menu seam's trigger.
 
 use std::sync::Arc;
 
@@ -20,7 +10,6 @@ use datazen_ui::views::workflow_page::{
 };
 use datazen_ui::views::{StepExecutionResult, WorkflowExecutionResult, WorkflowStepStatus};
 
-/// The section's entry: the rail press + a frame.
 fn enter_workflows(rt: &mut rune::Runtime<datazen_ui::AppState>) {
     let (x, y) = rt.find("rail-workflows").expect("workflows navigation");
     rt.pointer_down(x, y);
@@ -35,8 +24,6 @@ fn click(rt: &mut rune::Runtime<datazen_ui::AppState>, key: &str) {
     rt.frame(1.0);
 }
 
-// Only these hand-built fixtures have one owner. Real run results are shared
-// and replaced as a unit; the tests never copy on write.
 fn unique_run_fixture(run: &mut WorkflowRunPanel) -> &mut WorkflowExecutionResult {
     run.result
         .as_mut()
@@ -44,18 +31,12 @@ fn unique_run_fixture(run: &mut WorkflowRunPanel) -> &mut WorkflowExecutionResul
         .expect("an unshared test report")
 }
 
-/// The page's main structure, tree-observed after the lite editor swap: the
-/// toolbar (the open-dir seam's conditional hides the button — the dir slot
-/// stays empty), the sidebar with its two side tabs, the workflow list (the
-/// lite page's rows, still keyed `workflow-{name}`), and the empty hint while
-/// no panel is open.
 #[test]
 fn the_page_mounts_its_sections_and_the_list_survives_the_swap() {
     let mut rt = runtime();
     rt.frame(0.0);
     enter_workflows(&mut rt);
 
-    // The page root (React's embedded testid) and the toolbar's icon buttons.
     assert!(rt.find("workflow-workspace").is_some(), "the page root");
     assert!(rt.find("workflow-toolbar").is_some());
     assert!(rt.find("workflow-reload").is_some());
@@ -70,13 +51,10 @@ fn the_page_mounts_its_sections_and_the_list_survives_the_swap() {
         "the dir seam keeps the open-dir button hidden (React's own `workflowsDir &&`)"
     );
 
-    // The sidebar and its two side tabs.
     assert!(rt.find("workflow-sidebar").is_some());
     assert!(rt.find("workflow-side-tab-workflows").is_some());
     assert!(rt.find("workflow-side-tab-history").is_some());
 
-    // The lite swap pin: the list still renders the memory port's three
-    // workflows, keyed `workflow-{name}` (the id the projection reads).
     assert!(rt.find("workflow-list").is_some());
     assert!(rt.find("workflow-audit").is_some());
     assert!(rt.find("workflow-nightly-backup").is_some());
@@ -86,8 +64,6 @@ fn the_page_mounts_its_sections_and_the_list_survives_the_swap() {
         "the list is loaded"
     );
 
-    // The row's affordances (React's hover reveal, kept visible — the
-    // history-section ruling) and the main column's empty state.
     assert!(rt.find("workflow-audit-edit").is_some());
     assert!(rt.find("workflow-audit-delete").is_some());
     assert!(rt.find("workflow-empty-hint").is_some());
@@ -101,9 +77,6 @@ fn the_page_mounts_its_sections_and_the_list_survives_the_swap() {
     );
 }
 
-/// The edit pane — the family mounts the page was waiting for: the visual
-/// form body (which has no page actions), the mode tabs, and the shared
-/// bottom action bar (T019's, carrying React's page `saveTestId` key).
 #[test]
 fn the_edit_pane_mounts_the_form_the_mode_tabs_and_the_shared_bar() {
     let mut rt = runtime();
@@ -137,12 +110,9 @@ fn the_edit_pane_mounts_the_form_the_mode_tabs_and_the_shared_bar() {
     );
     assert!(rt.find("workflow-editor-cancel").is_some());
 
-    // The panel's tab joins the tab bar; the tab's glyph and label read.
     assert!(rt.find("workflow-panel-tabs").is_some());
     assert!(rt.find("workflow-tab-edit-1").is_some());
 
-    // The create flow's empty draft gates the shared Save (React's disabled
-    // rule: id/name/steps).
     click(&mut rt, "workflow-create");
     assert!(
         rt.find("workflow-tab-edit-2").is_some(),
@@ -165,7 +135,6 @@ fn the_edit_pane_mounts_the_form_the_mode_tabs_and_the_shared_bar() {
         "id, name and an existing step enable the editor-owned Save"
     );
 
-    // Cancel closes the active edit panel (React's closePanel).
     click(&mut rt, "workflow-editor-cancel");
     assert!(
         rt.find("workflow-tab-edit-2").is_none(),
@@ -180,9 +149,6 @@ fn the_edit_pane_mounts_the_form_the_mode_tabs_and_the_shared_bar() {
 #[test]
 fn a_hosted_unsupported_workflow_save_reports_failure_and_keeps_the_full_draft() {
     use datazen_ui_api::{UnimplementedAdapter, WorkspaceApi};
-    // The Web adapter's WorkflowPort uses these unsupported responses.
-    // Bootstrap with an adapter even though this port is absent: an actual
-    // hosted session, not the demo registry used by runtime().
     let state = datazen_ui::start_shared_app_state(Some(Box::new(UnimplementedAdapter)));
     assert!(state.workspace.workflows().is_empty());
     let mut rt = rune::Runtime::new(
@@ -241,8 +207,6 @@ fn the_shared_cancel_retires_form_inputs_but_keeps_the_previous_run() {
     click(&mut rt, "workflow-create");
     let opened = rt.state.workflow_active_panel.clone().unwrap();
     assert_ne!(opened, run_id);
-    // Set both temporary form slots as if opening a list and editing a
-    // command argument; neither belongs to the retained run.
     rt.state.workflow_form_open = Some(WorkflowFormSelect::StepCommand(0));
     rt.state
         .workflow_form_input_edits
@@ -263,10 +227,6 @@ fn the_shared_cancel_retires_form_inputs_but_keeps_the_previous_run() {
     );
 }
 
-/// The edit mode's form-vs-yaml seam: the mode switch is real in both
-/// directions — yaml writes the lite document over the draft's projection,
-/// visual parses it back — and a document the lean parse refuses is React's
-/// parse-error branch (the operation error names it, the mode stays).
 #[test]
 fn the_yaml_mode_swaps_the_pane_and_round_trips_the_document() {
     let mut rt = runtime();
@@ -274,7 +234,6 @@ fn the_yaml_mode_swaps_the_pane_and_round_trips_the_document() {
     enter_workflows(&mut rt);
     click(&mut rt, "workflow-audit-edit");
 
-    // Visual first: no yaml surface.
     assert!(rt.find("workflow-yaml-editor").is_none());
     click(&mut rt, "workflow-mode-yaml");
     assert!(
@@ -283,13 +242,11 @@ fn the_yaml_mode_swaps_the_pane_and_round_trips_the_document() {
     );
     assert!(rt.find("workflow-form-root").is_none(), "the form unmounts");
 
-    // The document is the writer's shape over the loaded draft.
     let doc = rt.state.workflow_yaml().unwrap().doc().to_owned();
     assert!(doc.starts_with("name: audit\nsteps:\n"), "{doc}");
     assert!(doc.contains("  - compare structures\n"), "{doc}");
     assert!(doc.contains("  - apply plan\n"), "{doc}");
 
-    // Back to visual: the parse reads the document into the draft.
     click(&mut rt, "workflow-mode-visual");
     assert!(rt.find("workflow-form-root").is_some(), "the form is back");
     assert!(rt.find("workflow-yaml-editor").is_none());
@@ -307,8 +264,6 @@ fn the_yaml_mode_swaps_the_pane_and_round_trips_the_document() {
         "compare structures"
     );
 
-    // The parse-error branch: a document the lean parse refuses keeps the
-    // mode and names the error (React's `editorMode` stays `p`).
     click(&mut rt, "workflow-mode-yaml");
     *rt.state.workflow_yaml_mut().unwrap() =
         datazen_ui::sql_editor::SqlEditor::from_doc("not the lite shape at all");
@@ -324,10 +279,6 @@ fn the_yaml_mode_swaps_the_pane_and_round_trips_the_document() {
     );
 }
 
-/// The history side tab — the history list's first production mount (T113's
-/// wait): the empty seam first, then the wiring's `workflow_history_loaded`
-/// transition fills the list, and the row's press opens the history detail
-/// panel over the lean entry.
 #[test]
 fn the_history_side_tab_mounts_the_family_list() {
     let mut rt = runtime();
@@ -339,8 +290,6 @@ fn the_history_side_tab_mounts_the_family_list() {
         rt.find("workflow-history-list").is_some(),
         "the list mounts"
     );
-    // React's own `items.length > 0` gate hides the clear affordance while
-    // the list is empty — it mounts once the wiring's transition fills it.
     assert!(
         rt.find("workflow-history-list-clear").is_none(),
         "the empty list hides the clear affordance (React's own gate)"
@@ -350,8 +299,6 @@ fn the_history_side_tab_mounts_the_family_list() {
         "the page stays (the side tab is a sidebar branch)"
     );
 
-    // The wiring transition (the list use case is the seam; tests pin it —
-    // the wapps `wapps_loaded` pattern).
     rt.settle_all();
     rt.state
         .workflow_history_loaded(vec![datazen_ui::views::HistoryListItem {
@@ -374,7 +321,6 @@ fn the_history_side_tab_mounts_the_family_list() {
         "the filled list mounts the clear affordance"
     );
 
-    // The row's press opens the history detail panel.
     click(&mut rt, "workflow-history-list-item-run-7");
     assert!(
         rt.find("workflow-tab-hist-1").is_some(),
@@ -384,8 +330,6 @@ fn the_history_side_tab_mounts_the_family_list() {
     let history_text = element(&rt, "workflow-tab-hist-1-label");
     assert_eq!(history_tab.label, history_text.text);
     assert!(history_tab.label.is_some());
-    // The lean entry carries no steps, so the run status reads the entry's
-    // own failure and the steps bar stays empty.
     assert!(rt.find("workflow-run-status").is_some());
     let status = rt
         .elements()
@@ -393,11 +337,8 @@ fn the_history_side_tab_mounts_the_family_list() {
         .find(|e| e.key.as_deref() == Some("workflow-run-status"))
         .expect("the run status line");
     assert!(status.text.as_deref().unwrap_or_default().starts_with('✗'));
-    // React's `{currentResult && (<div>…)}` mounts the bar with zero steps
-    // (an empty row) — the lean entry keeps the bar, without tabs.
     assert!(rt.find("workflow-steps").is_some(), "the bar mounts empty");
 
-    // The clear answer's transition (the wiring's call) empties the list.
     rt.state.workflow_history_cleared();
     rt.settle_all();
     rt.frame(0.0);
@@ -407,11 +348,6 @@ fn the_history_side_tab_mounts_the_family_list() {
     );
 }
 
-/// The run panel over the real engine path: the row's press opens the panel,
-/// the variables row's Execute runs it (the sync memory path), the run
-/// status + steps bars read the answer, and the step detail opens on the
-/// order's first step (desc: the last). A successful run mounts the
-/// add-to-dashboard press (React's `currentResult?.success` rule).
 #[test]
 fn the_run_panel_runs_and_mounts_the_result_panel() {
     let mut rt = runtime();
@@ -429,8 +365,6 @@ fn the_run_panel_runs_and_mounts_the_result_panel() {
         rt.find("workflow-add-to-dashboard").is_none(),
         "no result yet, no add-to-dashboard"
     );
-    // The lite projection carries no variables: the row is the empty-variables
-    // case (React's own branch).
     assert!(rt.find("workflow-variables-fields").is_none());
 
     click(&mut rt, "workflow-execute-button");
@@ -438,7 +372,6 @@ fn the_run_panel_runs_and_mounts_the_result_panel() {
         rt.state.latest_workflow_report().is_some(),
         "the run filled the VM"
     );
-    // The panel shares the retained answer and clears its executing mark.
     let panel = rt.state.workflow_panels.first();
     let (is_executing, has_result) = match panel {
         Some(WorkflowPanel::Run(run)) => (
@@ -448,10 +381,8 @@ fn the_run_panel_runs_and_mounts_the_result_panel() {
         _ => (true, false),
     };
     assert!(!is_executing && has_result, "the panel took the answer");
-    // The step view re-seeded at the order's first step (desc: the last one).
     assert_eq!(rt.state.workflow_active_step, Some(1));
 
-    // The run status row and the steps bar (desc order: apply plan first).
     assert!(rt.find("workflow-run-status").is_some());
     let status = rt
         .elements()
@@ -463,14 +394,10 @@ fn the_run_panel_runs_and_mounts_the_result_panel() {
     assert!(rt.find("workflow-step-apply plan").is_some());
     assert!(rt.find("workflow-step-compare structures").is_some());
 
-    // The step detail opened on the active step (apply plan): the header, the
-    // failed step's error block, the connectionless lean projection's rows
-    // count. The aggregate history report does not duplicate the step detail.
     assert!(rt.find("workflow-step-detail").is_some());
     assert!(rt.find("workflow-step-error").is_some());
     assert!(rt.find("workflow-execution-result").is_none());
 
-    // A step tab press switches the detail (React's setActiveStepIndex).
     click(&mut rt, "workflow-step-compare structures");
     assert_eq!(rt.state.workflow_active_step, Some(0));
     assert!(
@@ -478,8 +405,6 @@ fn the_run_panel_runs_and_mounts_the_result_panel() {
         "the ok step has no error block"
     );
 
-    // The step-result order toggle flips the bars' order (the settings
-    // persistence is the seam).
     click(&mut rt, "workflow-step-order-toggle");
     let first_step_tab = rt
         .elements()
@@ -498,8 +423,6 @@ fn the_run_panel_runs_and_mounts_the_result_panel() {
         second_step_tab.rect
     );
 
-    // A successful run (weekly-report's steps carry no `apply`) mounts the
-    // add-to-dashboard press.
     click(&mut rt, "workflow-weekly-report");
     assert!(
         rt.find("workflow-tab-wf-2").is_some(),
@@ -509,19 +432,12 @@ fn the_run_panel_runs_and_mounts_the_result_panel() {
     assert!(rt.find("workflow-add-to-dashboard").is_some());
 }
 
-/// The step detail's table and chart branches — the `ChartView` wiring over
-/// the page's lean pipeline: a chartable step result renders the view
-/// toggle, the chart mode plots the actual numeric series, and pressing
-/// a plotted row returns to the table.
 #[test]
 fn the_step_detail_table_and_chart_view_wiring() {
     let mut rt = runtime();
     rt.frame(0.0);
     enter_workflows(&mut rt);
 
-    // A run panel carrying a rich step result (the typed contract's shape —
-    // the lite report the memory port answers has no payloads, so the panel
-    // is seeded the way the wiring's typed answer would fill it).
     let step = StepExecutionResult {
         step_id: "report".to_owned(),
         step_type: "query".to_owned(),
@@ -557,14 +473,10 @@ fn the_step_detail_table_and_chart_view_wiring() {
         Vec::new(),
     ))];
     rt.state.workflow_active_panel = Some("wf-9".to_owned());
-    // React's execute seeds `activeStepIndex` at the order's first step; the
-    // direct seeding does the same (desc order, one step → index 0).
     rt.state.workflow_active_step = Some(0);
     rt.settle_all();
     rt.frame(0.0);
 
-    // The step detail over the panel's answer: the header reads the
-    // connection and the SQL block, and the lean table renders the cells.
     assert!(rt.find("workflow-step-detail").is_some());
     assert!(rt.find("workflow-step-sql").is_some());
     assert!(rt.find("workflow-step-table").is_some());
@@ -580,12 +492,10 @@ fn the_step_detail_table_and_chart_view_wiring() {
     assert_eq!(text("workflow-step-table-col-type-0"), Some("text"));
     assert_eq!(text("workflow-step-table-col-type-1"), Some("int8"));
     assert_eq!(text("workflow-step-table-row-index-1"), Some("2"));
-    // The chartable result renders the view toggle.
     assert!(rt.find("workflow-step-view-toggle").is_some());
     assert!(rt.find("workflow-view-table").is_some());
     assert!(rt.find("workflow-view-chart").is_some());
 
-    // The chart mode mounts the shared controls and recommendation.
     click(&mut rt, "workflow-view-chart");
     assert!(rt.find("chart-view").is_some(), "the T102 container mounts");
     assert!(rt.find("chart-view-body").is_some());
@@ -613,11 +523,6 @@ fn the_step_detail_table_and_chart_view_wiring() {
     assert!(rt.find("chart-view").is_none());
 }
 
-/// The variables row's real state — a workflow whose declared variables the
-/// typed list would carry renders its inputs (the projection carries none,
-/// so the list is seeded the way the wiring's typed answer would fill it):
-/// the text variable's field and the connection variable's select over the
-/// saved connections.
 #[test]
 fn the_variables_row_renders_the_declared_inputs() {
     let mut rt = runtime();
@@ -651,8 +556,6 @@ fn the_variables_row_renders_the_declared_inputs() {
 
     assert!(rt.find("workflow-variables-fields").is_some());
     assert!(rt.find("workflow-variable-city").is_some());
-    // The required mark reads the declaration (the label row's red `*`
-    // text node — the optional variable renders none).
     assert!(
         rt.find("workflow-variable-city-required").is_some(),
         "the required mark"
@@ -662,30 +565,19 @@ fn the_variables_row_renders_the_declared_inputs() {
         "the optional variable carries no mark"
     );
     assert!(rt.find("workflow-variable-city-label").is_some());
-    // The connection variable renders the select over the saved connections.
     assert!(rt.find("workflow-variable-warehouse-trigger").is_some());
 
-    // The variable's commit writes the run's map (React's `setVariables`).
     rt.state.set_workflow_variable("city", "上海".to_owned());
     assert_eq!(rt.state.workflow_variable("city"), Some("上海"));
 }
 
-/// The confirm dialog's pending/resolve transitions — the delete ask and the
-/// history-clear ask over the modal layer: the dialog mounts while the ask is
-/// pending, cancel resolves without running the command, confirm runs the
-/// command's branch (the delete use case's honest failure), and a new ask is
-/// a fresh mount (the epoch). The add-to-dashboard pending dialog rides the
-/// same layer.
 #[test]
 fn the_confirm_dialog_pending_and_resolve_transitions() {
     let mut rt = runtime();
     rt.frame(0.0);
     enter_workflows(&mut rt);
 
-    // The delete ask mounts the dialog over the modal layer.
     rt.state.ask_workflow_delete("audit");
-    // Direct state mutation does not mark the view dirty; settle_all does
-    // (the runtime's documented rebuild entry).
     rt.settle_all();
     rt.frame(0.0);
     assert!(rt.find("workflow-confirm-dialog").is_some());
@@ -704,7 +596,6 @@ fn the_confirm_dialog_pending_and_resolve_transitions() {
     let epoch = rt.state.workflow_confirm_epoch;
     assert_eq!(epoch, 1, "the ask bumped the epoch");
 
-    // Cancel resolves the ask without running the delete.
     click(&mut rt, "workflow-confirm-dialog-cancel");
     assert!(
         rt.find("workflow-confirm-dialog").is_none(),
@@ -716,11 +607,7 @@ fn the_confirm_dialog_pending_and_resolve_transitions() {
         "cancel ran no command"
     );
 
-    // Confirm runs the delete's honest failure branch (the use case is not
-    // wired) into the page's operation error slot.
     rt.state.ask_workflow_delete("audit");
-    // Direct state mutation does not mark the view dirty; settle_all does
-    // (the runtime's documented rebuild entry).
     rt.settle_all();
     rt.frame(0.0);
     assert_eq!(rt.state.workflow_confirm_epoch, epoch + 1, "a fresh mount");
@@ -732,7 +619,6 @@ fn the_confirm_dialog_pending_and_resolve_transitions() {
             .is_some_and(|error| error.contains("workflow delete needs the live host")),
         "the delete seam's failure landed in the operation error"
     );
-    // The strip banner renders the error with its dismiss control.
     assert!(rt.find("workflow-operation-error").is_some());
     click(&mut rt, "workflow-operation-error-dismiss");
     assert!(
@@ -740,7 +626,6 @@ fn the_confirm_dialog_pending_and_resolve_transitions() {
         "the dismiss cleared it"
     );
 
-    // The history-clear ask resolves the same way into its own seam sentence.
     click(&mut rt, "workflow-side-tab-history");
     rt.state.ask_workflow_history_clear();
     rt.settle_all();
@@ -763,8 +648,6 @@ fn the_confirm_dialog_pending_and_resolve_transitions() {
         "the clear seam's failure landed"
     );
 
-    // The delete answer's success transition (the wiring's call) drops the
-    // workflow's run panels and reloads the list — the wapps remove pattern.
     click(&mut rt, "workflow-side-tab-workflows");
     rt.state
         .select_workflow_list_item(&rt.state.workflow_list[0].clone());
@@ -783,15 +666,12 @@ fn the_confirm_dialog_pending_and_resolve_transitions() {
         "the list refetched (the memory port still lists it)"
     );
 
-    // The live attach flow must not open for a closed or unsaved run.
     rt.state.open_add_to_dashboard();
     rt.settle_all();
     rt.frame(0.0);
     assert!(rt.find("workflow-add-dashboard-dialog").is_none());
 }
 
-/// The real anchored menu opens at the row and routes the copy action
-/// through the runtime clipboard. A stale saved-ID option cannot act.
 #[test]
 fn workflow_context_menu_copies_and_refuses_a_stale_id() {
     let mut rt = runtime();
@@ -821,9 +701,6 @@ fn workflow_context_menu_copies_and_refuses_a_stale_id() {
     assert!(rt.state.workflow_context_menu.is_none());
     assert!(rt.find("workflow-tab-wf-1").is_none());
 
-    // Settle the outgoing overlay, then drive another real gesture against
-    // the currently drawn row. Rune queues the secondary-press callback;
-    // the next frame dispatches it before we may inspect its request.
     rt.settle_all();
     rt.frame(0.0);
     assert!(rt.find("workflow-context-audit-menu").is_none());
@@ -844,8 +721,6 @@ fn workflow_context_menu_copies_and_refuses_a_stale_id() {
     assert_eq!(request.workflow_id, "audit");
     assert_eq!(request.point, (x, y));
     assert!(request.saved_id.is_none(), "the demo has no saved ID");
-    // Inject a stale candidate only after the real gesture landed. The
-    // enabled Delete then has to dispatch and refuse that candidate.
     request.saved_id = Some("stale".into());
     rt.settle_all();
     rt.frame(0.0);
@@ -953,7 +828,6 @@ fn inline_workflow_delete_refuses_same_title_replacement_after_confirmation_open
         delete_attempts.borrow().is_empty(),
         "opening the confirmation cannot delete"
     );
-    // Replace the authoritative answer between the two mounted UI presses.
     row.borrow_mut().id = "replacement-saved-id".into();
     click(&mut rt, "workflow-confirm-dialog-confirm");
     assert!(
@@ -968,30 +842,21 @@ fn inline_workflow_delete_refuses_same_title_replacement_after_confirmation_open
     assert_eq!(row.borrow().id, "replacement-saved-id");
 }
 
-/// The mount effect's halves and the command seams: the section entry
-/// refills the list and the connections (the form's slot), the reload press
-/// runs the refetch half it owns.
 #[test]
 fn the_mount_effect_fills_the_list_and_the_connections() {
     let mut rt = runtime();
     rt.frame(0.0);
-    // The section entry (React's mount effect) already filled the list.
     enter_workflows(&mut rt);
     assert_eq!(rt.state.workflow_list.len(), 3, "the list filled");
     assert!(!rt.state.workflow_list_loading, "the fill settled");
-    // The connections half filled the form's slot (the memory port's demo
-    // connections — the unwired adapter's fallback).
     assert!(
         !rt.state.workflow_form_connections.is_empty(),
         "the connections slot filled"
     );
 
-    // The reload press runs the refetch half (the dir rescan command is the
-    // seam — the module docs' ruling).
     click(&mut rt, "workflow-reload");
     assert_eq!(rt.state.workflow_list.len(), 3, "the refetch ran");
 
-    // Headless Rune records the external request without launching a browser.
     use datazen_ui_api::{BuiltinLanguage, Setting};
     for (locale, guide) in [
         (
@@ -1013,13 +878,7 @@ fn the_mount_effect_fills_the_list_and_the_connections() {
     }
 }
 
-// ── the T145 audit round's pins ─────────────────────────────────────────────
-//
-// The audit round's mutation probes (each a temporary kill of one React
-// semantics arm, restored before the commit) showed the trimmed set's blind
-// spots; each pin below names the React source location it holds.
 
-/// The tree's element with `key` (the history-section suite's helper shape).
 fn element(rt: &rune::Runtime<datazen_ui::AppState>, key: &str) -> rune::ElementInfo {
     rt.elements()
         .into_iter()
@@ -1027,19 +886,12 @@ fn element(rt: &rune::Runtime<datazen_ui::AppState>, key: &str) -> rune::Element
         .unwrap_or_else(|| panic!("{key} is laid out"))
 }
 
-/// The toolbar's conditional arms and the ai-create press: React's
-/// `workflowsDir &&` shows the open-dir button only while the dir seam holds
-/// a value (WorkflowPage.tsx:689-698, the press 467-474), `handleAiCreate`
-/// opens the ai-create panel once and reactivates it on the second press
-/// (531-540), and the side tabs' presses switch the sidebar's list (731 and
-/// 748 — the workflows tab's literal label is React's own, 737).
 #[test]
 fn the_open_dir_arm_the_ai_create_press_and_the_side_tab_switch() {
     let mut rt = runtime();
     rt.frame(0.0);
     enter_workflows(&mut rt);
 
-    // React 531-540: the ai-create press opens the panel (once).
     click(&mut rt, "workflow-ai-create-button");
     assert!(
         rt.find("workflow-tab-ai-1").is_some(),
@@ -1064,7 +916,6 @@ fn the_open_dir_arm_the_ai_create_press_and_the_side_tab_switch() {
         "the second press reactivates, never a second panel (React 532-536)"
     );
 
-    // React 689-698: the open-dir button rides the `workflowsDir` conditional.
     rt.state.workflow_dir = Some("the flows directory".to_owned());
     rt.settle_all();
     rt.frame(0.0);
@@ -1088,7 +939,6 @@ fn the_open_dir_arm_the_ai_create_press_and_the_side_tab_switch() {
         "the conditional hides it again"
     );
 
-    // The workflow list and the application rail share the same localized name.
     assert_eq!(
         element(&rt, "workflow-side-tab-workflows-text")
             .text
@@ -1113,18 +963,12 @@ fn the_open_dir_arm_the_ai_create_press_and_the_side_tab_switch() {
     assert!(rt.find("workflow-history-list").is_none());
 }
 
-/// The sidebar's small arms — the feedback line's ink follows React's
-/// `startsWith('Error')` split (WorkflowPage.tsx:765-774), the loading arm
-/// replaces the list (1319-1326), the empty list renders its sentence
-/// (1386-1388), and the row's scheduled clock (1347-1351) and description
-/// (1353-1355) ride their own conditionals.
 #[test]
 fn the_sidebar_feedback_ink_the_loading_and_empty_arms_and_the_row_marks() {
     let mut rt = runtime();
     rt.frame(0.0);
     enter_workflows(&mut rt);
 
-    // React 769: green unless the line starts with `Error`.
     rt.state.workflow_feedback = "Error: the host refused".to_owned();
     rt.settle_all();
     rt.frame(0.0);
@@ -1148,7 +992,6 @@ fn the_sidebar_feedback_ink_the_loading_and_empty_arms_and_the_row_marks() {
         "any other line reads the success ink"
     );
 
-    // React 1319-1326: while loading, the spinner arm replaces the list.
     rt.state.workflow_feedback = String::new();
     rt.state.workflow_list_loading = true;
     rt.settle_all();
@@ -1166,7 +1009,6 @@ fn the_sidebar_feedback_ink_the_loading_and_empty_arms_and_the_row_marks() {
         "the list itself unmounted"
     );
 
-    // React 1386-1388: the empty list renders its sentence.
     rt.state.workflow_list_loading = false;
     rt.state.workflow_list = Default::default();
     rt.settle_all();
@@ -1177,7 +1019,6 @@ fn the_sidebar_feedback_ink_the_loading_and_empty_arms_and_the_row_marks() {
         Some(t("workflows.noWorkflows"))
     );
 
-    // React 1347-1355: the scheduled clock and the description line.
     let mut scheduled = WorkflowListItem::from_workflow(&datazen_ui_api::Workflow {
         name: "nightly-etl".to_owned(),
         steps: vec!["SELECT 1".to_owned()],
@@ -1199,19 +1040,12 @@ fn the_sidebar_feedback_ink_the_loading_and_empty_arms_and_the_row_marks() {
     );
 }
 
-/// The panel tab's reads: the status mark's ✓/✗ and ink follow the panel's
-/// result (WorkflowPage.tsx:874-883), the executing tab mounts its spinner
-/// (884-886) and the Execute button its executing label and disabled state
-/// (949-953), the edit tab's label is the draft name (the guards'
-/// `panel.draft.name || labels.edit`, workflowPanelGuards.ts:66) and the
-/// run tab's label is the name plus the `HH:MM` clock (ts:68-69).
 #[test]
 fn the_panel_tab_status_mark_the_spinner_and_the_label_reads() {
     let mut rt = runtime();
     rt.frame(0.0);
     enter_workflows(&mut rt);
 
-    // A failed run's tab: ✗ in the danger ink (React 874-883).
     click(&mut rt, "workflow-audit");
     click(&mut rt, "workflow-execute-button");
     let failed = element(&rt, "workflow-tab-wf-1-status");
@@ -1221,7 +1055,6 @@ fn the_panel_tab_status_mark_the_spinner_and_the_label_reads() {
         Some(datazen_ui::ui::kit::kit(true).c.danger.fg)
     );
 
-    // A successful run's tab: ✓ in the success ink.
     click(&mut rt, "workflow-weekly-report");
     click(&mut rt, "workflow-execute-button");
     let ok = element(&rt, "workflow-tab-wf-2-status");
@@ -1231,8 +1064,6 @@ fn the_panel_tab_status_mark_the_spinner_and_the_label_reads() {
         Some(datazen_ui::ui::kit::kit(true).c.success.fg)
     );
 
-    // The edit tab's label reads the draft's name (the guards' rule); the
-    // create flow's tab keeps the create label.
     click(&mut rt, "workflow-audit-edit");
     assert_eq!(
         element(&rt, "workflow-tab-edit-3-label").text.as_deref(),
@@ -1246,8 +1077,6 @@ fn the_panel_tab_status_mark_the_spinner_and_the_label_reads() {
         "the create flow's tab keeps the create label"
     );
 
-    // The run tab's label is the name plus the HH:MM clock
-    // (workflowPanelGuards.ts:68-69), never the raw ISO text.
     let label = element(&rt, "workflow-tab-wf-1-label")
         .text
         .as_deref()
@@ -1271,9 +1100,6 @@ fn the_panel_tab_status_mark_the_spinner_and_the_label_reads() {
         "the tail is React's 2-digit hour:minute clock, not the raw ISO: {label}"
     );
 
-    // The executing panel: the tab's spinner and the button's label + disabled
-    // state (React 884-886, 949-953), using the actual submission with a held
-    // reply rather than toggling a separately seeded panel flag.
     use datazen_ui_api::{
         AdapterJob, ColumnFilter, ColumnSort, ConnectionProfile, DesktopAdapter, TablePage,
         DESKTOP_NOT_IMPLEMENTED,
@@ -1335,30 +1161,20 @@ fn the_panel_tab_status_mark_the_spinner_and_the_label_reads() {
     );
 }
 
-/// The panel-tab press switches the active panel and re-seeds the step view at
-/// the result's first shown step (WorkflowPage.tsx:862-870), and the ladder's
-/// precedence keeps a result's select-step sentence over the store's error
-/// pane (1114-1121 over 1118-1121).
 #[test]
 fn the_tab_press_switches_and_reseeds_and_the_ladder_keeps_its_order() {
     let mut rt = runtime();
     rt.frame(0.0);
     enter_workflows(&mut rt);
 
-    // A run with a result, the step view re-seeded at the last step (desc).
     click(&mut rt, "workflow-audit");
     click(&mut rt, "workflow-execute-button");
     assert_eq!(rt.state.workflow_active_step, Some(1));
     click(&mut rt, "workflow-step-compare structures");
     assert_eq!(rt.state.workflow_active_step, Some(0));
 
-    // The edit panel opens over the run (its press makes it the active one;
-    // React's openEditPanel leaves the step index alone — the ladder ignores
-    // it while an edit pane is active).
     click(&mut rt, "workflow-audit-edit");
 
-    // React 862-870: the run tab's press re-activates the panel and re-seeds
-    // the step view at the order's first shown step (desc: the last).
     click(&mut rt, "workflow-tab-wf-1");
     assert_eq!(
         rt.state.workflow_active_panel.as_deref(),
@@ -1371,8 +1187,6 @@ fn the_tab_press_switches_and_reseeds_and_the_ladder_keeps_its_order() {
         "the press re-seeded the step view (React 865-869)"
     );
 
-    // React 1114-1121: a result with no step picked shows the select-step
-    // sentence, and the store's error pane waits its turn behind it.
     rt.state.workflow_active_step = None;
     rt.state.workflow_store_error = Some("the store's error".to_owned());
     rt.settle_all();
@@ -1390,8 +1204,6 @@ fn the_tab_press_switches_and_reseeds_and_the_ladder_keeps_its_order() {
         "the result beats the store's error in React's ladder (1114 over 1118)"
     );
 
-    // With no result-bearing panel left, the store's error pane takes its own
-    // turn (React 1118-1121).
     rt.state.workflow_panels.clear();
     rt.state.workflow_active_panel = None;
     rt.settle_all();
@@ -1408,26 +1220,17 @@ fn the_tab_press_switches_and_reseeds_and_the_ladder_keeps_its_order() {
     );
 }
 
-/// `closePanel`'s neighbour rule — the closed tab's slot hands the active id
-/// to the neighbour at `Math.min(idx, next.length - 1)` (WorkflowPage.tsx:
-/// 324-335): the middle of three closes onto the one that shifted into its
-/// slot, the last onto the one before it, and the only one onto none (the
-/// empty hint returns, React 1122-1128).
 #[test]
 fn closing_the_active_panel_follows_the_neighbour() {
     let mut rt = runtime();
     rt.frame(0.0);
     enter_workflows(&mut rt);
 
-    // Three panels: wf-1 (audit), wf-2 (weekly), edit-3 (the audit edit,
-    // active — its press made it so).
     click(&mut rt, "workflow-audit");
     click(&mut rt, "workflow-weekly-report");
     click(&mut rt, "workflow-audit-edit");
     assert_eq!(rt.state.workflow_panels.len(), 3);
 
-    // Closing the active middle slot: the neighbour at the shifted slot is
-    // wf-2 (React 331: `next[Math.min(2, 1)]`).
     click(&mut rt, "workflow-editor-cancel");
     assert_eq!(
         rt.state.workflow_active_panel.as_deref(),
@@ -1439,7 +1242,6 @@ fn closing_the_active_panel_follows_the_neighbour() {
         "the active run panel mounts its variables row"
     );
 
-    // Closing the last active slot: the neighbour is the one before it.
     click(&mut rt, "workflow-tab-wf-2-close");
     assert_eq!(
         rt.state.workflow_active_panel.as_deref(),
@@ -1447,7 +1249,6 @@ fn closing_the_active_panel_follows_the_neighbour() {
         "the last slot clamps onto the remaining wf-1"
     );
 
-    // Closing the only panel: no neighbour, the empty hint returns.
     click(&mut rt, "workflow-tab-wf-1-close");
     assert_eq!(rt.state.workflow_active_panel, None);
     assert!(
@@ -1456,18 +1257,12 @@ fn closing_the_active_panel_follows_the_neighbour() {
     );
 }
 
-/// The reuse rules: a run panel for the same workflow is reactivated, never
-/// duplicated (WorkflowPage.tsx:264-286 — and the reactivation clears the step
-/// view, 282), and an edit panel for the same editing id is reactivated too
-/// (476-482).
 #[test]
 fn the_run_and_edit_panels_reuse_their_dedupe_slots() {
     let mut rt = runtime();
     rt.frame(0.0);
     enter_workflows(&mut rt);
 
-    // Two run panels, then the audit row again: the existing panel is
-    // reactivated (React 266-269), never a third.
     click(&mut rt, "workflow-audit");
     click(&mut rt, "workflow-weekly-report");
     click(&mut rt, "workflow-audit");
@@ -1479,8 +1274,6 @@ fn the_run_and_edit_panels_reuse_their_dedupe_slots() {
     assert!(rt.find("workflow-tab-wf-3").is_none());
     assert_eq!(rt.state.workflow_active_panel.as_deref(), Some("wf-1"));
 
-    // React 282: opening a workflow with no run panel yet clears the step
-    // view (the run above seeded one) — nightly-backup has no panel yet.
     click(&mut rt, "workflow-execute-button");
     assert!(rt.state.workflow_active_step.is_some());
     click(&mut rt, "workflow-nightly-backup");
@@ -1494,8 +1287,6 @@ fn the_run_and_edit_panels_reuse_their_dedupe_slots() {
     );
     click(&mut rt, "workflow-audit");
 
-    // The edit reuse: the same editing id reactivates its panel (React
-    // 478-482) — three run panels and two edit ones, never a sixth.
     click(&mut rt, "workflow-audit-edit");
     click(&mut rt, "workflow-create");
     click(&mut rt, "workflow-audit-edit");
@@ -1514,20 +1305,12 @@ fn the_run_and_edit_panels_reuse_their_dedupe_slots() {
     );
 }
 
-/// The shared Save: the database need gates the visual mode exactly like
-/// React's `stepNeedsDatabase` (WorkflowPage.tsx:1098-1109 over 114-128), the
-/// successful save writes the feedback line and refetches (542-555), and the
-/// yaml mode's save parses the document — a document the lean parse refuses
-/// keeps the panel and names the error (557-576's missing-field arm).
 #[test]
 fn the_shared_save_gates_on_the_database_and_feeds_back() {
     let mut rt = runtime();
     rt.frame(0.0);
     enter_workflows(&mut rt);
 
-    // A multi-db connection the rule reads (the memory port's demo engines are
-    // not in the registry's multi-db family, so the slot is seeded the way
-    // the wired adapter's postgres would land).
     rt.state.workflow_form_connections = vec![datazen_ui::views::WorkflowConnectionOption {
         id: "pg".to_owned(),
         name: "Warehouse".to_owned(),
@@ -1535,8 +1318,6 @@ fn the_shared_save_gates_on_the_database_and_feeds_back() {
         database: None,
     }];
 
-    // A valid draft whose only missing piece is the multi-db database: the
-    // shared Save stays disabled (React 1103-1108).
     click(&mut rt, "workflow-audit-edit");
     rt.state.workflow_draft_mut().connection = Some("pg".to_owned());
     rt.state.workflow_draft_mut().database = None;
@@ -1548,7 +1329,6 @@ fn the_shared_save_gates_on_the_database_and_feeds_back() {
         "a query step over a multi-db connection with no database disables the save"
     );
 
-    // The draft's database satisfies the need: the save is back.
     rt.state.workflow_draft_mut().database = Some("warehouse".to_owned());
     rt.settle_all();
     rt.frame(0.0);
@@ -1557,8 +1337,6 @@ fn the_shared_save_gates_on_the_database_and_feeds_back() {
         "the inherited database re-enables the save"
     );
 
-    // The successful save closes the panel (the workspace-tabs suite pins the
-    // host's half), writes the feedback line and refetches the list.
     click(&mut rt, "workflow-yaml-save");
     assert_eq!(
         rt.state.workflow_feedback,
@@ -1574,18 +1352,6 @@ fn the_shared_save_gates_on_the_database_and_feeds_back() {
         "React 549: the list refetched"
     );
 
-    // The yaml mode's save (React 557-576): the document parses, the panel
-    // closes; a document the lean parse refuses keeps the panel and names
-    // the error (560-565 over 570-573).
-    //
-    // Audit-round find (reported, not fixed): the yaml pane
-    // (`workflow-edit-yaml`) lacks the definite height cap the visual pane
-    // carries (`EDIT_VISUAL_MAX_H`, workflow_page.rs's own answer to the
-    // engine's no-shrink rule), so in the default 1440×900 window the shared
-    // action bar lands below the window's bottom edge — React's flex foot
-    // (WorkflowPage.tsx:1080-1110) never leaves the pane — and the yaml-mode
-    // Save press is unreachable at the tree level. The flow is pinned through
-    // the press's own callback (the bar's `on_save` seam) meanwhile.
     click(&mut rt, "workflow-audit-edit");
     click(&mut rt, "workflow-mode-yaml");
     rt.state.save_workflow_edit_panel();
@@ -1613,8 +1379,6 @@ fn the_shared_save_gates_on_the_database_and_feeds_back() {
         "the refused save keeps the panel open"
     );
 
-    // The lean parse's own boundary: a document with a name but no steps is
-    // the refused shape too (the full grammar is T646's).
     *rt.state.workflow_yaml_mut().unwrap() =
         datazen_ui::sql_editor::SqlEditor::from_doc("name: x\nsteps:\n");
     rt.settle_all();
@@ -1627,20 +1391,12 @@ fn the_shared_save_gates_on_the_database_and_feeds_back() {
     );
 }
 
-/// The step detail's header reads and its two conditional blocks: the
-/// connection, the time and the rows count (WorkflowPage.tsx:1179-1187), the
-/// AI step's result block and its null arm (1237-1243), and the no-result
-/// sentence for a data-less query step (1271-1274) — including React's
-/// `hasData` conjunction (1173) that keeps a columned, row-less result off
-/// the table branch.
 #[test]
 fn the_step_detail_header_reads_and_the_ai_and_no_result_arms() {
     let mut rt = runtime();
     rt.frame(0.0);
     enter_workflows(&mut rt);
 
-    // One run panel over three seeded steps: a rich query step, an AI step
-    // with a result, and a columned but row-less query step.
     let report = StepExecutionResult {
         step_id: "report".to_owned(),
         step_type: "query".to_owned(),
@@ -1703,7 +1459,6 @@ fn the_step_detail_header_reads_and_the_ai_and_no_result_arms() {
     rt.settle_all();
     rt.frame(0.0);
 
-    // The header's reads (React 1178-1187).
     assert_eq!(
         element(&rt, "workflow-step-detail-connection")
             .text
@@ -1727,7 +1482,6 @@ fn the_step_detail_header_reads_and_the_ai_and_no_result_arms() {
         "React 1179: the type chip"
     );
 
-    // The AI step's result block (React 1237-1243).
     click(&mut rt, "workflow-step-ai");
     assert!(
         rt.find("workflow-step-ai-result").is_some(),
@@ -1738,7 +1492,6 @@ fn the_step_detail_header_reads_and_the_ai_and_no_result_arms() {
         Some("the model's answer")
     );
 
-    // The null arm: a null result keeps the block away.
     if let Some(WorkflowPanel::Run(run)) = rt.state.workflow_panels.first_mut() {
         if let Some(step) = unique_run_fixture(run).steps.get_mut(1) {
             step.result = Some(json!({"result": null}));
@@ -1751,8 +1504,6 @@ fn the_step_detail_header_reads_and_the_ai_and_no_result_arms() {
         "React 1237: a null result renders no block"
     );
 
-    // The data-less query step: the table branch stays away (React 1173's
-    // conjunction) and the sentence mounts (1271-1274).
     click(&mut rt, "workflow-step-dry");
     assert!(
         rt.find("workflow-step-table").is_none(),
@@ -1765,16 +1516,12 @@ fn the_step_detail_header_reads_and_the_ai_and_no_result_arms() {
     );
 }
 
-/// The chart mode's sampling boundary: the warning rides React's
-/// `rows.length > 1000` (WorkflowPage.tsx:1247-1251) — one row past the
-/// thousandth mounts it, the thousandth itself does not.
 #[test]
 fn the_chart_mode_warns_only_past_the_thousandth_row() {
     let mut rt = runtime();
     rt.frame(0.0);
     enter_workflows(&mut rt);
 
-    // A chartable step result with 1001 rows (one past React's limit).
     let rows: Vec<_> = (0..1001)
         .map(|n| json!({"label": format!("row-{n}"), "n": n}))
         .collect();
@@ -1831,7 +1578,6 @@ fn the_chart_mode_warns_only_past_the_thousandth_row() {
         )
     );
 
-    // The boundary's inside: the thousandth row itself stays quiet.
     click(&mut rt, "workflow-view-table");
     if let Some(WorkflowPanel::Run(run)) = rt.state.workflow_panels.first_mut() {
         if let Some(step) = unique_run_fixture(run).steps.get_mut(0) {
@@ -1852,18 +1598,12 @@ fn the_chart_mode_warns_only_past_the_thousandth_row() {
     assert!(rt.find("chart-view").is_some(), "the chart still mounts");
 }
 
-/// The miss feedback arms and the order's re-seed: the edit lookup's miss
-/// writes the feedback line (WorkflowPage.tsx:518-525's catch), the history
-/// entry's miss the same (317-319), the order toggle's label flips with the
-/// setting (989-991) and the asc order re-seeds the step view at the first
-/// step (106-108 over 425-427).
 #[test]
 fn the_miss_feedback_arms_and_the_asc_order_reseeds() {
     let mut rt = runtime();
     rt.frame(0.0);
     enter_workflows(&mut rt);
 
-    // React 522-524: the edit flow's catch writes the feedback line.
     rt.state.edit_workflow_from_list("nope");
     assert!(
         rt.state
@@ -1873,7 +1613,6 @@ fn the_miss_feedback_arms_and_the_asc_order_reseeds() {
         rt.state.workflow_feedback
     );
 
-    // React 317-319: the history flow's catch writes the feedback line.
     rt.state.open_workflow_history_detail("nope", "ghost");
     assert!(
         rt.state
@@ -1883,8 +1622,6 @@ fn the_miss_feedback_arms_and_the_asc_order_reseeds() {
         rt.state.workflow_feedback
     );
 
-    // The run's re-seed: desc lands on the last step, the toggled asc order
-    // lands on the first (React 425-427 over 106-108).
     rt.state.workflow_feedback = String::new();
     click(&mut rt, "workflow-audit");
     click(&mut rt, "workflow-execute-button");
@@ -1909,19 +1646,12 @@ fn the_miss_feedback_arms_and_the_asc_order_reseeds() {
     );
 }
 
-/// The variables row's gating and its seeding: a declared default seeds the
-/// input (React's `v.default != null ? String(v.default) : ''`,
-/// WorkflowPage.tsx:397-401), the connection variable's choose writes the
-/// connection id (924-929), and a run panel whose workflow left the list
-/// hides the row (the `currentWorkflow` gate, 910).
 #[test]
 fn the_variable_default_seeds_and_the_ghost_panel_hides_the_row() {
     let mut rt = runtime();
     rt.frame(0.0);
     enter_workflows(&mut rt);
 
-    // A workflow whose declared variable carries a default: the select flow
-    // seeds the input with it (React 397-401).
     let mut workflow = WorkflowListItem::from_workflow(&datazen_ui_api::Workflow {
         name: "sized-report".to_owned(),
         steps: vec!["SELECT 1".to_owned()],
@@ -1952,9 +1682,6 @@ fn the_variable_default_seeds_and_the_ghost_panel_hides_the_row() {
         "the declared default seeded the input"
     );
 
-    // The connection variable's Select: the choose writes the connection id
-    // (React 924-929 — the options are `value: c.id`; the port's listbox
-    // counts an empty first row, so `option1` is the first connection).
     click(&mut rt, "workflow-variable-warehouse-trigger");
     assert!(
         rt.find("option1").is_some(),
@@ -1967,8 +1694,6 @@ fn the_variable_default_seeds_and_the_ghost_panel_hides_the_row() {
         "the choose wrote the connection's id, not its label"
     );
 
-    // The ghost panel: a run panel whose workflow left the list mounts no
-    // variables row (React 910's `currentWorkflow` gate).
     rt.state.workflow_panels = vec![WorkflowPanel::Run(WorkflowRunPanel::new(
         "wf-9".to_owned(),
         "ghost".to_owned(),
@@ -1994,26 +1719,13 @@ fn the_variable_default_seeds_and_the_ghost_panel_hides_the_row() {
     );
 }
 
-// ── the audit round's second half — the independent probes' pins ────────────
-//
-// Each pin below holds a semantics arm the trimmed set (committed pins + the
-// round's first half above) left un-pinned: a per-step rule, an exact literal,
-// a reuse arm, a boundary, or an event wiring. Every pin names the React
-// source location it holds; the surviving mutants that demanded each one are
-// in the audit report.
 
-/// `stepNeedsDatabase`'s per-step arms (WorkflowPage.tsx:114-128) — the rule
-/// is per *step*, not per draft: only query/command steps count (121), the
-/// step's own connection overrides the draft's (122), the step's own database
-/// satisfies the need (125), and an unknown connection id is not multi-db
-/// (123-124, `connections.find`'s miss).
 #[test]
 fn the_save_gate_reads_each_steps_own_needs() {
     let mut rt = runtime();
     rt.frame(0.0);
     enter_workflows(&mut rt);
 
-    // A multi-db connection (postgresql) and a single-db one (sqlite).
     rt.state.workflow_form_connections = vec![
         datazen_ui::views::WorkflowConnectionOption {
             id: "pg".to_owned(),
@@ -2030,8 +1742,6 @@ fn the_save_gate_reads_each_steps_own_needs() {
     ];
     click(&mut rt, "workflow-create");
 
-    // A valid draft (id, name, steps) whose only open question is the
-    // multi-db database — the per-step arms below flip the Save alone.
     let draft = |steps: Vec<datazen_ui::views::workflow_form::WorkflowStepDraft>| {
         let mut draft = datazen_ui::views::workflow_form::WorkflowDraft::empty();
         draft.id = rune::TextEdit::new("etl".to_owned());
@@ -2047,8 +1757,6 @@ fn the_save_gate_reads_each_steps_own_needs() {
         element(rt, "workflow-yaml-save").focusable
     };
 
-    // The baseline: a query step over the draft's multi-db connection with
-    // no database anywhere needs one (React 121-126).
     *rt.state.workflow_draft_mut() = draft(vec![
         datazen_ui::views::workflow_form::WorkflowStepDraft::query("step1"),
     ]);
@@ -2057,7 +1765,6 @@ fn the_save_gate_reads_each_steps_own_needs() {
         "a query step over a multi-db connection still needs its database"
     );
 
-    // React 121: an AI step is not a data step — no database is asked of it.
     let mut ai = datazen_ui::views::workflow_form::WorkflowStepDraft::query("step1");
     ai.kind = datazen_ui::views::workflow_form::WorkflowStepKind::Ai;
     *rt.state.workflow_draft_mut() = draft(vec![ai]);
@@ -2066,7 +1773,6 @@ fn the_save_gate_reads_each_steps_own_needs() {
         "React 121: only query/command steps carry the database need"
     );
 
-    // React 121: a command step counts exactly like a query one.
     *rt.state.workflow_draft_mut() = draft(vec![
         datazen_ui::views::workflow_form::WorkflowStepDraft::command("step1"),
     ]);
@@ -2075,8 +1781,6 @@ fn the_save_gate_reads_each_steps_own_needs() {
         "a command step over a multi-db connection needs its database too"
     );
 
-    // React 122: the step's own connection overrides the draft's — a step
-    // pinned to the single-db sqlite leaves the draft's pg unconsulted.
     let mut own_conn = datazen_ui::views::workflow_form::WorkflowStepDraft::query("step1");
     own_conn.connection = Some("sqlite".to_owned());
     *rt.state.workflow_draft_mut() = draft(vec![own_conn]);
@@ -2085,8 +1789,6 @@ fn the_save_gate_reads_each_steps_own_needs() {
         "React 122: the step's own connection replaces the draft's"
     );
 
-    // React 123-124: a connection the registry never heard of is not
-    // multi-db — `connections.find`'s miss reads as no need.
     let mut ghost_conn = datazen_ui::views::workflow_form::WorkflowStepDraft::query("step1");
     ghost_conn.connection = Some("ghost".to_owned());
     *rt.state.workflow_draft_mut() = draft(vec![ghost_conn]);
@@ -2095,8 +1797,6 @@ fn the_save_gate_reads_each_steps_own_needs() {
         "React 123-124: an unknown connection id is not a multi-db one"
     );
 
-    // React 125: the step's own database satisfies the need even while the
-    // draft's default is still missing.
     let mut own_db = datazen_ui::views::workflow_form::WorkflowStepDraft::query("step1");
     own_db.database = Some("warehouse".to_owned());
     *rt.state.workflow_draft_mut() = draft(vec![own_db]);
@@ -2106,19 +1806,12 @@ fn the_save_gate_reads_each_steps_own_needs() {
     );
 }
 
-/// The run status line's literal — React's `✓/✗ {totalTimeMs}ms` (the span,
-/// WorkflowPage.tsx:968-979) — and the add-to-dashboard arm's success gate
-/// (954: `currentResult?.success && activePanel?.type === 'run'`): a failed
-/// run keeps the press away, a successful one mounts it.
 #[test]
 fn the_run_status_reads_the_total_and_gates_the_dashboard_press() {
     let mut rt = runtime();
     rt.frame(0.0);
     enter_workflows(&mut rt);
 
-    // A failed run over the audit workflow: the status line reads the mark,
-    // the total and the unit exactly (React 978), and the failed answer keeps
-    // the add-to-dashboard press away (React 954).
     let failed = WorkflowExecutionResult {
         success: false,
         final_output: String::new(),
@@ -2147,7 +1840,6 @@ fn the_run_status_reads_the_total_and_gates_the_dashboard_press() {
         "React 954: a failed run mounts no add-to-dashboard press"
     );
 
-    // The successful answer flips both.
     let ok = WorkflowExecutionResult {
         success: true,
         final_output: String::new(),
@@ -2171,19 +1863,12 @@ fn the_run_status_reads_the_total_and_gates_the_dashboard_press() {
     );
 }
 
-/// The reuse arms' quiet halves: a second create press reactivates the open
-/// create panel — both carry `editingId: null`, so React's find matches the
-/// first (WorkflowPage.tsx:476-482) — and a workflow row's reuse press does
-/// NOT re-seed the step view (266-269 return before 282's reset; only the tab
-/// press re-seeds, 862-870).
 #[test]
 fn the_create_press_reuses_and_the_row_reuse_keeps_the_step_view() {
     let mut rt = runtime();
     rt.frame(0.0);
     enter_workflows(&mut rt);
 
-    // React 478-482 with `editingId === null`: the second create press
-    // reactivates edit-1, never a second create panel.
     click(&mut rt, "workflow-create");
     assert!(rt.find("workflow-tab-edit-1").is_some(), "the create panel");
     click(&mut rt, "workflow-create");
@@ -2200,10 +1885,6 @@ fn the_create_press_reuses_and_the_row_reuse_keeps_the_step_view() {
     );
     click(&mut rt, "workflow-editor-cancel");
 
-    // The row reuse: run audit (wf-2), execute (the step view seeds at the
-    // order's first step), open nightly-backup (a fresh panel resets the step
-    // view, React 282), then press the audit row again — the reuse path
-    // returns before the reset, so the step view STAYS cleared (266-269).
     click(&mut rt, "workflow-audit");
     click(&mut rt, "workflow-execute-button");
     assert_eq!(
@@ -2227,8 +1908,6 @@ fn the_create_press_reuses_and_the_row_reuse_keeps_the_step_view() {
         "React 266-269: the reuse press does not re-seed the step view"
     );
 
-    // The tab press on the same panel DOES re-seed (React 862-870) — the
-    // contrast that pins the reuse arm's own quietness.
     click(&mut rt, "workflow-tab-wf-2");
     assert_eq!(
         rt.state.workflow_active_step,
@@ -2237,23 +1916,17 @@ fn the_create_press_reuses_and_the_row_reuse_keeps_the_step_view() {
     );
 }
 
-/// The variable label's description arm (WorkflowPage.tsx:919-921) — React
-/// renders `({v.description})` beside the name — and the feedback line's own
-/// mount gate (765: `feedback &&`): an empty line mounts nothing.
 #[test]
 fn the_variable_label_reads_its_description_and_the_empty_feedback_hides() {
     let mut rt = runtime();
     rt.frame(0.0);
     enter_workflows(&mut rt);
 
-    // React 765: an empty feedback line is no line at all.
     assert!(
         rt.find("workflow-feedback").is_none(),
         "React 765: the empty feedback mounts nothing"
     );
 
-    // A workflow whose variable declares a description: the label row reads
-    // the name and the parenthesised description beside it (React 916-921).
     let mut workflow = WorkflowListItem::from_workflow(&datazen_ui_api::Workflow {
         name: "sized-report".to_owned(),
         steps: vec!["SELECT 1".to_owned()],
@@ -2284,19 +1957,12 @@ fn the_variable_label_reads_its_description_and_the_empty_feedback_hides() {
     );
 }
 
-/// The step detail's gate conjunctions and literals: the view toggle rides
-/// `hasData && chartable` (WorkflowPage.tsx:1189) — a columned, row-less step
-/// mounts none; the no-result sentence rides `stepType === 'query' &&
-/// !step.error` (1271-1274) — a failed query step and a data-less AI step
-/// mount none; and the SQL block renders its text verbatim (1223-1229).
 #[test]
 fn the_step_detail_gates_the_toggle_the_sentence_and_the_sql() {
     let mut rt = runtime();
     rt.frame(0.0);
     enter_workflows(&mut rt);
 
-    // One run panel over three steps: a rich query step, a failed query step
-    // with an error, and a data-less AI step.
     let rich = StepExecutionResult {
         step_id: "rich".to_owned(),
         step_type: "query".to_owned(),
@@ -2336,8 +2002,6 @@ fn the_step_detail_gates_the_toggle_the_sentence_and_the_sql() {
         connection_name: None,
         sql_executed: None,
     };
-    // A data-bearing but not-chartable step (text columns only): React's
-    // `hasData && chartable` conjunction keeps its toggle away too.
     let words = StepExecutionResult {
         step_id: "words".to_owned(),
         step_type: "query".to_owned(),
@@ -2371,8 +2035,6 @@ fn the_step_detail_gates_the_toggle_the_sentence_and_the_sql() {
     rt.settle_all();
     rt.frame(0.0);
 
-    // The rich step: the SQL block's text is verbatim (React 1225-1227) and
-    // its data mounts the view toggle (1189's conjunction holds).
     assert_eq!(
         element(&rt, "workflow-step-sql-text").text.as_deref(),
         Some("SELECT label, n FROM facts"),
@@ -2380,8 +2042,6 @@ fn the_step_detail_gates_the_toggle_the_sentence_and_the_sql() {
     );
     assert!(rt.find("workflow-step-view-toggle").is_some());
 
-    // The failed query step: its own error block shows and the no-result
-    // sentence stays away (React 1271's `!step.error` arm).
     click(&mut rt, "workflow-step-failed");
     assert!(
         element(&rt, "workflow-step-error-text").text.is_some(),
@@ -2392,8 +2052,6 @@ fn the_step_detail_gates_the_toggle_the_sentence_and_the_sql() {
         "React 1271: a failed query step carries an error, not the sentence"
     );
 
-    // The data-less AI step: no table branch, no view toggle (React 1189's
-    // hasData) and no no-result sentence (1271's query-type gate).
     click(&mut rt, "workflow-step-ai");
     assert!(
         rt.find("workflow-step-view-toggle").is_none(),
@@ -2404,8 +2062,6 @@ fn the_step_detail_gates_the_toggle_the_sentence_and_the_sql() {
         "React 1271: the sentence is the query step's alone"
     );
 
-    // The data-bearing but not-chartable step: the conjunction's other arm —
-    // data alone is not chartable, so no toggle (React 1189).
     click(&mut rt, "workflow-step-words");
     assert!(
         rt.find("workflow-step-table").is_some(),
@@ -2417,18 +2073,12 @@ fn the_step_detail_gates_the_toggle_the_sentence_and_the_sql() {
     );
 }
 
-/// The rows count's preference and gate (WorkflowPage.tsx:1167-1187): the
-/// declared `rows_count` wins over the table's own length (`typeof
-/// step.result?.rows_count === 'number'`), and a declared zero keeps the
-/// count line away (1183's `rowsCount > 0`).
 #[test]
 fn the_rows_count_prefers_the_declared_count_and_gates_on_zero() {
     let mut rt = runtime();
     rt.frame(0.0);
     enter_workflows(&mut rt);
 
-    // The nested result's declared count wins over both the outer count and
-    // the number of loaded rows. Only declarations become column badges.
     let declared = StepExecutionResult {
         step_id: "counted".to_owned(),
         step_type: "query".to_owned(),
@@ -2503,8 +2153,6 @@ fn the_rows_count_prefers_the_declared_count_and_gates_on_zero() {
         .unwrap_or_default()
         .is_empty());
 
-    // A declared zero keeps the count line away even while rows exist
-    // (React 1183's `rowsCount > 0` gate).
     if let Some(WorkflowPanel::Run(run)) = rt.state.workflow_panels.first_mut() {
         if let Some(step) = unique_run_fixture(run).steps.get_mut(0) {
             step.result = Some(json!({
@@ -2525,16 +2173,9 @@ fn the_rows_count_prefers_the_declared_count_and_gates_on_zero() {
         rt.find("workflow-step-detail-rows").is_none(),
         "React 1183: a declared zero hides the count line"
     );
-    // The data itself is unaffected — the table branch still mounts.
     assert!(rt.find("workflow-step-table").is_some());
 }
 
-/// The status ladder's icon arms in both copies (the steps bar's tab,
-/// WorkflowPage.tsx:1014, and the detail header's mark, 1180): success and
-/// failure render their text glyphs, while the skipped and timed-out steps
-/// render icon marks (the panel's lucide fallback ruling) — a text-armed
-/// mutant would give them glyphs. The bar's `[{stepType}]` chip renders its
-/// literal (1016).
 #[test]
 fn the_status_ladder_keeps_the_icon_arms_and_the_type_chip() {
     let mut rt = runtime();
@@ -2576,8 +2217,6 @@ fn the_status_ladder_keeps_the_icon_arms_and_the_type_chip() {
     rt.settle_all();
     rt.frame(0.0);
 
-    // The steps bar's marks (React 1014): the text glyphs for the first two
-    // arms, the icon arms (no text) for the skipped and timed-out ones.
     assert_eq!(
         element(&rt, "workflow-step-ok-status").text.as_deref(),
         Some("✓"),
@@ -2596,14 +2235,12 @@ fn the_status_ladder_keeps_the_icon_arms_and_the_type_chip() {
         element(&rt, "workflow-step-slow-status").text.is_none(),
         "the timed-out arm renders an icon, not a text glyph"
     );
-    // React 1016: the type chip's literal.
     assert_eq!(
         element(&rt, "workflow-step-ok-type").text.as_deref(),
         Some("[query]"),
         "React 1016: the bracketed type chip"
     );
 
-    // The detail header's own ladder (React 1180): the same four arms.
     assert_eq!(
         element(&rt, "workflow-step-detail-status").text.as_deref(),
         Some("✓"),
@@ -2637,10 +2274,6 @@ fn the_status_ladder_keeps_the_icon_arms_and_the_type_chip() {
     );
 }
 
-/// The history detail panel reads the entry's own fields (WorkflowPage.tsx:
-/// 302-309): the lean list item the wiring's `workflowHistoryGet` would answer
-/// carries its own success flag and total time, and the panel's status line
-/// reads them — not the last run's.
 #[test]
 fn the_history_panel_reads_the_entrys_own_fields() {
     let mut rt = runtime();
@@ -2663,8 +2296,6 @@ fn the_history_panel_reads_the_entrys_own_fields() {
     click(&mut rt, "workflow-history-list-item-run-7");
     assert!(rt.find("workflow-tab-hist-1").is_some(), "the panel opened");
 
-    // The panel's status line reads the entry's own success and total
-    // (React 307-309: the panel carries `entry.result`), verbatim.
     assert_eq!(
         element(&rt, "workflow-run-status").text.as_deref(),
         Some("✓ 9ms"),
@@ -2672,9 +2303,6 @@ fn the_history_panel_reads_the_entrys_own_fields() {
     );
 }
 
-/// The create flow's stub document (WorkflowPage.tsx:488-494): React's create
-/// stub serializes one `SELECT 1` query step — the lite writer's projection of
-/// it is the `SELECT 1` step under the draft's name.
 #[test]
 fn the_create_stub_carries_the_select_one_step() {
     let mut rt = runtime();
@@ -2693,8 +2321,6 @@ fn the_create_stub_carries_the_select_one_step() {
     );
 }
 
-/// The header's precise geometry is relational so it also checks a live
-/// splitter preview without depending on the mode rail's preferred width.
 fn assert_sidebar_tab_geometry(rt: &rune::Runtime<datazen_ui::AppState>) {
     let close = |a: f32, b: f32| (a - b).abs() <= 0.5;
     let [sx, sy, sw, sh] = element(rt, "workflow-sidebar").rect;
@@ -2740,8 +2366,6 @@ fn workflow_side_tabs_switch_from_their_full_content_width_before_and_after_resi
     };
     assert!(indicator_visible(&rt, workflows) && !indicator_visible(&rt, history));
 
-    // Press just inside the far-right edge, where the historical layout
-    // left 89px with no action, and verify an actual mounted History list.
     let [x, y, w, h] = element(&rt, history).rect;
     rt.pointer_down(x + w - 3.0, y + h / 2.0);
     rt.pointer_up(x + w - 3.0, y + h / 2.0);
@@ -2788,9 +2412,6 @@ fn workflow_four_point_divider_works_at_its_edges_and_preserves_keyboard_and_can
     let main_x = |rt: &rune::Runtime<datazen_ui::AppState>| element(rt, "workflow-main").rect[0];
     let assert_settled_main_x =
         |rt: &mut rune::Runtime<datazen_ui::AppState>, expected: f32, action: &str| {
-            // Releasing the live drag releases its no-motion preview. Escape and
-            // keyboard adjustments can then ease toward the newly laid-out rect.
-            // Assert the exact drawn end point, not an arbitrary in-flight frame.
             let before = element(rt, "workflow-main");
             rt.settle_all();
             rt.frame(1.0 / 60.0);
@@ -2887,12 +2508,6 @@ fn workflow_four_point_divider_works_at_its_edges_and_preserves_keyboard_and_can
     assert!(rt.find("datazen-navigator").is_none());
 }
 
-/// The sidebar's resizable drag (WorkflowPage.tsx:210-216): `useResizable`
-/// holds the sidebar between 180 and 420 around its 256 default, and the
-/// drag previews live — the sidebar's own width follows the gesture and clamps
-/// inside the bounds.
-/// Releasing the real handle commits using the native layout key, without
-/// changing its React-derived selector or the independent shell widths.
 #[test]
 fn the_sidebar_drag_previews_live_and_the_release_keeps_the_clamped_width() {
     const WIDTH_KEY: &str = "workflow-sidebar-width";
@@ -2900,7 +2515,6 @@ fn the_sidebar_drag_previews_live_and_the_release_keeps_the_clamped_width() {
     rt.frame(0.0);
     enter_workflows(&mut rt);
 
-    // The default: never resized, no persisted size, the sidebar at 256.
     let sidebar = |rt: &rune::Runtime<datazen_ui::AppState>| {
         rt.elements()
             .into_iter()
@@ -2915,8 +2529,6 @@ fn the_sidebar_drag_previews_live_and_the_release_keeps_the_clamped_width() {
     );
     assert_eq!(sidebar(&rt), 256.0, "React 212: the default width");
 
-    // The drag's live preview: 256 + 100 travels to 356 (React 210-216's
-    // real drag, inside the bounds) and the sidebar's own width follows.
     let (x, y) = rt
         .find("splitter:workflow.sidebar")
         .expect("the sidebar's splitter");
@@ -2940,7 +2552,6 @@ fn the_sidebar_drag_previews_live_and_the_release_keeps_the_clamped_width() {
         "the sidebar's width follows the preview"
     );
 
-    // The min bound clamps the preview live (React 213's 180).
     rt.pointer_move(x - 600.0, y);
     rt.frame(1.0 / 60.0);
     assert_eq!(
@@ -2950,7 +2561,6 @@ fn the_sidebar_drag_previews_live_and_the_release_keeps_the_clamped_width() {
     );
     assert_eq!(sidebar(&rt), 180.0);
 
-    // The max bound clamps the preview live (React 214's 420).
     rt.pointer_move(x + 2000.0, y);
     rt.frame(1.0 / 60.0);
     assert_eq!(
@@ -2965,7 +2575,6 @@ fn the_sidebar_drag_previews_live_and_the_release_keeps_the_clamped_width() {
         None,
         "preview does not write settings"
     );
-    // Release commits the actual clamped width and clears the preview.
     rt.pointer_up(x + 2000.0, y);
     rt.frame(1.0 / 60.0);
     rt.settle_all();
@@ -2993,25 +2602,17 @@ fn the_sidebar_drag_previews_live_and_the_release_keeps_the_clamped_width() {
     assert_sidebar_tab_geometry(&rt);
 }
 
-/// The confirm dialog's Escape path — the Dialog base's key route rides the
-/// same `on_close` the header close takes (React's ConfirmDialog resolves
-/// the ask false on Escape): the ask settles without running the delete.
-/// The counter-evidence: unwiring `on_close` in `views/modals.rs` (the
-/// dialog would ignore Escape and the header X alike) leaves every other
-/// confirm test green — only this pin dies.
 #[test]
 fn the_confirm_dialogs_escape_resolves_the_ask_cancel() {
     let mut rt = runtime();
     rt.frame(0.0);
     enter_workflows(&mut rt);
 
-    // The delete ask mounts the dialog.
     rt.state.ask_workflow_delete("audit");
     rt.settle_all();
     rt.frame(0.0);
     assert!(rt.find("workflow-confirm-dialog").is_some());
 
-    // Escape settles the ask false — the workflow stays, nothing ran.
     rt.key(rune::KeyEvent {
         key: rune::Key::Escape,
         mods: rune::Mods::default(),
@@ -3192,8 +2793,6 @@ fn retained_workflow_csv_requires_a_current_confirmed_native_save_picker() {
         "same owner IDs cannot export changed payload"
     );
 
-    // A reopened history tab can share the exact report allocation with a
-    // run tab. The pending picker must still belong only to its original tab.
     let shared = Arc::clone(rt.state.active_workflow_run_panel().unwrap().result.as_ref().unwrap());
     rt.state.workflow_panels.push(WorkflowPanel::History(
         datazen_ui::views::workflow_page::WorkflowHistoryPanel {
@@ -3288,8 +2887,6 @@ fn retained_workflow_csv_requires_a_current_confirmed_native_save_picker() {
     );
     assert!(captured.borrow().jobs.is_empty());
 
-    // The historical tab uses the same immutable lease and retains the same
-    // exact authorized step on export, without re-executing the saved run.
     let result = Arc::clone(
         rt.state
             .active_workflow_run_panel()

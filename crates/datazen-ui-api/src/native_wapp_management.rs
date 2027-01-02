@@ -1,4 +1,3 @@
-//! Native Workspace App review, inventory, and lifecycle action receipts.
 
 use crate::types;
 
@@ -27,9 +26,7 @@ pub struct NativeWappActionDelivery {
     pub result: Result<NativeWappActionOutcome, NativeWappActionError>,
 }
 
-/// Display-only data: neither a package path nor an installation capability.
 pub struct ReviewedWapp {
-    /// Opaque receipt for the exact package snapshot the host reviewed.
     pub pick_token: String,
     pub label: String,
     pub name: String,
@@ -44,8 +41,6 @@ pub struct WappReviewDelivery {
     pub preview: Option<ReviewedWapp>,
 }
 
-/// An installed Workspace App list from one adapter/profile. The view only
-/// accepts the latest requested generation.
 pub struct WappListDelivery {
     pub generation: u32,
     pub result: Result<Vec<types::wapp::WappSummary>, WappListError>,

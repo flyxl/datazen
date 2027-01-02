@@ -1,4 +1,3 @@
-//! Populated connections landing, ported from React `ConnectionWorkspaceHome`.
 
 use super::super::home::{
     mcp_promo_bar::{build_mcp_promo_bar, McpPromoVm},
@@ -13,8 +12,6 @@ use rune::{col, El, ScrollSpec};
 
 const CONTENT_WIDTH: f32 = 1024.0;
 
-/// React State 3: hero, header, connection cards, recent queries, MCP promo,
-/// and shortcut footer inside the same centered, scrollable content column.
 pub(super) fn landing(
     state: &AppState,
     theme: tok::Theme,
@@ -45,9 +42,6 @@ pub(super) fn landing(
     for banner in banners(state, theme) {
         scroll_content = scroll_content.child(banner);
     }
-    // The React root testid is carried by the empty and KV states only: the
-    // landing already has `connection-list`, and a second `connection-*` key
-    // there would be counted as a card by the legacy A1 paging probe.
     let mut content = col()
         .w_full()
         .max_w(CONTENT_WIDTH)

@@ -50,11 +50,9 @@ fn normalize_takes_the_kind_from_the_walk_and_survives_the_optionals() {
     assert_eq!(normalized.kind, SchemaDiffObjectKindVm::Trigger);
     assert_eq!(normalized.schema.as_deref(), Some("dbo"));
     assert_eq!(normalized.target_name.as_deref(), Some("orders"));
-    // The row's own `kind` string is not consulted.
     let odd_row = object(SchemaDiffObjectKindVm::View, "v", None);
     let normalized = normalize_object(&odd_row, SchemaDiffObjectKindVm::Sequence);
     assert_eq!(normalized.kind, SchemaDiffObjectKindVm::Sequence);
-    // Absent optionals are null.
     assert_eq!(normalized.signature, None);
     assert_eq!(normalized.target_schema, None);
 }
@@ -83,7 +81,6 @@ fn the_fold_collects_rows_and_captures_per_kind_errors() {
     assert_eq!(objects.len(), 2);
     assert_eq!(objects[0].name, "v1");
     assert_eq!(objects[1].name, "f1");
-    // A failed kind is one error entry; its rows are simply absent.
     assert_eq!(
         errors,
         vec![(SchemaDiffObjectKindVm::Type, "no permission".to_owned())]
@@ -115,7 +112,6 @@ fn a_load_completes_the_lifecycle_and_resets_the_selection() {
     assert_eq!(hook.catalog_load_state(), CatalogLoadState::Completed);
     assert_eq!(hook.source_objects().len(), 1);
     assert_eq!(hook.errors().source.len(), 1);
-    // Opt-in: the pre-load selection did not survive.
     assert!(hook.selected_source_keys().is_empty());
 }
 
@@ -145,10 +141,8 @@ fn a_superseded_answer_is_dropped_whole() {
 #[test]
 fn clear_invalidates_a_started_lifecycle_and_empties_everything() {
     let mut hook = ObjectSelectionState::default();
-    // A never-started lifecycle stays never-started.
     hook.clear();
     assert_eq!(hook.catalog_load_state(), CatalogLoadState::NeverStarted);
-    // After a load: invalidated, everything emptied.
     let request = hook.begin_load();
     let payload = (
         vec![identity(SchemaDiffObjectKindVm::View, "v", None)],
@@ -162,8 +156,6 @@ fn clear_invalidates_a_started_lifecycle_and_empties_everything() {
     assert!(hook.source_objects().is_empty());
     assert!(hook.selected_source_keys().is_empty());
     assert!(hook.errors().source.is_empty());
-    // And the in-flight load can no longer publish (its id is
-    // superseded by the clear's bump).
     let replay = (
         vec![identity(SchemaDiffObjectKindVm::View, "v", None)],
         Vec::new(),
@@ -184,9 +176,6 @@ fn restore_selection_intersects_dedupes_and_counts_the_missing() {
         ],
         target_objects: vec![identity(SchemaDiffObjectKindVm::Sequence, "s1", None)],
     };
-    // The catalog is what a fresh load published (the React
-    // selectedSourceObjects derive over the LOADED objects, so
-    // the hook must hold them before the restore).
     let request = hook.begin_load();
     hook.on_load_answer(
         request,
@@ -194,8 +183,6 @@ fn restore_selection_intersects_dedupes_and_counts_the_missing() {
         (catalog.target_objects.clone(), Vec::new()),
     )
     .expect("publishes");
-    // Desired: one present twice (dedup), one absent, plus a
-    // target miss.
     let desired_source = vec![
         identity(SchemaDiffObjectKindVm::View, "v1", None),
         identity(SchemaDiffObjectKindVm::View, "v1", None),
@@ -206,8 +193,6 @@ fn restore_selection_intersects_dedupes_and_counts_the_missing() {
         identity(SchemaDiffObjectKindVm::Sequence, "missing", None),
     ];
     let restore = hook.restore_selection(&catalog, &desired_source, &desired_target);
-    // React's arithmetic: desired.length - selected.length — a
-    // duplicated desired entry counts toward missing (3 - 1 = 2).
     assert_eq!(restore.missing_source, 2);
     assert_eq!(restore.missing_target, 1);
     assert_eq!(hook.selected_source_keys().len(), 1);
@@ -226,7 +211,6 @@ fn toggle_flips_membership_in_insertion_order() {
     assert_eq!(hook.selected_source_keys().len(), 2);
     hook.toggle(ObjectSide::Source, &v1);
     assert_eq!(hook.selected_source_keys().len(), 1);
-    // The sides are independent.
     assert!(hook.selected_target_keys().is_empty());
 }
 

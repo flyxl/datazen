@@ -1,4 +1,3 @@
-//! ER node activation and menu. Only adapter-authorized read-only targets are exposed.
 use crate::{
     i18n::t,
     types::Section,
@@ -19,8 +18,6 @@ use std::collections::BTreeMap;
 pub(crate) struct State {
     nonce: u64,
     menu: Option<(NativeStructureTarget, PointerPress)>,
-    // Explicit bound subtab selections, keyed by both the live ID and owner.
-    // Data is the default, so only Structure needs a retained entry.
     structure_tabs: std::collections::HashMap<u32, NativeStructureTarget>,
 }
 impl State {
@@ -77,9 +74,6 @@ pub(crate) fn target(
         .native_er_table_target(&request.attachment, database, schema, relation)
 }
 
-// A rendered hint is never a grant: pointer/menu actions still call target()
-// against the live session. Project the hints without rechecking the complete
-// attachment and rebuilding its command definitions once per node.
 pub(super) fn targets<'a>(
     s: &AppState,
     database: &str,
@@ -141,8 +135,6 @@ pub(crate) fn open_primary(s: &mut AppState, owner: &NativeStructureTarget) {
     {
         return;
     }
-    // Table display titles can repeat. Reuse only the exact bound identity
-    // and an actual live table tab, never a same-titled unbound workspace tab.
     let existing = s
         .tabs
         .tabs()

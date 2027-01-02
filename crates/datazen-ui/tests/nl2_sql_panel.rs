@@ -1,9 +1,3 @@
-//! T280: the NL2SQL panel — coder vectors: the pure helpers (the
-//! generate guard, the SQL write action, the context split, the
-//! preview derivation), the unconfigured bar, the generating vs
-//! generated button sets, the preview card's label and spinner, the
-//! memory card's chip/citations/expanded list, the error bar, and the
-//! press journeys.
 
 use rune::{Cx, El, Env, Runtime};
 
@@ -31,7 +25,6 @@ fn memory(reference: &str, subject: &str) -> AiMemoryReference {
     )
 }
 
-// -- the pure helpers ---------------------------------------------------------
 
 #[test]
 fn the_generate_guard_pins_the_react_rule() {
@@ -49,16 +42,12 @@ fn the_generate_guard_pins_the_react_rule() {
 
 #[test]
 fn the_sql_write_action_pins_the_effect() {
-    // Still generating: no write.
     assert_eq!(sql_write_action(true, "SELECT 1", ""), None);
-    // Finished with a new SQL: the write.
     assert_eq!(
         sql_write_action(false, "SELECT 1", ""),
         Some("SELECT 1".to_owned())
     );
-    // Already written: no second write.
     assert_eq!(sql_write_action(false, "SELECT 1", "SELECT 1"), None);
-    // Finished with no SQL: nothing.
     assert_eq!(sql_write_action(false, "", ""), None);
 }
 
@@ -92,30 +81,25 @@ fn the_context_split_sorts_tables_from_files() {
 
 #[test]
 fn the_preview_derivation_follows_the_two_disjuncts() {
-    // Generating with a streaming preview: the preview.
     let vm = Nl2SqlPanelVm {
         is_generating: true,
         streaming_preview: "SELECT".to_owned(),
         ..Default::default()
     };
     assert_eq!(preview_sql(&vm), Some("SELECT".to_owned()));
-    // Generating with an empty preview: nothing.
     let vm = Nl2SqlPanelVm {
         is_generating: true,
         ..Default::default()
     };
     assert_eq!(preview_sql(&vm), None);
-    // Idle with a generated SQL: the result.
     let vm = Nl2SqlPanelVm {
         generated_sql: "SELECT 2".to_owned(),
         ..Default::default()
     };
     assert_eq!(preview_sql(&vm), Some("SELECT 2".to_owned()));
-    // Idle with nothing: nothing.
     assert_eq!(preview_sql(&Nl2SqlPanelVm::default()), None);
 }
 
-// -- the render ----------------------------------------------------------------
 
 #[derive(Clone, Default)]
 struct Probe {
@@ -206,7 +190,6 @@ fn the_unconfigured_bar_is_the_whole_panel() {
         has_key(&rt, "nl2sql-panel-open-settings"),
         "the settings button mounts"
     );
-    // Nothing else mounts.
     assert!(!has_key(&rt, "nl2sql-panel-input-row"));
     assert!(!has_key(&rt, "nl2sql-preview-card"));
 }
@@ -223,7 +206,6 @@ fn the_generating_state_swaps_generate_for_stop() {
         "the generate button is swapped out"
     );
 
-    // Idle: generate mounts, stop does not.
     let mut state = Probe::default();
     state.vm.is_configured = true;
     let rt = mount(state, (960.0, 640.0));
@@ -255,7 +237,6 @@ fn a_generated_sql_mounts_the_copy_and_clear_buttons_and_the_result_card() {
         "no spinner while idle"
     );
 
-    // Generating with a streaming preview: the preview label and the spinner.
     let mut state = Probe::default();
     state.vm.is_configured = true;
     state.vm.is_generating = true;
@@ -277,7 +258,6 @@ fn the_memory_card_mounts_its_chip_citations_and_the_expanded_list() {
     let rt = mount(state, (960.0, 640.0));
     assert!(has_key(&rt, "nl2sql-memory-card"));
     assert!(has_key(&rt, "ai-memory-chip"));
-    // The chip's label carries the count through the pack word.
     let chip_label = keyed(&rt, "ai-memory-chip")
         .and_then(|e| e.label)
         .unwrap_or_default();
@@ -295,14 +275,12 @@ fn the_memory_card_mounts_its_chip_citations_and_the_expanded_list() {
     );
     assert!(has_key(&rt, "ai-memory-expanded"), "the open list mounts");
 
-    // Closed: the list does not mount.
     let mut state = Probe::default();
     state.vm.is_configured = true;
     state.vm.memory_used = vec![memory("M1", "s")];
     let rt = mount(state, (960.0, 640.0));
     assert!(!has_key(&rt, "ai-memory-expanded"));
 
-    // No memory: no card at all.
     let mut state = Probe::default();
     state.vm.is_configured = true;
     let rt = mount(state, (960.0, 640.0));
@@ -317,8 +295,6 @@ fn the_focused_memory_washes_its_row() {
     state.vm.memory_open = true;
     state.vm.memory_focused = Some("M2".to_owned());
     let rt = mount(state, (960.0, 640.0));
-    // The focus-selected row: ElementInfo's item_selected flag (the
-    // focus.rs selected styling).
     let focused = keyed(&rt, "ai-memory-item-M2").expect("the focused row mounts");
     let plain = keyed(&rt, "ai-memory-item-M1").expect("the plain row mounts");
     assert!(
@@ -339,8 +315,6 @@ fn the_error_bar_mounts_the_error_verbatim() {
         Some("生成失败：服务不可用".to_owned())
     );
 
-    // React's truthiness: a whitespace-only error is truthy and mounts;
-    // only the empty string (or None) mounts nothing.
     let mut state = Probe::default();
     state.vm.is_configured = true;
     state.vm.error = Some("   ".to_owned());
@@ -371,7 +345,6 @@ fn the_presses_reach_the_seams() {
         vec!["generate".to_owned(), "copy".to_owned(), "clear".to_owned()]
     );
 
-    // The memory chip and a citation.
     let mut state = Probe::default();
     state.vm.is_configured = true;
     state.vm.memory_used = vec![memory("M1", "s")];
@@ -383,12 +356,10 @@ fn the_presses_reach_the_seams() {
         vec!["memory".to_owned(), "focus:M1".to_owned()]
     );
 
-    // The settings button (the unconfigured bar).
     let mut rt = mount(Probe::default(), (960.0, 640.0));
     click(&mut rt, "nl2sql-panel-open-settings");
     assert_eq!(rt.state.log, vec!["settings".to_owned()]);
 
-    // The stop button while generating.
     let mut state = Probe::default();
     state.vm.is_configured = true;
     state.vm.is_generating = true;
@@ -399,8 +370,6 @@ fn the_presses_reach_the_seams() {
 
 #[test]
 fn the_generate_button_follows_the_guard() {
-    // The nav's own precedent: the disabled button's press stays
-    // silent (the kit removes the handler with State::Disabled).
     let mut state = Probe::default();
     state.vm.is_configured = true;
     let mut rt = mount(state, (960.0, 640.0));
@@ -410,7 +379,6 @@ fn the_generate_button_follows_the_guard() {
         "a blank input's generate stays silent"
     );
 
-    // With an input: the press fires.
     let mut state = Probe::default();
     state.vm.is_configured = true;
     state.vm.input = "查所有用户".to_owned();

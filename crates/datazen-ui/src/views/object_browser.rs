@@ -1,6 +1,3 @@
-//! The authenticated workspace Object Browser: browse the actual typed
-//! catalogue, read definitions, copy them, or explicitly open the authorized
-//! SQL editor using the enclosing Native owner. No inline execution surrogate.
 use crate::icons::ICON_REFRESH;
 use crate::ui::copyable::CopyableError;
 use crate::ui::prelude::*;
@@ -35,8 +32,6 @@ pub fn kind_label(kind: ObjectKind) -> &'static str {
 pub struct ObjectBrowserVm {
     pub kind: ObjectKind,
     pub visible_kinds: Vec<ObjectKind>,
-    // The actual driver receipt is owned once. Row callbacks retain this
-    // immutable list/position without cloning every routine's identity.
     pub objects: Rc<Vec<SchemaObject>>,
     pub loading: bool,
     pub error: String,
@@ -104,8 +99,6 @@ impl ObjectBrowserVm {
 pub enum ObjectBrowserAction {
     Load(ObjectKind),
     OpenObject {
-        // Refer to the exact immutable result that rendered the row. Reloading
-        // cannot silently redirect an old callback to a different position.
         objects: Rc<Vec<SchemaObject>>,
         position: usize,
     },
@@ -265,8 +258,6 @@ fn object_row<S: 'static>(
     dark: bool,
 ) -> El {
     let k = kit(dark);
-    // All six object fields are part of the shared identity, including routine
-    // signature and trigger target. No JSON key reconstruction is necessary.
     let active = vm.selected.as_ref() == Some(object);
     let mut row_el = col()
         .key(format!("{ITEM_KEY}-{at}"))

@@ -469,8 +469,6 @@ fn result_summary_stats(
             ..Default::default()
         };
     };
-    // Preserve existing initial counts (even duplicate initial entries).
-    // Only the first previously unseen remaining pair adds a count.
     let mut stats = CompareSummaryStats {
         incompatible: initially_incompatible.len()
             + remaining

@@ -1,32 +1,3 @@
-//! Port of `packages/frontend/src/windows/settings/settingsUi.tsx`
-//! (T399).
-//!
-//! The settings subtree's shared primitives: [`section_title`],
-//! [`setting_row`] and [`toggle_row`] — the three exports the React
-//! file hands every settings section.
-//!
-//! ## What maps where
-//!
-//! - `SectionTitle` (the `text-[13px] font-semibold uppercase
-//!   tracking-wider text-fg-muted` heading plus its optional
-//!   [`crate::views::settings::setting_hint::SettingHint`]) is
-//!   [`section_title`]; the hint's label is the title, exactly as the
-//!   React call sites pass it.
-//! - `SettingRow` (the 16pt gutter, the 160pt `w-40` label column with
-//!   its 36pt `min-h-9`, the `flex-1` content) is [`setting_row`].
-//! - `ToggleRow` (label left, the hand-rolled pill switch right) is
-//!   [`toggle_row`]: a 36×20pt track, a 14pt knob at x=3/x=18, the
-//!   accent track when checked and the opaque `bg-edge` track when
-//!   not, half-opacity when disabled — the React literal's geometry,
-//!   the [`crate::ui::palette::edge_solid`] mapping the wizard dots
-//!   established for `bg-edge`.
-//!
-//! The landed sections' local `section_title` stand-ins (T172's
-//! shell, T222's appearance, T244's cleanup, …) predate this module
-//! and keep their audits; new sections build on this one, and the
-//! stand-ins retire as their sections are touched.
-//!
-//! The switch knob's CSS shadow is not yet implemented.
 
 use crate::ui::prelude::*;
 use std::rc::Rc;
@@ -36,7 +7,6 @@ use rune::Color;
 use crate::ui::palette;
 use crate::views::settings::setting_hint::SettingHint;
 
-/// Match the adjacent Select field. Focus changes the edge, never the fill.
 pub(super) fn input<'a>(key: &str, label: &str, edit: &'a rune::TextEdit) -> TextField<'a> {
     TextField::standard(key, edit)
         .label(crate::i18n::t(label))
@@ -85,11 +55,8 @@ pub(super) fn quote_policy_select(
     crate::ui::select::Select::from_pairs(key, choices).selected(policy.as_wire())
 }
 
-/// `text-sm leading-5` — 14/400 in a 20pt line box.
 const TEXT_SM: TextStyle = crate::ui::typography::BODY;
 
-/// Keep the listbox theme intact. Rune falls back to the neutral button
-/// shadow when the input elevation is empty, so clear both on this copy.
 pub(super) fn field_kit(kit: &Kit) -> Kit {
     let mut field = kit.clone();
     field.elevation = field.elevation.with_input(Vec::<rune::Shadow>::new());
@@ -113,17 +80,11 @@ pub(super) fn select_trigger(
         .pr(8.0)
 }
 
-/// `min-h-9` — minimum height of the label column.
 const LABEL_MIN_HEIGHT: f32 = 36.0;
-/// `w-40` — the label column.
 const LABEL_COLUMN_WIDTH: f32 = 160.0;
-/// `gap-4` — the row gutter.
 const ROW_GAP: f32 = 16.0;
-/// The switch track (`h-5 w-9`).
 const SWITCH_TRACK: (f32, f32) = (36.0, 20.0);
-/// The switch knob (`h-3.5 w-3.5`).
 const SWITCH_KNOB: f32 = 14.0;
-/// The knob's two x positions (`translate-x-[3px]` / `[18px]`).
 const SWITCH_KNOB_X: (f32, f32) = (3.0, 18.0);
 
 fn with_hint(
@@ -149,8 +110,6 @@ pub(super) fn plain_title(k: &Kit, key: impl Into<String>, title: &str) -> El {
     ))
 }
 
-/// `SectionTitle({ children, hint })`: the section heading with its
-/// optional "?" hint.
 pub fn section_title(
     k: &Kit,
     layer: &mut Vec<El>,
@@ -185,9 +144,6 @@ pub(super) fn plain_row(k: &Kit, key: impl AsRef<str>, label: &str, child: El) -
     field_layout(key, label_column(k, key, label), child)
 }
 
-/// `SettingRow({ label, hint, children })`: the two-column row — the
-/// 160pt label column (with its optional hint) and the `flex-1`
-/// content.
 pub fn setting_row(
     k: &Kit,
     layer: &mut Vec<El>,
@@ -200,16 +156,11 @@ pub fn setting_row(
     field_layout(&key, column, child)
 }
 
-/// `ToggleRow`'s switch payload.
 pub struct ToggleRow<'a> {
-    /// The row key (the React `testId`: a stable hook for tests; the
-    /// accessible name is translated, so it cannot be one).
     pub key: String,
     pub label: &'a str,
     pub hint: Option<&'a str>,
     pub checked: bool,
-    /// A row can be unavailable while still displaying its current
-    /// value.
     pub disabled: bool,
 }
 
@@ -229,7 +180,6 @@ impl<'a> ToggleRow<'a> {
     }
 }
 
-// Native and embedded editor settings use identical labels and interaction keys.
 impl ToggleRow<'static> {
     pub(super) fn table_prefix(checked: bool) -> Self {
         Self::new(
@@ -249,9 +199,6 @@ impl ToggleRow<'static> {
     }
 }
 
-/// `ToggleRow({ label, hint, checked, onChange, testId, disabled })`:
-/// the label left, the pill switch right. `on_change` fires only
-/// when enabled (the React click guard), with the **next** value.
 pub fn toggle_row<S: 'static>(
     k: &Kit,
     layer: &mut Vec<El>,
@@ -264,8 +211,6 @@ pub fn toggle_row<S: 'static>(
         .child(k.muted_text(spec.label, TEXT_SM));
     let label_col = with_hint(label, k, layer, &spec.key, spec.label, spec.hint);
 
-    // The pill: accent when checked, the opaque edge fill when not,
-    // half-opacity when disabled (`cursor-not-allowed opacity-50`).
     let alpha = if spec.disabled { 0.5 } else { 1.0 };
     let track = if spec.checked {
         k.c.bg_accent
@@ -282,8 +227,6 @@ pub fn toggle_row<S: 'static>(
     let mut switch = row()
         .key(format!("{}-switch", spec.key))
         .size(SWITCH_TRACK.0, SWITCH_TRACK.1)
-        // Match the React button's switch semantics, not a nameless generic
-        // clickable row. Keep disabled values discoverable without a tab stop.
         .role("switch")
         .label(spec.label.to_owned())
         .checked(spec.checked)
@@ -379,8 +322,6 @@ mod tests {
 
     #[test]
     fn the_geometry_is_the_react_literal() {
-        // gap-4, w-40, min-h-9, the 36×20 track, the 14pt knob, the
-        // 3/18 knob travel.
         assert_eq!(ROW_GAP, 16.0);
         assert_eq!(LABEL_COLUMN_WIDTH, 160.0);
         assert_eq!(LABEL_MIN_HEIGHT, 36.0);
@@ -464,8 +405,6 @@ mod tests {
     fn the_knob_x_follows_the_checked_state() {
         assert_eq!(SWITCH_KNOB_X.0, 3.0, "unchecked rests at 3");
         assert_eq!(SWITCH_KNOB_X.1, 18.0, "checked travels to 18");
-        // 36 - 14 - 18 = 4pt of travel room on the far side: the knob
-        // stays inside the track at both ends.
         assert!(SWITCH_KNOB_X.1 + SWITCH_KNOB <= SWITCH_TRACK.0);
         assert!(SWITCH_KNOB_X.0 + SWITCH_KNOB <= SWITCH_TRACK.0);
     }

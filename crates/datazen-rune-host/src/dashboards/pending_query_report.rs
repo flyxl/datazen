@@ -1,5 +1,3 @@
-//! A pending SQL recipe is configuration, not a capture or a Workflow.
-//! Saving this record cannot schedule work or populate any execution history.
 const MAX_SQL_BYTES: usize = 4096;
 use datazen_ui_api::native_dashboard_workflow_widget::ProjectionPresentation;
 
@@ -181,7 +179,7 @@ mod author {
 
     pub(crate) struct PendingLease {
         disk: ReportLease,
-        pub(crate) original: Option<(String, String)>, // SQL, profile binding; never a capture.
+        pub(crate) original: Option<(String, String)>,
         target: PendingTarget,
     }
 
@@ -394,8 +392,6 @@ mod author {
                     .ok_or(Error::Stale)?;
                 let row = &mut next.widgets[i];
                 let recipe = &mut next.pending_query_reports[recipe_index];
-                // A no-op still checks physical disk against the opening
-                // lease. No publish or revision change.
                 if row.title == title.trim()
                     && recipe.sql == sql
                     && recipe.profile_binding == profile_binding

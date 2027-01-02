@@ -1,7 +1,3 @@
-//! Result surfaces of the import wizard (React `ImportDialog.tsx` lines
-//! 756–926): the first-rows preview table, the live progress line and the
-//! finished-run report (completed / stopped / cancelled, per-row failures and
-//! the refresh-failed notice).
 
 use crate::ui::prelude::*;
 use rune::{rich, Span};
@@ -10,9 +6,6 @@ use super::{ImportDialogVm, ImportRunResult, RunStatus, PREVIEW_ROWS, ROOT};
 use crate::icons::ICON_X;
 use crate::ui::copyable::CopyableError;
 
-/// React `parsed.rows.length > 0` preview section. NULL cells are italic and
-/// muted; object/array cells keep React's `JSON.stringify` text (the host
-/// stores it as [`super::CellValue::Json`]).
 pub fn build_preview(vm: &ImportDialogVm, dark: bool) -> El {
     let Some(parsed) = vm.parsed.as_ref() else {
         return row().key(format!("{ROOT}-no-preview"));
@@ -45,8 +38,6 @@ pub fn build_preview(vm: &ImportDialogVm, dark: bool) -> El {
                         .min(192.0)
                 })
                 .fold(0.0, f32::max);
-            // The preview stretches to the container and gives wider cells a
-            // larger share, like the React table's intrinsic column sizing.
             (heading.max(cells) + 17.0).max(32.0)
         })
         .collect();
@@ -121,7 +112,6 @@ pub fn build_preview(vm: &ImportDialogVm, dark: bool) -> El {
         )
 }
 
-/// React `busy && progress` — shown only while running.
 pub fn build_progress(vm: &ImportDialogVm, dark: bool) -> Option<El> {
     if vm.phase != super::WizardPhase::Running {
         return None;
@@ -145,7 +135,6 @@ pub fn build_progress(vm: &ImportDialogVm, dark: bool) -> Option<El> {
     )
 }
 
-/// React `phase === 'done' && result` — the honest run report.
 pub fn build_result<S: 'static>(vm: &ImportDialogVm, dark: bool) -> Option<El> {
     if vm.phase != super::WizardPhase::Done {
         return None;
@@ -241,8 +230,6 @@ fn tinted(key: String, message: String, ink: rune::Color) -> El {
         .child(text(message).key(format!("{key}-text")).color(ink).wrap())
 }
 
-/// React's amber refresh / ragged notice. The upstream AlertTriangle glyph is
-/// not in the registry; a registry X stands in until the icon task adds it.
 fn warning(message: String, dark: bool) -> El {
     let k = kit(dark);
     layout::aligned_row(format!("{ROOT}-refresh-failed"), 8.0)

@@ -1,8 +1,3 @@
-//! Audit probes for the `TextField` → `rune-kit::TextInput` delegation
-//! (`e80bfb243`): the whole box must stay a hit target (top/bottom/right
-//! padding), the line must stay centred in 28/36-point boxes, an unbound field
-//! must still trip the `on_edit` guard, and caller chrome must survive the
-//! kit's own shell.
 use datazen_ui::test_support::*;
 
 fn probe_env() -> Env {
@@ -27,8 +22,6 @@ fn text_of(edit: &rune::TextEdit) -> String {
     edit.display().0.to_string()
 }
 
-/// A press in the box's own padding (not the inner editor's 15pt line) must
-/// route focus to the editor; `x` is the horizontal offset inside the box.
 fn press_and_type(rt: &mut Runtime<AppState>, key: &str, x_off: f32, y_off: f32, expected: &str) {
     rt.frame(0.0);
     let rect = field_rect(rt, key);
@@ -82,8 +75,6 @@ fn right_padding_press_focuses_and_takes_input() {
             .build(true)
     }
     let mut rt = Runtime::new(AppState::default(), probe, (400.0, 160.0), probe_env());
-    // The inner editor ends 8pt before the box's right edge; x-3 lands in the
-    // outer row's right padding.
     press_and_type(&mut rt, "audit-right", 217.0, 14.0, "r");
 }
 
@@ -145,7 +136,6 @@ fn line_stays_centred_in_28_and_36_point_boxes() {
             .into_iter()
             .filter(|e| e.key.as_deref() == Some("input"))
             .collect();
-        // The inner editor of the field whose box encloses it.
         let input = inputs
             .iter()
             .find(|e| {
@@ -242,7 +232,6 @@ fn caller_chrome_survives_the_kit_shell() {
 
 #[test]
 fn plain_field_has_no_kit_shell() {
-    // A bare field (no fill/border) is embedded: no shell fill is painted.
     fn field(state: &AppState, _cx: &mut rune::Cx<AppState>) -> rune::El {
         datazen_ui::ui::field::TextField::new("audit-plain", &state.connection_search)
             .height(28.0)
@@ -360,7 +349,6 @@ fn light_system_paints_every_settings_field_with_the_light_palette() {
         rt.frame(0.0);
         check(&rt, def.id);
     }
-    // Both number editors are now mounted on demand.
     for (trigger, option, input) in [
         (
             "settings-page-size-preset-trigger",

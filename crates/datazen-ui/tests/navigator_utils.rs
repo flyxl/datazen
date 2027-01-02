@@ -1,9 +1,3 @@
-//! T582: `navigator/utils.ts` — the formal port's tests. Two React suites
-//! pin this file: `navigator/__tests__/utils.test.ts` (the namespace leaf
-//! context) and `navigatorTreeKeyContract.test.ts` (the row-key contract —
-//! every case below is a bug that actually shipped once). The helpers that
-//! arrived with T570/T578 (grouping, quoting, fallbacks) keep their coverage
-//! in the builder and menu suites; the unit contracts live here now.
 
 use std::collections::HashMap;
 
@@ -14,9 +8,6 @@ use datazen_ui::views::navigator::utils::{
     should_use_multi_database_tree, DRAG_GHOST_ID,
 };
 
-// ---------------------------------------------------------------------------
-// namespaceLeafContext (React utils.test.ts, case for case)
-// ---------------------------------------------------------------------------
 
 #[test]
 fn maps_superset_style_segments_to_the_driver_fetch_path() {
@@ -46,14 +37,11 @@ fn returns_the_table_name_only_for_single_segment_leaves() {
 
 #[test]
 fn the_empty_path_and_the_alias_less_root_follow_the_react_rules() {
-    // No segments at all: the empty context.
     let ctx = namespace_leaf_context(&[], &HashMap::new());
     assert_eq!(ctx.table_name, "");
     assert_eq!(ctx.schema, None);
     assert_eq!(ctx.database, None);
 
-    // Two segments without an alias: the root passes through unchanged and
-    // no schema is named (the schema needs depth 2+).
     let ctx = namespace_leaf_context(
         &["root".to_owned(), "orders".to_owned()],
         &HashMap::new(),
@@ -62,8 +50,6 @@ fn the_empty_path_and_the_alias_less_root_follow_the_react_rules() {
     assert_eq!(ctx.schema, None);
     assert_eq!(ctx.database.as_deref(), Some("root"));
 
-    // Three segments: the middle joins the path and the last parent is the
-    // schema.
     let ctx = namespace_leaf_context(
         &["root".to_owned(), "area".to_owned(), "orders".to_owned()],
         &HashMap::new(),
@@ -72,9 +58,6 @@ fn the_empty_path_and_the_alias_less_root_follow_the_react_rules() {
     assert_eq!(ctx.schema.as_deref(), Some("area"));
 }
 
-// ---------------------------------------------------------------------------
-// the row-key contract (React navigatorTreeKeyContract.test.ts)
-// ---------------------------------------------------------------------------
 
 fn dp(depth: usize) -> (usize, usize) {
     (depth, depth)
@@ -153,7 +136,6 @@ fn object_row(
 
 #[test]
 fn gives_the_same_row_the_same_key_wherever_it_is_in_the_list() {
-    // A list rebuild allocates fresh objects; identity is in the fields.
     let row = object_row("c1", "db1", Some("public"), "routines");
     let clone = row.clone();
     assert_eq!(get_unified_row_key(&clone), get_unified_row_key(&row));
@@ -161,29 +143,22 @@ fn gives_the_same_row_the_same_key_wherever_it_is_in_the_list() {
 
 #[test]
 fn object_rows_separate_by_owner() {
-    // The shipped bug: keys were `(catId, name)`, so every connection holding
-    // `fn_calc` produced one and the same key.
     assert_ne!(
         get_unified_row_key(&object_row("c1", "db1", Some("public"), "routines")),
         get_unified_row_key(&object_row("c2", "db1", Some("public"), "routines"))
     );
-    // Two databases of one connection.
     assert_ne!(
         get_unified_row_key(&object_row("c1", "db1", Some("public"), "routines")),
         get_unified_row_key(&object_row("c1", "db2", Some("public"), "routines"))
     );
-    // Two schemas of one database.
     assert_ne!(
         get_unified_row_key(&object_row("c1", "db1", Some("public"), "routines")),
         get_unified_row_key(&object_row("c1", "db1", Some("private"), "routines"))
     );
-    // Two categories.
     assert_ne!(
         get_unified_row_key(&object_row("c1", "db1", Some("public"), "routines")),
         get_unified_row_key(&object_row("c1", "db1", Some("public"), "views"))
     );
-    // A missing schema and an empty one read the same in the key — the same
-    // place on screen — and the assertion pins that they stay that way.
     assert_eq!(
         get_unified_row_key(&object_row("c1", "db1", None, "routines")),
         get_unified_row_key(&object_row("c1", "db1", Some(""), "routines"))
@@ -192,20 +167,14 @@ fn object_rows_separate_by_owner() {
 
 #[test]
 fn loading_rows_are_named_for_the_database_they_stand_in_for() {
-    // The shipped bug: keyed by list position, so database A's spinner became
-    // database B's as soon as A scrolled out of the window.
     assert_eq!(
         get_unified_row_key(&loading_row("db:c1::db1")),
         "loading:db:c1::db1"
     );
-    // Two loading databases keep two spinners apart.
     assert_ne!(
         get_unified_row_key(&loading_row("db:c1::db1")),
         get_unified_row_key(&loading_row("db:c1::db2"))
     );
-    // `db:` and `loading:` are distinct namespaces on purpose: the
-    // placeholder and the real row never share a node, so the swap cannot
-    // strand state.
     assert_ne!(
         get_unified_row_key(&loading_row("db:c1::db1")),
         get_unified_row_key(&db_row("db1"))
@@ -214,8 +183,6 @@ fn loading_rows_are_named_for_the_database_they_stand_in_for() {
 
 #[test]
 fn empty_group_rows_are_named_for_the_group() {
-    // The shipped bug: `empty:${row.groupName ?? index}` meant the hint row
-    // renamed itself whenever anything above it appeared or disappeared.
     let row = NavigatorRow::EmptyGroup {
         depth_pair: dp(1),
         group_name: "recent".to_owned(),
@@ -230,10 +197,6 @@ fn empty_group_rows_are_named_for_the_group() {
 
 #[test]
 fn every_row_variant_keys_in_its_own_namespace() {
-    // The prefixes are written out because they are not derivable from the
-    // type name — `group` keys as `grp:`, `namespace-node` as `ns:` — and a
-    // placeholder that accidentally matches a real one is the failure worth
-    // catching.
     let rows: Vec<(NavigatorRow, &str)> = vec![
         (section_row("pinned"), "sec:"),
         (group_row("g"), "grp:"),
@@ -281,7 +244,6 @@ fn every_row_variant_keys_in_its_own_namespace() {
             "ns:",
         ),
         (object_row("c1", "db1", Some("public"), "routines"), "obj:"),
-        // The table row, whose key carries the owner tuple like the object's.
         (
             NavigatorRow::Table {
                 depth_pair: dp(5),
@@ -298,8 +260,6 @@ fn every_row_variant_keys_in_its_own_namespace() {
             },
             "tbl:",
         ),
-        // The error row, sharing the loading row's owner-key namespace with
-        // its own prefix.
         (
             NavigatorRow::DbError {
                 depth_pair: dp(2),
@@ -322,8 +282,6 @@ fn every_row_variant_keys_in_its_own_namespace() {
 
 #[test]
 fn two_rows_in_one_list_get_two_different_keys() {
-    // The property the shell actually depends on: keys unique within the
-    // painted list, without consulting the list itself.
     let list = vec![
         section_row("pinned"),
         group_row("g"),
@@ -339,9 +297,6 @@ fn two_rows_in_one_list_get_two_different_keys() {
     assert_eq!(unique.len(), keys.len());
 }
 
-// ---------------------------------------------------------------------------
-// the remaining exports' unit contracts
-// ---------------------------------------------------------------------------
 
 #[test]
 fn depth_padding_is_the_chevron_gutter_plus_one_rung_per_level() {
@@ -353,12 +308,8 @@ fn depth_padding_is_the_chevron_gutter_plus_one_rung_per_level() {
 #[test]
 fn the_multi_db_decision_follows_the_domain_rule() {
     let dbs = |d: Option<&str>| d.map(str::to_owned);
-    // Not multi-db: the driver cannot, or a logical database is pinned.
     assert!(!should_use_multi_database_tree(false, "name", None));
     assert!(!should_use_multi_database_tree(true, "name", dbs(Some("db1")).as_deref()));
-    // Multi-db: nothing pinned (a blank or whitespace-only database reads
-    // as unpinned — React's `!initialDatabase?.trim()`), or the field is a
-    // domain (Kiwi).
     assert!(should_use_multi_database_tree(true, "name", dbs(Some("  ")).as_deref()));
     assert!(should_use_multi_database_tree(true, "name", None));
     assert!(should_use_multi_database_tree(true, "name", dbs(Some("")).as_deref()));
@@ -367,14 +318,11 @@ fn the_multi_db_decision_follows_the_domain_rule() {
 
 #[test]
 fn the_drop_fallback_picks_postgres_first() {
-    // postgres wins even when another database would do.
     let dbs = vec!["db1".to_owned(), "db2".to_owned(), "postgres".to_owned()];
     assert_eq!(
         resolve_drop_database_fallback(&dbs, "db1", None),
         Some("postgres".to_owned())
     );
-    // Dropping postgres itself: the configured database, then any other —
-    // never the dropped one.
     assert_eq!(
         resolve_drop_database_fallback(&dbs, "postgres", Some("db1")),
         Some("db1".to_owned())
@@ -383,19 +331,15 @@ fn the_drop_fallback_picks_postgres_first() {
         resolve_drop_database_fallback(&dbs, "postgres", None),
         Some("db1".to_owned())
     );
-    // No postgres, the configured database is the dropped one: whatever
-    // else remains — not the dropped one, not nothing.
     let no_pg = vec!["db1".to_owned(), "db2".to_owned()];
     assert_eq!(
         resolve_drop_database_fallback(&no_pg, "db1", Some("db1")),
         Some("db2".to_owned())
     );
-    // A configured database the list does not hold reads as absent.
     assert_eq!(
         resolve_drop_database_fallback(&no_pg, "db1", Some("gone")),
         Some("db2".to_owned())
     );
-    // The last database standing: nowhere to go.
     let lone = vec!["db1".to_owned()];
     assert_eq!(resolve_drop_database_fallback(&lone, "db1", None), None);
 }

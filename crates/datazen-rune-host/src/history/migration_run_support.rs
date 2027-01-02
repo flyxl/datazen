@@ -1,4 +1,3 @@
-//! Persisted run-history projections shared by the native migration tools.
 use datazen::history::{HistoryService, MigrationRunFilter, MigrationRunRecord};
 use datazen::migration::data_transfer::{
     history_outcome::{error_history_outcome, rollback_history_outcome},
@@ -31,9 +30,6 @@ async fn list_first_page(
         .collect())
 }
 
-/// Immutable facts supplied by the host after a genuinely accepted run.
-/// Counts in the resulting record describe selected/confirmed/failed tables,
-/// not inserted rows; the existing Run UI owns its inserted-row count.
 pub(crate) struct AcceptedTransferRun {
     pub id: String,
     pub source_connection_id: String,
@@ -47,9 +43,6 @@ pub(crate) enum TerminalTransfer<'a> {
     WorkerError { write_started: bool },
 }
 
-/// Pure mapping for the one existing-table Native Transfer operation.
-/// Keep unknown, rollback and cancellation separate. Worker errors never
-/// expose raw provider text or imply that a target write was rolled back.
 pub(crate) fn transfer_terminal_record(
     run: AcceptedTransferRun,
     terminal: TerminalTransfer<'_>,
@@ -174,8 +167,6 @@ pub(crate) fn transfer_terminal_record(
     }
 }
 
-/// Expose the fields used by the history dialog. Endpoint IDs and raw provider
-/// messages stay in the repository, out of the frame-side delivery.
 pub(crate) async fn read_native_migration_history(
     history: &HistoryService,
     operation: MigrationOperation,

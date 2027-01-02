@@ -1,11 +1,3 @@
-//! T167 independent audit (tester, not coder).
-//!
-//! Precise probes of uncovered branches of the host port: the success messages
-//! are checked against the real i18n text with placeholders filled independently
-//! of the port's own formatter; the message copy's feedback wake is pinned to
-//! 1500ms and its label flip/revert is observed; long messages are checked with
-//! `visible` rects at both sizes and palettes; and an export IPC failure with an
-//! empty raw message is checked to use the fallback and never refresh.
 
 use rune::{col, clipboard, Cx, El, Env, Runtime, Tx};
 
@@ -103,9 +95,6 @@ fn import_result(skipped: usize) -> ImportResult {
     }
 }
 
-// 1. The formatters must use the real i18n keys and fill every placeholder.
-//    The shipped tests compare the message to the same helper, so a wrong key
-//    or placeholder name would stay green; this assertion is independent.
 #[test]
 fn success_messages_are_the_real_i18n_text_with_placeholders_filled() {
     assert_eq!(format_export_success(7), t("connShare.exportSuccess").replace("{count}", "7"));
@@ -127,8 +116,6 @@ fn success_messages_are_the_real_i18n_text_with_placeholders_filled() {
     assert_ne!(format_import_success(&skipped), expected_plain);
 }
 
-// 2. The error message copy schedules a real 1500ms wake and the label flips to
-//    common.copied while the caller's copied flag is set, reverting otherwise.
 #[test]
 fn message_copy_pins_the_1500ms_wake_and_the_copied_label_flip() {
     let mut scene = AuditScene::default();
@@ -157,8 +144,6 @@ fn message_copy_pins_the_1500ms_wake_and_the_copied_label_flip() {
     assert_eq!(label_of(&reverted, "result-message-copy"), t("common.copy"));
 }
 
-// 3. Long error and success messages must stay inside the window at both sizes
-//    and palettes; observe `visible` (clipped) rects, not the layout rect.
 #[test]
 fn long_messages_stay_inside_the_window_at_both_sizes_and_palettes() {
     let long = "x".repeat(600);
@@ -184,8 +169,6 @@ fn long_messages_stay_inside_the_window_at_both_sizes_and_palettes() {
     }
 }
 
-// 4. An export IPC failure with an empty raw message falls back, closes the
-//    share dialog, shows an error and never refreshes.
 #[test]
 fn an_export_failure_uses_the_fallback_and_does_not_refresh() {
     let mut scene = AuditScene::default();

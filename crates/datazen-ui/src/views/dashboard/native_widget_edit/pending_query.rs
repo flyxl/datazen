@@ -1,4 +1,3 @@
-//! Pending report SQL draft and guarded prepare/save/cancel/editor actions.
 use super::*;
 
 const PENDING_TITLE: &str = "dashboard-pending-query-title";

@@ -1,7 +1,3 @@
-//! T282: the theme toggle — coder vectors: the current-option
-//! derivation, the trigger with its icon and accessible label, the
-//! open popover's scrim and three options, the current option's wash,
-//! and the press journeys (toggle, select, scrim close, escape).
 
 use std::rc::Rc;
 
@@ -18,8 +14,6 @@ fn env(dark: bool) -> Env {
     }
 }
 
-/// The shared resolver the tests install: the three theme ids map to
-/// their lucide names (all in the registry).
 fn resolver() -> Rc<dyn Fn(&str) -> ResolvedIcon> {
     Rc::new(|id: &str| {
         let name = match id {
@@ -89,41 +83,34 @@ fn click<S>(rt: &mut Runtime<S>, key: &str) {
     rt.frame(1.0 / 60.0);
 }
 
-// -- the current-option derivation (React 31) ----------------------------------
 
 #[test]
 fn the_current_option_finds_else_system() {
     assert_eq!(current_option(ThemeMode::Light).value, ThemeMode::Light);
     assert_eq!(current_option(ThemeMode::Dark).value, ThemeMode::Dark);
     assert_eq!(current_option(ThemeMode::System).value, ThemeMode::System);
-    // The three options are React's, in order.
     assert_eq!(
         OPTIONS.iter().map(|o| o.value.as_str()).collect::<Vec<_>>(),
         vec!["light", "dark", "system"]
     );
 }
 
-// -- the trigger ----------------------------------------------------------------
 
 #[test]
 fn the_trigger_mounts_with_the_current_word_and_tooltip() {
     let rt = mount(Probe { mode: ThemeMode::Dark, ..Default::default() }, (960.0, 640.0));
     assert!(has_key(&rt, "theme-toggle"));
     let button = keyed(&rt, "theme-toggle-button").expect("the trigger mounts");
-    // The accessible label is the current mode's word.
     assert_eq!(button.label.as_deref(), Some(datazen_ui::i18n::t("theme.dark")));
-    // The tooltip names the current mode through the pack word.
     let tooltip = button.help.clone().unwrap_or_default();
     assert!(
         tooltip.contains(datazen_ui::i18n::t("theme.dark")),
         "the tooltip carries the current word: {tooltip}"
     );
-    // Closed: no menu, no scrim.
     assert!(!has_key(&rt, "theme-toggle-menu"));
     assert!(!has_key(&rt, "theme-toggle-scrim"));
 }
 
-// -- the open popover ------------------------------------------------------------
 
 #[test]
 fn the_open_popover_mounts_the_scrim_and_three_options() {
@@ -146,20 +133,16 @@ fn the_open_popover_mounts_the_scrim_and_three_options() {
 #[test]
 fn the_current_option_is_the_accented_one() {
     let rt = mount(Probe { mode: ThemeMode::Dark, open: true, ..Default::default() }, (960.0, 640.0));
-    // The current option's text paints accent; the others muted.
     let current = keyed(&rt, "theme-option-dark").expect("the current option mounts");
     let other = keyed(&rt, "theme-option-light").expect("the other option mounts");
     assert!(current.item_selected || current.opacity > 0.99, "the current row exists");
     let _ = other;
-    // The label texts differ only by their words — the wash itself is
-    // the fill, read through the theme-stable key set in the audit.
     assert_eq!(
         text_of(&rt, "theme-option-dark-text"),
         Some(datazen_ui::i18n::t("theme.dark").to_owned())
     );
 }
 
-// -- the journeys ----------------------------------------------------------------
 
 #[test]
 fn the_trigger_press_toggles() {

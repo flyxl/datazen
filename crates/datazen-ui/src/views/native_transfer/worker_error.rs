@@ -1,4 +1,3 @@
-//! Read-only acknowledgement of an error from the live Transfer worker.
 use crate::ui::prelude::*;
 use crate::{
     i18n::t,

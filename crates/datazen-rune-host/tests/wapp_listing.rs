@@ -1,6 +1,3 @@
-//! Installed registry integration through the stock native adapter and real
-//! Rune workspace rail. Fixtures are local tempdirs with the original disk
-//! format, never a connected user's profile or an injected UI list.
 #![cfg(unix)]
 
 use datazen::workspace_apps::{manager::WappManager, summary::WappSummary as OriginalSummary};
@@ -206,7 +203,6 @@ fn stock_registry_uses_original_validated_rows_and_retains_last_good_on_corrupti
     );
     let toggle = "extension-card-test.workspace-toggle";
     assert!(visible(&rt, toggle).unwrap().focusable);
-    // The file marker changes before the worker reply re-enables the card.
     let toggle_ready =
         |rt: &Runtime<AppState>| visible(rt, toggle).is_some_and(|node| node.focusable);
     press(&mut rt, toggle);
@@ -317,7 +313,6 @@ fn stock_registry_uses_original_validated_rows_and_retains_last_good_on_corrupti
         ":root { --accent: #f0a; }"
     );
 
-    // The same bad profile on a fresh mount has no verified count/list.
     let mut fresh = runtime(&root);
     press(&mut fresh, "rail-wapps");
     until(&mut fresh, "extension-page-error");

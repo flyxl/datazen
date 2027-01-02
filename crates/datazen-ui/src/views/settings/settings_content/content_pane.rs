@@ -1,19 +1,14 @@
-//! Centered Settings body and overflow-dependent scrollbar gutter.
 use crate::ui::layout::Flexible;
 use rune::{col, El};
 use rune_kit::Kit;
 
 use super::{scrollbar, BODY_MAX_WIDTH};
 
-// Keep the same centered, width-capped region for host-wired pages and
-// pages whose fields are rendered by SettingsContent itself.
 pub(super) fn settings_content_pane(k: &Kit, section: &str, body: El, layer: Vec<El>) -> El {
     const VIEWPORT: &str = "settings-content";
     const PADDING_X: f32 = 32.0;
     const PADDING_Y: f32 = 24.0;
     let body_key = format!("settings-scrolling-body-{section}");
-    // These reads settle with layout and do not subscribe to scroll position.
-    // A section-specific body key cannot reuse another route's old height.
     let overflowing = match (
         rune::memo::layout_with(VIEWPORT, |rect| rect[3]),
         rune::memo::layout_with(&body_key, |rect| rect[3]),
@@ -27,8 +22,6 @@ pub(super) fn settings_content_pane(k: &Kit, section: &str, body: El, layer: Vec
         .px(PADDING_X)
         .pr(PADDING_X + if overflowing { scrollbar::STRIP } else { 0.0 })
         .scroll(rune::ScrollSpec::default())
-        // Rune's scroll extent ends at its last content box. Reserve the
-        // actual bottom padding in that box so it remains visible at the end.
         .child(
             crate::ui::layout::full_column(body_key)
                 .max_w(BODY_MAX_WIDTH)
@@ -205,7 +198,6 @@ mod settings_content_overflow_tests {
         rt.frame(0.0);
         assert_eq!(rect(&rt, "fixture-body"), [294.0, 64.0, 672.0, 192.5]);
 
-        // The same body now exceeds the viewport by one point of bottom padding.
         rt.set_viewport((1440.0, 279.5), 1.0);
         rt.frame(1.0 / 60.0);
         assert_eq!(rect(&rt, "fixture-body"), [298.5, 64.0, 672.0, 192.5]);

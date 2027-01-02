@@ -1,5 +1,3 @@
-//! R39 structured Quick Look extension. No entry or state registration.
-//! Only an already-attested driver String may be classified by this module.
 
 use crate::{
     components::data_table::detail_panel::OwnedValue,
@@ -138,8 +136,6 @@ impl Structured {
         matches!(v, OwnedValue::Text(raw) if raw == self.raw.as_str())
     }
 
-    /// Invoke only after the live Detail owner and exact modal ticket were
-    /// revalidated. No renderer callback acts on a stored path by itself.
     pub(super) fn apply(&mut self, intent: Intent) -> bool {
         match intent {
             Intent::Mode(mode) if mode != self.mode => {
@@ -176,8 +172,6 @@ impl Structured {
     }
 }
 
-// Same visible path construction as JsonViewer; ambiguous paths do not get
-// a permissive toggle. This lookup is bounded by validated node count/depth.
 fn is_branch_by_rendered_path(value: &Value, here: &str, wanted: &str) -> bool {
     fn count(v: &Value, here: &str, wanted: &str) -> (usize, bool) {
         let mut bounds = (

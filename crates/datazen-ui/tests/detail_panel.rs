@@ -1,10 +1,3 @@
-//! T236: the detail drawer's coder tests — the pure derivations (the search
-//! filter, the multi-row gate, the field classification, the display-text
-//! chain, the blob line, the commit semantics, the editor key decisions) and
-//! the state model (BUG-005's enter/exit cycle), plus runtime probes of the
-//! mounted drawer (the closed gate, the no-selection arm, the field list,
-//! the search filter, the quick-look record, the press-to-edit flow, the
-//! Enter commit, the presentation entry's host call).
 
 use rune::{col, row, Cx, El, Env, Key, KeyEvent, Mods, Runtime};
 use serde_json::{json, Value};
@@ -18,9 +11,6 @@ use datazen_ui::components::data_table::quick_look_dialog::{
 };
 use datazen_ui::components::data_table::table_header::Column;
 
-// ---------------------------------------------------------------------------
-// The search filter
-// ---------------------------------------------------------------------------
 
 fn columns(names: &[&str]) -> Vec<Column> {
     names
@@ -53,9 +43,6 @@ fn a_query_that_matches_nothing_leaves_nothing() {
     assert!(filtered_columns(&all, "zzz").is_empty());
 }
 
-// ---------------------------------------------------------------------------
-// The multi-row gate and the badge text
-// ---------------------------------------------------------------------------
 
 #[test]
 fn the_bulk_badge_needs_a_row_and_more_than_one_selected() {
@@ -73,9 +60,6 @@ fn the_badge_text_formats_the_count_placeholder() {
     assert!(text.contains('3'));
 }
 
-// ---------------------------------------------------------------------------
-// The Quick Look helpers (T378's file, started here)
-// ---------------------------------------------------------------------------
 
 #[test]
 fn blob_types_are_substring_verdicts_on_the_type_name() {
@@ -113,9 +97,6 @@ fn pretty_json_prints_two_space_forms_and_refuses_the_rest() {
     assert!(pretty_json(&Value::Null).is_none());
 }
 
-// ---------------------------------------------------------------------------
-// The field classification
-// ---------------------------------------------------------------------------
 
 #[test]
 fn a_null_value_is_null_for_every_verdict_that_cares() {
@@ -162,18 +143,12 @@ fn a_long_string_opens_the_quick_look_gate_at_the_boundary() {
     let long = "x".repeat(121);
     assert!(!field_facts(Some("varchar"), &json!(short)).can_quick_look);
     assert!(field_facts(Some("varchar"), &json!(long)).can_quick_look, "121 code points is over the 120 gate");
-    // Code points, not React's UTF-16 units (the module's documented
-    // convention): 61 emoji are 61 here (122 in React's `.length`), so the
-    // gate stays closed below the boundary either way.
     let emoji = "🙂".repeat(61);
     assert!(!field_facts(Some("varchar"), &json!(emoji)).can_quick_look);
     let emoji = "🙂".repeat(121);
     assert!(field_facts(Some("varchar"), &json!(emoji)).can_quick_look);
 }
 
-// ---------------------------------------------------------------------------
-// The display text chain
-// ---------------------------------------------------------------------------
 
 #[test]
 fn a_null_value_displays_null_before_any_plan() {
@@ -195,9 +170,6 @@ fn pretty_json_wins_over_format_cell_for_json_values() {
     assert!(text.contains("\"a\": 1"), "{text} is the pretty form, not the compact one");
 }
 
-// ---------------------------------------------------------------------------
-// The blob line
-// ---------------------------------------------------------------------------
 
 #[test]
 fn a_string_counts_its_length_and_a_non_string_its_formatted_form() {
@@ -212,9 +184,6 @@ fn the_blob_line_is_the_packed_text() {
     assert!(line.contains("abcde".len().to_string().as_str()), "{line} carries the count");
 }
 
-// ---------------------------------------------------------------------------
-// The commit semantics
-// ---------------------------------------------------------------------------
 
 fn commit(ty: &str, trimmed: &str, display: &str, null: bool) -> FieldCommit {
     commit_field_edit(ty, trimmed, display, null)
@@ -237,8 +206,6 @@ fn integer_serial_and_bigint_types_commit_numbers() {
     assert_eq!(commit("bigserial", "3", "7", false), FieldCommit::Value(json!(3)));
     assert_eq!(commit("bigint", "3", "7", false), FieldCommit::Value(json!(3)));
     assert_eq!(commit("int", "-12", "7", false), FieldCommit::Value(json!(-12)));
-    // JS commits NaN for unparseable numbers, and the wire carries it as
-    // null.
     assert!(matches!(commit("integer", "abc", "7", false), FieldCommit::Null));
 }
 
@@ -277,9 +244,6 @@ fn every_other_type_commits_the_string() {
     );
 }
 
-// ---------------------------------------------------------------------------
-// The editor key decisions
-// ---------------------------------------------------------------------------
 
 #[test]
 fn escape_cancels_and_enter_commits_only_single_line_fields() {
@@ -290,9 +254,6 @@ fn escape_cancels_and_enter_commits_only_single_line_fields() {
     assert_eq!(editor_key_decision(&Key::Tab, false), EditorKeyDecision::None);
 }
 
-// ---------------------------------------------------------------------------
-// The state model (BUG-005)
-// ---------------------------------------------------------------------------
 
 #[test]
 fn entering_the_editor_seeds_from_the_value_and_leaving_drops_the_local() {
@@ -315,12 +276,7 @@ fn a_null_value_seeds_the_empty_string() {
     assert_eq!(state.field_editor("note").unwrap().text, "");
 }
 
-// ---------------------------------------------------------------------------
-// Runtime probes of the mounted drawer
-// ---------------------------------------------------------------------------
 
-/// The probe host: the drawer's own state, the per-frame data and the
-/// recorded host calls.
 #[derive(Clone)]
 struct Probe {
     panel: datazen_ui::components::data_table::detail_panel::DetailPanelState,
@@ -367,9 +323,6 @@ fn view(s: &Probe, _cx: &mut Cx<Probe>) -> El {
             s.presentations.push(column.to_owned());
         })
         .host(|s| &mut s.panel);
-    // The real host mounts the drawer beside a grid (a row child), not as
-    // the window root — the probe composes the same shape, so the aside's
-    // fixed 288pt width is exercised the way production lays it out.
     let aside = drawer
         .build(s.dark, &mut layer)
         .expect("the probe always opens the drawer");
@@ -429,9 +382,7 @@ fn a_row_mounts_the_fields_and_the_search_box() {
     ] {
         assert!(has(&rt, key), "{key} is laid out");
     }
-    // The single-row selection keeps the badge off.
     assert!(!has(&rt, "detail-panel-editing-rows"));
-    // The values come from the row.
     assert_eq!(text_of(&rt, "detail-field-id-value"), "7");
     assert_eq!(text_of(&rt, "detail-field-name-value"), "acme");
 }
@@ -465,10 +416,8 @@ fn a_json_field_offers_quick_look_and_the_blob_line_renders() {
     assert!(has(&rt, "detail-field-0-quick-look"), "the JSON field quick-looks");
     assert!(has(&rt, "detail-field-1-quick-look"), "the blob field quick-looks");
     assert!(!has(&rt, "detail-field-2-quick-look"), "a short integer does not");
-    // The blob line carries the packed text.
     let blob = text_of(&rt, "detail-field-blob-blob");
     assert!(blob.contains("5"), "{blob} carries the byte count");
-    // The JSON value pretty-prints.
     let meta = text_of(&rt, "detail-field-meta-value");
     assert!(meta.contains("\"ok\""), "{meta} is the pretty form");
 }
@@ -507,18 +456,13 @@ fn an_editable_field_presses_into_the_editor_and_return_commits() {
     p.editable = true;
     let mut rt = runtime(p);
 
-    // The display container is the default (BUG-005).
     assert!(has(&rt, "detail-field-0-display"));
     assert!(!has(&rt, "detail-field-note-editor"));
 
-    // A press enters the editor, seeded from the value (BUG-005: the
-    // editor takes its caret on the field's own click — no autoFocus).
     click(&mut rt, "detail-field-0-display");
     assert!(has(&rt, "detail-field-note-editor"));
     assert_eq!(rt.state.panel.field_editor("note").unwrap().text, "old");
 
-    // Click the editor for the caret, select the seed, paste over it, and
-    // Return submits the commit (the T023-S3 shape: commits land on Return).
     click(&mut rt, "detail-field-note-editor");
     rt.key(KeyEvent { key: Key::Command('a'), mods: Mods::default() });
     rt.frame(1.0 / 60.0);
@@ -532,7 +476,6 @@ fn an_editable_field_presses_into_the_editor_and_return_commits() {
     rt.key(KeyEvent { key: Key::Enter, mods: Mods::default() });
     rt.frame(1.0 / 60.0);
     assert_eq!(rt.state.edits, vec![(4, "note".to_owned(), json!("new"))]);
-    // The commit returned the field to the display state.
     assert!(!has(&rt, "detail-field-note-editor"));
 }
 
@@ -553,15 +496,10 @@ fn escape_blurs_without_committing_and_keeps_the_editor_mounted() {
     rt.key(KeyEvent { key: Key::Escape, mods: Mods::default() });
     rt.frame(1.0 / 60.0);
 
-    // Escape commits nothing (React parity) and blurs the caret; with no
-    // field-level Escape hook (the module's documented deviation), the
-    // editing entry stays mounted until a submit — the pinned deviation.
     assert!(rt.state.edits.is_empty(), "Escape commits nothing");
     assert!(has(&rt, "detail-field-note-editor"), "the documented deviation: the entry stays until a submit");
     assert!(!rt.state.panel.field_editor("note").unwrap().focused, "the runtime blurred the field");
 
-    // The next activation re-seeds the local from the value — React's
-    // Escape restore.
     let mut state = datazen_ui::components::data_table::detail_panel::DetailPanelState::new();
     state.enter_edit("note", &json!("old"));
     assert_eq!(state.field_editor("note").unwrap().text, "old");

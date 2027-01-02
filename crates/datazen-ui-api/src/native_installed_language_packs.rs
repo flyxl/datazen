@@ -3,10 +3,8 @@ pub struct NativeInstalledLanguagePack {
     pub code: String,
     pub label: String,
     pub version: String,
-    /// The sum across domains, including valid keys repeated in different domains.
     pub message_count: usize,
     pub author: Option<String>,
-    /// Host identity of the installed directory, when reviewed removal is available.
     pub removal_revision: Option<String>,
 }
 
@@ -43,8 +41,6 @@ pub enum NativeLanguagePackPreviewError {
     Invalid,
 }
 
-/// A single reviewed package in the native host. No file path is accepted
-/// when confirming this receipt.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NativeLanguagePackInstallReview {
     pub token: String,

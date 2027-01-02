@@ -1,4 +1,3 @@
-//! Project existing YAML and apply edits without replacing unrepresented fields.
 
 use super::document_schema::{
     has_opaque_reference, optional, require_fields, set, string, valid_create_variable_name,
@@ -48,9 +47,6 @@ pub(super) fn projection(source: &str, id: &str) -> Result<Draft, Error> {
     })
 }
 
-// Resolve explicit references in order. Name fragments in comments may be
-// conservatively treated as references, never rewritten. A definition with a
-// non-step template cannot be verified by this first Query-only editor.
 pub(super) fn validate(draft: &Draft) -> Result<(), Error> {
     fn target(field: &Option<String>) -> bool {
         field
@@ -77,9 +73,6 @@ pub(super) fn can_edit_variable_metadata(draft: &Draft) -> bool {
         && validate_create_variables(draft).is_ok()
 }
 
-// A name is also a template binding, not just display metadata. Only offer
-// rename for the small, fully understood v1 document. Future execution fields
-// may refer to a variable without using SQL template syntax.
 fn known_binding_document(source: &Value, draft: &Draft) -> bool {
     if source.get("version").and_then(Value::as_str) != Some("1")
         || require_fields(source, CREATE_FIELDS).is_err()
@@ -246,7 +239,6 @@ fn apply_variable_metadata(
         .filter_map(|(i, (a, b))| (a.name != b.name).then_some(i))
         .collect();
     if !renames.is_empty() {
-        // One isolated rename, never a reorder/swap or an implicit SQL rewrite.
         let [i] = renames.as_slice() else {
             return Err(Error::Unsupported);
         };

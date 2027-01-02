@@ -69,7 +69,6 @@ pub(super) fn paint_row(
         line = line.fill(view_row_color);
     }
     if paint.show_row_numbers {
-        // The existing A4 numbering stays global and 1-based.
         let num = grid
             .page()
             .saturating_mul(grid.page_size())
@@ -161,12 +160,8 @@ fn header_cell(
 ) -> El {
     let w = paint.column_width(grid, display, col_index);
     let Some(name) = grid.column_name(col_index).map(str::to_owned) else {
-        // Missing metadata keeps the slot's geometry but is not a real
-        // column: don't invent a name, sort, menu, resize or accessibility hit.
         return paint.pin(el().w(w).h(header_h).a11y_hidden(), grid, display);
     };
-    // This is the sort echoed with the painted rows, never a pending request
-    // or the configured implicit primary-key order.
     let direction = grid
         .sort()
         .filter(|&(col, _)| col == col_index)
@@ -179,8 +174,6 @@ fn header_cell(
         (TABLE_HEADER_PAD, TABLE_HEADER_PAD)
     };
     let sort_label_room = w - left_pad - right_pad - TABLE_SORT_SLOT - TABLE_SORT_GAP;
-    // A 40px persisted width cannot spare the whole indicator slot without
-    // hiding the label. Keep its previous inline cue and still expose a11y.
     let show_glyph = paint.file_sort_indicators && sort_label_room >= TABLE_SORT_MIN_LABEL;
     let label = match (show_glyph, direction) {
         (false, Some(true)) => format!("{name} ↓"),
@@ -307,8 +300,6 @@ fn result_column_resize(column: u32, name: String, highlight: rune::Color) -> El
         })
 }
 
-/// A hit can be a text child of a cell. Resolve the enclosing key in the
-/// presented tree instead of inferring a column from scroll offsets.
 fn table_cell_at(hit: &rune::Picked) -> Option<(u32, u32)> {
     hit.path().rsplit('/').find_map(|part| {
         let (row, col) = part.strip_prefix("cell-")?.split_once('-')?;
@@ -396,8 +387,6 @@ fn cell(
             box_el = box_el.pointer_buttons([rune::PointerButton::Middle]);
         }
         box_el = box_el
-            // Defer focus loss until the actual cell/row selection callback.
-            // The old bulk input is then invalidated by its ownership epoch.
             .preserve_focus_on_press(crate::data_grid::detail::owns_bulk_input(state))
             .on_press(move |state: &mut crate::AppState, tx: &mut rune::Tx| {
                 if tx.button() != rune::PointerButton::Primary {
@@ -431,8 +420,6 @@ fn cell(
                     return;
                 }
                 if drag.phase == Phase::Down {
-                    // A disappearing virtualized press has no cell callback.
-                    // Do not let its saved selection be reused by a new drag.
                     state.grid.finish_cell_drag(true);
                     return;
                 }
@@ -443,8 +430,6 @@ fn cell(
                     state.grid.finish_cell_drag(true);
                     return;
                 }
-                // Match Rune's click slop so small pointer jitter preserves
-                // both plain click and double-click into the editor.
                 if drag.data == 0.0 {
                     const CLICK_SLOP: f32 = 4.0;
                     if drag.dx.abs().max(drag.dy.abs()) <= CLICK_SLOP
@@ -570,7 +555,6 @@ fn cell(
                 .file_number_ink
                 .filter(|_| !raw.is_empty() && grid.is_declared_numeric(col_index))
         };
-        // Only paint the label/help, never the model, clipboard or editor.
         use crate::data_grid::native_column_presentation::{table_cell_label, PresentedCellLabel};
         let presented = (slot == GridSlot::Table)
             .then(|| {
@@ -617,8 +601,6 @@ fn cell(
         if number_ink.is_some() {
             label = label.key(slot.key("table-cell-number-value"));
         }
-        // When row numbers are hidden, retain the row-select target at
-        // the trailing edge without splitting the cell's painted background.
         if slot == GridSlot::Table
             && !paint.show_row_numbers
             && display + 1 == grid.displayed_count()

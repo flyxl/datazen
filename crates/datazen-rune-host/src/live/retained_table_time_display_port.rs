@@ -1,5 +1,3 @@
-//! Dedicated Native FIFO exchange. Publishing is not a consequence of a
-//! successful SQL read or of polling: the mounted UI must accept one offer.
 use super::{run, source, AcceptedRawPage, OpenedProfile, ReadScope, Refusal, StagedRead};
 use crate::live::{
     self, table_page_receipt, LiveSession, NativeTableDefaultOrder, QueuedSqlAdmission,
@@ -337,8 +335,6 @@ impl Worker {
         self.stock_seed = Some(AcceptedRawPage {
             attachment: attachment.clone(),
             profile: Arc::clone(profile),
-            // The real tab is learned from the subsequent exact AppState
-            // action carrying this displayed generation and owner.
             tab: None,
             generation,
             schema,
@@ -361,8 +357,6 @@ impl Worker {
         if !port.still_requested(request) {
             return Err(Refusal::Stale);
         }
-        // An offer does not move the last published raw receipt. A canceled
-        // or refused offer must leave that exact stock seed retryable.
         let mut prior = self
             .seed(request.prior_read_generation)
             .cloned()
@@ -403,8 +397,6 @@ impl Worker {
             },
         )
         .await?;
-        // Closed/rolled back by run() before any checks that might interact
-        // with AppState or protected settings. No SQL retry on any refusal.
         if !port.still_requested(request)
             || authority.refresh().ok().flatten().is_none()
             || port.context(live).as_ref() != Some(&owner.context)
@@ -472,7 +464,6 @@ impl Worker {
         ack: &dto::Ack,
         document: &Mutex<serde_json::Value>,
     ) -> bool {
-        // A mismatched/replayed ticket never discards a different stage.
         if self.staged.as_ref().is_none_or(|pending| {
             pending.ticket != ack.ticket || pending.request.owner != ack.owner
         }) {
@@ -504,9 +495,6 @@ impl Worker {
             return false;
         }
 
-        // Build from typed cells, never from painted UI values. The schema
-        // was required to match the predecessor exactly; don't overwrite the
-        // existing schema cache or the ordinary grid export receipt.
         let admission = QueuedSqlAdmission::capture(live);
         let mut seed = stage.scope.prior;
         let schema = stage.result.schema;
@@ -542,8 +530,6 @@ impl Worker {
             schema_matches_page: false,
             page: stage.result.page.page,
             page_size: stage.result.page.page_size,
-            // The staged feature has its own receipt validation; this
-            // change only certifies the standard inline table export.
             provenance: datazen::table_browsing::api::NativeRowProvenance::Unconfirmed,
             rows: stage.result.page.rows,
         };
@@ -559,9 +545,6 @@ impl Worker {
             return false;
         }
         let replaced = authority.with_owned(&lease, || {
-            // The confirmation may arrive after the UI has left this route.
-            // Keep its last positively observed raw predecessor selectable
-            // by exact export owner until an ordinary read replaces the lane.
             let mut retired = (self.committed.take(), self.predecessor.take());
             let prior = request.prior_read_generation;
             self.predecessor = if retired
@@ -582,7 +565,6 @@ impl Worker {
             self.committed = Some(RawOverlay { seed, receipt });
             retired
         });
-        // Raw buffers may be large. Release both fences before dropping them.
         drop(route);
         replaced.is_some()
     }
@@ -663,6 +645,6 @@ fn visible_page(stage: &StagedRead) -> Result<NativeTablePage, Refusal> {
         },
         row_count,
         primitive_identity_proven: false,
-        bounded_offset: true, // Core candidate already qualified the bounded first page.
+        bounded_offset: true,
     })
 }

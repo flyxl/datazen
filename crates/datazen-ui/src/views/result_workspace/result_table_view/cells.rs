@@ -1,4 +1,3 @@
-//! Stage row-major replacements against the displayed cells without cloning a whole grid.
 use super::super::result_find_bar::PlanItemVm;
 use crate::data_grid::result_edit;
 use crate::{data_grid::DataGrid, AppState};

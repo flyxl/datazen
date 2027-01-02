@@ -1,4 +1,3 @@
-//! Core UI types for the DataZen Rune UI.
 
 use crate::i18n::t;
 
@@ -22,7 +21,6 @@ impl TableView {
 pub enum Section {
     #[default]
     Connections,
-    /// The databases mode with its session, table and query tabs.
     Workspace,
     WorkspacePages,
     Settings,
@@ -59,9 +57,6 @@ impl Section {
 
     pub fn label(self) -> &'static str {
         match self {
-            // Align rail/main navigation labels with the React sidebar
-            // (packages/frontend/src/windows/connection/WorkspaceModeSidebar.tsx).
-            // Tools has no React sidebar entry, so it keeps its literal.
             Self::Connections | Self::Workspace => t("nav.databases"),
             Self::WorkspacePages => t("nav.workspacePages"),
             Self::Settings => t("nav.settings"),
@@ -74,7 +69,6 @@ impl Section {
 }
 
 crate::state_macros::named_enum! {
-    /// A3: the panel shown in the query workspace's sidebar.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub enum QuerySidebarPanel {
         #[default]
@@ -93,7 +87,6 @@ impl QuerySidebarPanel {
     ];
 }
 
-/// A5: how the result workspace presents query results.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ResultView {
     #[default]

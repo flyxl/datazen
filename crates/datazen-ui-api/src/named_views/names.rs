@@ -30,8 +30,6 @@ pub fn named_view_scope_key(scope: &NamedViewScope) -> String {
     )
 }
 
-/// Normalize each occupied name once per import, including names reserved
-/// by earlier entries in the same file.
 pub struct ImportNames(HashSet<String>);
 
 impl ImportNames {

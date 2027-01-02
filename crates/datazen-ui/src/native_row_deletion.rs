@@ -1,4 +1,3 @@
-//! Confirmation and staging for a row selected in the live table grid.
 use crate::ui::typography::styled_text;
 use crate::{i18n::t, ui::confirm_dialog::ConfirmDialog, AppState};
 use datazen_ui_api::RowEdit;

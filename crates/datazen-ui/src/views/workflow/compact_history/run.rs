@@ -1,4 +1,3 @@
-//! A manually launched workflow belongs only to its selected Compact surface.
 use super::{focused_enter, is_mounted, HistoryDetail};
 use crate::icons::{ICON_PLAY, ICON_TRASH};
 use crate::schema_workflows_state::{workflow_run_fields, workflow_run_variables};

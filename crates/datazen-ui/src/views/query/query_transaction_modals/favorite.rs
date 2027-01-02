@@ -1,4 +1,3 @@
-//! The favorite-name dialog (React `FavoriteNameDialog`).
 
 use crate::ui::prelude::*;
 
@@ -16,9 +15,6 @@ pub const SQL_KEY: &str = "query-favorite-sql";
 pub const CANCEL_KEY: &str = "query-favorite-cancel";
 pub const SAVE_KEY: &str = "query-favorite-save";
 
-/// The React preview is CSS white-space: normal, not a SQL transform.
-/// Only this paint value collapses ordinary whitespace. The stock owner still
-/// saves the exact draft bytes and accessibility receives the original text.
 fn preview_paint(sql: &str) -> String {
     let mut painted = String::with_capacity(sql.len());
     let mut pending_space = false;
@@ -36,9 +32,6 @@ fn preview_paint(sql: &str) -> String {
     painted
 }
 
-/// React: title input (`data-testid="query-favorite-title-input"`) with
-/// Enter-to-save, a read-only SQL block, ghost cancel and a Save button that is
-/// disabled while the title is blank.
 pub fn build<S: 'static>(
     name: &rune::TextEdit,
     sql: &str,
@@ -50,8 +43,6 @@ pub fn build<S: 'static>(
     live_action: LiveAction<S>,
 ) {
     let mut modal_kit = (*kit(dark)).clone();
-    // Match the favorite dialog's React semantic surface and primary CTA
-    // without changing the palette of neighboring dialogs.
     let colors = crate::ui::theme::colors(dark);
     modal_kit.c.bg_base = colors.surface_alt;
     modal_kit.c.bg_icon_button_contrast = colors.accent;
@@ -74,7 +65,6 @@ pub fn build<S: 'static>(
             }
         });
     let disabled = !can_save_favorite(name.text.as_str());
-    // The bound input owns focus inside this row.
     let field = field
         .build(dark)
         .focus_within_ring(1.0, -1.0, k.c.border_focus);
@@ -106,8 +96,6 @@ pub fn build<S: 'static>(
                         .key("query-favorite-sql-label")
                         .h(16.0),
                 )
-                // Cap only the scrolling SQL region. The full content is still
-                // readable; a long preview must not move the input or footer.
                 .child(
                     layout::full_column("query-favorite-sql-scroll")
                         .min_h(0.0)
@@ -139,8 +127,6 @@ pub fn build<S: 'static>(
             .disabled(disabled)
             .on_press(move |s: &mut S, tx: &mut Tx| callback(s, action, tx));
         let label = label.to_owned();
-        // React uses the same compact semibold footer controls in both themes.
-        // Keep natural localized widths and the Kit's 28pt control height.
         button = button.label_with(move |_, ink| {
             styled_text(label, crate::ui::typography::SMALL_SEMIBOLD, ink).key("label")
         });

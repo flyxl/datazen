@@ -1,4 +1,3 @@
-//! Apply background responses to the workspace that requested them.
 use super::{paired_fk_actions, query_error_display};
 use datazen_ui_api::{AdapterDelivery, NativeTablePage, NativeTableRowCount};
 
@@ -6,9 +5,6 @@ use crate::schema_workflows_state::WorkflowRunReply;
 use crate::state_def::{AppState, ProbeState};
 
 impl AppState {
-    /// A host job's answer arrived on the poll path. The loading marker of
-    /// the finished request always clears; the state itself is written only
-    /// when the delivery's generation is still the current one.
     pub fn deliver_host_job(&mut self, delivery: AdapterDelivery) {
         match delivery {
             AdapterDelivery::NativeMcpClient {
@@ -282,8 +278,6 @@ impl AppState {
                 if self.ignore_duplicate_time_display_read(generation) {
                     return;
                 }
-                // Only a newly accepted native raw page can seed the
-                // dedicated button; stale/empty-probe outcomes are not seeds.
                 self.install_table_page(generation, page, true);
             }
             AdapterDelivery::NativeTableTimeDisplay {
@@ -335,10 +329,6 @@ impl AppState {
                 table,
                 structure,
             } => {
-                // E1: the answer lands only on the entry still waiting for
-                // this generation — a newer read (a view switch, a reopen,
-                // the DDL drafts' apply) replaced the entry and the late
-                // answer drops on the floor.
                 if !self
                     .structures
                     .get(&table)
@@ -346,7 +336,6 @@ impl AppState {
                 {
                     return;
                 }
-                // Do not disturb the pending sidecar for a newer or other table.
                 if let Some(mut pending) = self.connected_fk_actions.take_if(|pending| {
                     pending.request.generation == generation
                         && pending.request.target.table == table
@@ -392,10 +381,6 @@ impl AppState {
                 id,
                 bars,
             } => {
-                // E2: the answer lands only on the entry still waiting for
-                // this generation — a newer request (a reopen, a save, the
-                // refresh button) replaced the entry and the late answer
-                // drops.
                 let Some(entry) = self.widget_bars.get_mut(&id) else {
                     return;
                 };
@@ -419,10 +404,6 @@ impl AppState {
                 table,
                 refs,
             } => {
-                // E3: the scan's answer lands on the current generation and
-                // the loaded table only — a newer ask replaced the request,
-                // and a table the grid has moved past keeps its list to
-                // itself.
                 if self.inbound_loading == Some(generation) {
                     self.inbound_loading = None;
                 }
@@ -589,7 +570,6 @@ impl AppState {
                 if self.query_loading == Some(generation) {
                     self.query_loading = None;
                 }
-                // Never stage the modal inside generic parked-result dispatch.
                 self.stage_query_read_only_receipt(
                     generation,
                     if page.is_err() {

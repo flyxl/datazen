@@ -1,9 +1,3 @@
-//! T193 independent audit (tester, not coder).
-//!
-//! Precise probes of branches the shipped tests do not pin: a filter with no
-//! match, host failures on the package/database loads, a cancelled pull, the
-//! exact i18n keys, and an independent `visible`-rect geometry observation with
-//! long error text and many packages at both sizes and palettes.
 
 use rune::{col, Cx, El, Env, Runtime, TextEdit};
 
@@ -112,8 +106,6 @@ fn runtime(scene: AuditScene, size: (f32, f32)) -> Runtime<AuditScene> {
     rt
 }
 
-// React keeps the pull button mounted but disabled with the `adbPulling`
-// label while a pull is in flight; visibility depends only on the selection.
 #[test]
 fn the_pull_button_stays_mounted_and_disabled_while_a_pull_is_in_flight() {
     let mut scene = AuditScene::default();

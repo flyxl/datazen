@@ -1,4 +1,3 @@
-//! Private, capability-bound detached migration job lanes. Never reuses the main UI reply queue or SQL session.
 
 use datazen_ui_api::ports::TransferPort;
 #[path = "live_sync_child/worker.rs"]

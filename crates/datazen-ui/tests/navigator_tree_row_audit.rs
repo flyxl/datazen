@@ -1,9 +1,3 @@
-//! T470 independent audit: `NavigatorTreeRow` vs React + its ARIA test.
-//!
-//! Probes branches the coder's suite does not: Space activation, the KV-db
-//! click, object/namespace activation, the connection chevron's event
-//! isolation, the db-open ARIA label, and rect-based indent at both windows in
-//! both palettes. Observations come from the runtime tree and host events.
 
 use datazen_ui::views::navigator::{
     build_flat_rows::inputs::{DatabaseObject, TableInfo},
@@ -79,9 +73,6 @@ fn element<S>(rt: &Runtime<S>, key: &str) -> rune::ElementInfo {
         .unwrap_or_else(|| panic!("{key} is laid out"))
 }
 
-/// React's section header handles Enter **or** Space (`e.key === 'Enter' ||
-/// e.key === ' '`), toggling its group once per key. The port must not require
-/// a pointer press and must not double-fire either key.
 #[test]
 fn section_toggles_on_space_and_enter_exactly_once() {
     let mut rt = runtime(
@@ -95,8 +86,6 @@ fn section_toggles_on_space_and_enter_exactly_once() {
         true,
         (1440.0, 816.0),
     );
-    // Focus through the keyboard only: no pointer press that could itself
-    // emit ToggleGroup and mask a missing key handler.
     rt.key(KeyEvent {
         key: Key::Tab,
         mods: Mods::default(),
@@ -129,9 +118,6 @@ fn section_toggles_on_space_and_enter_exactly_once() {
     );
 }
 
-/// React `kv-db` rows call `onSelectKvDb(connectionId, dbName)` on click (or
-/// the select-connection/table fallback). `RowAction::SelectKvDb` exists but a
-/// click must actually emit it.
 #[test]
 fn kv_db_click_selects_the_kv_database() {
     let mut rt = runtime(
@@ -157,9 +143,6 @@ fn kv_db_click_selects_the_kv_database() {
     );
 }
 
-/// The open-database pip announces the short ARIA label
-/// (`schemaTree.databaseOpenAria`) in React, not the long tooltip title
-/// (`schemaTree.databaseOpen`). A screen reader must hear the same text.
 #[test]
 fn db_open_pip_announces_the_aria_label() {
     let rt = runtime(
@@ -183,8 +166,6 @@ fn db_open_pip_announces_the_aria_label() {
     );
 }
 
-/// The host owns secondary menus. The row itself emits selection only on a
-/// primary press, so opening a menu cannot also open the object.
 #[test]
 fn object_selection_requires_primary_press() {
     let mut rt = runtime(
@@ -212,7 +193,6 @@ fn object_selection_requires_primary_press() {
     assert_eq!(rt.state.events, [RowAction::SelectObject]);
 }
 
-/// Secondary press never selects the table represented by a namespace leaf.
 #[test]
 fn namespace_leaf_selection_requires_primary_press() {
     let mut rt = runtime(
@@ -246,9 +226,6 @@ fn namespace_leaf_selection_requires_primary_press() {
     );
 }
 
-/// React stops propagation on the connection chevron button, so pressing it
-/// toggles the connection without also selecting it. Both intents reaching the
-/// host from one click would be a double action.
 #[test]
 fn chevron_press_does_not_also_select_the_connection() {
     let mut rt = runtime(
@@ -277,9 +254,6 @@ fn chevron_press_does_not_also_select_the_connection() {
     );
 }
 
-/// Rect-based geometry: `paddingLeft` insets the row's children, so the laid
-/// out label's rect must move 16pt per depth while the row height stays 28pt,
-/// at both windows in both palettes. These read rects, not the indent helper.
 #[test]
 fn rect_indent_and_height_hold_at_both_sizes_and_palettes() {
     let row_at = |depth| NavigatorRow::Table {

@@ -1,19 +1,3 @@
-//! T009-S5: AiChatPanel input area (`AiChatPanel.tsx:777–949`).
-//!
-//! Pure-logic tests call the state machine directly; runtime tests render
-//! the area in a probe `Runtime` and read back the laid-out element tree
-//! — never the component's own report of itself. Geometry is asserted on
-//! `rt.elements()` rects, which come from the layout engine, not from the
-//! code under test; the amber wash is asserted on the laid-out `fill` /
-//! `text_color`, the same dual channel S1's audit used for selection.
-//!
-//! The area is a view-model placeholder for the `aiStore` slice (T088):
-//! the tests seed the state through its `set_*` methods and assert the
-//! callbacks report presses, because no store exists to read back yet.
-//! The send itself (`composeKvAiMessage`, the snapshot attach, clearing
-//! `contextItems`, `cancelChat`, the `onDraftConsumed` ack) is the panel
-//! slice's job, so the tests pin the draft handover and the dismiss /
-//! resolve reports, not a store round-trip.
 
 use rune::{col, Cx, El, Env, Key, KeyEvent, Mods, Runtime};
 
@@ -53,8 +37,6 @@ fn focused_key<S>(rt: &Runtime<S>) -> Option<String> {
         .and_then(|e| e.key)
 }
 
-/// Tab through the focus order until `key` is focused (at most 60 stops),
-/// so keyboard tests do not depend on the exact tab order.
 fn focus_by_tab<S>(rt: &mut Runtime<S>, key: &str) {
     for _ in 0..60 {
         if focused_key(rt).as_deref() == Some(key) {
@@ -107,7 +89,6 @@ fn has_key<S>(rt: &Runtime<S>, key: &str) -> bool {
         .any(|e| !e.exiting && e.key.as_deref() == Some(key))
 }
 
-/// Every laid-out element stays inside the window horizontally.
 fn assert_no_horizontal_overflow<S>(rt: &Runtime<S>, w: f32, label: &str) {
     let mut outside = Vec::new();
     for e in rt.elements() {
@@ -126,7 +107,6 @@ fn assert_no_horizontal_overflow<S>(rt: &Runtime<S>, w: f32, label: &str) {
     );
 }
 
-// ---- fixtures ---------------------------------------------------------------
 
 fn full_snapshot() -> AiChatContextSnapshot {
     AiChatContextSnapshot {
@@ -233,11 +213,6 @@ fn runtime(probe: Probe, w: f32, h: f32) -> Runtime<Probe> {
     rt
 }
 
-/// The same area with no button / chip callbacks wired at all: the
-/// buttons and the chips render unwired, covering the `None` branches.
-/// The field's `on_input_edit` stays wired — a text field without it
-/// cannot take focus (`ui/field.rs` debug-asserts), so an unwired field
-/// is not a renderable state.
 fn bare_view(state: &Probe, _cx: &mut Cx<Probe>) -> El {
     rune_kit::root(
         col()
@@ -261,7 +236,6 @@ fn bare_runtime(probe: Probe, w: f32, h: f32) -> Runtime<Probe> {
     rt
 }
 
-// ---- runtime rendering ------------------------------------------------------
 
 #[test]
 fn every_i18n_key_the_input_area_asks_for_exists() {
@@ -414,7 +388,6 @@ fn the_egress_notice_renders_summary_database_and_messages() {
         element_text(&rt, "ai-egress-message-1"),
         t("chat.egressNoticeContext")
     );
-    // Dual channel: the amber wash is the laid-out fill, not a self-report.
     assert_eq!(
         element(&rt, "ai-egress-notice").fill,
         ai_amber_fill(true),
@@ -535,8 +508,6 @@ fn conflict_replace_append_and_cancel() {
         element_text(&rt, "draft-conflict-bar-text"),
         t("chat.draft.conflict")
     );
-    // The kit buttons carry their labels as the accessible name; the
-    // label text itself is a child, so it is read off the tree scan.
     assert_eq!(
         a11y_label(&rt, "draft-replace").as_deref(),
         Some(t("chat.draft.replace"))
@@ -558,7 +529,6 @@ fn conflict_replace_append_and_cancel() {
         "the conflict bar shares the egress amber wash"
     );
 
-    // Replace: the draft takes over the input.
     let mut p = full_probe();
     p.area.set_input("keep me");
     let mut rt = runtime(p, 960.0, 640.0);
@@ -570,7 +540,6 @@ fn conflict_replace_append_and_cancel() {
     assert_eq!(rt.state.area.input_text(), "draft text");
     assert!(!has_key(&rt, "draft-conflict-bar"));
 
-    // Append: prev + separator + draft.
     let mut p = full_probe();
     p.area.set_input("keep me");
     let mut rt = runtime(p, 960.0, 640.0);
@@ -585,7 +554,6 @@ fn conflict_replace_append_and_cancel() {
     );
     assert!(!has_key(&rt, "draft-conflict-bar"));
 
-    // Cancel: the input survives, the bar goes away.
     let mut p = full_probe();
     p.area.set_input("keep me");
     let mut rt = runtime(p, 960.0, 640.0);

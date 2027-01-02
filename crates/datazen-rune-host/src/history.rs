@@ -1,6 +1,3 @@
-//! The host's query history (N9): one JSON file per store under the data
-//! directory, written atomically, with the retention the repository contract
-//! assigns to the storage side (the newest `KEEP` entries survive an add).
 
 use async_trait::async_trait;
 use datazen::history::{
@@ -12,15 +9,12 @@ use datazen_ui_api::native_transfer::MigrationOperation;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-/// How many query entries the store keeps. The desktop keeps a bounded log;
-/// a single JSON document keeps the same discipline.
 const KEEP: usize = 1000;
 
 fn io_error(error: impl std::fmt::Display) -> HistoryError {
     HistoryError::new(error.to_string())
 }
 
-/// Read query history off the frame loop using the shared history use case.
 pub(crate) async fn read_native_query_history(
     history: &datazen::history::HistoryService,
     connection_id: &str,
@@ -56,7 +50,6 @@ pub(crate) async fn read_native_query_history(
     })
 }
 
-/// Read the persisted history only; this never uses or starts a SQL session.
 pub(crate) async fn read_global_query_history(
     history: &datazen::history::HistoryService,
     request: datazen_ui_api::GlobalQueryHistoryRequest,
@@ -100,7 +93,6 @@ pub(crate) async fn read_global_query_history(
                 record: QueryHistoryRecord {
                     id: entry.id,
                     database: history_database_name(entry.database),
-                    // Match chrono serde (the Tauri payload): UTC is Z, not +00:00.
                     executed_at: entry
                         .executed_at
                         .to_rfc3339_opts(chrono::SecondsFormat::AutoSi, true),
@@ -120,8 +112,6 @@ fn history_database_name(database: String) -> Option<String> {
 }
 
 fn history_database_label(database: &str) -> Option<&str> {
-    // SQLite normally resolves to "main". Never show a path from a legacy
-    // file-backed fixture or imported history as a database group label.
     let name = database.trim();
     if name.is_empty() || Path::new(name).is_absolute() || name.contains('\\') {
         None
@@ -134,7 +124,6 @@ fn parse_error(path: &Path, error: impl std::fmt::Display) -> HistoryError {
     HistoryError::new(format!("parse {}: {error}", path.display()))
 }
 
-/// The query history store: a JSON array of entries, newest last on disk.
 pub struct FileQueryHistory {
     path: PathBuf,
     state: Mutex<Vec<QueryHistoryEntry>>,
@@ -181,8 +170,6 @@ impl FileQueryHistory {
     #[cfg(unix)]
     pub(crate) fn open_for_native_startup(path: &Path) -> Self {
         Self::open(path).unwrap_or_else(|_| {
-            // Do not leak a profile path or query contents. This process never
-            // retries or writes this history; successful reopen needs a restart.
             tracing::warn!(
                 "Query history could not be opened; history is unavailable for this run"
             );
@@ -283,9 +270,6 @@ impl QueryHistoryRepository for FileQueryHistory {
             .state
             .lock()
             .map_err(|_| HistoryError::new("Query history is unavailable."))?;
-        // Match the desktop history contract: repeat the latest statement for
-        // this connection/database/schema without accumulating duplicate rows.
-        // Keep the existing identity but move the updated outcome to the end.
         if let Some(index) = entries.iter().rposition(|previous| {
             previous.connection_id == entry.connection_id
                 && previous.database == entry.database
@@ -297,8 +281,6 @@ impl QueryHistoryRepository for FileQueryHistory {
                 entry.sql = previous.sql;
             }
         }
-        // Retention is the storage side's job (the repository contract):
-        // the newest KEEP entries survive.
         entries.push(entry);
         let overflow = entries.len().saturating_sub(KEEP);
         if overflow > 0 {
@@ -333,7 +315,7 @@ impl QueryHistoryRepository for FileQueryHistory {
             .take(limit)
             .cloned()
             .collect();
-        matched.reverse(); // newest last, matching the desktop's reading order
+        matched.reverse();
         Ok(matched)
     }
 
@@ -374,9 +356,6 @@ impl QueryHistoryRepository for FileQueryHistory {
             })
             .collect();
         let total = matched.len() as u64;
-        // A persisted JSON vector is in append order, not necessarily clock
-        // order (for example after imports or a clock adjustment). Match the
-        // desktop history page's ORDER BY before truncating the results.
         let chrono_order = |a: &QueryHistoryEntry, b: &QueryHistoryEntry| {
             a.executed_at
                 .cmp(&b.executed_at)
@@ -510,7 +489,7 @@ impl QueryHistoryRepository for FileQueryHistory {
         retain_days: Option<u32>,
     ) -> Result<u64, HistoryError> {
         if !matches!(scope, HistoryScope::Query | HistoryScope::All) {
-            return Ok(0); // the workflow domain is not this store's
+            return Ok(0);
         }
         let mut entries = self.state.lock().expect("the history lock");
         let before = entries.len();
@@ -531,9 +510,6 @@ impl QueryHistoryRepository for FileQueryHistory {
 
 pub(crate) mod migration_run_support;
 
-/// The migration-run store reads complete committed snapshots from disk.
-/// Only writers create a sidecar; the lock is on a stable inode, not the
-/// JSON inode replaced at commit. A failed replacement never publishes a row.
 pub struct FileMigrationRuns {
     path: PathBuf,
 }
@@ -628,8 +604,6 @@ fn appends_transfer_receipt(previous: &MigrationRunRecord, next: &MigrationRunRe
 }
 
 impl FileMigrationRuns {
-    /// Resolve availability on each read or write so a damaged history file
-    /// can be reported by the history dialog instead of aborting the host.
     pub(crate) fn new(path: &Path) -> Self {
         Self {
             path: path.to_owned(),
@@ -639,7 +613,6 @@ impl FileMigrationRuns {
     #[cfg(test)]
     pub fn open(path: &Path) -> Result<Self, String> {
         let store = Self::new(path);
-        // Preserve eager validation of an existing document.
         store.read().map_err(|error| error.to_string())?;
         Ok(store)
     }
@@ -681,8 +654,6 @@ impl FileMigrationRuns {
             .map_err(io_error)?;
         lock.lock().map_err(io_error)?;
         let mut next = self.read()?;
-        // Publish admission in the same locked snapshot that checks recovery.
-        // Another process cannot pass the check before the pending row exists.
         if run.operation == MigrationOperation::DataTransfer.as_str()
             && run.outcome == "pending"
             && run
@@ -752,8 +723,6 @@ impl MigrationRunRepository for FileMigrationRuns {
                     })
             })
             .collect();
-        // Match the desktop's newest-first list without assuming RFC3339
-        // offsets are all spelled alike. An invalid legacy date sorts last.
         matched.sort_by_cached_key(|run| {
             std::cmp::Reverse((
                 chrono::DateTime::parse_from_rfc3339(&run.started_at).ok(),
@@ -778,8 +747,6 @@ impl MigrationRunRepository for FileMigrationRuns {
 #[cfg(test)]
 mod tests;
 
-/// Count retained Native historical rows by stored owner, not by resolving a
-/// live connection. Never return the archived SQL, errors, or row contents.
 #[cfg(target_os = "linux")]
 pub(crate) fn collect_connection_impact(
     data_dir: &Path,

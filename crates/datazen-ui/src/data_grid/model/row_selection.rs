@@ -1,4 +1,3 @@
-//! Native row selection uses the same range and toggle rules as the shared React grid.
 use super::{DataGrid, Selection};
 use datazen_ui_api::SelectionOpts;
 
@@ -11,9 +10,6 @@ impl DataGrid {
         } else {
             Selection::Rows
         };
-        // A bulk input owns the complete selected membership, not just the
-        // representative row. Even a retained representative must retire an
-        // older draft when the row-selection operation changes its membership.
         if was_bulk || self.row_selection.rows.len() > 1 {
             self.bump_detail_selection_revision();
         } else {
@@ -29,7 +25,6 @@ impl DataGrid {
         self.row_selection.anchor = None;
     }
 
-    /// Select a row with React's single, Command/Ctrl-toggle, and Shift-range behavior.
     pub(crate) fn select_row_with_modifiers(&mut self, row: u32, multi: bool, range: bool) {
         if row >= self.rows || self.cols == 0 {
             return;

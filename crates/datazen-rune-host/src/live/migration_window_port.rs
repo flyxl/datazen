@@ -1,4 +1,3 @@
-//! Open the actual native migration window with its authorized ports.
 use super::*;
 
 impl LiveAdapter {

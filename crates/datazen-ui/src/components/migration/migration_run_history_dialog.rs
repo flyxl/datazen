@@ -1,24 +1,3 @@
-//! Port of
-//! `packages/frontend/src/components/migration/MigrationRunHistoryDialog.tsx`.
-//!
-//! The presentation builder receives the active tool's scoped history and
-//! callbacks for opening, closing, selecting and, when supported, reconciliation.
-//! # Key convention
-//!
-//! React `data-testid` becomes the element key:
-//!
-//! | React testid                       | key                                          |
-//! |------------------------------------|----------------------------------------------|
-//! | `migration-history-open`           | `migration-history-open`                     |
-//! | `migration-run-history`            | `migration-run-history`                      |
-//! | `migration-run-${id}`              | `migration-run-${id}`                        |
-//! | `migration-run-detail`             | `migration-run-detail`                       |
-//! | `migration-history-rollback-outcome` | `migration-history-rollback-outcome`       |
-//! | `migration-run-reconcile`          | `migration-run-reconcile`                    |
-//!
-//! Rune has no `data-*` API, so `data-outcome` is mirrored as the element's
-//! a11y `label` plus a hidden keyed marker for the warning class (the pattern
-//! used by the neighbouring migration components).
 
 use crate::ui::prelude::*;
 use std::rc::Rc;
@@ -36,7 +15,6 @@ const TRIGGER_KEY: &str = "migration-history-open";
 
 pub use datazen_ui_api::native_transfer::MigrationOperation;
 
-/// The subset of React `MigrationRunRecord` this dialog actually renders.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MigrationRunRecord {
     pub id: String,
@@ -56,9 +34,6 @@ pub struct MigrationRunRecord {
     pub confirmed_data_rows: Vec<Option<u64>>,
 }
 
-/// React `rollbackDisplay(run)`: only a known Transfer outcome is localized
-/// and only `unknown` / `partiallyApplied` are warned; every other case keeps
-/// the raw historical string verbatim.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RollbackDisplay {
     pub label: String,
@@ -66,7 +41,6 @@ pub struct RollbackDisplay {
     pub localized: bool,
 }
 
-/// Port of React's `rollbackDisplay` closure.
 pub fn rollback_display(run: &MigrationRunRecord) -> RollbackDisplay {
     if run.operation != MigrationOperation::DataTransfer {
         return RollbackDisplay {
@@ -102,7 +76,6 @@ pub fn rollback_display(run: &MigrationRunRecord) -> RollbackDisplay {
 
 type Action<S> = Rc<dyn Fn(&mut S)>;
 
-/// Builder for the run-history trigger plus its dialog layer.
 pub struct MigrationRunHistoryDialog<S: 'static> {
     operation: MigrationOperation,
     open: bool,
@@ -121,9 +94,6 @@ crate::ui::callback_group! {
         on_open(&mut S);
         on_close(&mut S);
         on_select(&mut S, String);
-        /// Only meaningful for a Data Sync dialog; the host decides whether to
-        /// accept. A refused reconciliation keeps the dialog open (React closes it
-        /// only when `onReconcile` resolves true).
         on_reconcile(&mut S, String);
     }
 }
@@ -159,13 +129,10 @@ impl<S: 'static> MigrationRunHistoryDialog<S> {
         self
     }
 
-    /// Return the trigger followed by the dialog's layer elements. Callers push
-    /// the layer to the root view as siblings (the same shape as `modal_layer`).
     pub fn build(self, dark: bool) -> Vec<El> {
         let k: &'static Kit = kit(dark);
         let mut out = Vec::new();
 
-        // React: outlined secondary, h-6, px-2 with a Clock3 glyph.
         let label = t("migrationHistory.open");
         let mut trigger = Button::new(label)
             .variant(ButtonVariant::Outline)
@@ -192,8 +159,6 @@ impl<S: 'static> MigrationRunHistoryDialog<S> {
         if !self.open {
             return out;
         }
-        // Dialog::build mounts nothing without a dismissal policy; install a
-        // no-op when the caller did not wire one.
         let close: Action<S> = self
             .callbacks
             .on_close
@@ -212,8 +177,6 @@ impl<S: 'static> MigrationRunHistoryDialog<S> {
         out
     }
 
-    /// The scrollable list, mutual loading/error/empty states and the selected
-    /// run's detail panel.
     fn body(&self, k: &'static Kit, dark: bool) -> El {
         let mut body = crate::ui::layout::flexible_column("migration-run-history");
 
@@ -265,8 +228,6 @@ impl<S: 'static> MigrationRunHistoryDialog<S> {
         body
     }
 
-    /// One `migration-run-${id}` button: status/phase, locale timestamp and the
-    /// committed/selected counts.
     fn row(&self, run: &MigrationRunRecord, k: &'static Kit) -> El {
         let row_key = format!("migration-run-{}", run.id);
         let mut row_el = crate::ui::layout::flexible_row(row_key.clone())
@@ -314,8 +275,6 @@ impl<S: 'static> MigrationRunHistoryDialog<S> {
         )
     }
 
-    /// The selected run's detail card, including the Transfer rollback display
-    /// and the Data Sync "unknown" reconciliation affordance.
     fn detail(&self, run: &MigrationRunRecord, k: &'static Kit) -> El {
         let display = rollback_display(run);
         let mut detail = col()
@@ -417,7 +376,6 @@ impl<S: 'static> MigrationRunHistoryDialog<S> {
     fn rollback(&self, k: &'static Kit, run: &MigrationRunRecord, display: &RollbackDisplay) -> El {
         let mut wrap =
             crate::ui::layout::flexible_aligned_row("migration-history-rollback-outcome", 0.0)
-                // Rune has no data-* API; `label` mirrors data-outcome.
                 .label(run.rollback_outcome.clone());
         wrap = wrap.child(k.base_text(
             format!("{}: ", t("migrationHistory.rollback")),
@@ -434,7 +392,6 @@ impl<S: 'static> MigrationRunHistoryDialog<S> {
                 })
                 .wrap(),
         );
-        // Hidden marker carries the React warning-class branch observably.
         wrap.child(
             row()
                 .key(format!(

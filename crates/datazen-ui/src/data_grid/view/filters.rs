@@ -215,7 +215,6 @@ fn table_data_refresh(state: &crate::AppState, owner: (u32, u32), dark: bool) ->
     )
 }
 
-/// One text filter on one column: a column chip that cycles, a text field, the row count.
 pub(super) fn filter_bar(
     state: &crate::AppState,
     ink: rune::Color,
@@ -317,13 +316,9 @@ pub(super) fn filter_bar(
                     .wrap(),
             );
         }
-        // Real trailing controls use the same lane. With an unusually narrow
-        // details pane they wrap together instead of obscuring the filter.
         let view_owner = owner.filter(|_| state.selected_bound_view());
         let (controls, composer) = crate::data_grid::table_toolbar::controls(state, dark, layer);
         bar = bar.children(controls);
-        // Keep the view's filter lane to one row, with the setup label
-        // truncating before the shortcut field loses its usable width.
         let bar = if view_owner.is_some() && state.selected_bound_value_filter().is_none() {
             bar.items_start()
         } else {

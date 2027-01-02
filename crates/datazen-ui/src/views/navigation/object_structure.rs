@@ -1,4 +1,3 @@
-//! Exact, read-only table actions for mounted Native navigator leaves.
 use std::rc::Rc;
 
 use datazen_ui_api::{
@@ -93,7 +92,6 @@ fn relation_category(
     }
 }
 
-/// Check the same search and collapse gates the mounted tree uses.
 fn table_row_visible(state: &AppState, database: &str, schema: &str, table: &str) -> bool {
     let Some(category) = relation_category(state, database, schema, table) else {
         return false;
@@ -201,8 +199,6 @@ fn database_owner(state: &AppState, database: &str) -> Option<Owner> {
         || state.running_close_request.is_some() || state.query_database_picker_tab.is_some()
         || state.native_object_search_is_current() || state.navigator_value_search_is_current()
         || state.active_cell_preview().is_some() || state.sql.composition().is_some()
-        // The stock file database single-database helper must reuse the exact
-        // attachment, not infer a target from any independently selected tab.
         || state.desktop.native_query_database_context().is_some()
     {
         return None;
@@ -219,7 +215,6 @@ fn database_owner(state: &AppState, database: &str) -> Option<Owner> {
     (&owner.connection_id == connection && owner.session_generation == session).then_some(owner)
 }
 
-// Duplicate catalog names cannot identify a single menu target.
 fn database_node<'a>(state: &'a AppState, database: &str) -> Option<&'a DatabaseNode> {
     let mut entries = state
         .desktop_catalog
@@ -259,9 +254,6 @@ pub(crate) fn live_database_attachment(state: &AppState, database: &str) -> Opti
     .then(|| attachment.clone())
 }
 
-/// A database context row may drop any database from the live connection's
-/// captured catalog. The command runs through the exact open session, while
-/// `database` remains the distinct destructive target.
 pub(crate) fn live_database_drop_attachment(
     state: &AppState,
     database: &str,
@@ -359,8 +351,6 @@ pub(crate) fn retire_stale(state: &mut AppState) -> bool {
     false
 }
 
-// A callback from a replaced menu must not take the new request. An
-// expired target on the same menu still consumes that menu exactly once.
 fn consume(state: &mut AppState, lease: &Rc<()>) -> Option<Request> {
     state
         .navigator_table_structure_menu
@@ -380,8 +370,6 @@ impl Request {
         })
     }
 
-    // Leaf actions share one lease check. Domain-specific checks such as
-    // safe mode and attachment capability still run at dispatch time.
     fn action(
         &self,
         label: impl Into<String>,
@@ -426,8 +414,6 @@ impl Request {
 }
 
 fn open(state: &mut AppState, target: NativeStructureTarget, view: TableView) {
-    // Both actions use only the existing qualified bound route. It submits
-    // scoped rows and structure with the same owner; never a bare table.
     state.navigator_relation_action = None;
     let database = target.database.clone();
     if state.open_bound_table_tab(target).is_some() {
@@ -443,8 +429,6 @@ fn table_draft_context(state: &AppState, request: &Request) -> Option<TableConte
     let Authority::File(owner) = &request.owner else {
         return None;
     };
-    // Same single-database query scope as the database-row command. Do
-    // not borrow the active worksheet's independent database selection.
     let file = state.active_file_catalog()?;
     (target.schema == file.name
         && database_owner(state, &target.database).as_ref() == Some(owner)
@@ -463,8 +447,6 @@ fn open_table_draft(state: &mut AppState, request: Request, tx: &mut Tx) {
     let Some(context) = table_draft_context(state, &request) else {
         return;
     };
-    // File actions use the API's ANSI double-quote fallback and shared SELECT
-    // draft builder with the exact names, not a second parser/quoting policy.
     let Some(sql) = build_safe_table_sql_template(
         &context,
         TableSqlActionKind::Select,
@@ -578,7 +560,6 @@ fn create_schema_item(state: &AppState, request: &Request) -> Option<Item<AppSta
     )
 }
 
-/// Bind only the registered primary catalog and its exact loaded schema.
 fn has_exact_database_er_schema(state: &AppState, database: &str) -> bool {
     state
         .active_file_catalog()
@@ -634,8 +615,6 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
     if matches!(request.owner, Authority::Live(_)) {
         menu = menu.item(relation_actions::copy_ddl_item(request));
     }
-    // Optional actions go last to keep the existing mounted items' positional keys
-    // stable while eligibility changes under an outstanding pointer gesture.
     if table_draft_context(state, request).is_some() {
         menu = menu.item(request.action(t("common.newQuery"), open_table_draft));
     }

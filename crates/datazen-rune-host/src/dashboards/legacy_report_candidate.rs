@@ -1,4 +1,3 @@
-//! Local opt-in admission candidate. Basic's dispatch is not yet routed here.
 use super::{workflow_observation::observe_legacy_report, DEFAULT_DASHBOARD_ID};
 use crate::startup_diagnostics_consent::ProfileAnchor;
 use datazen_driver_api::{
@@ -10,9 +9,6 @@ use datazen_driver_api::{
 use datazen_ui_api::native_legacy_dashboard_report::{self as ui, RunError};
 use std::path::Path;
 
-/// Current mounted legacy renderer is intentionally only signed Bar. The
-/// original automatically saved Line+no-axes default was rendered as Bar;
-/// do not silently coerce any genuinely configured non-Bar visualization.
 fn supported_chart_config(raw: Option<&str>) -> bool {
     use datazen::dashboard::domain::types::{ChartConfig, ChartType};
     let Some(raw) = raw else {
@@ -21,7 +17,6 @@ fn supported_chart_config(raw: Option<&str>) -> bool {
     let Ok(config) = serde_json::from_str::<ChartConfig>(raw) else {
         return false;
     };
-    // Refuse unknown/presentation extras rather than ignore configuration.
     if serde_json::from_str::<serde_json::Value>(raw).ok() != serde_json::to_value(&config).ok() {
         return false;
     }
@@ -216,8 +211,7 @@ fn take_keyword(input: &mut &str, word: &str) -> bool {
     true
 }
 
-/// Non-cloneable exact source admission, prepared for one explicit request.
-#[allow(dead_code)] // not exposed until new UI, legacy gating and stock proof
+#[allow(dead_code)]
 pub(crate) struct PreparedLegacyReport {
     request: ui::RunRequest,
     connection: String,
@@ -283,9 +277,6 @@ impl PreparedLegacyReport {
     }
 }
 
-/// Explicit job only. No automatic query or legacy fallback. The dispatcher
-/// must capture its exact profile/session lease when preparing and provide
-/// current-lease equality both here and before displaying the receipt.
 #[allow(dead_code)]
 pub(crate) async fn run_selected(
     anchor: &ProfileAnchor,
@@ -377,10 +368,6 @@ async fn explicit_legacy_report_requires_exact_raw_recipe_and_current_lease() {
         .execute(&seed, "INSERT INTO labels VALUES ('chosen',-1.25)")
         .await
         .unwrap();
-    // Stock writable connection sets WAL; the physical proof deliberately
-    // refuses new or modified WAL/SHM events. This positive fixture is an
-    // existing ordinary DELETE-journal file opened by the real stock driver
-    // read-only below. Only this synthetic seed is changed.
     driver
         .query(&seed, "PRAGMA journal_mode=DELETE")
         .await
@@ -463,8 +450,6 @@ async fn explicit_legacy_report_requires_exact_raw_recipe_and_current_lease() {
     assert_eq!(run(stale).await, Err(RunError::IdentityChanged));
     epoch.set(7);
     let valid = prepare("source-A").unwrap();
-    // Pool return is asynchronous. Gate retry in the test before dispatch
-    // only, never rerun a submitted report. Prime the currently linked lease.
     driver.query(&handle, "SELECT 1").await.unwrap();
     tokio::time::sleep(std::time::Duration::from_millis(50)).await;
     let outcome = run(valid).await;

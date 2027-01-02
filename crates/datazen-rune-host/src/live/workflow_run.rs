@@ -1,5 +1,3 @@
-//! The two reply contracts of one native workflow runner. A saved-ID run
-//! transfers the canonical report; only the by-name compatibility rail formats summaries.
 
 use std::{
     collections::BTreeMap,
@@ -69,7 +67,6 @@ fn legacy_summary(step: &StepExecutionResult) -> WorkflowStepResult {
     }
 }
 
-/// Move the Core payload into the single immutable UI/history report.
 pub(crate) fn share_native_workflow_report(
     result: CoreWorkflowResult,
 ) -> Arc<WorkflowExecutionResult> {
@@ -101,7 +98,6 @@ pub(crate) fn share_native_workflow_report(
     })
 }
 
-/// Run the Core workflow once against the live session and persist its original report.
 pub(super) async fn run_workflow_engine(
     workflows: &Arc<WorkflowRegistry>,
     repository: &Arc<dyn ConnectionRepository>,
@@ -120,8 +116,6 @@ pub(super) async fn run_workflow_engine(
             .find(|definition| definition.name == *name)
             .ok_or_else(|| format!("no workflow {name}"))?,
         WorkflowRunTarget::SavedId(id) => {
-            // Resolve only a unique visible record by stable ID. A hidden or
-            // duplicate ID is not a second meaning for the selected workflow.
             let store = workflows.store();
             let mut records = store
                 .list_workflows(&scope, WorkflowVisibility::User)?
@@ -160,7 +154,6 @@ pub(super) async fn run_workflow_engine(
         attachment,
         repository: Arc::clone(repository),
     };
-    // Only currently declared parameters can bind into the production context.
     let bindings = definition
         .variables
         .iter()
@@ -178,8 +171,6 @@ pub(super) async fn run_workflow_engine(
     )
     .await?;
     let report = share_native_workflow_report(result);
-    // The SQL may already have committed. Don't turn a history write failure
-    // into a retryable operation failure or run the workflow twice.
     let workflow_id = definition.id;
     let history_run_id =
         match history.record(workflow_id.clone(), definition.name, Arc::clone(&report)) {

@@ -1,20 +1,3 @@
-//! Independent audit for T155 (the presentationPlan port).
-//!
-//! Every assertion comes from re-reading
-//! `packages/frontend/src/lib/valuePresentation/presentationPlan.ts` and
-//! its React test `__tests__/presentationPlan.test.ts` — the semantic-kind
-//! mapping table, the override key's stability/case/missing-vs-empty
-//! contract, the default snapshot, the default routing and the three
-//! missing states, the override matrix (raw never calls prepare, custom
-//! bypasses the enabled gate, version mismatch never calls prepare,
-//! invalid config bodies surface through present), prepare-panic
-//! isolation, the fallback reason table, the cache key factors, the shape
-//! rules and the PRD anchors.
-//!
-//! Type-level notes: the throwing-contribution tests use a panicking test
-//! contribution (the plan builder isolates it via catch_unwind — React's
-//! try/catch); the "prepare must not be called" tests use a probe
-//! contribution with a called flag.
 
 use std::cell::Cell;
 use std::collections::BTreeMap;
@@ -44,9 +27,6 @@ use datazen_ui::support::value_presentation::value_presentation_rules::{
     validate_value_presentation_rule, ValuePresentationRule, ValuePresentationRuleValidation,
 };
 
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
 
 const TIMESTAMP_ID: &str = TIMESTAMP_CONTRIBUTION_ID;
 
@@ -199,7 +179,6 @@ fn assert_unchanged(result: &PresentationResult, reason: &str) {
     }
 }
 
-/// A probe contribution: records whether prepare ran.
 struct ProbeContribution {
     called: Rc<Cell<bool>>,
     id: &'static str,
@@ -229,8 +208,6 @@ impl PreparedPresentation for ProbePrepared {
     }
 }
 
-/// A contribution whose prepare panics (the React suite's throwing
-/// contribution).
 struct PanicContribution;
 
 impl ValuePresentationContribution for PanicContribution {
@@ -248,9 +225,6 @@ impl ValuePresentationContribution for PanicContribution {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Semantic-kind mapping
-// ---------------------------------------------------------------------------
 
 #[test]
 fn semantic_kind_full_table() {
@@ -263,12 +237,10 @@ fn semantic_kind_full_table() {
         (col("c", Some("datetimeoffset")), SemanticKind::Instant),
         (col("c", Some("timestamp")), SemanticKind::LocalDatetime),
         (col("c", Some("datetime")), SemanticKind::LocalDatetime),
-        // Explicit datetime + no dataType → local-datetime.
         (
             col_typed("c", None, Some(CellType::DateTime)),
             SemanticKind::LocalDatetime,
         ),
-        // Explicit datetime + zoned dataType → instant.
         (
             col_typed("c", Some("timestamptz"), Some(CellType::DateTime)),
             SemanticKind::Instant,
@@ -382,9 +354,6 @@ fn build_context_without_source_leaves_source_absent() {
     assert_eq!(context.semantic_kind, SemanticKind::Number);
 }
 
-// ---------------------------------------------------------------------------
-// columnOverrideKey
-// ---------------------------------------------------------------------------
 
 #[test]
 fn override_key_is_stable_and_matches_json_array() {
@@ -437,7 +406,6 @@ fn override_key_distinguishes_missing_and_empty_fields() {
         column_override_key(&no_database),
         column_override_key(&empty_database)
     );
-    // The cache key's source part honours the same distinction.
     let cache_base_columns = vec![col("x", None)];
     let key_missing = compute_presentation_plan_cache_key(&PresentationPlanCacheKeyInput {
         source: Some(ColumnSource {
@@ -472,9 +440,6 @@ fn override_key_distinguishes_missing_and_empty_fields() {
     assert_ne!(key_missing, key_empty);
 }
 
-// ---------------------------------------------------------------------------
-// Default snapshot + environment
-// ---------------------------------------------------------------------------
 
 #[test]
 fn default_snapshot_answers_disabled_for_temporal_columns() {
@@ -510,9 +475,6 @@ fn environment_resolution_falls_back_to_en_us() {
     assert!(!env.local_time_zone.is_empty());
 }
 
-// ---------------------------------------------------------------------------
-// Default routing
-// ---------------------------------------------------------------------------
 
 #[test]
 fn temporal_semantics_default_to_the_timestamp_renderer() {
@@ -549,9 +511,6 @@ fn non_temporal_semantics_have_no_default_renderer() {
     }
 }
 
-// ---------------------------------------------------------------------------
-// The three missing states
-// ---------------------------------------------------------------------------
 
 #[test]
 fn missing_enabled_answers_disabled() {
@@ -629,9 +588,6 @@ fn disabled_takes_precedence_over_missing_renderer() {
     assert_eq!(plan.status, ColumnPresentationStatus::Disabled);
 }
 
-// ---------------------------------------------------------------------------
-// Overrides: raw / custom / inherit
-// ---------------------------------------------------------------------------
 
 fn override_snapshot(
     mode: ColumnPresentationOverride,
@@ -806,8 +762,6 @@ fn version_mismatch_answers_invalid_config_without_prepare() {
 
 #[test]
 fn invalid_config_body_surfaces_through_present() {
-    // The host only checks version and presence; the body's semantics are
-    // the contribution's business (its prepare falls back).
     let mut configs = BTreeMap::new();
     configs.insert(
         TIMESTAMP_ID.to_string(),
@@ -836,14 +790,11 @@ fn invalid_config_body_surfaces_through_present() {
     );
 }
 
-// ---------------------------------------------------------------------------
-// prepare isolation
-// ---------------------------------------------------------------------------
 
 #[test]
 fn panicking_prepare_is_isolated_into_error_status() {
     let previous_hook = std::panic::take_hook();
-    std::panic::set_hook(Box::new(|_| {})); // silence the intentional panic
+    std::panic::set_hook(Box::new(|_| {}));
     let mut registry = ValuePresentationRegistry::new();
     registry
         .register(Rc::new(PanicContribution))
@@ -858,14 +809,10 @@ fn panicking_prepare_is_isolated_into_error_status() {
     assert_eq!(plan.reason, Some("plan-error"));
     let result = plan.present(&json!("2026-01-15T14:30:00Z"));
     assert_unchanged(&result, "plan-error");
-    // The fallback never records raw row values.
     let serialized = format!("{result:?}");
     assert!(!serialized.contains("2026-01-15"));
 }
 
-// ---------------------------------------------------------------------------
-// Fallback reason table
-// ---------------------------------------------------------------------------
 
 #[test]
 fn fallback_reason_full_table() {
@@ -884,16 +831,12 @@ fn fallback_reason_full_table() {
     for (status, reason) in cases {
         assert_eq!(fallback_presentation_reason(status), reason);
     }
-    // Ready's defensive value matches error's (React parity).
     assert_eq!(
         fallback_presentation_reason(ColumnPresentationStatus::Ready),
         "plan-error"
     );
 }
 
-// ---------------------------------------------------------------------------
-// Cache key
-// ---------------------------------------------------------------------------
 
 fn cache_key_base<'a>() -> PresentationPlanCacheKeyInput<'a> {
     PresentationPlanCacheKeyInput {
@@ -921,7 +864,6 @@ fn cache_key_is_stable_for_equal_inputs() {
 #[test]
 fn cache_key_changes_with_any_factor() {
     let key = compute_presentation_plan_cache_key(&cache_key_base());
-    // source variants
     let mut variant = cache_key_base();
     variant.source = Some(ColumnSource {
         connection_id: "conn-2",
@@ -937,7 +879,6 @@ fn cache_key_changes_with_any_factor() {
     let mut variant = cache_key_base();
     variant.source = None;
     assert_ne!(compute_presentation_plan_cache_key(&variant), key);
-    // columns variants
     let mut variant = cache_key_base();
     variant.columns = vec![
         col("created_at", Some("timestamptz")),
@@ -956,7 +897,6 @@ fn cache_key_changes_with_any_factor() {
         col("amount", Some("bigint")),
     ];
     assert_ne!(compute_presentation_plan_cache_key(&variant), key);
-    // scalar variants
     let mut variant = cache_key_base();
     variant.config_revision = 4;
     assert_ne!(compute_presentation_plan_cache_key(&variant), key);
@@ -1007,8 +947,6 @@ fn cache_key_columns_revision_same_value_same_key() {
     );
 }
 
-/// The retired compact JSON key, solely as an independent test oracle for
-/// exact equivalence. This is not called by any presentation hot path.
 fn previous_serialized_cache_key(input: &PresentationPlanCacheKeyInput<'_>) -> String {
     let source = match input.source {
         None => serde_json::Value::Null,
@@ -1204,9 +1142,6 @@ fn typed_key_and_borrowed_match_preserve_previous_json_equivalence() {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Shape rules
-// ---------------------------------------------------------------------------
 
 #[test]
 fn empty_columns_yield_empty_plans() {
@@ -1241,7 +1176,6 @@ fn duplicate_column_names_produce_independent_plans() {
             "native",
         );
     }
-    // Two distinct plan objects (pointer inequality, React's toBe).
     let first = &plans[0] as *const _;
     let second = &plans[1] as *const _;
     assert_ne!(first, second);
@@ -1291,9 +1225,6 @@ fn query_result_columns_cannot_use_overrides() {
     );
 }
 
-// ---------------------------------------------------------------------------
-// PRD anchors end-to-end
-// ---------------------------------------------------------------------------
 
 #[test]
 fn prd_anchor_native_iso_tz_shanghai() {
@@ -1365,9 +1296,6 @@ fn bug003_keeps_the_millisecond_remainder_via_custom_override() {
     );
 }
 
-// ---------------------------------------------------------------------------
-// Global rules (issue-32 T08) — the cases the T291 audit deferred here
-// ---------------------------------------------------------------------------
 
 fn rule(input: serde_json::Value) -> ValuePresentationRule {
     match validate_value_presentation_rule(&input) {

@@ -1,4 +1,3 @@
-//! Exercise the native formatters with the retained-row inputs.
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use datazen_ui::platform::export_format::{
     format_rows_as_text, format_rows_as_xlsx, ProvidedColumn,
@@ -75,8 +74,6 @@ fn audit_provided_csv_ragged_row_follows_the_positional_contract() {
 
 #[test]
 fn audit_provided_xlsx_workbook_is_named_sheet1() {
-    // React: `book_append_sheet(wb, ws, 'Sheet1')` — the sheet is
-    // always `Sheet1`, whatever the table is called.
     let emitted =
         format_rows_as_xlsx(&cols(&["id"]), &[vec![json!(1)]]).expect("format retained rows");
     assert_eq!(
@@ -95,10 +92,6 @@ fn audit_provided_xlsx_workbook_is_named_sheet1() {
 
 #[test]
 fn audit_provided_xlsx_cells_match_the_rows_structurally() {
-    // XLSX bytes differ from SheetJS by design, so parity is
-    // structural: the workbook is a valid zip whose sheet holds the
-    // same cells — strings in the shared table, the number as a numeric
-    // cell, the boolean as a `b` cell, null as no cell at all.
     let emitted = format_rows_as_xlsx(
         &cols(&["id", "name", "ok"]),
         &[
@@ -116,8 +109,6 @@ fn audit_provided_xlsx_cells_match_the_rows_structurally() {
     let sheet = xlsx_entry(bytes, "xl/worksheets/sheet1.xml");
     assert!(sheet.contains("<v>42</v>"), "number cell: {sheet}");
     assert!(sheet.contains("t=\"b\""), "boolean cell: {sheet}");
-    // A null cell writes nothing: no cell element references row 2
-    // column A beyond the header/number rows' own cells.
     assert!(!sheet.contains("<c r=\"A3\""), "null stays blank: {sheet}");
 }
 
@@ -147,8 +138,6 @@ fn audit_provided_xlsx_empty_rows_still_has_the_header() {
 
 #[test]
 fn audit_tsv_tabs_and_line_breaks_become_spaces() {
-    // `escapeTsvField`: null is empty, objects as JSON, then tabs and
-    // line breaks become spaces (carriage returns are dropped).
     let out = format_rows_as_text(
         "t",
         &cols(&["a", "b"]),
@@ -164,8 +153,6 @@ fn audit_tsv_tabs_and_line_breaks_become_spaces() {
 
 #[test]
 fn audit_json_top_level_keys_follow_column_order() {
-    // `rowsAsRecords` builds `{ column: value }` in column order; the
-    // top level is built by hand here for exactly that reason.
     let out = format_rows_as_text(
         "t",
         &cols(&["b", "a"]),
@@ -184,10 +171,6 @@ fn audit_json_top_level_keys_follow_column_order() {
 
 #[test]
 fn audit_json_nested_object_keys_are_sorted_pinned_divergence() {
-    // Pinned divergence: a nested object renders through serde_json,
-    // whose map order is sorted — JS `JSON.stringify` keeps insertion
-    // order (`{"z": 1, "a": 2}`). The wire `Value` has already lost
-    // the original key order, so no mirror can recover it.
     let out = format_rows_as_text(
         "t",
         &cols(&["data"]),
@@ -211,8 +194,6 @@ fn audit_json_empty_rows_is_an_empty_array() {
 
 #[test]
 fn audit_markdown_escapes_pipes_and_line_breaks() {
-    // The one serializer's Markdown branch (DB-10): `|` → `\|`,
-    // line breaks → `<br>`, header plus a `---` separator row.
     let out = format_rows_as_text(
         "t",
         &cols(&["a|b", "c"]),
@@ -228,8 +209,6 @@ fn audit_markdown_escapes_pipes_and_line_breaks() {
 
 #[test]
 fn audit_sql_insert_batches_every_500_rows() {
-    // `SQL_INSERT_BATCH_SIZE` is 500 (TablePlus-style): 501 rows make
-    // two INSERT statements inside one BEGIN/COMMIT transaction.
     let rows: Vec<Vec<Value>> = (0..501).map(|i| vec![json!(i)]).collect();
     let out = format_rows_as_text(
         "t",
@@ -264,8 +243,6 @@ fn audit_sql_insert_empty_rows_is_begin_then_commit() {
 
 #[test]
 fn audit_sql_insert_mysql_backslash_escapes() {
-    // MySQL-family escaper, three passes: `\` → `\\`, `"` → `\"`,
-    // `'` → `''`; identifiers quote with backticks.
     let out = format_rows_as_text(
         "t",
         &cols(&["c"]),
@@ -300,8 +277,6 @@ fn audit_sql_insert_sqlserver_brackets_and_transaction() {
 
 #[test]
 fn audit_sql_update_primary_key_wins_over_first_column() {
-    // The caller's `primaryKey`, when it is among the exported
-    // columns, is the key — not the first column.
     let out = format_rows_as_text(
         "t",
         &cols(&["id", "email", "name"]),
@@ -319,10 +294,6 @@ fn audit_sql_update_primary_key_wins_over_first_column() {
 
 #[test]
 fn audit_sql_update_without_primary_key_uses_first_column() {
-    // Pinned divergence: React also checks a column's `isPrimaryKey`
-    // between the caller's key and the first column; `ProvidedColumn`
-    // is name-only, so that middle step is unavailable here and the
-    // mirror falls back straight to the first column.
     let out = format_rows_as_text(
         "t",
         &cols(&["id", "name"]),
@@ -357,9 +328,6 @@ fn audit_sql_update_single_column_table_has_nothing_to_set() {
 
 #[test]
 fn audit_format_text_csv_joins_without_trailing_newline() {
-    // `formatRowsAsText` joins lines with no trailing newline — unlike
-    // the exporter's own `\n`-terminated `csv_cell` emission, which is
-    // why the exporter never calls this branch for CSV.
     let out = format_rows_as_text(
         "t",
         &cols(&["a", "b"]),

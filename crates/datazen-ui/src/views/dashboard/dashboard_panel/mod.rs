@@ -1,55 +1,48 @@
-//! Shared dashboard editor models and the add-report card.
 use crate::{i18n::t, icons::ICON_PLUS};
 use rune::{col, icon, text, El, TextStyle};
 use rune_kit::Kit;
 
 pub(in crate::views) const DASHBOARD_CARD_MIN_H: f32 = 320.0;
 
-// Expose the editor's existing names using the dashboard contract directly.
 pub use datazen_ui_api::dashboard_types::{
     DashboardWidget as PanelWidgetVm, RefreshMode as RefreshModeVm,
     RefreshPolicy as RefreshPolicyVm, WidgetLayout as WidgetLayoutVm,
 };
 
-/// React `editorHiddenSql` (`{ connectionId, sql }`) — also the T201 seam's
-/// `hiddenSql` prop.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HiddenSqlVm {
     pub connection_id: String,
     pub sql: String,
 }
 
-/// The slice of React's `WorkflowListItem` the panel stores for the editor
-/// drawer (T201 extends it when it lands).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WorkflowListItemVm {
     pub id: String,
     pub name: String,
 }
 
-/// The containing page owns the action, keyboard handling and focus transfer.
 pub(in crate::views) fn add_widget_control(k: &Kit, width: f32) -> El {
     col()
         .key("dashboard-add-widget")
-        .w(width) // the grid stretch (the 1fr simplification)
-        .min_h(DASHBOARD_CARD_MIN_H) // min-h-[320px]
+        .w(width)
+        .min_h(DASHBOARD_CARD_MIN_H)
         .items_center()
         .justify_center()
-        .gap(12.0) // gap-3
-        .radius(k.radius.lg) // rounded-lg
-        .border(2.0, k.alpha(k.c.border_base, 0.6)) // border-2 border-edge/60
+        .gap(12.0)
+        .radius(k.radius.lg)
+        .border(2.0, k.alpha(k.c.border_base, 0.6))
         .child(
-            icon(&ICON_PLUS, 32.0) // h-8 w-8
+            icon(&ICON_PLUS, 32.0)
                 .key("dashboard-add-widget-icon")
                 .color(k.c.text_muted)
-                .opacity(0.6), // React opacity-60
+                .opacity(0.6),
         )
         .child(
             text(t("dashboard.addWidget"))
                 .key("dashboard-add-widget-text")
-                .font(TextStyle::new(14.0, 400.0)) // text-sm
-                .color(k.c.text_muted) // text-fg-muted
-                .group_color(k.c.text_accent), // hover:text-accent
+                .font(TextStyle::new(14.0, 400.0))
+                .color(k.c.text_muted)
+                .group_color(k.c.text_accent),
         )
         .role("button")
         .label(t("dashboard.addWidget"))

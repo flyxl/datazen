@@ -1,4 +1,3 @@
-//! Per-database driver resource close for the Native Navigator menu.
 
 use super::{
     sql_jobs::{Access, SqlAction},

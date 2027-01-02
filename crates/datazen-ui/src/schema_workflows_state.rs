@@ -1,4 +1,3 @@
-//! AppState method implementations.
 
 use crate::state_def::AppState;
 use crate::types::Section;
@@ -17,8 +16,6 @@ enum ErTabOwner {
     Navigator(datazen_ui_api::native_navigator_objects::Attachment),
 }
 
-/// One owned Navigator ER tab. A parked tab keeps its identity, not
-/// the mounted canvas, active clipboard surface or asynchronous read lease.
 pub(crate) struct ErDatabaseTab {
     id: u32,
     owner: ErTabOwner,
@@ -47,8 +44,6 @@ fn legacy_dashboard_read_error(error: String) -> String {
 }
 
 impl AppState {
-    /// Legacy workflow definitions are authoritative when supplied by an
-    /// adapter. A hosted failure must never uncover anonymous demo rows.
     pub fn host_workflows(&self) -> Result<Vec<Workflow>, String> {
         match self.desktop.workflows() {
             Err(error) if error == DESKTOP_NOT_IMPLEMENTED && self.demo_fallback_allowed() => {
@@ -68,8 +63,6 @@ impl AppState {
         crate::i18n::translate_for_view(None, self.builtin_language(), key).to_owned()
     }
 
-    /// A connected backend's read is authoritative. Only the standalone demo
-    /// may use the in-memory inventory when its adapter has no implementation.
     pub(crate) fn read_legacy_dashboard_widgets(&self) -> Result<Vec<DashboardWidget>, String> {
         match self.desktop.dashboard_widgets() {
             Err(error) if error == DESKTOP_NOT_IMPLEMENTED && self.demo_fallback_allowed() => {
@@ -94,11 +87,6 @@ impl AppState {
         .map_err(legacy_dashboard_read_error)
     }
 
-    /// One structure read with the host first (N10): the live catalog's
-    /// answer when the host has one, the memory port's otherwise. E1: the
-    /// views no longer call these — the job fills the cache they render,
-    /// and these serve the declined path (the demo process's memory port,
-    /// memory-speed) that fills the same cache on the spot.
     pub fn structure_ddl(&self, table: &str) -> Result<String, String> {
         self.desktop
             .table_ddl(table)
@@ -126,11 +114,6 @@ impl AppState {
             .or_else(|_| self.workspace.table_foreign_keys(table))
     }
 
-    /// Write one setting: the host's use case first (N8); its fixed
-    /// not-implemented error means the demo process, and the memory port
-    /// answers instead; any other failure is real and the caller shows it.
-    /// Open the ER diagram for the current schema: the selected table's schema,
-    /// else the first.
     pub fn open_er(&mut self) {
         let catalog = self.catalog_view();
         let bound = self.selected_bound_table();
@@ -182,8 +165,6 @@ impl AppState {
         }
     }
 
-    /// Open or select the exact file database-row tab. Do not select a
-    /// fallback schema or take ownership of legacy toolbar-only routes.
     pub(crate) fn open_file_database_er_tab(
         &mut self,
         database: &str,
@@ -338,9 +319,6 @@ impl AppState {
             && self.select_tab(id)
     }
 
-    /// Called on the ordinary workspace selection path, after Query parking.
-    /// Inactive ER must not leave er_schema populated: other grid views use
-    /// that field to discriminate their mounted input/selection owners.
     pub(crate) fn sync_er_to_selected_tab(&mut self) {
         let target = self.er_database_tab.as_ref().filter(|tab| {
             self.tabs
@@ -419,9 +397,6 @@ impl AppState {
         };
         if tab.focus.as_ref() != Some(&relation) {
             tab.focus = Some(relation);
-            // Disarm old canvas callbacks and pending export pickers even
-            // when two focused nodes induce the same visible graph. Leave
-            // mounted metadata, pins, search and camera as the user set them.
             self.er_graph_epoch = self.er_graph_epoch.wrapping_add(1);
         }
     }
@@ -464,8 +439,6 @@ impl AppState {
             .tabs
             .selected()
             .is_some_and(|selected| selected.id == id);
-        // React picks the tab occupying the removed position (the right
-        // neighbor), or the last tab on its left when closing the last.
         let next = active
             .then(|| er_close_neighbor(self.tabs.tabs(), id))
             .flatten();
@@ -533,7 +506,6 @@ impl AppState {
         }
     }
 
-    /// Session teardown removes any parked file database ER descriptor too.
     pub fn close_er(&mut self) {
         self.er_database_tab = None;
         self.clear_er_view();
@@ -557,13 +529,11 @@ impl AppState {
         self.er_collapsed_overrides.clear();
     }
 
-    /// The selected table tab's title, if any.
     pub fn selected_table(&self) -> Option<String> {
         let tab = self.tabs.selected()?;
         (tab.kind == TabKind::Table).then(|| tab.title.clone())
     }
 
-    /// Queue an add-column draft from the draft inputs.
     pub fn add_column_draft(&mut self) {
         let Some(table) = self.selected_table() else {
             return;
@@ -585,7 +555,6 @@ impl AppState {
         self.draft_type = TextEdit::new(String::new());
     }
 
-    /// Apply the table's drafts through the port. A failure keeps the drafts.
     pub fn apply_column_drafts(&mut self) {
         let Some(table) = self.selected_table() else {
             return;
@@ -603,13 +572,10 @@ impl AppState {
             .join("\n");
         if self.workspace.apply_ddl(&table, &sql).is_ok() {
             self.column_drafts.remove(&table);
-            // E1: the applied DDL changed the table's structure — the cache
-            // the views render is refetched through the same job path.
             self.begin_structure_read(&table);
         }
     }
 
-    /// Queue a retype draft for the column named in the draft inputs.
     pub fn add_retype_draft(&mut self) {
         let Some(table) = self.selected_table() else {
             return;
@@ -630,8 +596,6 @@ impl AppState {
         self.draft_name = TextEdit::new(String::new());
         self.draft_type = TextEdit::new(String::new());
     }
-    /// A real adapter may own the legacy save. Only explicit demo sessions
-    /// can use the memory registry when an adapter declines it.
     pub fn save_workflow_through_host(
         &mut self,
         name: &str,
@@ -645,9 +609,6 @@ impl AppState {
         }
     }
 
-    /// T070: the visual workflow form's slots over the real state — the
-    /// wiring [`WorkflowForm`] consumes. The page's edit pane (T145) is the
-    /// production caller; the form's tests drive the same slots.
     pub fn workflow_form_slots(&self) -> WorkflowFormSlots<AppState> {
         WorkflowFormSlots {
             draft: AppState::workflow_draft,
@@ -662,27 +623,11 @@ impl AppState {
         }
     }
 
-    /// T070: the form's ephemeral interaction state (React resets it by
-    /// unmounting the form — the AI panel's `showForm` toggle); the draft
-    /// itself stays. The page's edit-panel lifecycle (T145) is the production
-    /// caller.
     pub fn reset_workflow_form_caches(&mut self) {
         self.workflow_form_open = None;
         self.workflow_form_input_edits.clear();
     }
 
-    /// W7: run a workflow; the results list below is read-only.
-    /// T8: the host's engine runs as a job (every step kind it supports); a
-    /// declined job falls back to the sync paths — the host's N13 runner,
-    /// then the memory port's demo runner.
-    ///
-    /// T145: the lite editor's run entry (`run_edited_workflow`) went with
-    /// the lite page; the page's run core (`run_workflow_by_name` in
-    /// `workflow_page_state.rs`) is this same path, and the answer lands
-    /// through `set_workflow_results`, which also resolves the page's
-    /// executing run panel.
-    /// Explicitly create the first real local board. A stale control cannot
-    /// create a board after leaving the Dashboard route.
     pub(crate) fn create_first_dashboard(&mut self, name: &str) {
         if self.active != Section::Dashboards {
             return;
@@ -767,8 +712,6 @@ impl AppState {
         self.widget_query = TextEdit::new(String::new());
     }
 
-    /// Save via the actual adapter. An unsupported hosted backend owns no
-    /// fallback data; keep the user's draft intact and report its refusal.
     pub fn save_widget_form(&mut self) {
         if self.active != Section::Dashboards {
             return;
@@ -792,8 +735,6 @@ impl AppState {
         match saved {
             Ok(_) => {
                 self.clear_dashboard_report_draft();
-                // React hidden-SQL Add persists without running any card. Only
-                // the older demo form retains its in-memory auto-refresh.
                 if refresh_demo && !self.desktop.supports_native_legacy_dashboard_report() {
                     self.refresh_widget_bars();
                 }

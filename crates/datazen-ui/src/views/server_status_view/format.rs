@@ -1,11 +1,8 @@
-//! Pure ports of the formatting/label helpers in `ServerStatusView.tsx` and
-//! `lib/serverStatusTrends.ts`. No host state, IPC or timer lives here.
 
 use crate::i18n::t;
 
 use super::{StatusValue, TrendPointVm};
 
-/// React `serverStatus.autoRefresh` options `(ms, i18n key)` in order.
 pub const AUTO_REFRESH_OPTIONS: [(u64, &str); 4] = [
     (0, "serverStatus.refreshOff"),
     (5000, "serverStatus.refresh5s"),
@@ -13,8 +10,6 @@ pub const AUTO_REFRESH_OPTIONS: [(u64, &str); 4] = [
     (30000, "serverStatus.refresh30s"),
 ];
 
-/// React `METRIC_LABELS`: status field → i18n key (only the mapped fields get a
-/// localized label; the rest fall back to the raw key).
 pub fn metric_label_key(key: &str) -> Option<&'static str> {
     match key {
         "version" => Some("serverStatus.version"),
@@ -39,12 +34,10 @@ pub fn metric_label_key(key: &str) -> Option<&'static str> {
     }
 }
 
-/// React `labelForKey`: the localized label or the raw key.
 pub fn label_for_key(key: &str) -> String {
     metric_label_key(key).map(t).unwrap_or(key).to_owned()
 }
 
-/// React `numberFrom`: a number, or a finite numeric string, else null.
 pub fn number_from(value: &StatusValue) -> Option<f64> {
     match value {
         StatusValue::Num(n) => Some(*n),
@@ -56,7 +49,6 @@ pub fn number_from(value: &StatusValue) -> Option<f64> {
     }
 }
 
-/// React `formatUptime`: the `{days}` or `{hours}/{minutes}/{seconds}` form.
 pub fn format_uptime(seconds: f64) -> String {
     let total = seconds.max(0.0) as i64;
     let days = total / 86400;
@@ -75,14 +67,11 @@ pub fn format_uptime(seconds: f64) -> String {
     }
 }
 
-/// React `formatValue`: null/empty → em dash, uptime → formatted, else string.
 pub fn format_value(key: &str, value: &StatusValue) -> String {
     if value.is_absent() {
         return "—".to_owned();
     }
     if key == "uptimeSeconds" {
-        // React formats uptime only for `typeof value === 'number'`; a numeric
-        // string such as "100" is returned unchanged.
         if let StatusValue::Num(seconds) = value {
             return format_uptime(*seconds);
         }
@@ -90,17 +79,14 @@ pub fn format_value(key: &str, value: &StatusValue) -> String {
     value.display()
 }
 
-/// React `formatClock(ts)`: `HH:mm:ss` in the user's local timezone.
 pub fn format_clock(ts: i64) -> String {
     crate::support::chart_format::format_epoch_ms(ts as f64)
 }
 
-/// React `latestSeriesValue`: last point of a series, or null.
 pub fn latest_series_value(series: Option<&[TrendPointVm]>) -> Option<f64> {
     series.and_then(|points| points.last()).map(|point| point.v)
 }
 
-/// React `formatRate`: compact per-second number.
 pub fn format_rate(value: f64) -> String {
     if value < 10.0 {
         format!("{value:.2}")
@@ -113,7 +99,6 @@ pub fn format_rate(value: f64) -> String {
     }
 }
 
-/// React `cardRateFromHistory`: latest trend point formatted, else the fallback.
 pub fn card_rate_from_history(
     history: &std::collections::BTreeMap<String, Vec<TrendPointVm>>,
     chart_key: &str,
@@ -129,7 +114,6 @@ pub fn card_rate_from_history(
     }
 }
 
-/// React `formatBytes`: bytes with a binary unit.
 pub fn format_bytes(value: f64) -> String {
     if value < 1024.0 {
         format!("{value:.1} B")
@@ -142,13 +126,10 @@ pub fn format_bytes(value: f64) -> String {
     }
 }
 
-/// React `formatByteRate`: bytes with a `/s` suffix.
 pub fn format_byte_rate(value: f64) -> String {
     format!("{}/s", format_bytes(value))
 }
 
-/// React `detailRows`' internal keys: cumulative counters and trend-only series
-/// are hidden from the details table (they belong to cards/charts).
 pub fn is_internal_detail_key(key: &str) -> bool {
     matches!(
         key,
@@ -176,7 +157,6 @@ pub fn is_internal_detail_key(key: &str) -> bool {
     )
 }
 
-/// React `detailRows`' preferred key order; unlisted keys follow sorted.
 pub const DETAIL_ORDER: [&str; 16] = [
     "version",
     "database",
@@ -196,7 +176,6 @@ pub const DETAIL_ORDER: [&str; 16] = [
     "tempFiles",
 ];
 
-/// React `detailRows` key order: ordered fields first, then the rest sorted.
 pub fn detail_keys(status: &std::collections::BTreeMap<String, StatusValue>) -> Vec<String> {
     let mut keys: Vec<String> = DETAIL_ORDER
         .iter()

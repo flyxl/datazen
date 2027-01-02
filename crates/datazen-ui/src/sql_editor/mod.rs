@@ -1,4 +1,3 @@
-//! SQL editing commands and per-tab history shared by the Rune query field and workflow canvas.
 
 mod code_editor;
 pub(crate) use code_editor::{completion_overlay, query_canvas_focused, query_panel};

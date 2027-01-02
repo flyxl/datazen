@@ -1,14 +1,8 @@
-//! Native connection navigator folders. No paths, credentials or editable
-//! full-profile documents cross this boundary.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NativeFolderView {
     pub names: Vec<String>,
-    /// Exact saved groups the adapter can safely remove.
     pub deletable_names: Vec<String>,
-    /// Stable connection ID and its exact case-sensitive folder label.
     pub memberships: Vec<(String, String)>,
-    /// Persisted display order with non-sensitive Navigator metadata.
-    /// Adapters without a writable Navigator inventory leave this absent.
     pub navigator: Option<Vec<NativeNavigatorEntry>>,
 }
 
@@ -62,10 +56,7 @@ pub enum NativeFolderError {
 }
 
 pub trait NativeConnectionFolders {
-    /// Refreshing the navigator never invalidates or opens a dialog draft.
     fn snapshot(&self) -> Result<NativeFolderView, NativeFolderError>;
-    /// Compare the displayed inventory under the repository's write lock.
-    /// Moving and reordering take effect together.
     fn edit_navigator(
         &self,
         _expected: &NativeFolderView,
@@ -73,11 +64,8 @@ pub trait NativeConnectionFolders {
     ) -> Result<NativeFolderOutcome, NativeFolderError> {
         Err(NativeFolderError::Unavailable)
     }
-    /// Called on opening a dialog, not every render. Supersedes an older
-    /// draft on this adapter. A token can be submitted at most once.
     fn begin(&self, intent: NativeFolderIntent) -> Result<NativeFolderDraft, NativeFolderError>;
     fn cancel(&self, token: &str);
-    /// Remove the reviewed group and ungroup its members in one write.
     fn confirm_delete(&self, _token: &str) -> Result<NativeFolderOutcome, NativeFolderError> {
         Err(NativeFolderError::Unavailable)
     }

@@ -1,5 +1,3 @@
-//! Fixtures mount the production read-only object renderer or the real Table
-//! DDL workspace. The retired standalone Execute/DDL stage is not simulated.
 #![allow(dead_code)]
 use datazen_ui::{
     views::database_object_view::{self, ObjectDefinition},

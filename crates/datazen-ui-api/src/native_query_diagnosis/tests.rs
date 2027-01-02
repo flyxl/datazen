@@ -14,9 +14,6 @@ fn typed_request_preserves_the_verified_redacted_fields() {
         "  SELECT '{}', password='fixture-sensitive';  ",
         "🦀".repeat(2200)
     );
-    // Fixed vectors from the former direct equivalence check against the old
-    // JSON context builder. This tests the actual Native DTO, not a duplicate
-    // implementation retained as a test oracle.
     let truncated = format!("  SELECT '{}", "🦀".repeat(1995));
     let samples = [
         (

@@ -1,64 +1,3 @@
-//! Port of `packages/frontend/src/windows/onboarding/BrandSidebar.tsx`.
-//!
-//! The onboarding wizard's brand sidebar: a fixed-dark gradient column with
-//! the DataZen mark, heading and description, three feature highlights and
-//! the app-version footer.
-//!
-//! ## What maps where
-//!
-//! - `getPlatformOrNull()?.hostSettings?.getAppVersion()` is a host concern:
-//!   the version arrives as a plain prop ([`BrandSidebar::version`], the
-//!   React `useState('…')` default included). The `build-constant`
-//!   `versionSource` early-return and the `.catch(() => {})` both collapse
-//!   to "the host simply never delivers" — the em-dash placeholder stays,
-//!   exactly as React leaves it. [`version_label`] is the `v{version}`
-//!   format and this file's only logic.
-//! - The layout metrics (`WIZARD_ASIDE_PX_CLASS` 34px, `WIZARD_FOOTER_HEIGHT_CLASS`
-//!   56px, `WIZARD_CHROME_TEXT_CLASS` 11.5px mono muted) live in the
-//!   `onboardingLayout.ts` port [`super::onboarding_layout`] (T287, the
-//!   seam this sidebar once placeholder-held); they are re-exported here
-//!   under their T021 names (`ASIDE_PAD_X` / `FOOTER_HEIGHT`) so the
-//!   T021 audit's import path is untouched.
-//! - The gradient background is React's one always-dark brand anchor: the
-//!   linear pair and the radial tint are fixed colours from `ui/palette.rs`
-//!   (`brand_sidebar_gradient` / `brand_sidebar_radial_tint`), painted on
-//!   the root el regardless of `dark` (Rune's radial draws after the
-//!   gradient — the same stacking as React's two background layers — and
-//!   both clip to the el's own bounds, which is what React's
-//!   `overflow-hidden` and the absolute overlay div were for). React's
-//!   text classes stay theme-relative — in a light-themed app the sidebar
-//!   text really is dark-on-dark there, and this port mirrors that (a
-//!   known React behaviour, not silently "fixed"). The CSS percentage
-//!   radius (`120% 70%`) becomes points at the default onboarding window
-//!   (960×720: rx 316.8, ry 378) — a documented delta, since Rune radii
-//!   are points, not box-relative.
-//! - `text-fg-secondary` / `text-fg-muted` both map to the kit's one
-//!   `text_muted` token (the established mapping of the T015/T029 ports;
-//!   the kit's `text_faint` is reserved for placeholder ink).
-//! - Icons: the registry's `ICON_CONNECTIONS` (lucide "database"),
-//!   `ICON_DOWNLOAD`, `ICON_SPARKLES` and `ICON_DASHBOARDS` (lucide
-//!   "gauge") — no new registry entries.
-//! - `pointer-events-none` on the gradient overlay needs no counterpart: an
-//!   el without handlers never intercepts. `first:border-t-0 first:pt-0`
-//!   becomes the per-item builder flag.
-//!
-//! ## Keys
-//!
-//! React `data-testid` values stay verbatim; the rest derive from the root:
-//!
-//! | part | key |
-//! |------|-----|
-//! | root aside | `onboarding-sidebar` |
-//! | brand mark / wordmark | `onboarding-sidebar-brand`, `onboarding-sidebar-brand-name` |
-//! | heading / description | `onboarding-sidebar-heading`, `onboarding-sidebar-desc` |
-//! | feature row / icon / title / desc | `onboarding-sidebar-feature-{i}`, `-icon`, `-title`, `-desc` |
-//! | version footer / label | `onboarding-sidebar-foot`, `onboarding-version-label` |
-//!
-//! Known deltas (documented, not silent): pixel classes become points
-//! (×0.75); `max-w-[32ch]` on the description is not reproduced (the
-//! sidebar column width already binds first for zh-CN); `tracking-tight`
-//! maps to −0.025em in points; the radial radius is nominal for the
-//! default window.
 
 use crate::ui::prelude::*;
 use rune::Color;
@@ -67,23 +6,16 @@ use crate::icons::{ICON_CONNECTIONS, ICON_DASHBOARDS, ICON_DOWNLOAD, ICON_SPARKL
 use crate::ui::palette;
 
 use super::onboarding_layout::chrome_text;
-// The shared chrome metrics now live in `onboarding_layout` (the T287
-// port of `onboardingLayout.ts`); the aliases keep the T021 audit's
-// import path (`brand_sidebar::{ASIDE_PAD_X, FOOTER_HEIGHT}`) untouched.
 pub use super::onboarding_layout::{
     WIZARD_ASIDE_PX as ASIDE_PAD_X, WIZARD_FOOTER_HEIGHT as FOOTER_HEIGHT,
 };
 
-/// The sidebar's fixed width (`w-[352px]`, 352px → 264pt).
 pub const ASIDE_WIDTH: f32 = 352.0;
 
-/// React `v{version}` — the version footer's label text, this file's only
-/// logic (the `useState('…')` default is the caller's).
 pub fn version_label(version: &str) -> String {
     format!("v{version}")
 }
 
-/// The brand sidebar. Purely presentational; the version is host-delivered.
 pub struct BrandSidebar {
     version: String,
     width: Option<f32>,
@@ -96,7 +28,6 @@ impl Default for BrandSidebar {
 }
 
 impl BrandSidebar {
-    /// React's `useState('…')` start.
     pub fn new() -> Self {
         Self {
             version: "…".to_owned(),
@@ -105,12 +36,10 @@ impl BrandSidebar {
     }
 
     crate::ui::setters! {
-        /// The host-delivered app version (`hostSettings.getAppVersion()`).
         pub version: impl Into<String> => Into::into;
         pub(crate) width: f32 => Some;
     }
 
-    /// Paint the themed sidebar with the shared brand tint.
     pub fn build(self, dark: bool) -> El {
         let k = kit(dark);
         let width = self.width.unwrap_or(ASIDE_WIDTH);
@@ -137,22 +66,20 @@ impl BrandSidebar {
         col()
             .key("onboarding-sidebar")
             .w(width)
-            .shrink() // React shrink-0
+            .shrink()
             .h_full()
-            // Match the theme surface underneath the corner accent tint.
             .fill(k.c.surface_base)
             .radial_gradient(
                 [0.0, 0.0],
-                [width * 1.2, 504.0], // 120% / 70% of the standard viewport
+                [width * 1.2, 504.0],
                 &[
                     (0.0, palette::brand_sidebar_radial_tint()),
                     (0.55, Color::TRANSPARENT),
                 ],
             )
-            .border_sides([0.0, 1.0, 0.0, 0.0], k.c.border_base) // border-r border-edge
-            .px(padding) // WIZARD_ASIDE_PX_CLASS
-            .pt(40.0) // React pt-[40px]
-            // Brand row (React mb-[38px], gap-2.5).
+            .border_sides([0.0, 1.0, 0.0, 0.0], k.c.border_base)
+            .px(padding)
+            .pt(40.0)
             .child(
                 crate::ui::layout::control_group("onboarding-sidebar-brand", 10.0)
                     .mb(38.0)
@@ -160,11 +87,10 @@ impl BrandSidebar {
                     .child(
                         text("DataZen".to_owned())
                             .key("onboarding-sidebar-brand-name")
-                            .font(TextStyle::new(16.0, 700.0).tracking(-0.4).lh(24.0)) // text-base font-bold tracking-tight
+                            .font(TextStyle::new(16.0, 700.0).tracking(-0.4).lh(24.0))
                             .color(k.c.text_base),
                     ),
             )
-            // Heading (React text-[26px] font-bold leading-tight, mb-3).
             .child(
                 k.base_text(
                     t("onboarding.sidebar.heading").to_owned(),
@@ -175,7 +101,6 @@ impl BrandSidebar {
                 .wrap()
                 .mb(12.0),
             )
-            // Description (React text-[13.5px] leading-[1.65], mb-[34px]).
             .child(
                 text(t("onboarding.sidebar.desc").to_owned())
                     .key("onboarding-sidebar-desc")
@@ -186,11 +111,7 @@ impl BrandSidebar {
                     .mb(34.0)
                     .color(k.c.text_muted),
             )
-            // Feature highlights (React's three FeatureItem rows).
             .child(feature_list(&k, &features))
-            // React mt-auto: a flexible spacer absorbs the free space, so the
-            // version footer shares the wizard footer's height and both end
-            // on the same bottom line.
             .child(rune::el().key("onboarding-sidebar-spacer").grow(1.0))
             .child(
                 row()
@@ -206,8 +127,6 @@ impl BrandSidebar {
     }
 }
 
-/// The three feature rows, in React's order; the first row has no top
-/// border and no top padding (`first:border-t-0 first:pt-0`).
 fn feature_list(k: &Kit, features: &[(&'static rune::Icon, &'static str, &'static str)]) -> El {
     let mut list = crate::ui::layout::full_column("onboarding-sidebar-features");
     for (index, (icon_id, title_key, desc_key)) in features.iter().enumerate() {
@@ -216,8 +135,6 @@ fn feature_list(k: &Kit, features: &[(&'static rune::Icon, &'static str, &'stati
     list
 }
 
-/// One `FeatureItem`: icon well (30px, accent-tinted, bordered) + title +
-/// description; separated from the row above by `border-t border-edge/70`.
 fn feature_item(
     k: &Kit,
     index: usize,
@@ -228,31 +145,27 @@ fn feature_item(
     let first = index == 0;
     let mut item = row()
         .key(format!("onboarding-sidebar-feature-{index}"))
-        .gap(12.0) // React gap-3
+        .gap(12.0)
         .center_y()
-        .py(12.0) // React py-3
+        .py(12.0)
         .border_sides(
             [if first { 0.0 } else { 1.0 }, 0.0, 0.0, 0.0],
-            k.c.border_base.alpha(0.7), // border-edge/70
+            k.c.border_base.alpha(0.7),
         );
     if first {
-        item = item.pt(0.0); // first:pt-0
+        item = item.pt(0.0);
     }
     item.child(
-        // The 30px icon well (rounded-lg, bg-accent/12, border-accent/16).
-        // React `shrink-0`: the well never yields its 30px to the text.
         rune::el()
             .key(format!("onboarding-sidebar-feature-{index}-icon"))
             .size(30.0, 30.0)
             .center()
             .radius(8.0)
             .fill(k.c.bg_accent.alpha(0.12))
-            .border(1.0, k.c.bg_accent.alpha(0.16)) // border-accent/16
+            .border(1.0, k.c.bg_accent.alpha(0.16))
             .child(icon(icon_id, 15.0).color(k.c.text_accent)),
     )
     .child(
-        // React's plain `<div>` in a flex row: the default flex-shrink:1, so
-        // the text column (not the icon well) absorbs a narrow sidebar.
         col()
             .key(format!("onboarding-sidebar-feature-{index}-text"))
             .shrink()
@@ -260,15 +173,15 @@ fn feature_item(
             .child(
                 text(t(title_key).to_owned())
                     .key(format!("onboarding-sidebar-feature-{index}-title"))
-                    .font(TextStyle::new(13.0, 600.0).tracking(-0.325).lh(19.5)) // 13px semibold tracking-tight
+                    .font(TextStyle::new(13.0, 600.0).tracking(-0.325).lh(19.5))
                     .color(k.c.text_base),
             )
             .child(
                 text(t(desc_key).to_owned())
                     .key(format!("onboarding-sidebar-feature-{index}-desc"))
-                    .font(TextStyle::new(12.0, 400.0).lh(19.5)) // text-xs leading-relaxed
+                    .font(TextStyle::new(12.0, 400.0).lh(19.5))
                     .mt(1.0)
-                    .wrap() // React mt-px
+                    .wrap()
                     .color(k.c.text_faint),
             ),
     )

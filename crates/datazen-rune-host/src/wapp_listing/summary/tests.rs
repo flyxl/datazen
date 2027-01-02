@@ -73,7 +73,6 @@ fn representative_summary() -> CoreSummary {
 fn assert_matches_wire(summary: CoreSummary) -> WappSummary {
     let expected_core_wire = serde_json::to_value(&summary).unwrap();
     let expected = old_decoder(summary.clone()).unwrap();
-    // The new boundary transfers ownership without copying member strings.
     let name_ptr = summary.name.as_ptr();
     let actual = from_core(summary).unwrap();
     assert_eq!(actual.name.as_ptr(), name_ptr);
@@ -178,7 +177,6 @@ fn read_list_preserves_the_authorized_registry_projection() {
         let css_content = b":root { --c-accent: blue; }".to_vec();
         fs::write(&css, &css_content).unwrap();
         before.push((css, css_content));
-        // Inert asset for validation only; no executable package code.
         let html = package.join("index.html");
         fs::write(&html, b"<html>fixture</html>").unwrap();
         before.push((html, b"<html>fixture</html>".to_vec()));

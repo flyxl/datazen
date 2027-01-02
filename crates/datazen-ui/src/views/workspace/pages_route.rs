@@ -205,8 +205,6 @@ pub(super) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
                 continue;
             }
             super::wapp_page_host::WappPageSurfaceEvent::BridgeMessage { .. } => {
-                // Bridge messages are dispatched by the native bridge worker,
-                // not interpreted as page lifecycle state.
                 continue;
             }
             super::wapp_page_host::WappPageSurfaceEvent::BridgeResponse {

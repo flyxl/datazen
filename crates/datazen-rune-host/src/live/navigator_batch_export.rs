@@ -193,9 +193,6 @@ impl Work {
 }
 
 fn publish(temporary: tempfile::NamedTempFile, path: &Path) -> Result<(), ExportError> {
-    // A picker path alone is not authorization to overwrite. Keep publication
-    // atomic on the same volume, even if another writer arrives during export.
-    // The caller still holds the exact attachment lock through publication.
     temporary.as_file().sync_all()?;
     temporary
         .persist_noclobber(path)

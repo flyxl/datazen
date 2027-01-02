@@ -1,121 +1,4 @@
-//! Panel shell + session wiring state — T009-S6, the sixth slice of T009.
-//!
-//! Ported from `packages/frontend/src/components/ai/AiChatPanel.tsx`
-//! 93–404: the panel props, the `aiStore` subscription surface, the
-//! auto-context snapshot sync, the AI draft bridge, send / stop /
-//! cancel, and the unconfigured early return. The render half (the
-//! header row, the tab switch, the message list, the input area) lives
-//! in [`super::ai_chat_panel_shell::AiChatPanel`], which assembles the
-//! S3 header, S4 message list and S5 input area from this state.
-//!
-//! # State ownership
-//!
-//! Like the S3–S5 slices, the panel is a pure render + event router:
-//! the caller owns one [`AiChatPanelState`] (in `AppState` once the
-//! panel lands in the `Section` dispatch in S7; in the probe state in
-//! tests) and hands `&state` to the builder each frame; presses call
-//! back into the caller, which drives this state machine.
-//!
-//! # View-model boundary (aiStore slice T088 not done)
-//!
-//! `aiStore` has no Rune slice yet, so this state is a view-model
-//! placeholder, not a store binding:
-//!
-//! * the session, the messages, the streaming fields, the notices and
-//!   the profiles / templates / sharing flags live in the three owned
-//!   sub-states ([`AiChatHeaderState`], [`AiChatMessageListState`],
-//!   [`AiChatInputAreaState`]); the panel slice wires them to the real
-//!   store once T088 lands;
-//! * `sendMessage` / `cancelChat` / `initChat` / `clearChat` /
-//!   `loadConfig` / `aiCommands.memoryCreate` / `openDocsWindow` /
-//!   `openSettingsWindow` are host / store actions, so the panel
-//!   records what it *would* call — [`AiSentMessage`] (the
-//!   `sendMessage` payload), [`AiMemoryCreateRequest`] (the
-//!   `memoryCreate` payload), `cancelled_request_ids` (the `cancelChat`
-//!   receipts) and `consumed_draft_ids` (the `onDraftConsumed` acks) —
-//!   in outbox vectors the host (S7) reads, instead of pretending a
-//!   round-trip happened;
-//! * `useAiEditorGrant` is not wired: `sharing` / `can_share` /
-//!   `share_error` are seeded on the header state, and `claimForSend`
-//!   always yields `None` (`target_claim` on the sent record), so a
-//!   send never claims an editor session until the grant hook lands;
-//! * `AiSessionHistory` (T195) and `WorkflowPanel` (T334) are separate
-//!   tasks: the shell renders keyed mount shells for them and nothing
-//!   more — see the shell's module docs;
-//! * assistant message content is still S2's plain-text placeholder;
-//! * the 4000ms auto-clear of the remember notice (`window.setTimeout`
-//!   in `handleRemember`) has no VM clock behind it: the notice is set
-//!   and stays until the host dismisses it (`clear_chat` never
-//!   touches it — the store `clearChat` only clears the store-owned
-//!   candidate notice).
-//!
-//! # React effects, as explicit methods
-//!
-//! React's `useEffect`s become methods the host calls when the matching
-//! input changes — there is no effect runner in immediate mode:
-//!
-//! | React effect | Panel method | When the host calls it |
-//! |---|---|---|
-//! | session-key effect (197–201) | [`AiChatPanelState::ensure_session`] | after `connectionId` / `dbSessionId` / `database` change |
-//! | snapshot sync (130–157) | [`AiChatPanelState::sync_auto_context`] | when the host `autoContext` prop changes |
-//! | template reset (188–190) | inside `set_connection_id` / `set_database_type` | on the prop write itself |
-//! | draft bridge (221–249) | [`AiChatPanelState::handle_draft_request`] | when a `draftRequest` arrives |
-//! | unmount cancel (371–379) | [`AiChatPanelState::cancel_in_flight`] | on unmount / pane / connection switch |
-//! | `loadConfig` (166–168) | — | the host seeds `is_configured` directly |
-//!
-//! # Panel-slice decisions (S4's open points, decided here)
-//!
-//! * **`memoryUsed` `[]` vs absent — kept as `Vec`, no `Option<Vec>`
-//!   migration.** React's message rule (`AiChatPanel.tsx:696–702`)
-//!   uses `||`, so an explicit `[]` is truthy and *blocks* the
-//!   session-memory inheritance, while `undefined` on the last
-//!   assistant message inherits it. Rune's
-//!   [`AiChatMessageListState::effective_message`] treats an empty vec
-//!   as absent and inherits. The divergence only matters when the store
-//!   sends an explicit empty `memoryUsed` on the last assistant message
-//!   while session memory exists — no producer does that today (the
-//!   store seeds `memoryUsed: null`, `stores/ai/sessions.ts:343`, and a
-//!   message carries memory only when the backend reports some), and
-//!   the same class is already pinned by S4's audit D2 for the stream
-//!   fallback. Migrating the field to `Option<Vec<…>>` would ripple
-//!   through `ChatBubble`, the list state and the S2/S4 test and audit
-//!   files that pin the current behaviour, so it stays a documented
-//!   gap for the T088 wiring to revisit if a producer ever
-//!   distinguishes the two.
-//! * **Streaming without a session is never seeded.**
-//!   [`AiChatPanelState::set_streaming`] ignores `true` while the list
-//!   has no session (`ensure_session` has not run), so a VM-seeded
-//!   stream cannot render a streaming bubble or thinking row over an
-//!   empty, session-less panel — React's `chatSession?.isStreaming`
-//!   is `undefined` before `initChat` for the same reason.
-//! * **S3's D1 (empty-string error values) is fixed at this seam.**
-//!   [`AiChatPanelState::set_session_migration_error`] and
-//!   [`AiChatPanelState::set_share_error`] normalise `Some("")` to
-//!   `None` before forwarding to the header state, matching React's
-//!   `&&` truthiness. The S3 audit tests pin the header's old
-//!   behaviour and are untouched.
-//!
-//! # Deliberate boundaries
-//!
-//! * S5's D1/D2/D3/D5 (whitespace-only template name, whitespace-only
-//!   snapshot field, no `opacity-50` dim while streaming, egress lines
-//!   at full amber-200) are **not** fixed here: each fix flips a
-//!   tester-pinned assertion in S5's audit file and touches S1/S5
-//!   production code, so they stay deferred to a later slice with a
-//!   tester re-audit rather than being snuck into the panel wiring.
-//! * S2's D1 (`open_memory_citation("")` opens the list while React
-//!   returns early) is unchanged: the placeholder content has no
-//!   links, so the path cannot be triggered from the UI today.
-//! * The draft bridge's textarea focus (`inputRef.current?.focus()`
-//!   after render) has no Rune hook from a state method: prefill and
-//!   conflict resolution set `focus_input_requested`, and the host
-//!   consumes it with [`AiChatPanelState::take_focus_input_request`]
-//!   and focuses `ai-input-text` (the S5 field key).
 
-// The panel view (S7) is the production consumer. The dead-code lint
-// stays silenced here rather than in a crate-wide allow: the
-// T088/T169-owned surface (store seeders, on_run_code / on_new_query
-// pass-throughs) still has no production caller.
 
 use super::ai_chat_header::{AiChatHeaderState, AiChatTab};
 use super::ai_chat_input_area_state::{AiChatInputAreaState, AiPendingDraft, ConflictResolution};
@@ -127,14 +10,6 @@ use super::ai_chat_panel_types::{
 use super::chat_bubble::{AiChatMessage, AiChatRole};
 use crate::i18n::t;
 
-/// The mutable state behind an [`AiChatPanel`]: the view-model
-/// placeholder for the `aiStore` slice (T088, not done), owning the S3
-/// header, S4 message-list and S5 input-area states plus the
-/// panel-level props and outboxes. Defaults mirror React's initials:
-/// chat tab, ask mode, no template, nothing shared, no session yet
-/// (`initChat` not run), AI unconfigured until the host seeds it, and
-/// the panel's explicit `'auto'` + `'user'` memory default (see the
-/// props comment at `AiChatPanel.tsx:108–112`).
 #[derive(Clone, Debug)]
 pub struct AiChatPanelState {
     db_session_id: String,
@@ -145,9 +20,6 @@ pub struct AiChatPanelState {
     editor_session_id: Option<String>,
     memory_mode: Option<AiMemoryMode>,
     memory_scope: AiMemoryScope,
-    /// Stand-in for `settingsConfig.memory.enabled`: `true` until the
-    /// settings store lands, so the effective mode defaults to `'auto'`
-    /// exactly as the panel's comment promises.
     memory_enabled: bool,
     kv_key_name: Option<String>,
     kv_block: Option<String>,
@@ -168,11 +40,6 @@ pub struct AiChatPanelState {
 }
 
 impl AiChatPanelState {
-    /// `dbSessionId` is the panel's only required prop. The list starts
-    /// session-less — `chatSession` is `undefined` before `initChat`,
-    /// so no welcome line renders until [`AiChatPanelState::ensure_session`]
-    /// first runs — even though the list state's own default is
-    /// `has_session: true` for its standalone tests.
     pub fn new(db_session_id: impl Into<String>) -> Self {
         let mut state = Self {
             db_session_id: db_session_id.into(),
@@ -216,8 +83,6 @@ impl AiChatPanelState {
         pub memory_enabled: bool;
         pub kv_key_name: Option<&str> => as_deref;
         pub is_configured: bool;
-        /// The live session key, `None` until [`AiChatPanelState::ensure_session`]
-        /// first runs (`chatSession` is `undefined` before `initChat`).
         pub session_key: Option<&str> => as_deref;
         pub request_id: Option<&str> => as_deref;
         pub header: &AiChatHeaderState => borrow;
@@ -252,9 +117,6 @@ impl AiChatPanelState {
         pub memory_create_requests: &[AiMemoryCreateRequest] => borrow;
     }
 
-    /// Drain the explicit Remember actions for the host effect runner. The
-    /// queue is consumed once so a failed write can be surfaced without
-    /// replaying the same request on every UI poll.
     pub fn take_memory_create_requests(&mut self) -> Vec<AiMemoryCreateRequest> {
         std::mem::take(&mut self.memory_create_requests)
     }
@@ -263,9 +125,6 @@ impl AiChatPanelState {
         self.clear_chat_presses
     }
 
-    /// The effective memory mode: the prop wins, else
-    /// `memoryModeFor(settings.memory)` — `'auto'` while the memory
-    /// switch is on, `'off'` while it is off.
     pub fn effective_memory_mode(&self) -> AiMemoryMode {
         match self.memory_mode {
             Some(mode) => mode,
@@ -279,17 +138,11 @@ impl AiChatPanelState {
         }
     }
 
-    // -- Props: the host writes these; the template reset lives on the
-    // writes React's `useEffect([connectionId, databaseType])` watches. --
 
     pub fn set_database(&mut self, database: Option<String>) {
         self.database = database;
     }
 
-    /// React's template-reset effect (`AiChatPanel.tsx:188–190`): a
-    /// connection or database-type change returns to automatic default
-    /// selection instead of carrying a stale pick. A database change
-    /// alone does not reset — it is not in the effect's deps.
     pub fn set_connection_id(&mut self, connection_id: Option<String>) {
         if self.connection_id != connection_id {
             self.connection_id = connection_id;
@@ -309,9 +162,6 @@ impl AiChatPanelState {
     }
 
     pub fn set_sql_dialect(&mut self, sql_dialect: Option<String>) {
-        // T167: the list state's code-block slots seed from this dialect
-        // when their message arrives, so the seed value follows the
-        // change (React's `useState(sqlDialect)` seed at mount).
         let seed = sql_dialect.as_deref().unwrap_or("postgresql").to_string();
         self.list_mut().set_sql_dialect(seed);
         self.sql_dialect = sql_dialect;
@@ -333,9 +183,6 @@ impl AiChatPanelState {
         self.memory_enabled = memory_enabled;
     }
 
-    /// The host-owned KV context (`kvContext` prop): the key name the
-    /// chip shows and the block `composeKvAiMessage` appends. The area
-    /// only carries the key name; the block lives here with the send.
     pub fn set_kv_context(&mut self, key_name: Option<String>, block: Option<String>) {
         self.kv_key_name = key_name.clone();
         self.kv_block = block;
@@ -346,8 +193,6 @@ impl AiChatPanelState {
         self.is_configured = is_configured;
     }
 
-    /// The in-flight run's request id, for `handleStop` / unmount
-    /// cancel. Seeded by the host; the VM never invents one.
     pub fn set_request_id(&mut self, request_id: Option<String>) {
         self.request_id = request_id;
     }
@@ -356,13 +201,7 @@ impl AiChatPanelState {
         self.header.set_session_history_open(open);
     }
 
-    // -- Session wiring --
 
-    /// React's `computeSessionKey` (`stores/ai/sessions.ts:67–73`):
-    /// `{connectionId || dbSessionId || 'default'}::{database || ''}`.
-    /// JS `||` is first-non-empty, so an empty connection id falls
-    /// through to the db session id, and an empty db session id to
-    /// `'default'`.
     pub fn desired_session_key(&self) -> String {
         let owner = first_non_empty([
             self.connection_id.as_deref(),
@@ -373,12 +212,6 @@ impl AiChatPanelState {
         format!("{owner}::{database}")
     }
 
-    /// React's session-key effect (`AiChatPanel.tsx:197–201`): when the
-    /// desired key differs from the live session's, `initChat` starts a
-    /// fresh session. A reconnect changes `dbSessionId` but must not
-    /// switch the conversation when the persisted `connectionId` is
-    /// the key's owner; a real connection change re-keys it. Returns
-    /// whether a fresh session started.
     pub fn ensure_session(&mut self) -> bool {
         let desired = self.desired_session_key();
         if self.session_key.as_deref() == Some(desired.as_str()) {
@@ -409,16 +242,7 @@ impl AiChatPanelState {
         true
     }
 
-    // -- Snapshot sync --
 
-    /// React's snapshot-sync effect (`AiChatPanel.tsx:130–157`): keep
-    /// the chips in sync with the host snapshot, but never resurrect a
-    /// field the user explicitly removed unless its value changes.
-    /// Each field is compared with the previous host snapshot; only a
-    /// changed field is written (set when the new value is truthy,
-    /// deleted otherwise — an empty string deletes, exactly as JS
-    /// `if (autoContext?.editorSql)` does). The snapshot itself goes
-    /// `null` when nothing with content is left.
     pub fn sync_auto_context(&mut self, next: Option<&AiChatContextSnapshot>) -> bool {
         let previous = self.previous_auto_context.as_ref();
         if previous == next {
@@ -450,8 +274,6 @@ impl AiChatPanelState {
         {
             current.result_preview = next.and_then(|s| s.result_preview.clone());
         }
-        // Only the incoming host snapshot is retained here; the separate
-        // edited snapshot remembers chips the user intentionally removed.
         let snapshot = has_snapshot_content(Some(&current)).then_some(current);
         let changed = self.area.snapshot() != snapshot.as_ref();
         self.previous_auto_context = next.cloned();
@@ -461,16 +283,7 @@ impl AiChatPanelState {
         changed
     }
 
-    // -- Draft bridge (S3-B2) --
 
-    /// React's draft-request effect (`AiChatPanel.tsx:221–249`).
-    /// Unconfigured or already-processed requests are ignored. A
-    /// non-empty input parks the draft as a pending conflict and acks
-    /// nothing. An empty input prefills the draft, switches to the chat
-    /// tab and marks it processed; the `onDraftConsumed` ack is
-    /// recorded only when not streaming — a streaming prefill defers
-    /// the ack, and the processed mark means the effect's early return
-    /// skips it on later runs, exactly as React's does.
     pub fn handle_draft_request(&mut self, draft: Option<&AiPendingDraft>) {
         let Some(draft) = draft else {
             return;
@@ -494,17 +307,10 @@ impl AiChatPanelState {
         }
     }
 
-    /// Consume the focus request a prefill or a conflict resolution
-    /// left behind: the host focuses `ai-input-text` (the S5 field
-    /// key) when this returns `true`.
     pub fn take_focus_input_request(&mut self) -> bool {
         std::mem::take(&mut self.focus_input_requested)
     }
 
-    /// React's `resolveConflict` (`AiChatPanel.tsx:269–289`): clear the
-    /// pending draft, replace or append the input, switch to the chat
-    /// tab, and ack the request id. Returns the acked id, or `None`
-    /// when no conflict was pending.
     pub fn resolve_conflict(&mut self, strategy: ConflictResolution) -> Option<String> {
         let request_id = self.area.resolve_conflict(strategy)?;
         self.header.set_tab(AiChatTab::Chat);
@@ -513,20 +319,11 @@ impl AiChatPanelState {
         Some(request_id)
     }
 
-    /// React's `dismissConflict` (`AiChatPanel.tsx:291–293`).
     pub fn dismiss_conflict(&mut self) {
         self.area.dismiss_conflict();
     }
 
-    // -- Send / stop / cancel --
 
-    /// React's `handleSend` (`AiChatPanel.tsx:310–353`): take the
-    /// trimmed draft (nothing when blank or streaming), compose the KV
-    /// block, freeze the snapshot onto the send, record the
-    /// `sendMessage` payload, append the user's message, and clear the
-    /// input, the snapshot and the context items. The store round-trip
-    /// is the outbox: `sent_messages` is what the host sends once
-    /// T088 lands.
     pub fn send(&mut self) -> Option<AiSentMessage> {
         let raw = self.area.submit()?;
         let composed = match (
@@ -569,11 +366,6 @@ impl AiChatPanelState {
         Some(record)
     }
 
-    /// React's `onAnswerQuestions` (`AiChatPanel.tsx:710–718`): submit
-    /// the message's question block and send the formatted answers as
-    /// a plain message — no snapshot, no template, no KV composition.
-    /// Returns the recorded send, or `None` when the block has no
-    /// non-empty answer (or the message index is unknown).
     pub fn send_answers(&mut self, index: usize) -> Option<AiSentMessage> {
         let questions = self.list.messages().get(index)?.questions.clone();
         let payload = self
@@ -596,27 +388,16 @@ impl AiChatPanelState {
         Some(record)
     }
 
-    /// React's `handleStop` (`AiChatPanel.tsx:366–369`, BUG-01):
-    /// `cancelChat(chatSession?.requestId ?? undefined)`. The VM
-    /// records the receipt only when a run is actually in flight.
     pub fn stop(&mut self) {
         self.cancel_in_flight();
     }
 
-    /// React's unmount effect (`AiChatPanel.tsx:371–379`): unmount, or
-    /// switching pane / connection, cancels the in-flight run the
-    /// panel started, so a hidden stream cannot keep consuming tokens.
-    /// Same receipt as [`AiChatPanelState::stop`].
     pub fn cancel_in_flight(&mut self) {
         if let Some(request_id) = self.request_id.clone() {
             self.cancelled_request_ids.push(request_id);
         }
     }
 
-    /// React's `clearChat` (`stores/aiStore.ts:723`): clear the
-    /// messages, stop the stream, drop the stream fields, the session
-    /// memory, the loaded skills, the egress summary and the candidate
-    /// notice, and forget the request id.
     pub fn clear_chat(&mut self) {
         self.clear_chat_presses += 1;
         self.cancel_in_flight();
@@ -640,13 +421,6 @@ impl AiChatPanelState {
         self.request_id = None;
     }
 
-    /// React's `handleRemember` (`AiChatPanel.tsx:296–326`): blank
-    /// content is a no-op; a disabled memory switch shows the
-    /// `chat.memoryDisabled` notice and records nothing; otherwise the
-    /// `memoryCreate` payload is recorded and the `chat.remembered`
-    /// notice shows. Returns whether a request was recorded. A host
-    /// failure is reported back through
-    /// [`AiChatPanelState::report_remember_failed`].
     pub fn handle_remember(&mut self, message: &AiChatMessage) -> bool {
         let content = message.content.trim();
         if content.is_empty() {
@@ -687,14 +461,11 @@ impl AiChatPanelState {
         true
     }
 
-    /// The `catch` branch of `handleRemember`: the command failed, so
-    /// the `chat.rememberFailed` notice shows instead.
     pub fn report_remember_failed(&mut self) {
         self.list
             .set_remember_notice(Some(t("chat.rememberFailed").to_string()));
     }
 
-    /// Append one user message, as the store does after a send.
     fn append_user_message(&mut self, content: String) {
         let mut messages = self.list.messages().to_vec();
         messages.push(AiChatMessage::new(AiChatRole::User, content));
@@ -702,8 +473,6 @@ impl AiChatPanelState {
     }
 }
 
-/// JS `||` over a list of candidates: the first `Some` non-empty
-/// string, mirroring `connectionId || dbSessionId || 'default'`.
 fn first_non_empty<'a>(candidates: impl IntoIterator<Item = Option<&'a str>>) -> Option<&'a str> {
     candidates
         .into_iter()

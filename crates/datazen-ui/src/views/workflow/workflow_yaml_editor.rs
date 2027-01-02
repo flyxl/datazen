@@ -1,33 +1,3 @@
-//! Port of `packages/frontend/src/windows/workflow/WorkflowYamlEditor.tsx`
-//! (T200; the page port's seam note calls it T202) — the editor chrome for
-//! the workflow YAML editor, the yaml mode's real document surface.
-//!
-//! React mounts a CodeMirror 6 `EditorView` on a host div and drives it
-//! with the app's `--cm-*` tokens; the port keeps the page's editing
-//! document model — the edit tab's own YAML document
-//! (`SqlEditor`), the very surface the workspace-tabs tests pin — and
-//! gives it the chrome the React file adds over it. The `sql_editor`'s
-//! row renderer accepts YAML spans; this module adds the gutters React's extension list mounts.
-//!
-//! ## React → Rune mapping
-//!
-//! | React | Rune |
-//! |---|---|
-//! | host `div` (`data-testid="workflow-yaml-editor"`, `rounded-md border border-edge`, `h-full w-full flex-1 overflow-hidden`) | the keyed `workflow-yaml-editor` shell: `.border(1.0, border_base)`, `.radius(8.0)`, full width, growing, the scroll viewport inside |
-//! | `lineNumbers()` | the line-number gutter cell per row (`yaml-line-no-{n}`, the row number, muted, the gutter's right rule) |
-//! | `lintGutter()` + `yamlParamLint()` (T244) | the lint gutter cell per row (`yaml-lint-{n}`): a row whose line carries a diagnostic's from-offset gets the red marker (React's lint gutter marking the line) |
-//! | `langYaml()` (T265) | [`highlight_yaml`] spans feeding the rows |
-//! | `history()` + `defaultKeymap`/`historyKeymap` | the `SqlEditor` model's own undo (Command+Z) |
-//! | `EditorView.lineWrapping` | one row per line in the YAML scroll viewport |
-//! | `yamlEditorTheme` (`--cm-*` vars, 12px mono, instant re-color on theme change) | kit tokens + [`crate::ui::palette::yaml_palette`] per theme pass (the color follows `dark` with no reconfigure, the same instant re-color the CSS variables give) |
-//! | `updateListener` → `onChange` | typing writes the tab's model directly, the seam the page's tests pin |
-//! | the `value` sync effect (dispatch a full-document change when the prop differs) | the mode switch's writer already rewrites the document (`views::workflow_yaml`, the T145 port) — each frame re-reads it, so the equivalence is the frame |
-//! | `EditorState.readOnly.of(readOnly)` | nothing — the page never passes `readOnly` (React's default `false`), so every mount is the editable surface |
-//! | fontSize 12px / `ui-monospace` | the family's `editor_font()` (13pt) — the editor family keeps one editor typeface |
-//!
-//! The React test suite is a shallow host render (`WorkflowYamlEditor.test.tsx`
-//! mocks CodeMirror away and asserts the host `data-testid`); the port's
-//! pins live in `tests/workflow_yaml_editor.rs`, driving the real surface.
 
 use crate::ui::prelude::*;
 
@@ -37,20 +7,10 @@ use crate::AppState;
 use super::yaml_lint::{param_ref_diagnostics, YamlLintDiagnostic};
 use super::yaml_mode::highlight_yaml;
 
-/// The line-number gutter width plus its separating rule — React's
-/// `cm-gutters` block (the numbers column with the right border).
 const YAML_LINE_NUMBER_WIDTH: f32 = 34.0;
 
-/// The lint gutter width — React's `lintGutter()` column (the markers slot
-/// before the numbers).
 const YAML_LINT_WIDTH: f32 = 14.0;
 
-/// The workflow YAML editor's chrome — the yaml mode's document surface.
-///
-/// Mounts the edit tab's document under the yaml
-/// highlighting, the line-number gutter and the lint gutter, inside the
-/// bordered rounded host React's `data-testid` marks. The press anywhere on
-/// the surface focuses the editor model.
 pub(crate) fn workflow_yaml_editor(editor: &SqlEditor, dark: bool) -> El {
     let k = kit(dark);
     let doc = editor.doc();
@@ -88,9 +48,6 @@ pub(crate) fn workflow_yaml_editor(editor: &SqlEditor, dark: bool) -> El {
     )
 }
 
-/// React's `lintGutter()` cell: a line carrying a diagnostic's from-offset
-/// gets the error marker (the red badge CodeMirror's lint gutter draws);
-/// a clean line keeps the empty slot so the text column stays aligned.
 fn lint_gutter_cell(
     index: usize,
     start: usize,
@@ -115,8 +72,6 @@ fn lint_gutter_cell(
         .child(marker)
 }
 
-/// React's `lineNumbers()` cell: the row number, muted, right-set against
-/// the gutter's separating rule (`.cm-gutters` with its right border).
 fn line_number_cell(index: usize, dark: bool) -> El {
     let k = kit(dark);
     row()

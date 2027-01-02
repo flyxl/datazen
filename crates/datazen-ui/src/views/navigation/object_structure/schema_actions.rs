@@ -1,4 +1,3 @@
-//! Schema context actions shared by file database and live SQL navigator rows.
 
 use super::{batch, branch_is_collapsed, database_node, database_owner, Authority, Target};
 use crate::state_def::AppState;

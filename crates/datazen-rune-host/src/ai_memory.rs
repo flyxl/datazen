@@ -1,6 +1,3 @@
-//! Encrypted local-memory persistence for the Native Settings management UI.
-//! Memory rows live beside Native AI profiles and use the same profile key.
-//! The UI contract remains the shared `AiMemory*` API.
 
 use std::{
     fs::{self, File, OpenOptions},

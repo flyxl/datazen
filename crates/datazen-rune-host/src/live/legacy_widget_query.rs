@@ -1,16 +1,5 @@
-//! Legacy widget SQL source proof and chart data read.
 use super::*;
 
-/// One widget's chart bars (E2): the widget's hidden workflow carries its
-/// query; the query runs through the execution use case over the live
-/// session — the same path the editor's statements take — on the worker's
-/// runtime, and the first two columns are the chart's label and value.
-/// N13's synchronous form ran the same two reads on the adapter's runtime;
-/// a remote driver made them unbounded, so they moved onto the job
-/// channel whole.
-/// Only the old Dashboard path uses this constraint. It preserves the
-/// ordinary query executor on a matching source; it never binds an old
-/// report to whatever connection happens to be active.
 pub(super) struct LegacyWidgetSource<'a> {
     pub(super) queued: &'a QueuedSqlAdmission,
     pub(super) connection: Option<&'a str>,
@@ -52,8 +41,6 @@ impl LegacyWidgetSource<'_> {
         {
             return Err("Select the report's saved SQL database before running it.".into());
         }
-        // Older reports without a database keep the current namespace of
-        // their confirmed profile. Explicitly saved reports keep their own.
         Ok(self
             .query_database
             .or(self.database)
@@ -84,8 +71,6 @@ pub(super) async fn widget_bars(
     if widgets.next().is_some() {
         return Err("The dashboard report identity is ambiguous.".into());
     }
-    // The Basic legacy entry path can queue every report, including
-    // disabled cards. Only the trusted native catalog authorizes execution.
     if !widget.enabled {
         return Err("This dashboard report is disabled.".into());
     }

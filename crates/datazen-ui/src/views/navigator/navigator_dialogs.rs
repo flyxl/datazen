@@ -1,17 +1,3 @@
-//! `NavigatorDialogs`, ported 1:1 from
-//! `packages/frontend/src/windows/connection/navigator/NavigatorDialogs.tsx`.
-//!
-//! React is a pure host for five overlays: new group, rename group, the object
-//! filter dialog and five confirm dialogs passed in as children. The Rune port
-//! keeps the seam with a host-owned [`NavigatorDialogsVm`] and emits
-//! [`NavigatorDialogsAction`]s through an injected callback. The object-filter
-//! child reuses the existing `ObjectFilterDialog` port. No command, promise or
-//! thread is invented here; the host performs add / rename / save + refresh.
-//!
-//! ## Keys
-//!
-//! `navigator-new-group-dialog` / `navigator-rename-group-dialog` with `-input`,
-//! `-cancel`, `-ok`; the reused object-filter dialog keeps `object-filter-*`.
 
 use crate::ui::prelude::*;
 use std::rc::Rc;
@@ -27,8 +13,6 @@ use crate::ui::dialog::{focused_enter, Dialog};
 const NEW_GROUP: &str = "navigator-new-group-dialog";
 const RENAME_GROUP: &str = "navigator-rename-group-dialog";
 
-/// Host-owned projection of the dialog props. `object_filter.open` stands in
-/// for React's `objectFilterConn != null` gate.
 #[derive(Clone, Debug, Default)]
 pub struct NavigatorDialogsVm {
     pub new_group_open: bool,
@@ -39,8 +23,6 @@ pub struct NavigatorDialogsVm {
 }
 
 impl NavigatorDialogsVm {
-    /// Start the accepted native folder draft. Focus is requested once on
-    /// the bound edit model; the Rune-kit field shell cannot take a caret.
     pub(super) fn begin_native_folder(&mut self, rename_from: Option<String>) {
         *self = Self::default();
         if let Some(name) = rename_from {
@@ -54,7 +36,6 @@ impl NavigatorDialogsVm {
     }
 }
 
-/// The intents a host must apply. Text is already trimmed, as in React.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum NavigatorDialogsAction {
     CloseNewGroup,
@@ -65,7 +46,6 @@ pub enum NavigatorDialogsAction {
         new: String,
     },
     CloseObjectFilter,
-    /// React's `onSave`: `saveConnection(config)` then `refreshConnection(id)`.
     SaveObjectFilter(ObjectFilterPrefs),
 }
 
@@ -107,8 +87,6 @@ fn footer<S: 'static>(
     footer_actions(k, key, label, on_action, vec![action], primary)
 }
 
-/// React's OK handlers perform two state changes (add/rename, then close), so
-/// the button emits both in order onto the host port.
 fn footer_actions<S: 'static>(
     k: &rune_kit::Kit,
     key: &str,
@@ -171,7 +149,6 @@ fn folder_name_field<'a>(key: &str, edit: &'a TextEdit, k: &rune_kit::Kit) -> Te
         .placeholder(t("main.groupNamePlaceholder"))
 }
 
-/// Compose every mounted dialog into `layer`. Closed dialogs mount nothing.
 pub fn build<S: 'static>(
     vm: &NavigatorDialogsVm,
     new_group_edit: Option<EditFn<S>>,
@@ -384,7 +361,6 @@ pub(super) fn build_report_with_folder_focus<S: 'static>(
                 ObjectFilterAction::Save(prefs) => {
                     callback(s, NavigatorDialogsAction::SaveObjectFilter(prefs))
                 }
-                // ToggleHide edits the VM's own slice; the host applies it.
                 ObjectFilterAction::ToggleHide(_) => {}
             });
         }
@@ -396,7 +372,6 @@ pub(super) fn build_report_with_folder_focus<S: 'static>(
     }
 }
 
-/// React: `if (name.trim()) void addGroup(name.trim())` — empty names only close.
 fn add_group_action(name: &str) -> Option<NavigatorDialogsAction> {
     if name.is_empty() {
         None
@@ -405,8 +380,6 @@ fn add_group_action(name: &str) -> Option<NavigatorDialogsAction> {
     }
 }
 
-/// React: the gate is `renamingGroup !== null && renameValue.trim()` — a
-/// rename in progress with an empty old name (`Some("")`) still fires.
 fn rename_group_action(old: &str, new: &str) -> Option<NavigatorDialogsAction> {
     if new.is_empty() {
         None

@@ -1,8 +1,3 @@
-//! The live native host: the shared Rune UI over real use cases. The demo
-//! process (`datazen-rune`) keeps the in-memory world; this one reads and
-//! writes real files and opens real driver sessions — N2 the connection
-//! store, N3 the database session and the live catalog, the data paths on the
-//! same adapter seam.
 
 #[cfg(target_os = "linux")]
 mod native_mcp_stdio;
@@ -92,7 +87,6 @@ fn main() {
         .nth(1)
         .is_some_and(|arg| arg == datazen_regex_worker::WORKER_ARG)
     {
-        // Before logging, opening user data, constructing a driver or starting Rune.
         use std::process::Termination;
         std::process::exit(
             if datazen_regex_worker::worker_main().report() == std::process::ExitCode::SUCCESS {
@@ -175,9 +169,6 @@ fn main() {
                 Ok((path, std::sync::Arc::new(sample)))
             },
             ImportPorts {
-                // The T346 `ImportAtPath` effect: the kernel parse gate plus
-                // the read-only database test, one shot (the deferred-commit
-                // import's whole verification).
                 verify: |path, password| {
                     let (preview, verified) = ImportPreview::verify(&path, &password).map_err(|_| ())?;
                     let name = preview.name.clone();
@@ -195,14 +186,10 @@ fn main() {
                 let manual = ManualDatabaseFile::probe(name, path).map_err(|_| ())?;
                 Ok(std::sync::Arc::new(manual))
             },
-            // S2 retains draft credentials in memory only. Final Open publishes
-            // the default model through the encrypted Settings store.
             move |profile| {
                 ai_review.replace(Some(profile));
                 Ok(())
             },
-            // T306's pre-check: the kernel's known-config detection, with the
-            // detected path (the import step's data-path default).
             |source| datazen_rune_host::onboarding_sample::detect_import_source_path(source),
             move |version, choice, ai_configured| {
                 let ai = if ai_configured { Some(ai_draft.borrow().as_ref().ok_or(())?.clone()) } else { None };
@@ -267,9 +254,6 @@ fn main() {
         ).run();
         return;
     }
-    // T9: the app is constructed, not run — the tray installs over the
-    // handle between the two. A busless desktop logs the absence and the
-    // window interface continues.
     let archive = enter_profile(&path);
     #[cfg(target_os = "linux")]
     let file_diagnostics = startup_file_logging::before_profile_open(&path, false);
@@ -282,8 +266,6 @@ fn main() {
     #[cfg(target_os = "linux")]
     let (adapter, file_diagnostics) = match file_diagnostics {
         Some(original) if original.is_current() => {
-            // Settings gets the original pre-open approval; startup may use a
-            // descriptor clone, never a re-pin of a new connection store.
             let startup = original.try_clone_current();
             match startup {
                 Some(startup) => (adapter.with_startup_diagnostics(original), Some(startup)),
@@ -324,8 +306,6 @@ fn main() {
     #[cfg(target_os = "macos")]
     let app = {
         let handle = app.handle();
-        // NSStatusBar needs the AppKit display connection. A headless replay
-        // can reach on_ready without creating a native AppKit window.
         app.on_ready(move |window| {
             let tray_available = window
                 .with_raw_handle(|_| datazen_rune_host::tray::install(handle.clone()))

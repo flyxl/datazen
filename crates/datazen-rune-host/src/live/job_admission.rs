@@ -1,4 +1,3 @@
-//! Translate UI requests to worker jobs at admission, before the session can change.
 #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report"))]
 use super::legacy_dashboard_report;
 #[cfg(target_os = "linux")]
@@ -11,8 +10,6 @@ use super::{
 use datazen_ui_api::ports::DashboardPort;
 use std::sync::Arc;
 
-// The two lists only describe identical payloads. Custom admissions below stay
-// in the same exhaustive match so a new UI request always requires a decision.
 macro_rules! route {
     ($job:expr, $session:expr;
         forward { $( $direct:ident { $( $field:ident ),+ } )* }
@@ -374,8 +371,6 @@ impl LiveAdapter {
         };
         #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
         {
-            // No additional SQL or synchronization on the stock worker: just
-            // retire a concurrent opt-in offer before any replacement read.
             if let HostJob::ReadTable { generation, .. }
             | HostJob::ReadBoundTable { generation, .. } = &job
             {

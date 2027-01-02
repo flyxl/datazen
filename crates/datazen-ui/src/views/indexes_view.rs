@@ -1,13 +1,3 @@
-//! Port of `packages/frontend/src/windows/connection/IndexesView.tsx`.
-//!
-//! The connected structure view owns the index metadata and its table
-//! renderer. This module owns the shared loading/error presentation and the
-//! create/delete dialog draft. The live host supplies capabilities and exact
-//! reviewed plans; the UI never invents SQL or default index metadata.
-//!
-//! Dialog controls retain their existing observation keys. The connected list
-//! exposes the actual per-owner navigation and create/delete actions, with no
-//! second generic table or mock loader.
 
 use crate::ui::prelude::*;
 use std::rc::Rc;
@@ -25,8 +15,6 @@ pub const ERROR_KEY: &str = "idx-error";
 pub const CREATE_KEY: &str = "idx-create-dialog";
 pub const DELETE_KEY: &str = "idx-delete-dialog";
 
-/// Presentation labels for widely supported index methods. The driver owns the
-/// available values; unknown methods are displayed verbatim.
 pub fn index_method_label(method: &str) -> &str {
     match method {
         "btree" => "B-Tree",
@@ -43,7 +31,6 @@ pub struct IndexesIdentity {
     pub safe_mode: bool,
 }
 
-/// The native create/delete dialog's local fields, not the structure list.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct IndexesViewState {
     pub columns: Vec<ColumnSchema>,
@@ -52,7 +39,6 @@ pub struct IndexesViewState {
     pub delete_target: Option<String>,
     pub submitting: bool,
     pub selected_cols: Vec<String>,
-    /// React's `indexName` input; seeded by `suggestedIndexName` on open.
     pub index_name: TextEdit,
     pub name_touched: bool,
     pub is_unique: bool,
@@ -63,8 +49,6 @@ pub struct IndexesViewState {
     pub review_error: Option<(datazen_ui_api::NativeIndexChange, String)>,
 }
 
-/// In-place dialog edits and explicit typed host commands share one reducer.
-/// Catalog loading and retry belong to the connected structure read owner.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum IndexesAction {
     OpenCreate,
@@ -76,9 +60,7 @@ pub enum IndexesAction {
     CloseMethodOptions,
     RequestDelete(String),
     CancelDelete,
-    /// The Native host consumes the currently reviewed typed create draft.
     CreateIndex,
-    /// The Native host plans the exact confirmed index removal.
     DropIndex,
 }
 
@@ -86,8 +68,6 @@ pub type IndexesActionFn<S> = Rc<dyn Fn(&mut S, IndexesAction) + 'static>;
 pub type IndexesNameEditFn<S> = Rc<dyn for<'b> Fn(&'b mut S, &str) -> &'b mut TextEdit + 'static>;
 type PressFn<S> = Rc<dyn Fn(&mut S) + 'static>;
 
-/// The actual dialog action channel. Table navigation is owned by the
-/// connected structure view, rather than a second list renderer.
 pub(super) struct IndexesHostPort<S> {
     pub on_action: Option<IndexesActionFn<S>>,
 }
@@ -107,8 +87,6 @@ fn emit<S: 'static>(
 pub use super::structure_index_table::suggested_index_name;
 
 impl IndexesViewState {
-    /// The reference host reducer: local edits are applied here, commands stay
-    /// for the host to execute. `table_name` feeds the auto-name behaviour.
     pub fn reduce(&mut self, action: &IndexesAction, table_name: &str) {
         match action {
             IndexesAction::OpenCreate => {
@@ -170,8 +148,6 @@ impl IndexesViewState {
         }
     }
 
-    /// Keep the actual delivered driver authority and choose only an offered
-    /// initial method. Explicit user selections must not silently change.
     pub fn accept_capabilities(&mut self, capabilities: datazen_sql::schema::StructureCapabilities) {
         let initial = self.capabilities.is_none();
         self.capabilities = Some(capabilities);
@@ -232,8 +208,6 @@ impl IndexesViewState {
             .map(|(_, error)| error.as_str())
     }
 
-    /// Keep one current review/error only. A draft edit must not bring an
-    /// earlier receipt back into view when the user returns to its values.
     pub fn retire_stale_review(&mut self, table: &str) -> bool {
         let stale_plan = self.reviewed.is_some() && self.current_review(table).is_none();
         let stale_error = self.review_error.is_some() && self.current_review_error(table).is_none();
@@ -246,7 +220,6 @@ impl IndexesViewState {
         stale_plan || stale_error
     }
 
-    /// React's `indexName.trim() || autoName`.
     pub fn effective_name(&self, table_name: &str) -> String {
         let typed = self.index_name.text.trim();
         if typed.is_empty() {

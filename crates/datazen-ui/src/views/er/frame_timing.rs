@@ -1,6 +1,3 @@
-//! Optional per-view ER projection timing. The Rune runtime's frame CPU
-//! includes more than these view-construction stages (layout, paint and
-//! tracing); these timings intentionally do not claim presented latency.
 #[derive(Clone, Copy)]
 pub(super) enum Phase {
     CatalogDto,
@@ -66,8 +63,6 @@ impl FrameTiming {
                 sample.elapsed_us,
             );
         }
-        // Also keep these values used on WASM, where the entire observer is
-        // disabled and no clock or stdout/stderr access is performed.
         let _ = (epoch, tables, nodes, edges, ready);
     }
 }

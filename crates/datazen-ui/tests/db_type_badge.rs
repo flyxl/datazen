@@ -1,5 +1,3 @@
-//! T063: `components/DbTypeBadge.tsx` port — the driver-meta table, the
-//! parent map, the sizing rules, and the mounted letter tile.
 
 use rune::{col, Cx, El, Env, Runtime};
 
@@ -90,11 +88,9 @@ fn has_text<S>(rt: &Runtime<S>, text: &str) -> bool {
         .any(|e| e.text.as_deref() == Some(text))
 }
 
-// ---- pure helpers: sizing, parents, meta, fills ----
 
 #[test]
 fn badge_font_size_follows_the_react_thresholds() {
-    // React: <=20 → 9, <=24 → 10, above → 11.
     assert_eq!(badge_font_size(0.0), 9.0);
     assert_eq!(badge_font_size(20.0), 9.0);
     assert_eq!(badge_font_size(20.5), 10.0);
@@ -105,7 +101,6 @@ fn badge_font_size_follows_the_react_thresholds() {
 
 #[test]
 fn corner_font_size_is_size_times_038_clamped_to_8_11() {
-    // React: Math.min(11, Math.max(8, Math.round(size * 0.38))).
     assert_eq!(corner_font_size(0.0), 8.0);
     assert_eq!(corner_font_size(20.0), 8.0);
     assert_eq!(corner_font_size(24.0), 9.0);
@@ -136,7 +131,6 @@ fn the_parent_map_covers_the_six_protocol_reuse_types() {
 
 #[test]
 fn the_meta_table_matches_the_shipped_driver_metas() {
-    // shortLabel + iconBg, read off crates/drivers/*/ui/meta.ts.
     for (db_type, label, tone) in [
         ("mysql", "My", BadgeTone::Warning),
         ("mariadb", "Ma", BadgeTone::Warning),
@@ -167,8 +161,6 @@ fn the_meta_table_matches_the_shipped_driver_metas() {
 
 #[test]
 fn unknown_types_fall_back_to_db_on_neutral() {
-    // React's getDbIcon fallback, and the git drivers whose metas are
-    // not in this checkout (kiwi, presto, trino, superset).
     for db_type in ["unknown", "", "kiwi", "presto", "trino", "superset"] {
         assert_eq!(
             db_badge_meta(db_type),
@@ -198,7 +190,6 @@ fn every_tone_fills_with_a_distinct_kit_token() {
     }
 }
 
-// ---- mounted tile ----
 
 #[test]
 fn the_default_tile_is_a_24pt_mysql_tile() {

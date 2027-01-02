@@ -1,7 +1,5 @@
-//! Scope used by the history retention controls.
 use serde::{Deserialize, Serialize};
 
-/// `HistoryPurgeScope`: which history a purge touches.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum HistoryPurgeScope {

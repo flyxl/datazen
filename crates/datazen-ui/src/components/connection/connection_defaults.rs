@@ -1,13 +1,10 @@
-//! Connection field defaults shared by the live native forms.
 
-/// React `DatabaseTypeMeta.connectionMode`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ConnectionMode {
     Server,
     File,
 }
 
-/// React `DatabaseTypeMeta.databaseFieldType`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DatabaseFieldType {
     Name,
@@ -15,7 +12,6 @@ pub enum DatabaseFieldType {
     Index,
 }
 
-/// Shared defaults for onboarding and the saved connection editor.
 #[derive(Clone, Debug)]
 pub struct DatabaseTypeMeta {
     pub default_host: &'static str,
@@ -36,7 +32,6 @@ pub struct DatabaseTypeMeta {
 pub(crate) const DEFAULT_ENGINE: &str = "postgresql";
 pub(crate) const LOOPBACK: &str = "127.0.0.1";
 
-/// Shared form defaults. The live driver still owns the port used to connect.
 const SERVER: DatabaseTypeMeta = DatabaseTypeMeta {
     default_host: LOOPBACK,
     default_port: 0,
@@ -61,8 +56,6 @@ pub(crate) const DEFAULT_FORM: DatabaseTypeMeta = DatabaseTypeMeta {
     ..SERVER
 };
 
-/// Only the types with known form defaults participate. Unsupported types
-/// retain their own drafts and are never coerced to the default engine.
 pub fn db_meta(id: &str) -> Option<&'static DatabaseTypeMeta> {
     Some(match id {
         DEFAULT_ENGINE => &DEFAULT_FORM,

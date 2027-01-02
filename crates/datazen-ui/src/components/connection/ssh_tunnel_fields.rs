@@ -1,24 +1,3 @@
-//! Port of `packages/frontend/src/components/connection/SshTunnelFields.tsx`.
-//!
-//! The SSH tunnel editor: enable toggle, host/port/username, three auth methods
-//! (password / private key / agent) with their dependent fields, and a nested
-//! jump-host section with its own auth method. React keeps all values in the
-//! form hook; Rune keeps them in [`SshFieldsState`] owned by the host and routes
-//! edits through one `on_vm` accessor. Discrete presses (toggles, auth methods,
-//! path pick) are reported as [`SshAction`] to the injected host callback — no
-//! fake path-picker or IPC.
-//!
-//! `show_enable_toggle = false` hides the enable checkbox (the settings tunnel
-//! editor owns the kind), matching React's prop. When SSH is unsupported the
-//! component renders an inert hidden marker (Rune views cannot return null).
-//!
-//! ## Keys (React `data-testid` preserved)
-//!
-//! `new-conn-ssh-tunnel[-checkbox]`, `new-conn-ssh-auth-<method>`,
-//! `new-conn-ssh-auth-agent-hint`, `new-conn-ssh-jump-toggle`,
-//! `new-conn-ssh-jump-fields`, `new-conn-ssh-jump-host`,
-//! `new-conn-ssh-jump-auth-<method>`; text fields use the `new-conn-ssh-*`
-//! prefix. Auth-button glyphs are omitted (no registry key icon exists yet).
 
 use crate::ui::prelude::*;
 use std::rc::Rc;
@@ -36,14 +15,12 @@ pub use super::tunnel_field_contracts::{
     SshAuthMethod, SshTunnelFieldsValue as SshFieldsState, TunnelFieldChoice,
 };
 
-/// Discrete presses the editor asks the host to apply.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SshAction {
     SetEnabled(bool),
     SetAuth(SshAuthMethod),
     SetJumpEnabled(bool),
     SetJumpAuth(SshAuthMethod),
-    /// `true` = jump host key path, `false` = primary key path.
     PickPath(bool),
 }
 
@@ -135,7 +112,6 @@ fn auth_row<S: 'static>(
     row_el
 }
 
-/// Builder for the ported field group.
 pub struct SshTunnelFields<'a, S: 'static> {
     state: &'a SshFieldsState,
     supports_ssh: bool,
@@ -248,7 +224,6 @@ impl<'a, S: 'static> SshTunnelFields<'a, S> {
         } else {
             state.auth_method
         };
-        // Derive each snapshot and edit accessor from the same field.
         macro_rules! bind {
             ($target:ident, $via:ident) => {
                 if jump {

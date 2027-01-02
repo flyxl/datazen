@@ -1,4 +1,3 @@
-//! The active qualified ER receipt owns the prediction inputs and the computed graph.
 use super::build_er_graph::{dedupe_symmetric_predictions, ErColumnPair, ErPredictedRelation};
 use crate::graph_canvas::{GraphAnchor, GraphEdge};
 use datazen_ui_api::{
@@ -72,7 +71,6 @@ pub(crate) fn edge_id(index: usize) -> String {
 pub(crate) fn edge(index: usize, relation: &ErPredictedRelation) -> Option<GraphEdge> {
     let first = relation.column_pairs.first()?;
     Some(GraphEdge {
-        // Declared edge IDs end in a numeric constraint index.
         id: edge_id(index),
         from: GraphAnchor {
             node: relation.from_table.clone(),

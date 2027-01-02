@@ -58,7 +58,7 @@ fn retained_evidence_binds_true_text_and_nulls_to_exact_raw_coordinates() {
         ],
         vec![Some(Cell::Null), None],
         vec![Some(Cell::Integer(123)), Some(Cell::Bytes(vec![0xff]))],
-        vec![None, Some(Cell::String(raw.into()))], // unsupported legacy TEXT codec slot
+        vec![None, Some(Cell::String(raw.into()))],
     ]);
     let bits = [
         vec![false, false],
@@ -93,7 +93,6 @@ fn retained_evidence_binds_true_text_and_nulls_to_exact_raw_coordinates() {
             Err(Refusal::InvalidResult)
         );
     }
-    // Missing decode output can never be accepted as true storage NULL.
     let mut bad_bits = bits.clone();
     bad_bits[1][1] = true;
     assert_eq!(

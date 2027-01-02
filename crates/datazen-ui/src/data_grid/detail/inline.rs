@@ -1,6 +1,3 @@
-//! The actual Table Detail TEXT editor owns a loaded representative and
-//! exact selection epoch. Local staging uses the table's existing pending
-//! changes, including validated bulk copies. No host write from the drawer.
 use super::{current_field, FieldOwner, HeaderLease};
 use crate::{
     components::data_table::detail_panel::owned_inline_text_input,
@@ -41,12 +38,7 @@ impl Slot {
     }
 }
 
-/// Pointer-down on a selection control must not commit to an old bulk
-/// membership before that control's pointer-up selection callback.
 pub(super) fn owns_bulk_input(state: &AppState) -> bool {
-    // This is a focus guard, never an authorization check. A stale ticket
-    // may conservatively retain focus until poll retires it. Avoid repeating
-    // ownership/desktop checks for every painted grid cell.
     state.table_detail.inline.active.is_some() && state.grid.selected_row_count() > 1
 }
 
@@ -121,8 +113,6 @@ fn finish(state: &mut AppState, token: Token) {
         return;
     };
     if !editor.focused_once || !bounded_detail_text(&editor.input.text) {
-        // An invalid or unfocused input has no commit event. Keep an invalid
-        // draft visible so the user can correct it rather than lose text.
         return;
     }
     let Some(mut editor) = state.table_detail.inline.active.take() else {
@@ -143,8 +133,6 @@ fn cancel(state: &mut AppState, token: Token, tx: &mut Tx) -> bool {
     if active(state, token).is_none() {
         return false;
     }
-    // Retire only this input before any focus-change callback can stage it;
-    // previously staged cells on this table are not part of this draft.
     state.table_detail.inline.cancel();
     tx.focus(
         &format!("detail-owned-field-{}-edit", token.field.raw),
@@ -189,8 +177,6 @@ pub(super) fn mount(state: &AppState, dark: bool) -> Option<(u32, El)> {
                 input.insert("\n");
             }
         })
-        // Rune does not dispatch ordinary element on_key to focused inputs.
-        // Its input-key handler runs before the default Escape blur.
         .on_input_key(move |state: &mut AppState, ev, tx| {
             ev.key == Key::Escape && ev.mods == Mods::default() && cancel(state, token, tx)
         })

@@ -1,7 +1,3 @@
-//! Redact the outgoing copies used by Native query diagnosis and chat drafts.
-//! The failed editor's original SQL and Retry owner stay unchanged. Preserve
-//! secret- and result-key redaction, URI/Bearer masking, structured JSON bounds,
-//! and the original UTF-16 cap; none of these depend on a synthetic session ID.
 
 use serde_json::{Map, Value};
 
@@ -10,8 +6,6 @@ const MAX_SCHEMA_DEPTH: usize = 4;
 const MAX_SCHEMA_ARRAY_ITEMS: usize = 100;
 const MAX_SCHEMA_OBJECT_KEYS: usize = 100;
 
-/// React `SECRET_KEY_WORDS`: any single token equal to one of these makes the
-/// whole key sensitive. Note `key` is included — `myKeyValue` is sensitive.
 const SECRET_KEY_WORDS: [&str; 11] = [
     "password",
     "passwd",
@@ -26,7 +20,6 @@ const SECRET_KEY_WORDS: [&str; 11] = [
     "key",
 ];
 
-/// React `SECRET_KEY_PATTERN` suffixes, in source order.
 const SECRET_SUFFIXES: [&str; 11] = [
     "token",
     "key",
@@ -41,7 +34,6 @@ const SECRET_SUFFIXES: [&str; 11] = [
     "passphrase",
 ];
 
-/// React's optional prefixes (the empty string is the "no prefix" arm).
 const SECRET_PREFIXES: [&str; 10] = [
     "",
     "api",
@@ -55,9 +47,6 @@ const SECRET_PREFIXES: [&str; 10] = [
     "signing",
 ];
 
-/// React `RESULT_KEY_NAMES`: object keys whose *values* are result rows and
-/// must never reach an AI prompt. All names are already lowercase singles so
-/// `keyWords(key).join('')` is the name itself for the canonical spellings.
 const RESULT_KEY_NAMES: [&str; 34] = [
     "data",
     "row",
@@ -95,8 +84,6 @@ const RESULT_KEY_NAMES: [&str; 34] = [
     "payload",
 ];
 
-/// React `keyWords`: `[a-z0-9][A-Z]` → insert a space, split on
-/// `[^a-zA-Z0-9]+`, drop empties, lowercase.
 fn key_words(key: &str) -> Vec<String> {
     let chars: Vec<char> = key.chars().collect();
     let mut spaced = String::with_capacity(key.len() + 2);
@@ -116,7 +103,6 @@ fn key_words(key: &str) -> Vec<String> {
         .collect()
 }
 
-/// React `isSensitiveKey`.
 fn is_sensitive_key(key: &str) -> bool {
     let words = key_words(key);
     if words
@@ -136,7 +122,6 @@ fn is_sensitive_key(key: &str) -> bool {
     false
 }
 
-/// React `isResultKey`.
 fn is_result_key(key: &str) -> bool {
     let joined = key_words(key).concat();
     RESULT_KEY_NAMES.contains(&joined.as_str())
@@ -157,9 +142,6 @@ fn skip_whitespace(bytes: &[u8], mut index: usize) -> usize {
     index
 }
 
-/// Consume an optional (possibly backslash-escaped) quote at `index`.
-/// Returns `(new_index, quote_byte)` where `quote_byte` is `None` if no
-/// quote was present.
 fn consume_optional_quote(bytes: &[u8], index: usize) -> (usize, Option<u8>) {
     if bytes.get(index) == Some(&b'\\') && matches!(bytes.get(index + 1), Some(b'"') | Some(b'\''))
     {
@@ -171,11 +153,8 @@ fn consume_optional_quote(bytes: &[u8], index: usize) -> (usize, Option<u8>) {
     }
 }
 
-/// Match `SENSITIVE_ASSIGNMENT_PATTERN` at `start`. Returns the key slice and
-/// the byte index where the assigned value begins.
 fn match_assignment<'a>(value: &'a str, start: usize) -> Option<(&'a str, usize)> {
     let bytes = value.as_bytes();
-    // Lookbehind (?<!\w).
     if start > 0 && is_word_byte(bytes[start - 1]) {
         return None;
     }
@@ -203,8 +182,6 @@ fn match_assignment<'a>(value: &'a str, start: usize) -> Option<(&'a str, usize)
     Some((&value[key_start..key_end], index))
 }
 
-/// React `consumeAssignedValue`: skip whitespace, consume an optional quoted
-/// string (handling backslash escapes) or stop at a delimiter.
 fn consume_assigned_value(value: &str, start: usize) -> usize {
     let bytes = value.as_bytes();
     let mut index = skip_whitespace(bytes, start);
@@ -239,8 +216,6 @@ fn consume_assigned_value(value: &str, start: usize) -> usize {
     index
 }
 
-/// React `redactSensitiveAssignments`: replace the value of a sensitive
-/// assignment with `[REDACTED]`, leaving all other text untouched.
 fn redact_sensitive_assignments(value: &str) -> String {
     let bytes = value.as_bytes();
     let mut result = String::with_capacity(value.len());
@@ -271,7 +246,6 @@ fn is_scheme_byte(byte: u8) -> bool {
     byte.is_ascii_alphanumeric() || matches!(byte, b'+' | b'.' | b'-' | b'_')
 }
 
-/// React's `([a-z][\w+.-]*:\/\/)(?:[^/\s:@]+)(?::[^@\s/]*)?@` replacement.
 fn redact_uri_credentials(value: &str) -> String {
     let bytes = value.as_bytes();
     let mut result = String::with_capacity(value.len());
@@ -317,7 +291,6 @@ fn redact_uri_credentials(value: &str) -> String {
     result
 }
 
-/// React's `(?:\bBearer\s+)[^\s,;)]+` replacement (case-insensitive).
 fn redact_bearer(value: &str) -> String {
     let lowered = value.to_ascii_lowercase();
     let bytes = lowered.as_bytes();
@@ -353,12 +326,10 @@ fn redact_bearer(value: &str) -> String {
     result
 }
 
-/// React `redactSensitivePlainText`.
 fn redact_sensitive_plain_text(value: &str) -> String {
     redact_sensitive_assignments(&redact_bearer(&redact_uri_credentials(value)))
 }
 
-/// React's `.slice(0, 4000)` counts UTF-16 code units, not scalar values.
 fn truncate_utf16(mut value: String, limit: usize) -> String {
     let mut units = 0usize;
     let mut end = 0usize;
@@ -374,8 +345,6 @@ fn truncate_utf16(mut value: String, limit: usize) -> String {
     value
 }
 
-/// React `sanitizeSerializedJsonValue`: scalar passthrough (strings get the
-/// *plain-text* redactor), bounded arrays/objects, result/secret keys dropped.
 fn sanitize_serialized_json_value(value: &Value, depth: usize) -> Value {
     if depth >= MAX_SCHEMA_DEPTH {
         return Value::String("[truncated]".to_owned());
@@ -408,8 +377,6 @@ fn sanitize_serialized_json_value(value: &Value, depth: usize) -> Value {
     }
 }
 
-/// React `redactSerializedJson`: only a fully JSON-looking string is parsed;
-/// a parse failure is `null` (the caller then uses the plain-text redactor).
 fn redact_serialized_json(value: &str) -> Option<String> {
     let trimmed = value.trim();
     let looks_json = (trimmed.starts_with('{') && trimmed.ends_with('}'))
@@ -423,9 +390,6 @@ fn redact_serialized_json(value: &str) -> Option<String> {
     serde_json::to_string(&sanitized).ok()
 }
 
-/// React `redactSensitiveText`: the JSON-aware redactor when the string is
-/// itself a JSON document, the plain-text redactor otherwise, bounded to
-/// 4,000 UTF-16 units.
 pub(crate) fn redact_sensitive_text(value: &str) -> String {
     let redacted =
         redact_serialized_json(value).unwrap_or_else(|| redact_sensitive_plain_text(value));

@@ -1,4 +1,3 @@
-//! Host state and shared-component wiring for query-editor NL-to-SQL.
 use std::time::{Duration, Instant};
 
 use datazen_ui_api::native_sql_generation::{
@@ -133,10 +132,6 @@ fn database_dialect(state: &AppState, connection_id: &str) -> String {
 impl AppState {
     pub(crate) fn toggle_query_nl2sql(&mut self) {
         self.query_nl2sql.visible = !self.query_nl2sql.visible;
-        // A directly opened NL-to-SQL panel must reflect saved profiles even
-        // on cold launch, without requiring Settings or Chat to mount first.
-        // Only load the already-authorized local profile summary. Opening a
-        // panel does not contact a provider or read context/memory/tools.
         if self.query_nl2sql.visible
             && self
                 .query_editor_viewport()
@@ -469,7 +464,6 @@ mod picker_tests {
         let mut state = AppState::default();
         open_picker(&mut state);
 
-        // With no database target, Files is the only root category.
         assert!(state.forward_query_nl2sql_picker_key(&KeyEvent::from(rune::Key::Enter)));
         assert_eq!(state.query_nl2sql.picker.view(), PickerView::Files);
         state.query_nl2sql.picker.set_files(vec![

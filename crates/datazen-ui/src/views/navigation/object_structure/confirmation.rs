@@ -1,5 +1,3 @@
-//! The navigator rechecks the live attachment on open, on each frame and
-//! immediately before dispatch. A stale dialog can only return focus.
 use super::{live_database_drop_attachment, live_relation_attachment, live_schema_attachment};
 use crate::{
     i18n::t,
@@ -73,7 +71,6 @@ pub(crate) fn open(
     tx.focus(format!("{}-close", kind.dialog()), ring);
 }
 
-// Preserve the original modal stacking order independently of worker polling.
 pub(crate) fn active(state: &AppState) -> Option<&Request> {
     use Kind::*;
     [Database, Relation, Truncate, Schema]
@@ -187,8 +184,6 @@ pub(crate) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
     dirty
 }
 
-// A successful drop closes matching tabs even if the user has since changed
-// connections. Refresh only the catalog that initiated the action.
 fn complete(state: &mut AppState, action: Action) -> bool {
     let connection = match action {
         Action::Truncate(_) => return false,

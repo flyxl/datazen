@@ -1,4 +1,3 @@
-//! Shared native graph canvas: view model, geometry and gestures, with no SQL or database policy.
 use crate::ui::layout::Flexible;
 use crate::ui::typography::styled_text;
 use rune::{canvas, col, row, text, tok::type_, Color, El, Phase, Shape, Tx};
@@ -108,7 +107,6 @@ pub struct GraphView {
     pub nodes: Vec<GraphNode>,
     pub edges: Vec<GraphEdge>,
     pub armed: Option<GraphAnchor>,
-    /// Noninteractive temporary line, already expressed in unscaled canvas points.
     pub link_preview: Option<GraphLinkPreview>,
 }
 
@@ -126,7 +124,6 @@ pub struct GraphPalette {
     pub muted: Color,
     pub accent: Color,
 }
-/// Optional presentation carried by the shared canvas, with no ER/SQL types.
 #[derive(Clone, Default)]
 pub struct GraphDecorations {
     pub metrics: GraphMetrics,
@@ -140,16 +137,11 @@ pub struct GraphDecorations {
     pub read_only_ports: bool,
     pub relationship_label_tone: Option<Color>,
     pub relation_caption_help: HashMap<String, String>,
-    /// Mounted routed scene. A missing edge in a present route map must not
-    /// substitute a legacy canvas path. None retains other graph consumers.
     pub edge_routes: Option<Rc<HashMap<String, Vec<[f32; 2]>>>>,
     pub collapse: Option<GraphCollapseStyle>,
-    /// Paint only: do not repack the graph or remove selectable nodes/edges.
     pub search_tones: HashMap<String, GraphSearchTone>,
     pub header_accessory: Option<GraphHeaderAccessory>,
-    /// Opt in to a distinct primary click, never an ordinary press or drag.
     pub primary_node_click: bool,
-    /// Size from the canvas's actual last draw; omitted for consumers without viewport decoration.
     pub viewport_size: Option<[f32; 2]>,
     pub dots: Option<Color>,
     pub minimap: Option<GraphMinimapStyle>,
@@ -183,8 +175,6 @@ pub struct GraphBadge {
 
 pub type GraphEventHandler<S> = Rc<dyn Fn(&mut S, GraphEvent, &mut Tx)>;
 pub type GraphDecorator = Rc<dyn Fn(&str, El) -> El>;
-/// Returns an already-bound Rune child for the exact, opaque graph node ID.
-/// The optional slot gives no access to graph state or another owner's input.
 pub type GraphHeaderAccessory = Rc<dyn Fn(&str) -> Option<El>>;
 pub struct GraphPort<S: 'static> {
     pub event: GraphEventHandler<S>,
@@ -234,7 +224,6 @@ fn emit<S: 'static>(
 ) {
     h(s, GraphEvent { owner, action }, tx);
 }
-// Background geometry is screen-capped and follows the real graph camera.
 fn dotted_background(color: Color, size: [f32; 2], view: GraphViewport) -> Option<Shape> {
     let [w, h] = size;
     if !w.is_finite() || !h.is_finite() || w <= 0.0 || h <= 0.0 || !view.zoom.is_finite() {
@@ -265,8 +254,6 @@ fn minimap_dock_size(policy: GraphViewportPolicy, [w, h]: [f32; 2]) -> Option<[f
         return (w >= 390.0 && h >= 255.0)
             .then_some([200.0_f32.min(w * 0.33), 150.0_f32.min(h * 0.35)]);
     }
-    // Keep the mounted ER minimap usable at the width where the generic
-    // presentation hides it. Reserve the left controls and a canvas slice.
     let width = 200.0_f32.min(w - 56.0);
     let height = 150.0_f32.min(h * 0.35);
     (width >= 48.0 && height >= 36.0).then_some([width, height])
@@ -292,8 +279,6 @@ fn render_minimap<S: 'static>(
             metrics.width * map.scale,
             n.height_with(metrics) * map.scale,
         ];
-        // During search, the minimap accents matches only. With no
-        // query the ordinary owned selection receives the accent again.
         let accent = search_tones
             .get(&n.id)
             .map_or(n.selected, |tone| *tone == GraphSearchTone::Highlighted);
@@ -342,12 +327,10 @@ fn render_minimap<S: 'static>(
     )
 }
 
-/// This same Rune element tree serves mounted ER and Query Builder.
 pub fn render_graph<S: 'static>(view: &GraphView, palette: GraphPalette, port: GraphPort<S>) -> El {
     render_decorated_graph(view, palette, port, &GraphDecorations::default())
 }
 
-/// Supply display metadata without adding a second canvas or changing its gesture port.
 pub fn render_decorated_graph<S: 'static>(
     view: &GraphView,
     palette: GraphPalette,
@@ -552,7 +535,6 @@ pub fn render_decorated_graph<S: 'static>(
                 } else {
                     n.height_with(m) * 0.5
                 };
-            // These are the mirrored node-level fallback marks, like React.
             world = world
                 .child(dot(id, "node", "left", left, centre, 3.2))
                 .child(dot(id, "node", "right", right, centre, 3.2));

@@ -1,6 +1,3 @@
-//! One short-lived commit gate shared by the Native dashboard publishers.
-//! A lock cannot coordinate old external writers; every publisher must also
-//! compare its own disk revision before replacing any document.
 use std::{fs::File, io, path::Path};
 
 pub(super) struct Gate {

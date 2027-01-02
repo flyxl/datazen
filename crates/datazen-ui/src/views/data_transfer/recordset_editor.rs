@@ -1,13 +1,3 @@
-//! Source range fields in the transfer wizard.
-//!
-//! Use [`RecordsetEditor::build_inner`] when embedding the editor. It returns
-//! the fields and the order dropdown separately so the wizard can mount both
-//! under one kit root. Standalone callers use [`RecordsetEditor::build`].
-//!
-//! Text edits commit on Enter. An unbound field displays its stored value,
-//! and disabled controls reject commits even if an event reaches a handler.
-//! Scalar and composite bounds use the same host-owned text buffers as sync.
-//! Transfer drops whitespace-only bounds when committing a patch.
 
 use crate::ui::prelude::*;
 use std::rc::Rc;
@@ -30,12 +20,6 @@ pub use changes::{
     RecordsetBoundPatch, RecordsetPatch, RecordsetTupleBoundPatch,
 };
 
-/// React `orderOptions` (lines 217–226): the empty "order required"
-/// option first, then one option per source column, labelled
-/// `column (TYPE)` when the column type is known, plain `column`
-/// otherwise. `required_label` is the resolved
-/// `transfer.mapping.recordsetOrderRequired` text; the caller owns the
-/// key, as in `ExportSuccessPanel`.
 pub fn order_options(
     columns: &[String],
     source_column_types: &[(String, String)],
@@ -52,11 +36,6 @@ pub fn order_options(
     options
 }
 
-/// The controlled state of the editor. Fields mirror
-/// `RecordsetEditor`'s props (`table.sourceColumns`,
-/// `table.sourceColumnTypes`, `table.sourcePrimaryKeys`,
-/// `table.recordset`, `disabled`); `order_select_open` is the kit
-/// `Select` open flag the host owns, as in `ColumnMappingRowVm`.
 #[derive(Clone, Debug)]
 pub struct RecordsetEditorVm {
     pub columns: Vec<String>,
@@ -75,8 +54,6 @@ impl RecordsetEditorVm {
             .map(|(_, ty)| ty.as_str())
     }
 
-    /// Whether the tuple editor renders: React renders it whenever
-    /// `recordset.tupleRange` is present.
     pub fn is_tuple(&self) -> bool {
         self.recordset
             .as_ref()
@@ -84,8 +61,6 @@ impl RecordsetEditorVm {
     }
 }
 
-/// Builder for the recordset editor. `S` is the host state that owns
-/// the `TextEdit` buffers and the order select's open flag.
 pub struct RecordsetEditor<'a, S: 'static> {
     data: Rc<RecordsetSnapshot>,
     columns: Vec<String>,
@@ -103,21 +78,12 @@ pub struct RecordsetEditor<'a, S: 'static> {
 
 crate::ui::callback_group! {
     Callbacks<S> for RecordsetEditor<'_, S> {
-        /// React `onChange`: receives the next recordset, or `None` when
-        /// the enable toggle switches the recordset off.
         on_change(&mut S, Option<TransferRecordset>);
-        /// Where the start-bound input writes its keystrokes.
         on_start_edit<'b>(&'b mut S) -> &'b mut TextEdit;
-        /// Where the end-bound input writes its keystrokes.
         on_end_edit<'b>(&'b mut S) -> &'b mut TextEdit;
-        /// Where the tuple start-bound cell `index` writes its keystrokes.
         on_tuple_start_edit(&mut S, usize) -> &mut TextEdit;
-        /// Where the tuple end-bound cell `index` writes its keystrokes.
         on_tuple_end_edit(&mut S, usize) -> &mut TextEdit;
-        /// Where the limit input writes its keystrokes.
         on_limit_edit<'b>(&'b mut S) -> &'b mut TextEdit;
-        /// Route the order select's open/close to host state. Without it
-        /// the select builds but never opens (see `ui/select.rs`).
         on_toggle_order(&mut S);
         on_close_order(&mut S);
     }
@@ -145,39 +111,24 @@ impl<'a, S: 'static> RecordsetEditor<'a, S> {
     }
 
     crate::ui::setters! {
-        /// The `TextEdit` the start-bound input displays, seeded from
-        /// `recordset.start.value`.
         pub start_edit: &'a TextEdit => Some;
-        /// The `TextEdit` the end-bound input displays.
         pub end_edit: &'a TextEdit => Some;
-        /// The per-key `TextEdit`s the tuple start-bound inputs display,
-        /// one per primary key, in key order.
         pub tuple_start_edits: &'a [TextEdit] => Some;
-        /// The per-key `TextEdit`s the tuple end-bound inputs display.
         pub tuple_end_edits: &'a [TextEdit] => Some;
-        /// The `TextEdit` the limit input displays, seeded from
-        /// `recordset.limit`.
         pub limit_edit: &'a TextEdit => Some;
     }
 
-    /// The recordset editor on its own, exactly as the probes mount it.
     pub fn build(self, dark: bool) -> El {
         let (root, layer) = self.build_inner(dark);
         rune_kit::root(root, layer)
     }
 
-    /// The same editor without its kit root: the editor element plus
-    /// the overlay layer (the order select's listbox) the caller must
-    /// mount alongside it. The wizard calls this once
-    /// and roots the whole editor once.
     pub fn build_inner(mut self, dark: bool) -> (El, Vec<El>) {
         self.dark = dark;
         let k = kit(dark);
         let recordset = self.data.recordset.as_ref();
         let mut layer = Vec::new();
 
-        // React root: `space-y-2 rounded-lg border border-edge
-        // bg-surface-alt p-3`.
         let mut root = layout::flexible_stack("data-transfer-recordset", 8.0)
             .px(12.0)
             .py(12.0)
@@ -207,8 +158,6 @@ impl<'a, S: 'static> RecordsetEditor<'a, S> {
         (root, layer)
     }
 
-    /// React 272–303: the title + hint on the left, the enable
-    /// checkbox on the right.
     fn header_row(&self, k: &'static rune_kit::Kit, enabled: bool) -> El {
         let disabled = self.disabled;
         let snapshot = Rc::clone(&self.data);
@@ -246,9 +195,6 @@ impl<'a, S: 'static> RecordsetEditor<'a, S> {
         header
     }
 
-    /// React 317–368: the tuple editor — the key order line, the
-    /// collation hint, and the start/end bound boxes with one input per
-    /// primary key.
     fn tuple_editor(&self, k: &'static rune_kit::Kit, recordset: &TransferRecordset) -> El {
         let mut editor = layout::flexible_stack("data-transfer-recordset-tuple-editor", 8.0);
         editor = editor.child(
@@ -276,8 +222,6 @@ impl<'a, S: 'static> RecordsetEditor<'a, S> {
         editor
     }
 
-    /// One tuple bound box: the start/end label, one labelled input per
-    /// primary key, and the inclusive checkbox once the bound exists.
     fn tuple_bound_box(
         &self,
         k: &'static rune_kit::Kit,
@@ -328,10 +272,6 @@ impl<'a, S: 'static> RecordsetEditor<'a, S> {
         box_el
     }
 
-    /// One tuple cell input. React reads the edited cell from the event
-    /// and the rest of the values from the stored bound, so the submit
-    /// patch carries the stored values with only this cell replaced —
-    /// the other cells' uncommitted drafts are never read.
     fn tuple_cell_field(
         &self,
         k: &'static rune_kit::Kit,
@@ -392,8 +332,6 @@ impl<'a, S: 'static> RecordsetEditor<'a, S> {
         col().flex_width().child(field.build(self.dark))
     }
 
-    /// React 370–413: the single-bound editor — the order select, the
-    /// order-required error, and the start/end bound boxes.
     fn single_editor(
         &self,
         k: &'static rune_kit::Kit,
@@ -416,9 +354,6 @@ impl<'a, S: 'static> RecordsetEditor<'a, S> {
         editor
     }
 
-    /// React 371–383: the order label + select. The select's current
-    /// value is the effective order; choosing the empty option clears
-    /// `orderBy`.
     fn order_row(
         &self,
         k: &'static rune_kit::Kit,
@@ -489,8 +424,6 @@ impl<'a, S: 'static> RecordsetEditor<'a, S> {
         row_el
     }
 
-    /// One single bound box: the start/end label and the input +
-    /// inclusive checkbox row.
     fn single_bound_box(
         &self,
         k: &'static rune_kit::Kit,
@@ -521,8 +454,6 @@ impl<'a, S: 'static> RecordsetEditor<'a, S> {
         box_el
     }
 
-    /// One single bound input. Without an edit buffer the model value
-    /// renders as plain text, the row's no-edit fallback shape.
     fn single_bound_field(
         &self,
         k: &'static rune_kit::Kit,
@@ -569,11 +500,6 @@ impl<'a, S: 'static> RecordsetEditor<'a, S> {
         col().flex_width().child(field.build(self.dark))
     }
 
-    /// The inclusive checkbox for one bound. It only renders once the
-    /// bound exists (React renders it under `{bound && ...}`), and
-    /// toggling it re-commits the bound with the flipped flag — the
-    /// blank-value rule in `apply_bound_update` cannot clear it here,
-    /// because a bound with a value stays non-blank.
     fn inclusive_checkbox(
         &self,
         k: &'static rune_kit::Kit,
@@ -622,7 +548,6 @@ impl<'a, S: 'static> RecordsetEditor<'a, S> {
         checkbox.build(k)
     }
 
-    /// React 415–433: the limit label + number input.
     fn limit_row(&self, k: &'static rune_kit::Kit, recordset: &TransferRecordset) -> El {
         let disabled = self.disabled;
         let mut row_el = layout::flexible_aligned_row("data-transfer-recordset-limit-row", 8.0);
@@ -663,7 +588,6 @@ impl<'a, S: 'static> RecordsetEditor<'a, S> {
     }
 }
 
-/// Which bound an inclusive checkbox belongs to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum InclusiveTarget {
     Single(BoundName),

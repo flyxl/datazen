@@ -2,14 +2,12 @@ use super::*;
 use crate::ui::prelude::*;
 
 impl<'a, S: 'static> McpSettingsSection<'a, S> {
-    /// The Streamable HTTP listener's setting row.
     pub(super) fn http_block(&self, k: &Kit, layer: &mut Vec<El>) -> El {
         let state = self.state;
         let dark = self.dark;
 
         let mut block = layout::stack("mcp-http-block", 12.0);
 
-        // The enable card: label + hint left, the switch right.
         let mut card = layout::full_row("mcp-http-enable-card")
             .px(12.0)
             .py(8.0)
@@ -42,7 +40,6 @@ impl<'a, S: 'static> McpSettingsSection<'a, S> {
         card = card.child(switch.build(k));
         block = block.child(card);
 
-        // The port row: label + field + apply + hint.
         let port_lens = Rc::clone(&self.http_port_edit);
         let port_input = TextField::standard("mcp-http-port", &state.http_port)
             .width(128.0)
@@ -54,7 +51,7 @@ impl<'a, S: 'static> McpSettingsSection<'a, S> {
             .child(k.muted_text(t("mcp.http.port"), TEXT_XS))
             .child(port_input.build(dark));
         let mut apply = Button::new(t("mcp.http.applyPort"))
-            .variant(ButtonVariant::Outline) // React secondary
+            .variant(ButtonVariant::Outline)
             .control_size(ControlSize::Regular);
         if state.http_toggling {
             apply = apply.state(State::Disabled).disabled(true);
@@ -76,7 +73,6 @@ impl<'a, S: 'static> McpSettingsSection<'a, S> {
             );
         block = block.child(port_row);
 
-        // The status line: dot + running/stopped + the URL.
         let http_running = state.http_status.as_ref().is_some_and(|s| s.running);
         let mut status_line = layout::control_group("mcp-http-status", 8.0).child(status_dot(
             k,
@@ -105,7 +101,6 @@ impl<'a, S: 'static> McpSettingsSection<'a, S> {
             }
         }
 
-        // The token card.
         let mut token_card = layout::full_column("mcp-http-token-card")
             .padding(12.0)
             .gap(8.0)
@@ -138,7 +133,7 @@ impl<'a, S: 'static> McpSettingsSection<'a, S> {
             t("mcp.http.generateToken")
         };
         let mut regenerate = Button::new(regenerate_label)
-            .variant(ButtonVariant::Outline) // React secondary
+            .variant(ButtonVariant::Outline)
             .control_size(ControlSize::Regular);
         if state.http_toggling {
             regenerate = regenerate.state(State::Disabled).disabled(true);
@@ -158,8 +153,6 @@ impl<'a, S: 'static> McpSettingsSection<'a, S> {
                     })
                     .color(k.c.warning.fg),
             );
-            // The read-only token display: a plain TextEdit the field
-            // renders unfocusable (React's readOnly input).
             let token_edit = TextEdit::new(token.to_owned());
             let token_field = TextField::standard("mcp-http-token", &token_edit).disabled(true);
             let mut copy = Button::new(if state.copied(self.now) {
@@ -167,7 +160,7 @@ impl<'a, S: 'static> McpSettingsSection<'a, S> {
             } else {
                 t("mcp.http.copyToken")
             })
-            .variant(ButtonVariant::Outline) // React secondary
+            .variant(ButtonVariant::Outline)
             .control_size(ControlSize::Regular);
             if let Some(f) = &self.callbacks.on_copy_token {
                 let f = Rc::clone(f);

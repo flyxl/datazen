@@ -1,6 +1,3 @@
-//! Bounded Linux-only read of one connection's Favorites from the existing root.
-//! This snapshot is not an authority to rename/delete any filesystem entry.
-//! Rows carry opaque identities, not paths, device/inode fields or foreign SQL.
 
 use super::{is_safe_stem, parse_metadata_line, FileFavorites};
 use datazen_ui_api::{FavoriteSpec, ToolbarFavoriteRow};
@@ -79,8 +76,6 @@ fn opened_root(path: &Path) -> Result<File, ReadError> {
     if parts.next() != Some(Component::RootDir) {
         return Err(ReadError::Invalid);
     }
-    // Never resolve a new user path. Traverse the configured root's ancestors
-    // without following symlinks (ancestors need not be owned by this user).
     let traverse = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
     let mut dir =
         File::from(open("/", traverse, Mode::empty()).map_err(|_| ReadError::Unavailable)?);
@@ -191,7 +186,7 @@ impl Scan<'_> {
             self.entries = self.entries.checked_sub(1).ok_or(ReadError::Bounds)?;
             if name.starts_with('.') {
                 continue;
-            } // Includes the trash.
+            }
             let name = OsStr::new(name);
             let pinned = pin(dir, name)?;
             let m = meta(&pinned)?;
@@ -239,7 +234,6 @@ impl Scan<'_> {
         let mut read = BufReader::with_capacity(512, input);
         let header = read_header(&mut read)?;
         if header.connection.as_deref() != Some(self.connection) {
-            // No body allocation/read beyond bounded header probes and buffered read-ahead.
             return if Stamp::of(&meta(read.get_ref())?) == stamp {
                 Ok(())
             } else {

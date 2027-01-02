@@ -22,8 +22,6 @@ fn bottleneck_severities_keep_the_react_literals() {
     }
 }
 
-/// A diagnosis with a suggestion and one without: the null stays an
-/// explicit key.
 #[test]
 fn a_diagnosis_round_trips_its_null_suggestion() {
     let wire = serde_json::json!({
@@ -54,8 +52,6 @@ fn a_diagnosis_round_trips_its_null_suggestion() {
     );
 }
 
-/// A full explain analysis round-trips: bottlenecks with severities,
-/// suggestions with and without SQL.
 #[test]
 fn an_explain_analysis_round_trips() {
     let wire = serde_json::json!({

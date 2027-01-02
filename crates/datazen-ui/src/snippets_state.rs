@@ -1,4 +1,3 @@
-//! AppState method implementations.
 
 use crate::state_def::AppState;
 use datazen_ui_api::{WorkspaceApi, DESKTOP_NOT_IMPLEMENTED};
@@ -10,15 +9,12 @@ use crate::{i18n::t, ui::confirm_dialog::ConfirmKind};
 use datazen_ui_api::native_legacy_snippets::{Error, Outcome, Owner, Request};
 use datazen_ui_api::Snippet;
 
-/// Transient owner, not another snippet store. The exact row the user saw
-/// cannot silently become a different row with the same saved name.
 #[derive(Default)]
 pub(crate) struct NativeSnippetDelete {
     confirm: ConfirmDialogState,
     target: Option<datazen_ui_api::Snippet>,
 }
 
-/// An ephemeral Add or row Edit draft. No storage operation until Save.
 #[derive(Default)]
 pub(crate) struct NativeSnippetAdd {
     pub(crate) open: bool,
@@ -75,8 +71,6 @@ impl AppState {
             .unwrap_or_else(|_| self.workspace.snippets())
     }
 
-    /// Same host authority as the owned compatibility path, without copying
-    /// every SQL string when the real owner already publishes a snapshot.
     pub(crate) fn host_snippets_snapshot(&self) -> Arc<Vec<Snippet>> {
         self.desktop
             .snippets_snapshot()
@@ -183,7 +177,6 @@ impl AppState {
     }
 
     pub(crate) fn poll_native_legacy_snippets(&mut self) -> bool {
-        // Drain even when the owning Settings route/form was retired.
         let Some(delivery) = self.desktop.poll_native_legacy_snippets() else {
             return false;
         };
@@ -202,8 +195,6 @@ impl AppState {
             || pending.owner.ui_epoch != self.native_snippet_add.epoch
             || is_draft != self.native_snippet_add.open
         {
-            // The worker owns the committed store result. Never apply this
-            // completion or close/focus any newly mounted form.
             return true;
         }
         match (pending.intent, delivery.result) {
@@ -214,8 +205,6 @@ impl AppState {
             }
             (LegacyIntent::RefreshDraft, Ok(Outcome::Refreshed(inventory))) => {
                 self.native_snippet_add.legacy.inventory = Some(Arc::new(inventory));
-                // Reload the list, never change a reviewed row's expected
-                // snapshot or overwrite the user's unsaved editor text.
                 let stale = self
                     .native_snippet_add
                     .edit_target
@@ -415,8 +404,6 @@ impl AppState {
             self.begin_legacy_snippets(LegacyIntent::SaveDraft, request);
             return;
         }
-        // Do not apply a stale draft to a deleted or replaced record. The
-        // current store keys edits by name, so the edit target isn't mutable.
         let result = if sql.is_empty() {
             Err(crate::i18n::with_language(self.builtin_language(), || {
                 t("query.snippets.templateRequired")
@@ -426,7 +413,7 @@ impl AppState {
             if !self.is_current_snippet_edit(&target) {
                 Err(self.snippet_edit_stale_message())
             } else if unchanged {
-                Ok(()) // Closing an unchanged edit is not a write.
+                Ok(())
             } else {
                 match self.desktop.update_snippet(&target.name, &sql) {
                     Err(error) if error == DESKTOP_NOT_IMPLEMENTED => {
@@ -465,7 +452,6 @@ impl AppState {
         {
             return;
         }
-        // This is a pointer/key callback, outside the view's locale scope.
         let options = crate::i18n::with_language(self.builtin_language(), || ConfirmOptionsVm {
             title: t("query.snippets.deleteConfirmTitle").to_owned(),
             message: t("query.snippets.deleteConfirmMessage").replace("{prefix}", &target.name),
@@ -507,7 +493,6 @@ impl AppState {
         if self.supports_async_snippets() {
             return;
         }
-        // T3: the host's file store first, the memory port's fallback.
         let deleted = match self.desktop.delete_snippet(name) {
             Ok(()) => Ok(()),
             Err(error) if error == DESKTOP_NOT_IMPLEMENTED => self.workspace.delete_snippet(name),
@@ -518,8 +503,6 @@ impl AppState {
         }
     }
 
-    /// The favorites in force (T6): the host's root directory is the store;
-    /// the demo process has none and the panel says so.
     pub fn host_favorites(&self) -> Vec<datazen_ui_api::FavoriteSpec> {
         self.desktop.favorites().unwrap_or_default()
     }

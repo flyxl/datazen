@@ -39,7 +39,6 @@ fn reads_two_boards_with_duplicate_names_and_resolves_only_exact_ids() {
     for missing in ["not-found", "Shared name", "OPS", " ops ", ""] {
         assert_eq!(store.resolve_native_dashboard_board(missing).unwrap(), None);
     }
-    // This projection doesn't change the singleton compatibility path.
     assert_eq!(store.native_board(), Err(UNSUPPORTED_BOARDS.into()));
     assert_eq!(std::fs::read(&path).unwrap(), bytes);
     assert_eq!(entries_without_writer_lock(root.path()), 1);

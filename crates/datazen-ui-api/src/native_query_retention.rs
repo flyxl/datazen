@@ -1,4 +1,3 @@
-//! Owner-tagged, fail-closed native Query history retention protocol.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Surface {
     Settings,
@@ -22,7 +21,6 @@ pub enum Choice {
 pub struct Nonce([u8; 16]);
 
 impl Nonce {
-    /// Host-created from random bytes. Consumers only echo a received nonce.
     pub fn from_host_bytes(bytes: [u8; 16]) -> Self {
         Self(bytes)
     }

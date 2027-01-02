@@ -1,56 +1,4 @@
-//! Port of `packages/frontend/src/windows/settings/SkillsSection.tsx`
-//! (T408) — Settings → AI → Skills.
-//!
-//! The host owns discovery and path policy; this panel only toggles
-//! opt-in switches and renders the name/description listing.
-//!
-//! ## What maps where
-//!
-//! - `useState(normalizeAiSkillsSettings(config.skills))` + the
-//!   `useEffect([config.skills])` resync are
-//!   [`SkillsSectionState::new`] / [`SkillsSectionState::resync`]
-//!   (the normalize fills fields omitted by configs written before
-//!   T17: strict `enabled`/`autoUse`, string-or-null `customDir`,
-//!   deduped string `selected`).
-//! - `customDir`'s draft is the state's `custom_dir` `TextEdit`
-//!   (trimmed to null on save).
-//! - The `refresh` callback + its effect are the refresh plan:
-//!   [`SkillsSectionState::refresh_due`] (the effect refires when
-//!   `skills.enabled` changes — the `useCallback [skills.enabled]`
-//!   identity rule), [`SkillsSectionState::begin_refresh`] (disabled
-//!   clears the listing; enabled arms loading), and
-//!   [`SkillsSectionState::note_listing`] /
-//!   [`SkillsSectionState::note_refresh_error`] (the `finally` arm
-//!   clears loading either way).
-//! - `persist` is optimistic with NO revert: [`Self::persist`] sets
-//!   the skills; the failure only raises the load error
-//!   ([`Self::note_save_failed`]) — the memory section's revert rule
-//!   does NOT apply here (the React file's own shape).
-//! - `saveDirectory` is persist + refresh: the trimmed draft (empty →
-//!   null) then the listing re-reads.
-//! - `toggleSelected` is the set semantics: add (deduped) or remove.
-//! - `aiCommands.listSkills()` / `pickPath` / `saveSettingsConfig`
-//!   are the host slots (`on_refresh`, `on_browse`, `on_save`); the
-//!   `{ ...config, skills: next }` spread is the host's (it owns the
-//!   config).
-//!
-//! ## Keys
-//!
-//! React `data-testid` values stay verbatim: `ai-skills-section`,
-//! `ai-skills-cli-hint`, `ai-skills-enabled`, `ai-skills-auto-use`,
-//! `ai-skills-dir` (the input), `ai-skills-refresh`,
-//! `ai-skills-selection-hint`, `ai-skills-disabled`, `ai-skills-empty`,
-//! `ai-skills-list`, `ai-skills-row-{id}`, `ai-skills-select-{id}`.
-//! The unkeyed save button and the footer carry structural
-//! `ai-skills-save-dir` / `ai-skills-default-dir` keys.
-//!
-//! Known deltas: the source chip's `· {path}` join is one text run;
-//! the `title`/`aria-label` on the refresh button ride the kit
-//! `help`.
 
-// No production consumer yet (the AI settings section's
-// skills_section slot mounts it); this crate's tests are the callers
-// meanwhile.
 
 use crate::ui::prelude::*;
 use std::rc::Rc;
@@ -63,33 +11,19 @@ use crate::icons::ICON_REFRESH;
 use crate::ui::path_input::PathInput;
 use crate::ui::toggle::Checkbox;
 
-/// `text-xs` — the hint, error, loading, empty and listing lines.
 const TEXT_XS: TextStyle = TextStyle::new(12.0, 400.0);
-/// `text-[11px]` — the cli hint, the selection hint, the chip, the footer.
 const TEXT_11: TextStyle = TextStyle::new(11.0, 400.0).lh(16.0);
-/// `text-xs font-medium` — the custom-dir label.
 const TEXT_XS_MEDIUM: TextStyle = TextStyle::new(12.0, 500.0);
-/// `text-sm font-medium` — a skill's name.
 const TEXT_SM_MEDIUM: TextStyle = TextStyle::new(14.0, 500.0);
-/// `text-[10px]` — the source chip.
 const TEXT_10: TextStyle = TextStyle::new(10.0, 400.0);
 
-/// The panel's state.
 #[derive(Clone, PartialEq)]
 pub struct SkillsSectionState {
-    /// The normalized skills settings (the optimistic copy).
     pub skills: AiSkillsSettings,
-    /// The custom-dir draft (trimmed to null on save).
     pub custom_dir: TextEdit,
-    /// The discovered listing.
     pub listing: Vec<AiSkillSummary>,
-    /// The refresh/save error sentence.
     pub error: Option<String>,
-    /// The refresh in flight.
     pub loading: bool,
-    /// The enabled flag the last refresh armed under (the effect's
-    /// dependency — a change re-fires; `None` is the never-armed
-    /// mount).
     last_refresh_enabled: Option<bool>,
 }
 
@@ -107,8 +41,6 @@ impl std::fmt::Debug for SkillsSectionState {
 }
 
 impl SkillsSectionState {
-    /// The mount: normalize the config's skills; the draft mirrors
-    /// `customDir ?? ''`.
     pub fn new(config_skills: Option<&AiSkillsSettings>) -> Self {
         let skills = normalize_ai_skills_settings(config_skills);
         let custom_dir = skills.custom_dir.clone().unwrap_or_default();
@@ -122,16 +54,12 @@ impl SkillsSectionState {
         }
     }
 
-    /// The `useEffect([config.skills])` resync: a changed config
-    /// re-normalizes and re-seeds the draft.
     pub fn resync(&mut self, config_skills: Option<&AiSkillsSettings>) {
         let normalized = normalize_ai_skills_settings(config_skills);
         self.custom_dir = TextEdit::new(normalized.custom_dir.clone().unwrap_or_default());
         self.skills = normalized;
     }
 
-    /// Whether the refresh effect should fire now (the mount, or a
-    /// changed `skills.enabled` since the last arm).
     pub fn refresh_due(&mut self) -> bool {
         if self.last_refresh_enabled != Some(self.skills.enabled) {
             self.last_refresh_enabled = Some(self.skills.enabled);
@@ -141,9 +69,6 @@ impl SkillsSectionState {
         }
     }
 
-    /// `refresh`'s head: a disabled panel clears the listing (no
-    /// read); an enabled one arms loading and clears the error.
-    /// Answers whether the host should run the `listSkills` read.
     pub fn begin_refresh(&mut self) -> bool {
         if !self.skills.enabled {
             self.listing.clear();
@@ -156,33 +81,24 @@ impl SkillsSectionState {
         true
     }
 
-    /// The read's answer (`setListing(await listSkills())` + the
-    /// `finally` arm's `setLoading(false)`).
     pub fn note_listing(&mut self, listing: Vec<AiSkillSummary>) {
         self.listing = listing;
         self.loading = false;
     }
 
-    /// The read's failure (`cause.message` + the `finally` arm).
     pub fn note_refresh_error(&mut self, message: &str) {
         self.error = Some(message.to_owned());
         self.loading = false;
     }
 
-    /// `persist`'s optimistic half: the next settings land
-    /// immediately; the host runs the save and answers through
-    /// [`Self::note_save_failed`] on a refusal.
     pub fn persist(&mut self, next: AiSkillsSettings) {
         self.skills = next;
     }
 
-    /// `if (!ok) setError(t('settings.ai.skills.loadError'))` — the
-    /// failure only raises the error (no revert; the React shape).
     pub fn note_save_failed(&mut self) {
         self.error = Some(t("settings.ai.skills.loadError").to_owned());
     }
 
-    /// `toggleSelected`: add (deduped) or remove one id.
     pub fn toggle_selected(&mut self, id: &str, checked: bool) -> AiSkillsSettings {
         let mut selected = self.skills.selected.clone();
         if checked {
@@ -197,14 +113,10 @@ impl SkillsSectionState {
         next
     }
 
-    /// One skill's rendered check (`skills.autoUse ||
-    /// skills.selected.includes(skill.id)` — auto-use owns every
-    /// selection).
     pub fn skill_checked(&self, id: &str) -> bool {
         self.skills.auto_use || self.skills.selected.iter().any(|current| current == id)
     }
 
-    /// `saveDirectory`'s settings: the trimmed draft (empty → null).
     pub fn directory_settings(&self) -> AiSkillsSettings {
         let mut next = self.skills.clone();
         let trimmed = self.custom_dir.text.trim().to_owned();
@@ -217,17 +129,12 @@ impl SkillsSectionState {
     }
 }
 
-/// `normalizeAiSkillsSettings` (`lib/aiSkills.ts`, the T17 backfill):
-/// the defaults under the config's fields, with the strict coercions.
 pub fn normalize_ai_skills_settings(skills: Option<&AiSkillsSettings>) -> AiSkillsSettings {
     match skills {
         Some(skills) => AiSkillsSettings {
-            // `skills?.enabled === true` — anything else is false.
             enabled: skills.enabled,
             auto_use: skills.auto_use,
             custom_dir: skills.custom_dir.clone(),
-            // The dedup + string filter rides the typed Vec (the
-            // wire's duplicates are the host's to shed on read).
             selected: {
                 let mut seen: Vec<String> = Vec::new();
                 for id in &skills.selected {
@@ -242,8 +149,6 @@ pub fn normalize_ai_skills_settings(skills: Option<&AiSkillsSettings>) -> AiSkil
     }
 }
 
-/// `SkillsSection({ config })`: the panel over the state and the
-/// host's action slots.
 pub struct SkillsSection<'a, S: 'static> {
     state: &'a SkillsSectionState,
     dark: bool,
@@ -254,17 +159,10 @@ pub struct SkillsSection<'a, S: 'static> {
 
 crate::ui::callback_group! {
     Callbacks<S> for SkillsSection<'_, S> {
-        /// The master switch (`persist({ ...skills, enabled })` — the
-        /// host composes the next settings through the state and saves).
         on_set_enabled(&mut S, bool);
-        /// The auto-use switch (`persist({ ...skills, autoUse })`).
         on_set_auto_use(&mut S, bool);
-        /// One skill's checkbox (`toggleSelected(id, checked)`).
         on_toggle_skill(&mut S, String);
-        /// `saveDirectory` — persist the trimmed directory then refresh.
         on_save_directory(&mut S);
-        /// `refresh` — the host runs `aiCommands.listSkills()` and
-        /// delivers through the note methods.
         on_refresh(&mut S);
     }
 }
@@ -285,18 +183,15 @@ impl<'a, S: 'static> SkillsSection<'a, S> {
     }
 
     crate::ui::tx_callbacks! {
-        /// `pickPath` — the custom-dir input's browse.
         on_browse()
-        /// `pickPath` with the folder chooser transaction.
         pub on_browse_tx;
     }
 
-    /// The panel (`tid('ai-skills-section')`).
     pub fn build(self, k: &Kit, layer: &mut Vec<El>) -> El {
         let state = self.state;
         let mut panel = layout::stack("ai-skills-section", 12.0)
             .pt(16.0)
-            .border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_muted.alpha(0.6)); // border-t border-edge/60
+            .border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_muted.alpha(0.6));
 
         panel = panel.child(section_title(
             k,
@@ -336,8 +231,6 @@ impl<'a, S: 'static> SkillsSection<'a, S> {
             });
         }
 
-        // The custom directory: the label, the input + save +
-        // refresh row, the hint.
         let mut dir_block = layout::stack("ai-skills-dir-block", 6.0);
         dir_block = dir_block
             .child(k.base_text(t("settings.ai.skills.customDir").to_owned(), TEXT_XS_MEDIUM));
@@ -355,14 +248,11 @@ impl<'a, S: 'static> SkillsSection<'a, S> {
         path = path.on_edit(move |s: &mut S| lens(s));
         dir_row = dir_row.child(path.build(self.dark).flex_width());
 
-        // The save button (`variant="secondary"` → Outline):
-        // persist the trimmed directory then refresh.
         let save =
             crate::ui::button::regular(t("settings.ai.skills.saveDir"), ButtonVariant::Outline)
                 .on_optional_press(&self.callbacks.on_save_directory);
         dir_row = dir_row.child(save.build_keyed(k, "ai-skills-save-dir").shrink());
 
-        // The refresh button (ghost, icon-only).
         let refresh = crate::ui::button::regular("", ButtonVariant::Ghost)
             .icon(&ICON_REFRESH)
             .help(t("settings.ai.skills.refresh"))
@@ -378,18 +268,15 @@ impl<'a, S: 'static> SkillsSection<'a, S> {
             .child(k.muted_text(t("settings.ai.skills.customDirHint").to_owned(), TEXT_11));
         panel = panel.child(dir_block);
 
-        // The error line.
         if let Some(error) = &state.error {
             panel = panel.child(k.error_text(error.clone(), TEXT_XS).key("ai-skills-error"));
         }
 
-        // The selection hint (enabled, manual selection).
         panel.push_if(state.skills.enabled && !state.skills.auto_use, || {
             k.muted_text(t("settings.ai.skills.selectHint").to_owned(), TEXT_11)
                 .key("ai-skills-selection-hint")
         });
 
-        // The listing face: disabled / loading / empty / the list.
         if !state.skills.enabled {
             panel = panel.child(
                 k.muted_text(t("settings.ai.skills.disabledHint").to_owned(), TEXT_XS)
@@ -416,7 +303,6 @@ impl<'a, S: 'static> SkillsSection<'a, S> {
             panel = panel.child(list);
         }
 
-        // The footer (the default directory note + the glyph).
         panel = panel.child(
             layout::aligned_row("ai-skills-default-dir", 4.0)
                 .child(icon(&crate::icons::ICON_FOLDER_OPEN, 12.0))
@@ -426,8 +312,6 @@ impl<'a, S: 'static> SkillsSection<'a, S> {
         panel
     }
 
-    /// One skill row: the checkbox + name, the source chip, the
-    /// optional description.
     fn skill_row(&self, k: &Kit, _layer: &mut Vec<El>, skill: &AiSkillSummary) -> El {
         let checked = self.state.skill_checked(&skill.id);
         let mut body = layout::stack(format!("ai-skills-row-{}", skill.id), 4.0)
@@ -464,7 +348,7 @@ impl<'a, S: 'static> SkillsSection<'a, S> {
                 .px(6.0)
                 .py(2.0)
                 .radius(4.0)
-                .fill(k.c.surface_weak) // bg-surface-alt
+                .fill(k.c.surface_weak)
                 .child(k.muted_text(
                     format!(
                         "{} · {}",
@@ -509,10 +393,8 @@ mod tests {
     #[test]
     fn the_refresh_refires_on_enabled_changes() {
         let mut state = SkillsSectionState::new(None);
-        // Mount: due.
         assert!(state.refresh_due());
         assert!(!state.refresh_due(), "not due again until enabled changes");
-        // Enabled flips: due again.
         state.skills.enabled = true;
         assert!(state.refresh_due());
         assert!(!state.refresh_due());
@@ -531,7 +413,6 @@ mod tests {
         }];
         assert!(!state.begin_refresh(), "no read while disabled");
         assert!(state.listing.is_empty());
-        // Enabled arms the read.
         state.skills.enabled = true;
         assert!(state.begin_refresh());
         assert!(state.loading);
@@ -559,7 +440,6 @@ mod tests {
         next.enabled = true;
         state.persist(next.clone());
         assert!(state.skills.enabled);
-        // The refusal only raises the error (no revert).
         state.note_save_failed();
         assert!(state.skills.enabled, "no revert — the React shape");
         assert!(state.error.is_some());
@@ -570,8 +450,6 @@ mod tests {
         let mut state = SkillsSectionState::new(None);
         let next = state.toggle_selected("a", true);
         assert_eq!(next.selected, vec!["a".to_owned()]);
-        // The persist lands before the second toggle (the React
-        // flow: every toggle persists).
         state.persist(next);
         let next = state.toggle_selected("a", true);
         assert_eq!(next.selected, vec!["a".to_owned()], "the set dedups");

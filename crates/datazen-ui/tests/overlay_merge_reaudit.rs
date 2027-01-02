@@ -1,10 +1,3 @@
-//! Merged-mainline re-audit for T0-10 overlay base (toast/tooltip/hover-card).
-//! Supplements existing overlay/tooltip tests with explicit checks for:
-//! - tick clock semantics (caller-driven `now`) and ToastEffect::Closed-once
-//! - compact tooltip long single-line (~250 chars) capped/wrapped in 960x640
-//! - outward Top/Bottom/Left/Right placements stay in-window (flip/clamp)
-//! - HoverCard anchor width fits trigger (±1pt)
-//! - toast close button role/label and single-fire callbacks
 
 use rune::{Cx, El, Env, Runtime};
 use rune_kit::toast_stack::{ToastEffect, ToastEvent, ToastStack};
@@ -59,7 +52,6 @@ fn assert_inside<S>(rt: &Runtime<S>, width: f32, height: f32, label: &str) {
     );
 }
 
-// 1) Toast expiry: caller-driven clock `now`, Closed emitted once on tick past due.
 
 #[test]
 fn toast_host_tick_uses_caller_clock_and_emits_closed_once() {
@@ -176,7 +168,6 @@ fn toast_host_integration_removes_element_after_tick_past_due() {
     );
 }
 
-// 2) Compact tooltip ~250 chars at 960x640 stays in-window, capped at 320pt.
 
 #[derive(Clone, Copy, Default)]
 struct LongTipState;
@@ -219,7 +210,6 @@ fn compact_tooltip_about_250_chars_stays_inside_960x640_with_cap() {
     assert_inside(&rt, 960.0, 640.0, "compact ~250-char tooltip at 960x640");
 }
 
-// 3) Four outward directions near edges flip/clamp and stay in-window.
 
 #[derive(Default, Clone, Copy)]
 struct OutTipState {
@@ -273,7 +263,6 @@ fn outward_tip_view(state: &OutTipState, _cx: &mut Cx<OutTipState>) -> El {
 
 #[test]
 fn tooltip_outward_top_bottom_left_right_stay_inside_window() {
-    // Requested placement points outward at the chosen edge/corner.
     for (placement, edge, label) in [
         (1u8, 0u8, "Top requested at top-left"),
         (0u8, 1u8, "Bottom requested at bottom-right"),
@@ -290,7 +279,6 @@ fn tooltip_outward_top_bottom_left_right_stay_inside_window() {
     }
 }
 
-// 4) HoverCard anchor width fits trigger (±1pt).
 
 #[derive(Default)]
 struct CardFitState;
@@ -323,7 +311,6 @@ fn hover_card_anchor_fits_trigger_width_within_one_point() {
     );
 }
 
-// 5) Toast close button role/label and on_close/action fire once.
 
 #[derive(Default)]
 struct ToastCbState {

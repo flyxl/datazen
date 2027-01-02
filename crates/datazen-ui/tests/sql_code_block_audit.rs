@@ -1,11 +1,3 @@
-//! T219 independent audit: the SQL code block, fresh vectors.
-//!
-//! The coder tests cover one vector per rule; this audit attacks from
-//! the other side: the live contrast between the component's dialect
-//! map and the editor contract's (`sqlserver` resolves differently),
-//! the command-gated typing arms, an IME commit through the editable
-//! path, the remote sync's caret reset, the gutter's React-verbatim
-//! washes in both themes, and a forty-line document's geometry.
 
 use rune::{col, Cx, El, Env, Ime, KeyEvent, Key, Mods, Runtime};
 
@@ -66,25 +58,19 @@ fn text_key(value: &str, mods: Mods) -> KeyEvent {
     KeyEvent { key: Key::Text(value.to_owned()), mods }
 }
 
-// ---- the fresh dialect vectors ----------------------------------------------
 
 #[test]
 fn the_component_map_contrasts_with_the_editor_contract_on_sqlserver() {
-    // The editor contract's map carries sqlserver; the component's own
-    // React map does not, and that difference is asserted live.
     assert_eq!(resolve_cm_dialect(Some("sqlserver"), None), CmSqlDialect::MsSql);
     assert_eq!(resolve_dialect("sqlserver"), CmSqlDialect::StandardSql);
 
-    // The map is exact: a capitalised key is an unknown key.
     assert_eq!(resolve_dialect("PostgreSQL"), CmSqlDialect::StandardSql);
     assert_eq!(resolve_dialect("MySQL"), CmSqlDialect::StandardSql);
 
-    // The contract resolves family fallbacks the component never sees.
     assert_eq!(resolve_cm_dialect(Some("kiwi"), Some("mysql")), CmSqlDialect::MySql);
     assert_eq!(resolve_dialect("kiwi"), CmSqlDialect::StandardSql);
 }
 
-// ---- the fresh key / ime vectors --------------------------------------------
 
 #[test]
 fn command_gated_typing_never_inserts() {
@@ -92,14 +78,12 @@ fn command_gated_typing_never_inserts() {
     block.focus();
     let mut tx = rune::Tx::default();
 
-    // The engine's gate: Text keys with cmd or ctrl are not edits.
     let (consumed, changed) = block.handle_key(&text_key("x", Mods { cmd: true, ..Default::default() }), &mut tx);
     assert_eq!((consumed, changed.is_none()), (false, true));
     let (consumed, changed) = block.handle_key(&text_key("x", Mods { ctrl: true, ..Default::default() }), &mut tx);
     assert_eq!((consumed, changed.is_none()), (false, true));
     assert_eq!(block.doc(), "AB");
 
-    // A plain insert still streams.
     let (consumed, changed) = block.handle_key(&text_key("C", Mods::default()), &mut tx);
     assert!(consumed);
     assert_eq!(changed.as_deref(), Some("CAB"));
@@ -110,17 +94,14 @@ fn an_ime_commit_streams_through_the_editable_path() {
     let mut block = SqlCodeBlockState::new("", "postgresql");
     block.focus();
 
-    // A focused engine consumes the ping without touching the document.
     let (consumed, changed) = block.handle_ime(&Ime::Enabled);
     assert_eq!((consumed, changed.is_none()), (true, true));
 
-    // A commit inserts at the caret and streams once.
     let (consumed, changed) = block.handle_ime(&Ime::Commit("表".to_owned()));
     assert!(consumed);
     assert_eq!(changed.as_deref(), Some("表"));
     assert_eq!(block.doc(), "表");
 
-    // An unfocused engine drops the commit too.
     let mut unfocused = SqlCodeBlockState::new("", "postgresql");
     let (consumed, changed) = unfocused.handle_ime(&Ime::Commit("x".to_owned()));
     assert_eq!((consumed, changed.is_none()), (false, true));
@@ -133,16 +114,13 @@ fn a_remote_sync_resets_the_caret_and_keeps_editing() {
     block.focus();
     let mut tx = rune::Tx::default();
 
-    // The remote sync replaces the whole document (the caret resets with it).
     block.set_code("CREATE TABLE t (id INT);");
     assert_eq!(block.doc(), "CREATE TABLE t (id INT);");
 
-    // Editing after the sync inserts at the reset caret: the head.
     let (consumed, changed) = block.handle_key(&text_key("-", Mods::default()), &mut tx);
     assert!(consumed);
     assert_eq!(changed.as_deref(), Some("-CREATE TABLE t (id INT);"));
 
-    // A second identical sync is a no-op.
     block.set_code("CREATE TABLE t (id INT);");
     assert_eq!(block.doc(), "CREATE TABLE t (id INT);");
 }
@@ -156,7 +134,6 @@ fn the_preset_seam_survives_a_doc_sync() {
     assert_eq!(block.doc(), "SELECT 2;");
 }
 
-// ---- the fresh mounted vectors ----------------------------------------------
 
 #[test]
 fn the_gutter_washes_follow_the_react_hexes_in_both_themes() {
@@ -177,8 +154,6 @@ fn the_gutter_washes_follow_the_react_hexes_in_both_themes() {
 #[test]
 fn a_read_only_block_swallows_typing_without_streaming() {
     let rt = runtime(Scene::default(), DESIGN, true);
-    // React's readOnly view: the doc never changes and nothing streams.
-    // (The read-only surface is not focusable, so keys fall through.)
     assert!(!element(&rt, "sql-code-block").focusable);
 }
 
@@ -199,7 +174,6 @@ fn an_editable_block_streams_after_a_remote_seed() {
     assert_eq!(rt.state.changes, vec!["LSEED"]);
     assert_eq!(rt.state.block.doc(), "LSEED");
 
-    // A remote re-seed mid-editing never streams: only local edits do.
     rt.state.block.set_code("REPLACED");
     assert_eq!(rt.state.block.doc(), "REPLACED");
     assert_eq!(rt.state.changes.len(), 1);
@@ -219,7 +193,6 @@ fn a_forty_line_document_fits_both_windows_in_both_themes() {
             assert!(has(&rt, "sql-code-block-gutter-0"));
             assert!(has(&rt, "sql-code-block-gutter-39"));
             assert!(has(&rt, "sql-line-0"));
-            // The visible rect: the scroll viewport clips the tail lines.
             let outside: Vec<String> = rt
                 .elements()
                 .iter()

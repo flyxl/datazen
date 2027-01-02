@@ -236,8 +236,6 @@ fn native_read_never_returns_headers_or_token_and_does_not_repair_invalid_mode()
     assert!(!public.contains("synthetic-header-never-returned"));
     assert_eq!(fs::read(&backend.path).unwrap(), before);
 
-    // The Core validator lowercases this mode, but the original UI decoder
-    // rejected it. A read must not silently repair or accept that input.
     rows[0]["websocket"]["mode"] = serde_json::json!("DATAZEN_V1");
     let bad = serde_json::to_vec(&rows).unwrap();
     fs::write(&backend.path, &bad).unwrap();

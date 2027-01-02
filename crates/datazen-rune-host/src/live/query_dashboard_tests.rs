@@ -81,8 +81,6 @@ fn dashboard_validation_keeps_no_preview_cells_but_checks_the_whole_sqlite_artif
     assert_eq!(std::fs::read(&database).unwrap(), before);
     assert_eq!(std::fs::read(history).ok(), history_before);
 
-    // Actual owned projection buffers, not total process memory: this fixture
-    // is just strings and integers, with the original artifact still retained.
     let row_bytes = |rows: &Vec<Vec<serde_json::Value>>| {
         rows.capacity() * std::mem::size_of::<Vec<serde_json::Value>>()
             + rows
@@ -148,9 +146,6 @@ fn native_query_dashboard_binds_exact_retained_artifact_and_reopens_without_exec
     let target = NativeWorkflowDashboardTarget::Existing {
         id: board.id.clone(),
     };
-    // New hidden recipes use unique temporary files. Obstruct the actual
-    // destination after the adapter has opened the initially absent store,
-    // so append refuses before either a recipe or board entry is published.
     let workflow_store = dir.path().join("workflows.json");
     let catalog = dir.path().join("dashboards.json");
     let initial_catalog = std::fs::read(&catalog).unwrap();
@@ -341,15 +336,11 @@ fn mounted_retained_dashboard_history_and_expand_keep_exact_real_capture() {
         y_axes: vec!["value".into()],
         ..ChartConfig::default()
     };
-    // Card C has its own workflow and successful artifact for fullscreen.
-    // A later fails; B later returns zero rows. All three have the same title.
     for n in 1..=3 {
         let id = if n == 3 { 1 } else { n };
         let generation = n as u32 + 10;
         assert!(setup.begin_job(AdapterJob::RunQuery {
-            generation, // The first numeric column is a decoy. The configured second numeric
-            // series has different historical/latest ranges, so drawing the wrong
-            // run or silently inferring the first numeric field is observable.
+            generation,
             sql: format!("SELECT name AS label, id AS decoy, CASE WHEN name LIKE '%run1' THEN 12 ELSE 92 END AS value FROM users WHERE id = {id} /* widget {n} */"),
         }));
         let artifact = wait_for(|| {
@@ -388,8 +379,6 @@ fn mounted_retained_dashboard_history_and_expand_keep_exact_real_capture() {
         })
         .collect();
 
-    // Only fixture preparation explicitly executes a saved report. It uses
-    // the same production jobs the UI Refresh action dispatches.
     for round in 1..=2 {
         setup.sync_runtime.block_on(async {
             let driver = host_registry().get(&"sqlite".into()).await.unwrap();
@@ -442,7 +431,6 @@ fn mounted_retained_dashboard_history_and_expand_keep_exact_real_capture() {
         .collect();
     assert!(runs[0].iter().all(|id| !runs[1].contains(id)));
 
-    // B's last run is genuinely successful with zero rows, not an error.
     setup.sync_runtime.block_on(async {
         let driver = host_registry().get(&"sqlite".into()).await.unwrap();
         let cfg = sqlite_config(
@@ -456,8 +444,6 @@ fn mounted_retained_dashboard_history_and_expand_keep_exact_real_capture() {
             .unwrap();
         driver.disconnect(writer).await.unwrap();
     });
-    // A explicitly prefers Table before it fails; switching is intentionally
-    // unavailable when the live card has a persisted SQL terminal.
     let first = &ordered[0];
     use datazen_ui_api::native_dashboard_widget_edit::{LeaseId, Source, Target};
     use datazen_ui_api::native_dashboard_workflow_widget::ProjectionDisplay as Display;
@@ -621,8 +607,6 @@ fn mounted_retained_dashboard_history_and_expand_keep_exact_real_capture() {
     for old in &ordered[1..] {
         assert_eq!(all.widgets.iter().find(|w| w.id == old.id), Some(old));
     }
-    // Restore original axes after proving the save; later history checks use
-    // the intentionally different original numeric series.
     let lease = setup
         .prepare_native_dashboard_widget_title(Target {
             board_id: board.id.clone(),
@@ -676,9 +660,6 @@ fn mounted_retained_dashboard_history_and_expand_keep_exact_real_capture() {
                 && current_config.y_axes == ["value"])
     );
 
-    // Keep the same saved profile and physical DB. On this disposable
-    // fixture only, remove the exact source table after successful runs,
-    // then observe a real issued SQL terminal error (not a mocked delivery).
     setup.sync_runtime.block_on(async {
         let driver = host_registry().get(&"sqlite".into()).await.unwrap();
         let cfg = sqlite_config(
@@ -754,8 +735,6 @@ fn mounted_retained_dashboard_history_and_expand_keep_exact_real_capture() {
         rt.poll = Some(app_poll);
         rt.on_key = Some(datazen_ui::app_key);
         click(&mut rt, "rail-dashboards");
-        // Both cards explicitly prefer Table before the History acceptance.
-        // This is fixture setup, not an effect of opening History.
         assert!(rt
             .find(&format!("dashboard-query-latest-sql-error-{}", widgets[0]))
             .is_some());
@@ -809,8 +788,6 @@ fn mounted_retained_dashboard_history_and_expand_keep_exact_real_capture() {
                 .presented("dashboard-query-history-panel")
                 .expect("actual history panel");
             assert!((hist[0] + hist[2] - size.0).abs() < 1.0);
-            // Click the actual Settings rail outside the page-mounted scrim.
-            // A true modal must contain the pointer even in shell chrome.
             click(&mut rt, "rail-settings");
             assert!(
                 rt.presented("dashboard-query-history-panel").is_some(),
@@ -943,7 +920,6 @@ fn mounted_retained_dashboard_history_and_expand_keep_exact_real_capture() {
             assert!(rt.find("dashboard-query-history-panel").is_none());
             assert_focused(&rt, &opener);
             if i == 0 {
-                // If closed in Chart, a new drawer returns to card Table.
                 click(&mut rt, &opener);
                 click(
                     &mut rt,
@@ -990,7 +966,6 @@ fn mounted_retained_dashboard_history_and_expand_keep_exact_real_capture() {
         assert_focused(&rt, "chart-axis-config-toggle");
         assert!(rt.find("chart-axis-x-select-trigger").is_none());
         assert!((box_of(&rt, "dashboard-exact-chart-config")[2] - 24.0).abs() < 1.0);
-        // The same control can reopen with Return, not only a pointer click.
         rt.key(KeyEvent {
             key: Key::Enter,
             mods: Mods::default(),
@@ -1004,8 +979,6 @@ fn mounted_retained_dashboard_history_and_expand_keep_exact_real_capture() {
         assert_focused(&rt, &expand);
         assert_eq!(measure(), chart_snapshot);
 
-        // Explicit Table mode persists display preference, not an execution.
-        // Measure its own subsequent opening/closing against the new bytes.
         click(
             &mut rt,
             &format!("dashboard-query-view-table-{}", widgets[2]),
@@ -1045,8 +1018,6 @@ fn mounted_retained_dashboard_history_and_expand_keep_exact_real_capture() {
             &format!("dashboard-query-view-chart-{}", widgets[2]),
         );
         if size.0 == 1440.0 {
-            // Same live app instance. Establish its genuine read-only connection;
-            // submit explicit real jobs through the host (no fake deliveries).
             assert!(rt.state.desktop.begin_job(AdapterJob::OpenConnection {
                 generation: 90,
                 id: "live".into()
@@ -1095,8 +1066,6 @@ fn mounted_retained_dashboard_history_and_expand_keep_exact_real_capture() {
             };
             click(&mut rt, &expand);
             assert!(rt.find("dashboard-exact-chart-config-layout").is_some());
-            // users was renamed during setup. The issued query must fail on the
-            // database, not merely lose the transport or session.
             let before = measure();
             assert_eq!(
                 run(&mut rt, 1401),
@@ -1140,8 +1109,6 @@ fn mounted_retained_dashboard_history_and_expand_keep_exact_real_capture() {
             }
             assert_eq!(history_label(&rt), "card1-run2");
             escape(&mut rt);
-            // Restore only the synthetic schema; a genuine subsequent success
-            // supersedes the terminal for C without clearing A's failure.
             tokio::runtime::Builder::new_current_thread()
                 .enable_all()
                 .build()
@@ -1159,8 +1126,6 @@ fn mounted_retained_dashboard_history_and_expand_keep_exact_real_capture() {
                         .unwrap();
                     driver.disconnect(writer).await.unwrap();
                 });
-            // Use the mounted Refresh button, so the completion reaches the
-            // application's real event loop rather than being consumed by this test.
             click(&mut rt, &format!("dashboard-exact-query-refresh-{}", c.id));
             wait_for(|| {
                 settle(&mut rt);
@@ -1189,8 +1154,6 @@ fn mounted_retained_dashboard_history_and_expand_keep_exact_real_capture() {
             assert!(rt.find("dashboard-exact-chart-config-layout").is_some());
             escape(&mut rt);
 
-            // The same retained card opens the report editor from its pencil.
-            // Chart settings are saved while the capture and its recipe remain intact.
             let edit = format!("dashboard-widget-title-edit-{}", c.id);
             let baseline = measure();
             let path = dir.join("dashboards.json");

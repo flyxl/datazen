@@ -1,5 +1,3 @@
-//! Mounted Light UI with an instrumented typed adapter. This verifies the
-//! callbacks, not the SQLite or on-disk store (covered by host tests).
 use datazen_ui::{app_poll, test_support::view, AppState};
 use datazen_ui_api::{
     native_dashboard_integer_table::*, ColumnFilter, ColumnSort, ConnectionProfile, DesktopAdapter,

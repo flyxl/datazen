@@ -1,7 +1,3 @@
-//! Actual single-column save must not clone the large untouched settings.
-//! During the verified before/after optimization the former fragment allocated
-//! 3,611,929 bytes vs 3,104 for this actual path; no old implementation is kept.
-//! No claim about whole UI frame or Host I/O performance.
 use super::*;
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
@@ -62,12 +58,6 @@ fn actual_presentation_cache_key_hit_does_not_recreate_key() {
         compute_presentation_plan_cache_key, PresentationPlanCacheKeyInput, PresentationPlanColumn,
     };
 
-    // Same warmed source/config/locale and 200 columns, as in the live
-    // hook's cache hit. Prepare the input and the previous key outside
-    // measurement. The verified old implementation used 22,859 allocations
-    // and 516,880 bytes on this identical input/previous-key comparison.
-    // Measure only the live borrowed match, not grid polling, input Vec
-    // construction, a cold key build, or renderer/plan execution.
     let names: Vec<_> = (0..200)
         .map(|i| format!("fixture_column_{i:03}_long_name"))
         .collect();
@@ -130,9 +120,6 @@ fn saving_one_column_does_not_clone_large_untouched_settings() {
     );
     let mut session = ColumnPresentationSession::new();
     let mut payload = None;
-    // Actual production save including validation, optimistic session write,
-    // direct validated override serialization and success cleanup. No Host I/O
-    // is included in this local allocation measurement.
     let (_, new_allocs, new_bytes) = measured(|| {
         let mut persist = |validated: &ColumnPresentationOverride| {
             payload = Some(serde_json::to_value(validated).map_err(|_| ())?);
@@ -361,8 +348,6 @@ fn session_merge_consumes_the_persisted_snapshot_without_clone_of_unrelated_conf
         "only the live session entries may be copied"
     );
 
-    // Even after previous edits bumped the session revision, a now-empty
-    // session must not add its old revision or copy the receipt.
     session.clear_column_override(source_base(), "actual_column");
     let (snapshot, count, bytes) = measured(|| session.apply_session_column_overrides(snapshot));
     assert_eq!(snapshot.revision, 9);

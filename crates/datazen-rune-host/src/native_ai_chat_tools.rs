@@ -1,4 +1,3 @@
-//! Native adapters for the shared Agent database-tool surface.
 
 use std::{
     collections::{BTreeMap, HashMap},
@@ -70,13 +69,9 @@ pub(super) fn native_agent_tool_definitions(
         tools.retain(|tool| tool.name == "list_connections");
     }
     if gate.db_tool_policy == AiToolPermissionPolicy::RequireConfirm {
-        // Native's DB write route is a proposal, not a direct execution. Keep
-        // only that route until query_readonly has an exact-call review flow.
         tools.retain(|tool| has_target && tool.name == "propose_write");
     }
     if gate.require_sql_confirm {
-        // A model-supplied SQL call requires an explicit decision before the
-        // command can reach the runtime. Keep it out until Native can render it.
         tools.retain(|tool| tool.name != "query_readonly");
     }
     tools.extend(mcp_tools::filter_mcp_tool_definitions(
@@ -306,8 +301,6 @@ impl AiToolLoopHost for AgentTurn<'_> {
     }
 
     async fn confirm_tool_call(&self, tool: &str, arguments: &str) -> bool {
-        // Creating a review cannot execute SQL. Applying it still requires the
-        // separate window-owned confirmation with the exact SQL and target.
         if tool == "propose_write" {
             return self.target.is_some() && !self.cancel.is_cancelled();
         }

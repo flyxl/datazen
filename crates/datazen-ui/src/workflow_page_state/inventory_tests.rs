@@ -205,8 +205,6 @@ fn workflow_history_read_is_exactly_owned_and_never_simulates_a_report_or_clear(
     rt.state.deliver_host_job(AdapterDelivery::WorkflowHistory {
         generation: 5, result: Err("PermissionDenied".into()),
     });
-    // Production poll marks the frame dirty for every AdapterDelivery.
-    // Here the receipt is injected directly, outside any Runtime handler.
     rt.invalidate();
     rt.frame(0.0);
     assert!(rt.state.workflow_history_items.is_empty());

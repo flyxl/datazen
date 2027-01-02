@@ -1,8 +1,3 @@
-//! Port of `packages/frontend/src/windows/connection/navigator/NavigatorTreeRow.tsx`.
-//!
-//! Renders the React `UnifiedRow` variants and emits primary [`RowAction`]s.
-//! The Navigator host binds context menus and drag gestures to the rendered
-//! rows. ARIA level and visual indent remain independent during search.
 
 use crate::ui::prelude::*;
 

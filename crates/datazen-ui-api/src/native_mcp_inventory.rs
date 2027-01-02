@@ -1,4 +1,3 @@
-//! Safe, offline projection for a host that can read saved MCP client definitions.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SavedMcpClientSummary {
     pub id: String,
@@ -7,7 +6,6 @@ pub struct SavedMcpClientSummary {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NativeMcpRuntimeSupport {
-    /// No native manager exists. Do not display disconnected, disabled or zero running.
     Unsupported,
 }
 
@@ -17,14 +15,12 @@ pub struct NativeMcpClientInventory {
     pub runtime: NativeMcpRuntimeSupport,
 }
 
-/// The host-owned live runtime snapshot shown beside saved configurations.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct NativeMcpClientSnapshot {
     pub servers: Vec<crate::McpClientStatus>,
     pub tools: Vec<crate::McpToolInfo>,
 }
 
-/// A user action from the shared MCP Client section.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum NativeMcpClientAction {
     Refresh,
@@ -39,7 +35,6 @@ pub enum NativeMcpClientInventoryError {
     InvalidInventory,
 }
 
-/// Reviewed identity. Transport commands, arguments and environment remain on the host.
 #[derive(Clone)]
 pub struct NativeMcpStdioReview {
     pub id: String,

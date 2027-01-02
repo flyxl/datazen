@@ -1,4 +1,3 @@
-//! Local preview codecs for a complete, already-owned Redis String snapshot.
 use flate2::{bufread::MultiGzDecoder, Decompress, FlushDecompress, Status};
 use std::io::Read;
 
@@ -24,13 +23,9 @@ impl Framing {
             return Err("Decode requires at most 256 complete stored bytes.");
         }
 
-        // A one-byte witness distinguishes exactly at the cap from overflow.
-        // No path returns/retains the witness byte or a partial preview.
         let mut out = [0u8; MAX_OUTPUT + 1];
         let mut written = 0;
         if self == Self::Gzip {
-            // Every member must validate its own header and CRC/length trailer.
-            // Additional garbage is not silently discarded as a first-member prefix.
             let mut reader = MultiGzDecoder::new(stored);
             loop {
                 let n = reader
@@ -62,8 +57,6 @@ impl Framing {
                     return Err("Decoded output exceeds the 4096-byte preview limit.");
                 }
                 if status == Status::StreamEnd {
-                    // Includes the Adler-32 trailer for Zlib. Raw Deflate has
-                    // no checksum, but must end at a final block without trailing data.
                     if input_end != stored.len() {
                         return Err(self.invalid());
                     }

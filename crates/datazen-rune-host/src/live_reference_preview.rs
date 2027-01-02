@@ -1,5 +1,3 @@
-//! Aggregate the real Native stores only. No writer, checked-out connection,
-//! credential, connection draft, or approval ticket enters this boundary.
 use super::LiveAdapter;
 use datazen::connection::impact::{ConnectionImpact, ReferenceCoverage as C, ReferenceKind as K};
 use datazen_ui_api::native_reference_preview::{Coverage, Point, Preview, Source};
@@ -94,8 +92,6 @@ fn project(mut report: ConnectionImpact) -> Preview {
     Preview { coverage, points }
 }
 
-/// Only typed titles on already-scoped records. Prefer a kind/ordinal when
-/// text resembles a path, markup, credential, or executable statement.
 fn authored_title(kind: K, raw: &str) -> Option<&str> {
     if !matches!(
         kind,

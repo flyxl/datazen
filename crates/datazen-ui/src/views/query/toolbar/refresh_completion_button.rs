@@ -1,6 +1,3 @@
-//! Completion refresh renders the live busy/error state. The selected
-//! connection and authority stay in the workspace; the button neither reads
-//! the database-picker catalog nor owns a copy of the request's target.
 
 use rune::El;
 
@@ -38,8 +35,6 @@ impl RefreshCompletionState {
         true
     }
 
-    /// Success transfers the notice to its existing result owner; failure
-    /// keeps the error for the button's tooltip and never reports success.
     pub fn apply_refresh(&mut self, result: Result<(), String>) -> Option<String> {
         self.busy = false;
         match result {
@@ -55,8 +50,6 @@ impl RefreshCompletionState {
     }
 }
 
-/// The real caller supplies an already checked connection, or no connection
-/// when the workspace is ineligible. A disabled button has no press handler.
 pub fn build<S: 'static>(
     state: &RefreshCompletionState,
     connection: Option<&str>,

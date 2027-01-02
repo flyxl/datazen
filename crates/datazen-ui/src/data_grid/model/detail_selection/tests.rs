@@ -174,8 +174,6 @@ fn selection_membership_and_removed_anchor_invalidate_bulk_input() {
 #[test]
 fn bulk_rejects_unproven_page_and_pending_key() {
     let mut duplicate = grid();
-    // Duplicate/NULL/unknown typed keys are refused by Core before the
-    // actual read sets its proof bit (including unselected duplicate rows).
     duplicate.primitive_identity_proven = false;
     let owner = select_pair(&mut duplicate, 0, 2);
     assert!(!duplicate.detail_inline_keys_valid(owner.row, owner.revision));

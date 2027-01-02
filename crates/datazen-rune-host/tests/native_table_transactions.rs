@@ -1,4 +1,3 @@
-//! Headless Native table transaction journey against the isolated PostgreSQL fixture.
 
 use std::{
     fs,
@@ -54,8 +53,6 @@ fn stable(rt: &Runtime<AppState>, key: &str) -> bool {
 
 fn press(rt: &mut Runtime<AppState>, key: &str) {
     rt.settle_all();
-    // Settling takes effect on the next frame. The error banner can move the
-    // rollback button between pointer-down and pointer-up otherwise.
     rt.frame(0.0);
     assert!(stable(rt, key), "unstable interactive node {key}");
     let (x, y) = rt
@@ -265,9 +262,6 @@ fn table_edits_share_the_manual_runtime_transaction_and_keep_failures_staged() {
             "the isolated row loaded"
         );
 
-        // Rollback: the grid commit is executed inside the exact manual
-        // Runtime session used by table reads, while another connection still
-        // observes the original value.
         press(&mut rt, "table-tx-begin");
         wait(&mut rt, "manual transaction begin", |rt| {
             stable(rt, "table-tx-rollback")
@@ -300,8 +294,6 @@ fn table_edits_share_the_manual_runtime_transaction_and_keep_failures_staged() {
         });
         assert_eq!(postgres_value(&config, &table), "before");
 
-        // Commit: the same edit path becomes visible to an independent session
-        // only after the transaction toolbar commits.
         press(&mut rt, "table-tx-begin");
         wait(&mut rt, "second manual transaction", |rt| {
             stable(rt, "table-tx-rollback")
@@ -325,9 +317,6 @@ fn table_edits_share_the_manual_runtime_transaction_and_keep_failures_staged() {
         });
         assert_eq!(postgres_value(&config, &table), "committed");
 
-        // A PostgreSQL constraint violation aborts the manual transaction. The
-        // error banner remains visible with the staged value; rollback clears
-        // the edit and restores the committed row.
         press(&mut rt, "table-tx-begin");
         wait(&mut rt, "failure transaction begin", |rt| {
             stable(rt, "table-tx-rollback")

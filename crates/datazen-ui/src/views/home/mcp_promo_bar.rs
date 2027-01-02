@@ -1,4 +1,3 @@
-//! The connection landing page's compact MCP command and clipboard action.
 
 use crate::ui::prelude::*;
 use rune::tok;

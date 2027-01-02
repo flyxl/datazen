@@ -1,5 +1,3 @@
-//! Native SQL artifact export. The independent window owns the destination
-//! capability and the worker only reads the reviewed source connection.
 
 use datazen_driver_bundle::file as local_db;
 use std::collections::{HashMap, HashSet};
@@ -52,8 +50,6 @@ pub(super) async fn dialects(registry: &DriverRegistry) -> Vec<String> {
     supported
 }
 
-/// The destination is valid in one adapter, once selected by its save dialog.
-/// An unsubmitted review and a published file have independent lifetimes.
 #[derive(Default)]
 pub(super) struct FileAuthorization {
     picked: Option<(NativeSqlFileDestination, PathBuf)>,
@@ -478,9 +474,6 @@ async fn prepare(
     })
 }
 
-/// Resolve every selected name against the same verified catalog. Passing
-/// only these rows to inspect_tables prevents implicit selection of other
-/// relations in the schema.
 async fn selected_tables(
     source: &Source,
     selections: &[NativeSqlFileTableMapping],

@@ -1,4 +1,3 @@
-//! Column metadata and DDL drafts for the connected table structure view.
 use crate::support::catalog::TableMatch;
 use crate::ui::prelude::*;
 use datazen_ui_api::{ColumnDraft, NativeStructureTarget, NativeTableRowCount};
@@ -236,8 +235,6 @@ pub(crate) fn poll_column_submission(state: &mut AppState) -> bool {
     true
 }
 
-/// Structure layout for a delivered connected table. Keep the driver's
-/// column order and treat the primary-key list as exact membership only.
 pub(super) fn connected_column_rows(
     state: &AppState,
     table: &str,
@@ -421,8 +418,6 @@ pub(super) fn connected_column_rows(
     (list, summary_body(&vm, dark))
 }
 
-/// The drafts area under the column list: inputs, the queued drafts, separate
-/// from the official columns.
 pub(super) fn column_drafts_section(
     state: &AppState,
     title: &str,

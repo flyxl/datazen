@@ -1,4 +1,3 @@
-//! Explicit refresh for an attached query chart and its saved target.
 use std::collections::BTreeMap;
 
 use crate::ui::prelude::*;

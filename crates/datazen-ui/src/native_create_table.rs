@@ -1,4 +1,3 @@
-//! Connection-owned create-table draft and driver preview in the workspace.
 use crate::state_def::AppState;
 use crate::structure_editor::{
     build_structure_change_request::{
@@ -32,13 +31,9 @@ pub(crate) struct CreateTable {
     setup: Option<SetupReply>,
     preview: Option<Reply>,
     submit: Option<std::sync::mpsc::Receiver<Result<(), String>>>,
-    /// The discard confirmation for a draft that carries user content.
     pub(crate) confirm: crate::hooks::confirm_dialog::ConfirmDialogState,
 }
 
-/// Whether the draft carries user content worth confirming before it is
-/// lost. A fresh editor starts with the default `id` primary key, one empty
-/// column, no table name and no indexes.
 pub(crate) fn draft_has_content(draft: &StructureEditorVm) -> bool {
     !draft.table_name.trim().is_empty()
         || !draft.indexes.is_empty()
@@ -54,13 +49,10 @@ pub(crate) fn draft_has_content(draft: &StructureEditorVm) -> bool {
             .any(|column| !column.name.trim().is_empty())
 }
 
-/// Whether the given tab is this flow's editor with a content-bearing draft.
 pub(crate) fn tab_draft_has_content(state: &AppState, tab: u32) -> bool {
     state.create_table.tab == Some(tab) && draft_has_content(&state.create_table.draft)
 }
 
-/// Ask before the draft is discarded, mirroring React's unsaved-edit guards
-/// (`useConfirmDialog`).
 pub(crate) fn open_discard_confirmation(
     confirm: &mut crate::hooks::confirm_dialog::ConfirmDialogState,
 ) {
@@ -73,9 +65,6 @@ pub(crate) fn open_discard_confirmation(
     });
 }
 
-/// The confirmation's promise continuation: only the pending request's id
-/// resolves (the host's `answer` contract); `true` discards the draft and
-/// closes the tab, `false` keeps editing and returns focus to Cancel.
 pub(crate) fn resolve_table_draft_confirmation(
     state: &mut AppState,
     id: u64,
@@ -94,7 +83,6 @@ pub(crate) fn resolve_table_draft_confirmation(
     }
 }
 
-/// Paint the pending discard confirmation into the workspace's overlay layer.
 pub(crate) fn mount_table_draft_confirmation(state: &AppState, dark: bool, layer: &mut Vec<El>) {
     use crate::hooks::confirm_dialog::ConfirmDialogHost;
     let flow = &state.create_table;
@@ -149,8 +137,6 @@ pub(crate) fn open_from_navigator(state: &mut AppState, database: &str, schema: 
     if !navigator_available(state, database, schema.as_deref()) {
         return;
     }
-    // The file catalog uses its database name as a display namespace,
-    // not as a schema qualifier for the driver.
     let schema = schema.filter(|name| {
         name != database
             || !state
@@ -294,8 +280,6 @@ fn action(state: &mut AppState, action: StructureEditorAction) {
     let flow = &mut state.create_table;
     match action {
         StructureEditorAction::Cancel | StructureEditorAction::Back if !flow.draft.executing => {
-            // A draft with user content asks before it is discarded; a fresh
-            // editor closes outright.
             if draft_has_content(&flow.draft) {
                 open_discard_confirmation(&mut flow.confirm);
             } else if let Some(tab) = flow.tab {

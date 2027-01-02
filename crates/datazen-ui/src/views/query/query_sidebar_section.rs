@@ -1,7 +1,3 @@
-//! Shared leaves of the mounted query-library Favorites and History docks.
-//!
-//! The actual workspace owns selection, authorization, search and menus. There
-//! is no second stage-only sidebar or action reducer.
 
 use crate::ui::menu::{context_menu, Item};
 use crate::ui::prelude::*;
@@ -18,7 +14,6 @@ const SCOPE_CURRENT_KEY: &str = "history-scope-current";
 const SCOPE_ALL_KEY: &str = "history-scope-all";
 const HISTORY_MENU_KEY: &str = "history-context-menu";
 
-/// React `historyScopeMode`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum HistoryScope {
     #[default]
@@ -26,7 +21,6 @@ pub enum HistoryScope {
     All,
 }
 
-/// A 24pt icon-only control on a panel header.
 pub fn icon_button<S: 'static>(
     key: &str,
     label: &str,
@@ -45,7 +39,6 @@ pub fn icon_button<S: 'static>(
     button
 }
 
-/// A trailing separator line, matching React's `border-b border-edge`.
 pub fn bottom_border(dark: bool) -> El {
     row()
         .w_full()

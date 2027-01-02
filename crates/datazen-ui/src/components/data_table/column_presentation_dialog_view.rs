@@ -1,59 +1,4 @@
-//! `ColumnPresentationDialog` 的渲染 —— T054-S2 的视图半。
-//!
-//! Ported from `packages/frontend/src/components/DataTable/ColumnPresentationDialog.tsx`
-//! 的 JSX（`Dialog` 内全部内容）：总开关提示 + 显式开启按钮、贡献缺
-//! 失提示、生效来源行、模式三 radio、custom 表单（4 个 Select + 2 个
-//! IANA 名输入）、预览框（原值 + Unix 秒/毫秒 badge + 四种结果）、无
-//! 来源列提示、error 行、保存/取消按钮。状态机在
-//! [`super::column_presentation_dialog_state`]；调用方每帧传快照、注
-//! 册中心与可选的 presenter（见下）。
-//!
-//! # Key 约定（React 的 `data-testid` 即 key；Dialog 底座再补
-//! `-title` / `-close` / `-body` / `-footer` / `-scrim` / `-layer`）
-//!
-//! | part | key |
-//! |---|---|
-//! | panel（`ui::Dialog` 底座） | `column-presentation-dialog` |
-//! | 可滚动的表单和预览 | `column-presentation-dialog-body` |
-//! | 未启用总开关提示 | `column-presentation-not-enabled`（文本为 `-text`） |
-//! | 显式开启按钮 | `column-presentation-enable` |
-//! | 开启失败行（React 无 testId，新增） | `column-presentation-enable-error` |
-//! | 贡献缺失提示 | `column-presentation-contribution-missing`（文本为 `-text`） |
-//! | 生效来源行 | `column-presentation-effective-source` |
-//! | 模式 radio 组 | `column-presentation-mode`，三项依次为 `-item-0`（inherit）/ `-item-1`（raw）/ `-item-2`（custom） |
-//! | 解释 Select | 挂载的 trigger 为 `column-presentation-interpretation-trigger`（label 为 `-label`；kit `Select` 的 trigger key 是 `{key}-trigger`，不是 `{key}` 本身） |
-//! | 格式 Select | `column-presentation-format-trigger` |
-//! | 显示时区 Select | `column-presentation-display-timezone-trigger` |
-//! | 显示 IANA 名输入 | `column-presentation-display-iana-name` |
-//! | 源时区 Select | `column-presentation-source-timezone-trigger` |
-//! | 源 IANA 名输入 | `column-presentation-source-iana-name` |
-//! | 预览框 | `column-presentation-preview` |
-//! | 原值 | `column-presentation-original` |
-//! | Unix 秒/毫秒 badge | `column-presentation-preview-unix-badge` |
-//! | 预览结果 | `column-presentation-preview-result` |
-//! | 无来源列提示 | `column-presentation-no-source`（文本为 `-text`） |
-//! | error 行 | `column-presentation-error` |
-//! | 保存按钮 | `column-presentation-save` |
-//! | 取消按钮 | `column-presentation-cancel` |
-//!
-//! # Deliberate boundaries
-//!
-//! * **快照 / 注册中心 / presenter 由调用方每帧传入**：它们是宿主
-//!   状态，不存在对话框状态里（与 `AdminCreateDialog` 的定义由宿主
-//!   喂入同理）。缺任何一个 `build` 都直接返回、不挂载 —— 没有快
-//!   照算不出派生，没有注册中心判不了贡献缺失。
-//! * **Select 的 listbox 在 modal 之上**：kit `Select::build` 把打
-//!   开的 listbox 推入调用方给的 `layer`；直接传外层 `layer` 会让
-//!   它落在 Dialog 的 scrim/panel 之前（被遮住）。这里先推入本地
-//!   `select_layer`，在 `Dialog::build` 之后再 `extend` 到外层，
-//!   listbox 始终在 modal 之上。
-//! * 保存和取消固定在页脚，切换到时间模式后也无需滚动。
-//! * **`is_known_time_zone` 缺省恒假**：S1 的接线口，宿主应传平台
-//!   检查；不传时 IANA 名一律判未知（fail-closed），保存会被就地
-//!   拦住而不是放行一个无法验证的时区。
 
-// The production consumer is the DataTable wiring task; until then the view
-// is exercised by `tests/column_presentation_dialog_s2.rs` only.
 
 use std::rc::Rc;
 
@@ -77,17 +22,12 @@ use crate::ui::banner::{Banner, BannerVariant};
 use crate::ui::dialog::Dialog;
 use crate::ui::toggle::{RadioGroup, RadioItem};
 
-/// Body cap: the scrolling region's max height (the T012 body cap — React
-/// has no cap here, but a tall custom form must not push the actions out).
 const BODY_MAX_HEIGHT: f32 = 448.0;
-/// React 的 `min-w-80`（body 最小宽）。
 const BODY_MIN_WIDTH: f32 = 320.0;
-/// IANA 名输入与 Select 的行高（React `INPUT_CLASS` 的 `h-9`）。
 const FIELD_HEIGHT: f32 = 36.0;
 
 use crate::components::presentation_choices::select;
 
-/// The column-presentation dialog panel.
 pub struct ColumnPresentationDialog<'a, S: 'static> {
     state: &'a ColumnPresentationDialogState,
     snapshot: Option<&'a ValuePresentationSnapshot>,
@@ -110,23 +50,12 @@ impl<'a, S: 'static> ColumnPresentationDialog<'a, S> {
     }
 
     crate::ui::setters! {
-        /// The snapshot the dialog derives from (host-owned, passed per frame).
         pub snapshot: &'a ValuePresentationSnapshot => Some;
-        /// The registry the dialog reads the contribution from (host-owned,
-        /// passed per frame; a fresh one each render is what makes the T11
-        /// missing notice appear/disappear while the panel is open).
         pub registry: &'a ValuePresentationRegistry => Some;
-        /// The timestamp engine's `present` (T253/T209/T274 wiring); `None`
-        /// means `ready` previews fall back to `plan-error` (see the plan
-        /// module header).
         pub presenter: TimestampPresenter => Some;
-        /// The platform's IANA known-name check (S1's seam); defaults to
-        /// fail-closed (`|_| false`).
         pub is_known_time_zone: Rc<dyn Fn(&str) -> bool>;
     }
 
-    /// The state accessor every button and field drives, e.g.
-    /// `|state| &mut state.column_presentation_dialog`.
     pub fn host_mut(
         mut self,
         f: impl Fn(&mut S) -> &mut ColumnPresentationDialogState + 'static,
@@ -135,9 +64,6 @@ impl<'a, S: 'static> ColumnPresentationDialog<'a, S> {
         self
     }
 
-    /// Renders the dialog into `layer`. Nothing is pushed when the dialog
-    /// is closed, when no host accessor was given, or when the snapshot /
-    /// registry was not supplied (see the module docs).
     pub fn build(self, dark: bool, layer: &mut Vec<El>) {
         let state = self.state;
         if !state.is_open() {
@@ -164,12 +90,7 @@ impl<'a, S: 'static> ColumnPresentationDialog<'a, S> {
             None => state.preview_sample(snapshot, registry, self.presenter.as_ref(), sample),
         };
 
-        // Select listboxes go here first, then above the modal (see the
-        // module docs).
         let mut select_layer: Vec<El> = Vec::new();
-        // No key here: the Dialog base already keys its scroll viewport
-        // `column-presentation-dialog-body`; a second element with the
-        // same key would make `find`/`maybe` ambiguous.
         let mut body = col().w_full().min_w(BODY_MIN_WIDTH).gap(16.0);
 
         if !state.time_enabled(snapshot) {
@@ -230,9 +151,6 @@ impl<'a, S: 'static> ColumnPresentationDialog<'a, S> {
         layer.extend(select_layer);
     }
 
-    /// A muted bordered status box (React's `rounded-md border
-    /// border-edge bg-surface-alt px-3 py-2 text-sm text-fg-secondary`
-    /// status lines).
     fn status_box(&self, k: &Kit, key: &str, message: &str) -> El {
         col()
             .key(key)
@@ -246,11 +164,6 @@ impl<'a, S: 'static> ColumnPresentationDialog<'a, S> {
             .child(typography::secondary(k, message.to_owned()).key(format!("{key}-text")))
     }
 
-    /// The not-enabled notice with its explicit enable button
-    /// (`column-presentation-not-enabled` + `column-presentation-enable`).
-    /// The enable options are computed at build time from the current
-    /// snapshot and moved into the press handler: a `'static` closure
-    /// cannot borrow the per-frame snapshot.
     fn not_enabled_block(
         &self,
         dark: bool,
@@ -294,7 +207,6 @@ impl<'a, S: 'static> ColumnPresentationDialog<'a, S> {
         block
     }
 
-    /// The mode radio group (inherit / raw / custom, each with its hint).
     fn mode_group(
         &self,
         k: &Kit,
@@ -325,9 +237,6 @@ impl<'a, S: 'static> ColumnPresentationDialog<'a, S> {
         group.build(k)
     }
 
-    /// The custom form: interpretation / format / display-timezone
-    /// Selects, the display IANA input (iana only), the source-timezone
-    /// Select (text / native only) and the source IANA input (iana only).
     fn custom_form(
         &self,
         dark: bool,
@@ -429,9 +338,6 @@ impl<'a, S: 'static> ColumnPresentationDialog<'a, S> {
         form
     }
 
-    /// The preview box: the original value, the Unix seconds /
-    /// milliseconds badge (custom + unix only), and the result line —
-    /// `noSample` / `text` / `unchanged` / `invalid` / `unavailable`.
     fn preview_block(
         &self,
         k: &Kit,
@@ -479,7 +385,6 @@ impl<'a, S: 'static> ColumnPresentationDialog<'a, S> {
         block
     }
 
-    /// The preview result line's text and colour.
     fn preview_result_text(
         &self,
         k: &Kit,
@@ -521,7 +426,6 @@ impl<'a, S: 'static> ColumnPresentationDialog<'a, S> {
         }
     }
 
-    /// Keep the buttons together in the fixed footer.
     fn actions_row(
         &self,
         dark: bool,
@@ -547,8 +451,6 @@ impl<'a, S: 'static> ColumnPresentationDialog<'a, S> {
             .help(t("common.cancel").to_string())
             .build_keyed(k, "column-presentation-cancel");
         cancel = cancel.on_press(move |state: &mut S| cancel_host(state).close());
-        // Enter on a focused button activates it (the admin dialog's
-        // `on_key` shape); the Save press reuses the same handler.
         let save_key_host = Rc::clone(host);
         let save_key_known = Rc::clone(&self.is_known_time_zone);
         save = save.on_key(move |state: &mut S, event: &KeyEvent, _tx: &mut Tx| {
@@ -573,7 +475,6 @@ impl<'a, S: 'static> ColumnPresentationDialog<'a, S> {
     }
 }
 
-/// The preview result line's text with its colour token.
 struct PreviewResultText {
     text: String,
     color: rune::Color,

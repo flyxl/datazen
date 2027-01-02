@@ -1,4 +1,3 @@
-//! Serialized foreground attachment and one-use Overview visit witness.
 use super::{retained_kv, LiveSession};
 #[cfg(unix)]
 use datazen_ui_api::native_kv::KvOverviewRecentEntry;

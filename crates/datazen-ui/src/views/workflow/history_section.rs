@@ -1,77 +1,3 @@
-//! Port of `packages/frontend/src/windows/workflow/WorkflowHistorySection.tsx`.
-//!
-//! The React file exports two list views over the same recorded runs
-//! (`HistoryListItem`, the backend contract's `WorkflowRunListItem`):
-//!
-//! - [`WorkflowHistoryList`] — the workflows page's sidebar history list:
-//!   a right-aligned clear link above full-width run rows (clock icon,
-//!   name, formatted `createdAt`, ✓/✗ at the right edge), or the empty
-//!   sentence when no run is recorded.
-//! - [`WorkflowHistoryTab`] — the AI panel's inline history tab: the same
-//!   rows (plus each run's `totalTimeMs` in the meta line,
-//!   `justify-between`) under a red clear link — or, with a `detail`
-//!   result, the back link above the ported [`WorkflowExecutionResultPanel`].
-//!
-//! # Immediate-mode state
-//!
-//! React's two components keep no local state; every interaction is a prop
-//! callback (`onView` / `onClear` / `onCloseDetail`). Rune keeps that shape:
-//! the builders are stateless and hand each press to the host's `S` through
-//! function-pointer slots ([`HistoryListSlots`], [`HistoryTabSlots`]). The
-//! detail branch embeds the result panel, whose per-step expansion/chart
-//! state stays the host's business and rides [`HistoryTabSlots::panel`].
-//!
-//! # Consumers
-//!
-//! Neither React caller is ported yet: `WorkflowPage.tsx` (T147) renders the
-//! list in the sidebar's history side-tab, and the AI `WorkflowPanel.tsx`
-//! (T334, segment-3) renders the tab in its history tab. The module therefore
-//! has no production mount yet — the mod-level `dead_code` allow and the
-//! re-export's `unused_imports` allow in `views/workflow/mod.rs` come off
-//! when the first of them lands.
-//!
-//! # Deliberate boundaries
-//!
-//! - **`toLocaleString()`**: `new Date(item.createdAt).toLocaleString()`
-//!   becomes [`locale_string`] — the stance `formatLastConnected` already
-//!   took: a stable `YYYY-MM-DD HH:MM:SS` in the local zone (locale
-//!   ordering is the i18n track's business), over the support layer's
-//!   zoned-instant parser. The contract's `createdAt` always carries a zone
-//!   (the desktop host writes `to_rfc3339()`), so JS's zone-less
-//!   local-time branch never runs here; zone-less or unparseable text
-//!   renders verbatim instead of React's degenerate `Invalid Date` — a
-//!   refusal to guess, not a loss.
-//! - **Text-level hovers**: `hover:text-red-400` / `hover:underline` restyle
-//!   text on hover, which the El model paints as a surface overlay; the
-//!   kit's standard hover fill stands in (the ruling the form's accent
-//!   links took).
-//! - **`onMouseDown` / `onContextMenu` suppression**: React's
-//!   preventDefault tricks (keep the editor's focus, suppress the native
-//!   context menu) target DOM behaviours Rune rows do not have — the rows
-//!   take focus on press like the sibling panel's step rows, and no context
-//!   menu exists to suppress. `cursor-pointer` on the tab's div rows folds
-//!   into the row's `button` role.
-//! - **✓/✗ stay text**: every pool font shapes them (the panel's ruling);
-//!   the Clock/X marks are their lucide registry icons, like React's.
-//!
-//! ## Keys (prefix `workflow-history-list` / `workflow-history-tab`)
-//!
-//! | part | key |
-//! |------|-----|
-//! | list root | `workflow-history-list` |
-//! | clear bar / link / text | `<list>-clear-bar`, `<list>-clear`, `<list>-clear-text` |
-//! | run row | `<list>-item-{id}` |
-//! | clock / body / name / created / mark | `<list>-item-{id}-clock`, `-body`, `-name`, `-created`, `-status` |
-//! | empty sentence | `<list>-empty`, `<list>-empty-text` |
-//! | tab root | `workflow-history-tab` |
-//! | back link / icon / text | `<tab>-back`, `<tab>-back-icon`, `<tab>-back-text` |
-//! | clear link / text | `<tab>-clear`, `<tab>-clear-text` |
-//! | run row | `<tab>-item-{id}` |
-//! | clock / body / name / meta / created / time / mark | `<tab>-item-{id}-clock`, `-body`, `-name`, `-meta`, `-created`, `-time`, `-status` |
-//! | empty sentence | `<tab>-empty`, `<tab>-empty-text` |
-//!
-//! The detail branch embeds the result panel under its own
-//! `workflow-execution-result` prefix (see that module's key table).
 
 use crate::ui::prelude::*;
 use rune::{Align, Color};
@@ -83,10 +9,6 @@ use crate::support::formatters::parse_zoned_instant;
 
 pub use datazen_ui_api::WorkflowRunListItem as HistoryListItem;
 
-/// React's `new Date(item.createdAt).toLocaleString()`: the local-zone
-/// `YYYY-MM-DD HH:MM:SS` the connections list already renders (see the
-/// module docs for the stance). Zone-less or unparseable text renders
-/// verbatim.
 pub fn locale_string(created_at: &str) -> String {
     match parse_zoned_instant(created_at) {
         Some(millis) => match chrono::DateTime::from_timestamp_millis(millis) {
@@ -100,9 +22,6 @@ pub fn locale_string(created_at: &str) -> String {
     }
 }
 
-/// The offset-pinned core of [`locale_string`] (`offset_seconds` is east of
-/// UTC, `+08:00` is `28_800`) — the same seam `format_last_connected` tests
-/// through, so the clock math pins without a TZ-pinned process.
 pub fn locale_string_with_offset(created_at: &str, offset_seconds: i32) -> String {
     match (
         parse_zoned_instant(created_at).and_then(chrono::DateTime::from_timestamp_millis),
@@ -112,37 +31,21 @@ pub fn locale_string_with_offset(created_at: &str, offset_seconds: i32) -> Strin
             .with_timezone(&zone)
             .format("%Y-%m-%d %H:%M:%S")
             .to_string(),
-        // An offset beyond the IANA range (|seconds| ≥ 24h) is not a zone a
-        // clock would answer with; the raw text stays, like every other
-        // unrenderable input.
         _ => created_at.to_owned(),
     }
 }
 
-/// Where the sidebar list's interactions live in the host's `S`. Function
-/// pointers, so the host keeps the state and the list stays stateless —
-/// React's `onView`/`onClear` props with the press wiring the page owns.
 pub struct HistoryListSlots<S: 'static> {
-    /// React's `onView(id, workflowName)`: open the run's detail elsewhere
-    /// (the page's separate panel).
     pub view: fn(&mut S, String, String),
-    /// React's `onClear`: clear the recorded runs.
     pub clear: fn(&mut S),
 }
 
-/// Where the inline tab's interactions live in the host's `S`, plus the
-/// embedded result panel's per-step state.
 pub struct HistoryTabSlots<S: 'static> {
-    /// React's `onView(id)`: fetch the run and set the detail.
     pub view: fn(&mut S, String),
-    /// React's `onClear`.
     pub clear: fn(&mut S),
-    /// React's `onCloseDetail`: drop the detail and show the list again.
     pub close_detail: fn(&mut S),
 }
 
-/// The sidebar history list (React `WorkflowHistoryList`). `items` are the
-/// recorded runs; `slots` locate the interactions in the app's `S`.
 pub struct WorkflowHistoryList<'a, S: 'static> {
     items: &'a [HistoryListItem],
     slots: HistoryListSlots<S>,
@@ -159,10 +62,8 @@ impl<'a, S: 'static> WorkflowHistoryList<'a, S> {
         self
     }
 
-    /// Builds the list for one appearance (React's whole component body).
     pub fn build(self, dark: bool) -> El {
         let ctx = RenderCtx::new(kit(dark));
-        // React's `p-1.5` root.
         let mut list = layout::full_column("workflow-history-list")
             .shrink()
             .padding(6.0);
@@ -177,10 +78,6 @@ impl<'a, S: 'static> WorkflowHistoryList<'a, S> {
     }
 }
 
-/// The inline history tab (React `WorkflowHistoryTab`). `items` are the
-/// recorded runs; `detail` is the run result the tab shows instead of the
-/// list; `slots` locate the interactions (and the embedded panel's per-step
-/// state) in the app's `S`.
 pub struct WorkflowHistoryTab<'a, S: 'static> {
     items: &'a [HistoryListItem],
     detail: Option<(&'a WorkflowExecutionResult, StepUiSlots<S>)>,
@@ -206,8 +103,6 @@ impl<'a, S: 'static> WorkflowHistoryTab<'a, S> {
         pub(crate) show_clear: bool;
     }
 
-    /// Builds the tab for one appearance: the detail branch (back link over
-    /// the result panel) or the list branch (clear link, rows / empty).
     pub fn build(self, s: &S, dark: bool, layer: &mut Vec<El>) -> El {
         let ctx = RenderCtx::new(kit(dark));
         if let Some((report, slots)) = self.detail {
@@ -218,7 +113,6 @@ impl<'a, S: 'static> WorkflowHistoryTab<'a, S> {
                     WorkflowExecutionResultPanel::<S>::new(report, slots).build(s, dark, layer),
                 );
         }
-        // React's `space-y-2` root.
         let mut tab = layout::full_column("workflow-history-tab")
             .shrink()
             .gap(8.0);
@@ -242,8 +136,6 @@ impl<'a, S: 'static> WorkflowHistoryTab<'a, S> {
     }
 }
 
-/// Immutable render inputs shared by the row builders (the panel's
-/// RenderCtx pattern, trimmed to what this section reads).
 struct RenderCtx {
     k: &'static Kit,
     f10: TextStyle,
@@ -274,9 +166,6 @@ impl RenderCtx {
     }
 }
 
-/// React's two clear links differ only in size and ink (`text-[10px]
-/// text-fg-muted` in the sidebar, `text-[11px] text-red-400` in the tab);
-/// both read the same sentence and press the host's clear slot.
 fn clear_link<S: 'static>(
     key: &str,
     ink: Color,
@@ -293,7 +182,6 @@ fn clear_link<S: 'static>(
     crate::ui::dialog::focused_enter(button, key.to_owned(), move |state: &mut S, _| clear(state))
 }
 
-/// The sidebar's right-aligned clear bar (React `flex justify-end mb-1`).
 fn clear_bar<S: 'static>(clear: fn(&mut S), ctx: &RenderCtx) -> El {
     layout::full_row("workflow-history-list-clear-bar")
         .shrink()
@@ -308,8 +196,6 @@ fn clear_bar<S: 'static>(clear: fn(&mut S), ctx: &RenderCtx) -> El {
         ))
 }
 
-/// One sidebar run row (React's `<button>`: clock, the flex-1 name/created
-/// block, ✓/✗ at the right edge).
 fn list_item<S: 'static>(
     item: &HistoryListItem,
     slots: &HistoryListSlots<S>,
@@ -325,7 +211,6 @@ fn list_item<S: 'static>(
         .radius(k.radius.md)
         .px(12.0)
         .py(8.0)
-        // React `hover:bg-surface-raised/50` — the sibling panel's mapping.
         .hover(k.alpha(k.c.layer_02, 0.5))
         .focusable(true)
         .role("button")
@@ -356,8 +241,6 @@ fn list_item<S: 'static>(
         .child(status_mark(item, "workflow-history-list", ctx.f10, ctx))
 }
 
-/// One inline-tab run row (React's clickable `<div>`: the flex-1 name block
-/// with its clock/createdAt/total-ms meta line, ✓/✗ at the right edge).
 fn tab_item<S: 'static>(item: &HistoryListItem, slots: &HistoryTabSlots<S>, ctx: &RenderCtx) -> El {
     let k = ctx.k;
     let view = slots.view;
@@ -369,9 +252,6 @@ fn tab_item<S: 'static>(item: &HistoryListItem, slots: &HistoryTabSlots<S>, ctx:
         .px(12.0)
         .py(8.0)
         .radius(k.radius.md)
-        // React `hover:bg-surface-raised` (full strength, unlike the
-        // sidebar's `/50`) — the same token the sibling panel's `/50`
-        // hover halves, at its full alpha.
         .hover(k.c.layer_02)
         .focusable(true)
         .role("button")
@@ -412,12 +292,10 @@ fn tab_item<S: 'static>(item: &HistoryListItem, slots: &HistoryTabSlots<S>, ctx:
                 ),
         )
         .child(
-            status_mark(item, "workflow-history-tab", ctx.f11_medium, ctx).ml(8.0), // React `ml-2`
+            status_mark(item, "workflow-history-tab", ctx.f11_medium, ctx).ml(8.0),
         )
 }
 
-/// The ✓/✗ mark both lists share: React's green/red span at the caller's
-/// size. The glyphs stay text — every pool font shapes them.
 fn status_mark(item: &HistoryListItem, prefix: &str, font: TextStyle, ctx: &RenderCtx) -> El {
     let k = ctx.k;
     let (mark, ink) = if item.success {
@@ -430,8 +308,6 @@ fn status_mark(item: &HistoryListItem, prefix: &str, font: TextStyle, ctx: &Rend
         .shrink()
 }
 
-/// The detail branch's back link (React `flex items-center gap-1 text-xs
-/// text-accent hover:underline mb-2` with the X icon).
 fn back_link<S: 'static>(slots: &HistoryTabSlots<S>, ctx: &RenderCtx) -> El {
     let k = ctx.k;
     let label = t("workflows.history.back");
@@ -453,8 +329,6 @@ fn back_link<S: 'static>(slots: &HistoryTabSlots<S>, ctx: &RenderCtx) -> El {
         )
 }
 
-/// The empty sentence (React `py-6`/`py-4` `text-center text-xs
-/// text-fg-muted`): one centred muted line.
 fn empty_sentence(ctx: &RenderCtx, prefix: &str, py: f32) -> El {
     layout::full_column(format!("{prefix}-empty"))
         .shrink()

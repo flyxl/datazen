@@ -31,7 +31,6 @@ struct Probe {
     copied_until: Option<f64>,
 }
 
-// ---- Banner: color pinning (must distinguish danger fg vs text_base, and danger chrome) ----
 
 fn plain_banner_view(_s: &Probe, _cx: &mut Cx<Probe>) -> El {
     let k = datazen_ui::ui::kit::kit(true);
@@ -63,7 +62,6 @@ fn strip_banner_view(_s: &Probe, _cx: &mut Cx<Probe>) -> El {
 
 #[test]
 fn plain_banner_text_uses_danger_fg_not_text_base() {
-    // Guards: plain text color must be danger foreground, not ordinary base text.
     let k = datazen_ui::ui::kit::kit(true);
     let mut rt = Runtime::new(Probe::default(), plain_banner_view, (480.0, 240.0), env());
     rt.frame(0.0);
@@ -75,7 +73,6 @@ fn plain_banner_text_uses_danger_fg_not_text_base() {
 
 #[test]
 fn boxed_and_strip_roots_use_danger_background_chrome() {
-    // Guards: boxed/strip must carry danger background fill (tinted chrome), not transparent/plain.
     let k = datazen_ui::ui::kit::kit(true);
 
     let mut boxed = Runtime::new(Probe::default(), boxed_banner_view, (480.0, 240.0), env());
@@ -91,12 +88,10 @@ fn boxed_and_strip_roots_use_danger_background_chrome() {
     assert_eq!(strip_root.role, "alert");
     assert_eq!(strip_root.fill, k.c.danger.bg, "strip root fill must be danger.bg");
     assert_ne!(strip_root.fill, k.c.page, "strip root must not be plain/page background");
-    // Note: border color (danger.border / border_sides) is not exposed by ElementInfo in this runtime.
 }
 
 #[test]
 fn banner_alert_roles_match_react_across_variants_and_elements() {
-    // Guards: every banner variant/element form remains an announced alert root.
     let k = datazen_ui::ui::kit::kit(true);
     fn view_plain_div(_s: &Probe, _cx: &mut Cx<Probe>) -> El {
         let k = datazen_ui::ui::kit::kit(true);
@@ -144,7 +139,6 @@ fn banner_alert_roles_match_react_across_variants_and_elements() {
     }
 }
 
-// ---- Copyable: alert role by mono/non-mono ----
 
 fn copyable_non_mono_view(_s: &Probe, _cx: &mut Cx<Probe>) -> El {
     let k = datazen_ui::ui::kit::kit(true);
@@ -198,7 +192,6 @@ fn copyable_mono_with_button_view(s: &Probe, _cx: &mut Cx<Probe>) -> El {
 
 #[test]
 fn copyable_non_mono_is_alert_mono_is_not() {
-    // Guards: React parity — non-mono announced as alert, mono/technical block is not.
     let mut non_mono = Runtime::new(Probe::default(), copyable_non_mono_view, (480.0, 240.0), env());
     non_mono.frame(0.0);
     assert_eq!(element(&non_mono, "c").role, "alert", "non-mono root is alert");
@@ -215,27 +208,14 @@ fn copyable_non_mono_is_alert_mono_is_not() {
     assert_ne!(element(&mono_btn, "c").role, "alert", "mono with copy button must not be alert");
 }
 
-// ---- Known gaps documented per task ----
 
 #[test]
 #[ignore = "rune ElementInfo exposes no text font/style; rect-only mono metric is not a stable reverse-verifiable style assertion in this env (see banner_audit report)"]
 fn mono_text_style_is_observable_via_element_tree() {
-    // Intent: mono variant should use monospace type (React <pre>/font-mono) and differ
-    // from non-mono text_xsmall. Current runtime ElementInfo provides text/text_color/rect/fill
-    // but no font family/size/style fields, so this cannot be asserted directly or
-    // reverse-verified by changing copyable font tokens alone in a robust way.
-    // Existing tests/copyable.rs::mono_variant_uses_mono_face_and_is_not_an_alert compares
-    // rects against a mono reference; in this environment that metric is not a reliable
-    // guard against "wrong font token but same/similar rect" regressions.
 }
 
 #[test]
 fn copy_button_shows_copied_feedback_for_1500ms_then_reverts() {
-    // Timed feedback (React CopyableError.tsx + useCopyFeedback 1500ms):
-    // - before click: button shows Copy + t('common.copy')
-    // - after click: immediately shows Check + t('common.copied'), wake scheduled
-    // - after ~1500ms (virtual time advanced): reverts to Copy + t('common.copy')
-    // - second click re-times: 1.6s later still copied, 1.6s after that reverted
     let mut rt = Runtime::new(Probe::default(), copyable_non_mono_with_button_view, (480.0, 240.0), env());
     rt.frame(0.0);
 
@@ -254,7 +234,6 @@ fn copy_button_shows_copied_feedback_for_1500ms_then_reverts() {
     );
     assert_ne!(copied, before, "copied feedback must differ from copy label");
 
-    // Advance past 1500ms and observe revert (state.now compared in view).
     let until = rt.state.copied_until.expect("copied_until set on press");
     rt.frame(1.6);
     rt.state.now = until + 0.01;
@@ -269,10 +248,7 @@ fn copy_button_shows_copied_feedback_for_1500ms_then_reverts() {
         "after 1.6s must not still show copied: {reverted}"
     );
 
-    // Re-click re-times: click at ~1.6s (reverted), click again at +0.8s to reset timer,
-    // then +1.0s later (1.0s since re-time, 1.8s since re-click point but timer reset) still copied,
-    // then +0.6s more (1.6s since re-time) reverted. This proves the second click re-timed.
-    click(&mut rt, "c-copy"); // t = T0
+    click(&mut rt, "c-copy");
     rt.frame(0.0);
     let copied2 = element(&rt, "c-copy").label.unwrap_or_default();
     assert!(
@@ -288,7 +264,7 @@ fn copy_button_shows_copied_feedback_for_1500ms_then_reverts() {
             || element(&rt, "c-copy").label.unwrap_or_default().contains("已复制"),
         "0.8s after click still copied"
     );
-    click(&mut rt, "c-copy"); // re-time
+    click(&mut rt, "c-copy");
     rt.frame(0.0);
     let copied3 = element(&rt, "c-copy").label.unwrap_or_default();
     assert!(

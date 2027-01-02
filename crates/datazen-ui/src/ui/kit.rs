@@ -1,4 +1,3 @@
-//! DataZen's branded entry point into `rune-kit`.
 
 use std::sync::OnceLock;
 
@@ -10,7 +9,6 @@ use super::theme::colors;
 static DARK: OnceLock<Kit> = OnceLock::new();
 static LIGHT: OnceLock<Kit> = OnceLock::new();
 
-// Keep the kit's per-size geometry and leave the shared radii for other controls intact.
 fn with_button_radius<T>(mut sizes: BySize<T>, radius: impl Fn(&mut T) -> &mut f32) -> BySize<T> {
     for size in [
         &mut sizes.mini,
@@ -55,7 +53,6 @@ pub fn kit(dark: bool) -> &'static Kit {
         c.bg_inverse = app.fg;
         c.bg_contrast = app.fg;
         c.bg_button_neutral = app.surface;
-        // Rune Kit uses this slot for both button and icon Submit skins.
         c.bg_icon_button_contrast = app.accent;
         c.submit_highlight = rune::Color::TRANSPARENT;
         c.bg_accent = app.accent;
@@ -120,7 +117,6 @@ pub fn kit(dark: bool) -> &'static Kit {
     })
 }
 
-/// Dialog fields use the weaker surface against the main panel.
 pub(crate) fn dialog_kit(dark: bool) -> Kit {
     let mut dialog = kit(dark).clone();
     dialog.c.bg_base = dialog.c.surface_weak;
@@ -136,8 +132,6 @@ pub(crate) fn solid_danger(kit: &Kit) -> Kit {
     danger
 }
 
-/// Use the theme's one-point outline without overriding a control's own
-/// background unless the caller explicitly supplies a fill.
 pub(crate) trait KitBorder: Sized {
     fn outlined(self, kit: &Kit, radius: f32) -> Self;
     fn framed(self, kit: &Kit, radius: f32, fill: rune::Color) -> Self;

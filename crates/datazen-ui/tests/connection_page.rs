@@ -1,17 +1,7 @@
-//! T110: the `windows/connection/ConnectionPage.tsx` port.
-//!
-//! These tests pin the container page at the composition level: the shell keys
-//! React's page owns, all Sections staying reachable through the composed body,
-//! the tab/toolbar behaviour of the content workspace, the settings-back glue,
-//! and a two-size × two-theme runtime-rect sweep for horizontal overflow. All
-//! observations come from the laid-out element tree (`rt.elements()`), not from
-//! any component's self-report.
 
 use datazen_ui::test_support::*;
 use rune::{Key, KeyEvent, Mods, PhysicalInput, PhysicalKeyCode};
 
-/// Invariants for the connections landing composition. Other routes still
-/// share the window shell, but mount the database navigator conditionally.
 const SHELL_KEYS: &[&str] = &[
     "datazen-root",
     "rune-connection-page",
@@ -31,9 +21,6 @@ const SHELL_KEYS: &[&str] = &[
 ];
 
 fn key_set(rt: &Runtime<AppState>) -> std::collections::HashSet<String> {
-    // Rune keeps exiting nodes in `elements()` for animation; they are inert
-    // and stale. A key-presence assertion after a transition must ignore them
-    // or it passes whether or not the new state actually mounted the key.
     rt.elements()
         .into_iter()
         .filter(|e| !e.exiting)
@@ -54,8 +41,6 @@ fn the_port_composes_the_connection_page_shell() {
         );
     }
 
-    // The default section is Connections: its home body rides the page, and
-    // the tab strip is absent (React only mounts tabs inside ContentView).
     assert!(
         keys.contains("connection-list"),
         "the default section composes the connections home body"
@@ -69,8 +54,6 @@ fn the_port_composes_the_connection_page_shell() {
         "Connections must not mount the Workspace tab strip"
     );
 
-    // The dialog hosts are part of the page even when no dialog is open: the
-    // modal layer simply mounts nothing. Opening one proves the host is wired.
     assert!(
         rt.find("connection-new").is_some(),
         "the new-connection trigger that opens the dialog host is composed"
@@ -97,8 +80,6 @@ fn the_port_composes_the_connection_page_shell() {
 
 #[test]
 fn every_section_stays_reachable_after_the_port() {
-    // Wiring the page must not strand any Section: the composed body still
-    // dispatches each one to its own keyed page.
     let bodies: &[(Section, &str)] = &[
         (Section::Connections, "connection-list"),
         (Section::Workspace, "workspace-empty"),
@@ -106,12 +87,7 @@ fn every_section_stays_reachable_after_the_port() {
         (Section::Settings, "settings-page"),
         (Section::Tools, "tools-page"),
         (Section::Dashboards, "dashboards-page"),
-        // T199/WorkflowPage port: the workflows section now mounts the real
-        // workflow page (`workflow-workspace`), not the old placeholder.
         (Section::Workflows, "workflow-workspace"),
-        // T072 ported the real WappManagementPage, so the old C4
-        // "wapps-page" placeholder is gone: the section's body is the
-        // ported page's own testid root.
         (Section::Wapps, "extension-management-page"),
     ];
     for (section, body_key) in bodies {
@@ -179,7 +155,6 @@ fn every_section_stays_reachable_after_the_port() {
         );
     }
 
-    // And the rail can actually move between them after the port.
     let mut rt = runtime();
     rt.frame(0.0);
     let (x, y) = rt
@@ -450,7 +425,6 @@ fn tabs_and_toolbar_follow_the_content_workspace_contract() {
         assert!(keys.contains(&key), "tab key {key:?} is composed: {keys:?}");
     }
 
-    // The content toolbar's new-query action still opens a query tab.
     let (x, y) = rt
         .find("toolbar-new-query")
         .expect("the workspace new-query action");
@@ -468,7 +442,6 @@ fn tabs_and_toolbar_follow_the_content_workspace_contract() {
         "the query workspace carries its toolbar"
     );
 
-    // A tab's close control removes that tab without taking the other one.
     let (x, y) = rt
         .find(&format!("tab-close-{first}"))
         .expect("the first tab's close control");
@@ -485,9 +458,6 @@ fn tabs_and_toolbar_follow_the_content_workspace_contract() {
     );
 }
 
-// Geometry and hit-testing follow the drawn boxes, not the new layout
-// targets. Zero-delta frames commit a route but freeze its transition at the
-// previous screen's coordinates. Progress the deterministic test clock.
 fn settle_route(rt: &mut Runtime<AppState>) {
     for _ in 0..48 {
         rt.frame(1.0 / 60.0);
@@ -771,9 +741,6 @@ fn settings_deep_link_keeps_the_original_workspace_and_selected_tab() {
 
 #[test]
 fn the_connection_page_fits_both_windows_in_both_themes() {
-    // Runtime rects are the observation channel: nothing here trusts a
-    // component's own bounds report. Vertical overflow is allowed (the page
-    // scrolls); horizontal overflow is not.
     for (width, height) in [(960.0, 640.0), (1440.0, 816.0)] {
         for dark in [true, false] {
             let env = Env {
@@ -813,9 +780,6 @@ fn general_language_keeps_the_real_combobox_through_the_local_field_skin() {
     use datazen_ui_api::{BuiltinLanguage, Setting};
     use rune::{Env, Key, KeyEvent, Mods};
 
-    // AppState intentionally ignores the UI memory fallback for appearance.
-    // Read/write through a test desktop settings adapter instead, as the
-    // stock host does with its file store. No system-mode substitution.
     struct SettingsFixture(MemoryWorkspace);
     datazen_ui_api::default_desktop_ports!(SettingsFixture, except PreferencesPort);
 
@@ -932,7 +896,6 @@ fn general_language_keeps_the_real_combobox_through_the_local_field_skin() {
             .into_iter()
             .find(|e| !e.exiting && e.role == "option" && e.label.as_deref() == Some("简体中文"))
             .expect("the actual Chinese option is visible");
-        // Match the option by its observed label, with its own listbox path.
         press(&mut rt, &choice.path);
         assert_eq!(
             rt.state.builtin_language(),

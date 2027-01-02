@@ -1,4 +1,3 @@
-//! Timing and clipping of production DDL leaves, not the removed fixture VM.
 #[path = "object_definition_fixture/mod.rs"]
 mod fixture;
 use datazen_ui::{i18n::t, views::home_copy_tick};

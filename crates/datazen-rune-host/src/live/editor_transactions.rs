@@ -1,4 +1,3 @@
-//! Runtime transaction leases for ordinary, database-scoped Rune query tabs.
 use std::{collections::HashMap, sync::Mutex};
 
 use datazen::execution::application::ConnectionUseCases;
@@ -93,9 +92,6 @@ impl Transactions {
         sql: &str,
         succeeded: bool,
     ) {
-        // The session view can lag a just-accepted BEGIN. Keep the lease when
-        // that exact request opened a transaction, and keep it after failures
-        // so an aborted server session can still be explicitly rolled back.
         if !succeeded || datazen_ui_api::analyze_transaction_sql(sql).has_unclosed_begin {
             return;
         }
@@ -162,9 +158,6 @@ impl Transactions {
         {
             return false;
         }
-        // Confirm the new context through the same revision check as React.
-        // Outside transactions Rune opens per-command resources, so retire
-        // both handles before publishing the verified selection.
         let switched = async {
             let view = runtime.get_session(ctx, pin.handle.clone()).await?;
             let token = runtime

@@ -1,16 +1,3 @@
-//! T262: the themed icon and the status bar — coder tests.
-//!
-//! ThemedIcon: the LUCIDE_MAP catalog (all 36 React names resolve, a
-//! made-up name does not), the default resolver's module-level
-//! degradations (a `db.*` id to its two-character tile, everything else
-//! to the `?`), the mounted lucide branch (the glyph at its size), the
-//! unknown-name `?` badge, the fallback prop winning over the badge, the
-//! placeholder badge with its tone's fill, the url branch's picture slot
-//! (ready or blank), and the sizes.
-//!
-//! StatusBar: both slots mount with the geometry (the 40-point bar, the
-//! left half shrinking, the right half fixed at the right edge), and
-//! the empty slots still mount.
 
 use std::rc::Rc;
 use std::sync::Arc;
@@ -30,14 +17,9 @@ fn env(dark: bool) -> Env {
     Env { system_dark: dark, scale: 1.0 }
 }
 
-// ---------------------------------------------------------------------------
-// The pure half
-// ---------------------------------------------------------------------------
 
 #[test]
 fn lucide_map_icon_covers_the_react_catalog() {
-    // React's LUCIDE_MAP: the 36 lucide names the host semantic catalog
-    // references, exactly.
     let catalog = [
         "activity", "braces", "bot", "cable", "code-2", "database", "database-backup",
         "download", "eye", "file-text", "folder-open", "git-fork", "gauge", "hash", "globe",
@@ -55,8 +37,6 @@ fn lucide_map_icon_covers_the_react_catalog() {
 
 #[test]
 fn the_default_resolver_degrades_db_ids_and_everything_else() {
-    // The module-level seed: empty maps, `placeholderForDb` = the db
-    // type's first two characters on slate, everything else the `?`.
     use datazen_ui::components::themed_icon::default_resolver;
     assert_eq!(
         default_resolver("db.postgresql"),
@@ -76,9 +56,6 @@ fn the_default_resolver_degrades_db_ids_and_everything_else() {
     );
 }
 
-// ---------------------------------------------------------------------------
-// ThemedIcon: the mounted half
-// ---------------------------------------------------------------------------
 
 #[derive(Default)]
 struct Scene {
@@ -130,8 +107,6 @@ fn text_of<S>(rt: &Runtime<S>, key: &str) -> String {
     maybe(rt, key).and_then(|e| e.text).unwrap_or_default()
 }
 
-/// A picture wire whose one fixture is a decoded 8×8 opaque square (the
-/// wapp-icon audit's pattern).
 fn ready_wire(href: &str) -> ThemedIconImages {
     let cache = ImageCache::new(Arc::new(|| {}));
     let image = cache.rgba(8, 8, vec![120u8; 8 * 8 * 4]);
@@ -175,7 +150,6 @@ fn the_lucide_branch_mounts_the_map_icon_at_its_size() {
 
 #[test]
 fn an_unknown_lucide_name_falls_to_the_q_badge() {
-    // React 113–128: the map misses, no fallback prop — the slate `?`.
     let scene = Scene {
         id: "ui.unknown".to_owned(),
         answer: Some(ResolvedIcon::Lucide("not-a-lucide-name".to_owned())),
@@ -190,8 +164,6 @@ fn an_unknown_lucide_name_falls_to_the_q_badge() {
 
 #[test]
 fn the_fallback_icon_prop_wins_over_the_q_badge() {
-    // React 114–116: `LUCIDE_MAP[resolved.name] ?? fallback` — the
-    // fallback glyph replaces the `?` badge.
     let scene = Scene {
         id: "ui.unknown".to_owned(),
         answer: Some(ResolvedIcon::Lucide("not-a-lucide-name".to_owned())),
@@ -226,8 +198,6 @@ fn the_placeholder_branch_mounts_the_label_on_its_tone() {
 
 #[test]
 fn the_url_branch_mounts_the_picture_slot_ready_or_blank() {
-    // A ready picture: the slot mounts at its size (the pixels the host
-    // wired paint inside it).
     let scene = Scene {
         id: "ui.logo".to_owned(),
         answer: Some(ResolvedIcon::Url("datazen://pack/logo.png".to_owned())),
@@ -239,9 +209,6 @@ fn the_url_branch_mounts_the_picture_slot_ready_or_blank() {
     let picture = maybe(&rt, "themed-icon").expect("the picture slot is keyed");
     assert_eq!((picture.rect[2], picture.rect[3]), (16.0, 16.0));
 
-    // A wire with no bytes yet: the slot still mounts, blank — exactly
-    // the `<img>` before its bytes arrive (no onError in this
-    // component, React has none either).
     let scene = Scene {
         id: "ui.logo".to_owned(),
         answer: Some(ResolvedIcon::Url("datazen://pack/logo.png".to_owned())),
@@ -256,8 +223,6 @@ fn the_url_branch_mounts_the_picture_slot_ready_or_blank() {
 
 #[test]
 fn the_default_resolver_drives_the_mounted_badge() {
-    // Without the resolver prop the default resolver's answers mount:
-    // the two-character db tile and the `?`.
     let scene = Scene { id: "db.mysql".to_owned(), dark: true, ..Default::default() };
     let rt = mount(scene);
     assert_eq!(text_of(&rt, "themed-icon-label"), "my");
@@ -271,9 +236,6 @@ fn the_default_resolver_drives_the_mounted_badge() {
     assert_eq!(text_of(&rt, "themed-icon-label"), "?");
 }
 
-// ---------------------------------------------------------------------------
-// StatusBar
-// ---------------------------------------------------------------------------
 
 fn status_view(scene: &Scene, _cx: &mut Cx<Scene>) -> El {
     let bar = StatusBar::new("status-bar");
@@ -325,10 +287,8 @@ fn the_status_bar_mounts_both_slots_with_the_geometry() {
     assert_eq!(text_of(&rt, "status-bar-left-text"), "LEFT 状态");
     assert_eq!(text_of(&rt, "status-bar-right-text"), "RIGHT");
 
-    // React: `h-10 min-h-[40px]`.
     let bar = maybe(&rt, "status-bar").unwrap();
     assert_eq!(bar.rect[3], 40.0, "the 40-point footer");
-    // React: `px-4` — the slots sit inside the 16-point padding.
     let right = maybe(&rt, "status-bar-right").unwrap();
     assert!(
         (right.rect[0] + right.rect[2] - (W - 16.0)).abs() < 1.0,
@@ -339,8 +299,6 @@ fn the_status_bar_mounts_both_slots_with_the_geometry() {
 
 #[test]
 fn the_status_bar_slots_mount_even_when_empty() {
-    // React renders both divs whatever the props; an empty slot paints
-    // nothing but still exists.
     let scene = Scene { dark: false, ..Default::default() };
     let rt = mount_status(scene);
     assert!(has_key(&rt, "status-bar"));

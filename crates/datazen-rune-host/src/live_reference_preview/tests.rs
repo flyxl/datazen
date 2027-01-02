@@ -84,8 +84,6 @@ fn real_adapter_partial_preview_redacts_and_never_changes_store() {
         .favorites
         .add("other", "foreign-title", "SELECT 2")
         .unwrap();
-    // Damage one independent source after boot: a missing history read
-    // cannot suppress a proven favorite or authorize retargeting.
     let history = dir.path().join("query-history.json");
     std::fs::write(&history, b"{broken").unwrap();
     let preview = datazen_ui_api::ports::ConnectionPort::native_connection_reference_preview(

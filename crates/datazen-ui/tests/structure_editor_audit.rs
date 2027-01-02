@@ -1,6 +1,3 @@
-//! T036 independent audit: extra coverage-driven edge cases for the ported
-//! `lib/structureEditor` `.ts` helpers, on top of the coder's
-//! `structure_editor_helpers.rs`. Pure value logic — no Rune tree or state.
 
 use datazen_ui::structure_editor::{
     build_structure_change_request::{
@@ -80,11 +77,9 @@ const ALL_FLAGS: [StructureCapabilityFlag; 17] = [
     StructureCapabilityFlag::IndexComment,
 ];
 
-// --- buildStructureChangeRequest edge cases -------------------------------
 
 #[test]
 fn schema_empty_string_survives_the_nullish_coalesce() {
-    // `schema ?? null` only collapses undefined/null; "" stays "".
     let mut p = params(StructureChangeMode::Create);
     p.schema = Some(String::new());
     assert_eq!(build_structure_change_request(p).schema.as_deref(), Some(""));
@@ -106,7 +101,6 @@ fn schema_is_passed_through_untrimmed_while_the_table_is_trimmed() {
 
 #[test]
 fn original_snapshots_keep_blank_names_in_alter_mode() {
-    // TS copies `params.original*` verbatim; only `current*` is filtered.
     let mut p = params(StructureChangeMode::Alter);
     p.original_columns = vec![column(""), column("  ")];
     p.original_indexes = vec![index("   ")];
@@ -133,12 +127,9 @@ fn whitespace_name_variants_are_dropped_but_a_one_char_name_survives() {
     assert_eq!(request.current_columns[0].name, "x");
 }
 
-// --- controlHints aggregate guards ----------------------------------------
 
 #[test]
 fn every_flag_maps_to_a_distinct_boolean_field() {
-    // With all 17 flags true, every control must read true; this only passes
-    // if each flag points at its own field and none is wired to a non-flag.
     let mut caps = StructureCapabilities::default();
     for flag in ALL_FLAGS {
         match flag {

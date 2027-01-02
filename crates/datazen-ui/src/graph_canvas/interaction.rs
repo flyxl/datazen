@@ -1,6 +1,3 @@
-//! Pure graph event vocabulary and the owner-scoped gesture reducer.
-//! The Rune adapter paints and dispatches actions; this reducer owns transient
-//! drag, anchor hit, link preview, viewport gesture and owner state.
 use super::geometry::contains;
 use super::{
     GraphAnchor, GraphLinkPreview, GraphNode, GraphPoint, GraphViewport, GraphViewportPolicy,
@@ -120,7 +117,6 @@ impl GraphInteraction {
     pub fn gesture_active(&self) -> bool {
         self.drag.is_some()
     }
-    // Renderers must use their currently mounted business owner here.
     pub fn link_preview(&self, owner: u64) -> Option<GraphLinkPreview> {
         (self.owner == Some(owner))
             .then(|| self.link_preview.clone())
@@ -129,7 +125,6 @@ impl GraphInteraction {
     pub fn fit(&self, nodes: &[GraphNode]) -> GraphViewport {
         GraphViewport::fit(self.size, nodes)
     }
-    /// Refuse stale gestures; the consumer supplies the current owner, not the captured owner.
     pub fn reduce(&mut self, current: u64, event: GraphEvent) -> Option<GraphAction> {
         self.reduce_for(GraphViewportPolicy::Standard, current, event)
     }
@@ -276,9 +271,6 @@ impl GraphInteraction {
                 GraphDrag::End => {
                     if matches!(&self.drag, Some(DragOrigin::Viewport(_))) {
                         self.drag = None;
-                        // Rune dispatches same-target Drag Up immediately before
-                        // an actual primary, non-moving DoublePress. Retain only
-                        // that releasable local point; a canvas drag never pairs.
                         self.canvas_click_release = (policy
                             == GraphViewportPolicy::EntityRelationship
                             && delta.x.hypot(delta.y) <= 4.0

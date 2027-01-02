@@ -118,8 +118,6 @@ pub fn host_guard_would_block(assessment: &SqlRiskAssessment, mode: HostGuardMod
         .any(|statement| statement_block_reason(statement, mode).is_some())
 }
 
-/// Apply the existing execution policy to the canonical SQL lexer output.
-/// This adapter is lossless; it neither classifies SQL nor changes the policy.
 pub fn assess_classified_execution_risk(
     canonical: crate::dangerous_sql::SqlRiskAssessment,
     mode: ExecutionRiskMode,

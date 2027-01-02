@@ -1,18 +1,12 @@
-//! Workspace SQL snippets, favorites, and connection-scoped/global query history.
 
-/// One saved favorite query (T6): the desktop's `.sql`-file favorite as the
-/// UI sees it. The id is the file name's stem — a ULID the host mints, a
-/// rename changes the title, never the file.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FavoriteSpec {
     pub id: String,
-    /// Owning persisted connection id ("" for an unsaved editor).
     pub connection: String,
     pub title: String,
     pub sql: String,
 }
 
-/// Metadata for snippets edited through the native Settings form.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SnippetMetadata {
@@ -20,7 +14,6 @@ pub struct SnippetMetadata {
     pub description: String,
 }
 
-/// One saved SQL snippet.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Snippet {
     pub name: String,
@@ -31,7 +24,6 @@ pub struct Snippet {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct GlobalQueryHistoryEpoch(pub u64);
 
-/// Read-only global history at the Connections landing page.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GlobalQueryHistoryRequest {
     pub connection_id: Option<String>,
@@ -64,16 +56,13 @@ pub struct GlobalQueryHistoryPage {
     pub total: u64,
 }
 
-/// A connection-scoped page of the native host's persisted SQL history.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct QueryHistorySnapshot {
-    /// Active logical database for the requested connection, not the file path.
     pub current_database: Option<String>,
     pub entries: Vec<ToolbarQueryHistoryEntry>,
     pub total: u64,
 }
 
-/// Additional persisted metadata for the connection-scoped toolbar only.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ToolbarQueryHistoryEntry {
     pub record: QueryHistoryRecord,
@@ -93,14 +82,10 @@ pub enum ToolbarQueryHistoryScope {
 pub struct ToolbarQueryHistorySearchRequest {
     pub connection_id: String,
     pub scope: ToolbarQueryHistoryScope,
-    /// The editor's logical selected database, not a path or a driver command.
-    /// None lets the matching worker session supply its current database.
     pub selected_database: Option<String>,
     pub search: String,
 }
 
-// AdapterJob has a Debug implementation; don't let generic diagnostics print
-// the search text, profile ID or database selection through it.
 impl std::fmt::Debug for ToolbarQueryHistorySearchRequest {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("ToolbarQueryHistorySearchRequest")
@@ -118,7 +103,6 @@ pub enum ToolbarQueryHistoryEffectiveScope {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ToolbarQueryHistoryGroup {
-    /// None is the unknown bucket after existing label normalization.
     pub database: Option<String>,
     pub total: u64,
 }
@@ -126,10 +110,8 @@ pub struct ToolbarQueryHistoryGroup {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ToolbarQueryHistorySearchPage {
     pub effective_scope: ToolbarQueryHistoryEffectiveScope,
-    /// Unfiltered connection inventory, newest group first.
     pub groups: Vec<ToolbarQueryHistoryGroup>,
     pub connection_total: u64,
-    /// Matches in the effective scope before the page cap.
     pub matched_total: u64,
     pub entries: Vec<ToolbarQueryHistoryEntry>,
 }
@@ -141,8 +123,6 @@ pub enum ToolbarQueryHistorySearchError {
     Unavailable,
 }
 
-/// Narrow live ownership receipt. Debug intentionally excludes the connection
-/// identifier and the opaque attachment token.
 #[derive(Clone, PartialEq, Eq)]
 pub struct ToolbarFavoritesOwner {
     pub connection_id: String,
@@ -180,7 +160,6 @@ impl std::fmt::Debug for ToolbarFavoritesSnapshot {
     }
 }
 
-/// Failures do not certify identity of a previous snapshot.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ToolbarFavoritesError {
     Unavailable,

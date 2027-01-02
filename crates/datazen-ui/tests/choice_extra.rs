@@ -1,8 +1,3 @@
-//! Coverage added by the independent review of T0-06 (Select) and the
-//! checkbox/switch/radio base (T0-09; the track's brief calls it T0-08).
-//!
-//! These tests only read behaviour the wrappers already expose. They are kept out of
-//! `components.rs` so a later port can keep the original test file untouched.
 
 use rune::{Cx, El, Env, Key, KeyEvent, Mods, Runtime};
 
@@ -47,18 +42,15 @@ fn element<S>(rt: &Runtime<S>, key: &str) -> rune::ElementInfo {
         .unwrap_or_else(|| panic!("{key} is laid out"))
 }
 
-/// Every text run currently on screen, in document order.
 fn texts<S>(rt: &Runtime<S>) -> Vec<String> {
     rt.elements().into_iter().filter_map(|e| e.text).collect()
 }
 
-// ---- Select -------------------------------------------------------------------------------
 
 const OPTIONS: [&str; 3] = ["Alpha", "Bravo", "Charlie"];
 const WIDE: f32 = 960.0;
 const TALL: f32 = 640.0;
 
-/// One page builder for every select scenario, so each test only sets the state it is about.
 #[derive(Default)]
 struct SelectState {
     open: bool,
@@ -107,7 +99,6 @@ fn select_probe(state: &SelectState, _cx: &mut Cx<SelectState>) -> El {
 
 #[test]
 fn a_disabled_select_cannot_be_opened_or_chosen() {
-    // Closed and disabled: neither a key nor a press on the trigger reaches the app.
     let mut rt = Runtime::new(
         SelectState {
             disabled: true,
@@ -136,7 +127,6 @@ fn a_disabled_select_cannot_be_opened_or_chosen() {
         "no dismissal layer is mounted"
     );
 
-    // Open state plus disabled: the kit returns the field alone, so the flag wins over `open`.
     let mut stateful = Runtime::new(
         SelectState {
             disabled: true,
@@ -260,7 +250,6 @@ fn closing_the_select_through_escape_or_an_outside_press_reaches_on_close() {
         "focus returns to the trigger"
     );
 
-    // Reopen and press the scrim, away from both the field and the listbox.
     click(&mut rt, "probe-select-trigger");
     assert!(rt.state.open);
     assert!(rt.find("probe-select-scrim").is_some());
@@ -273,7 +262,6 @@ fn closing_the_select_through_escape_or_an_outside_press_reaches_on_close() {
     );
 }
 
-// ---- Checkbox / Switch / RadioGroup -------------------------------------------------------
 
 #[derive(Default)]
 struct ToggleState {
@@ -360,12 +348,10 @@ fn the_switch_family_rows_are_24_16_and_20_points_tall_and_clickable_across_the_
         assert!(row.focusable, "{key}: focusable");
     }
 
-    // The gap between the control and the label is part of the row, not a dead strip.
     let gap_click = |rt: &mut Runtime<ToggleState>, root: &str, control: &str, label: &str| {
         let row = element(rt, root).rect;
         let control = element(rt, control).rect;
         let label = element(rt, label).rect;
-        // Checkbox and radio lead with the control; the switch trails its label.
         let (left, right) = if control[0] <= label[0] {
             (control, label)
         } else {
@@ -396,7 +382,6 @@ fn the_switch_family_rows_are_24_16_and_20_points_tall_and_clickable_across_the_
     assert!(rt.state.switch, "a press in the switch gap toggles");
     assert_eq!(rt.state.switch_hits, 1);
 
-    // The far inside edge of a row still toggles: the root, not the label, owns the press.
     let row = element(&rt, "probe-check").rect;
     click_at(&mut rt, row[0] + row[2] - 2.0, row[1] + row[3] * 0.5);
     assert!(
@@ -483,7 +468,6 @@ fn a_disabled_radio_group_disables_every_row() {
     assert!(rt.state.radio_hits.is_empty());
 }
 
-// ---- Geometry at the minimum window -------------------------------------------------------
 
 fn page_probe(state: &SelectState, _cx: &mut Cx<SelectState>) -> El {
     use datazen_ui::ui::toggle::{Checkbox, RadioGroup, RadioItem, Switch};
@@ -543,8 +527,6 @@ fn the_choice_page_and_the_open_listbox_stay_inside_the_window() {
         rt.frame(0.0);
         assert!(rt.find("option2").is_some(), "the listbox is open");
 
-        // Anchored to the field's trailing edge: width - 16 padding - 160 min width, and
-        // 16 + 28 field + 2 gap down. Three 28 point rows and 4 + 4 padding make 160x96.
         let list = element(&rt, "probe-select-content").rect;
         assert!(
             (list[0] - (width - 176.0)).abs() < 1.0 && (list[1] - 46.0).abs() < 1.0,
@@ -577,16 +559,12 @@ fn the_choice_page_and_the_open_listbox_stay_inside_the_window() {
     }
 }
 
-// ---- End-to-end journey -------------------------------------------------------------------
 
 #[test]
 fn a_whole_choice_journey_mixes_keyboard_and_pointer_over_one_state() {
     let mut rt = Runtime::new(SelectState::default(), select_probe, (WIDE, TALL), env());
     rt.frame(0.0);
 
-    // Open with the pointer, move with the keyboard, commit with Enter. The first arrow
-    // after a pointer open reveals the (invisible) highlight and the second one moves it,
-    // which is the kit's macOS popup-button model.
     click(&mut rt, "probe-select-trigger");
     assert!(rt.state.open);
     press(&mut rt, Key::Down);
@@ -599,7 +577,6 @@ fn a_whole_choice_journey_mixes_keyboard_and_pointer_over_one_state() {
     assert_eq!(rt.state.value.as_deref(), Some("Bravo"));
     assert_eq!(rt.state.chooses, vec!["Bravo".to_owned()]);
 
-    // Reopen and pick a different row with the pointer.
     click(&mut rt, "probe-select-trigger");
     assert!(rt.state.open, "the field opens again");
     click(&mut rt, "option2");

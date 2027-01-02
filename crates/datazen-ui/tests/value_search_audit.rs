@@ -1,8 +1,3 @@
-//! T454 independent audit: `DatabaseValueSearchDialog` vs React + its test.
-//!
-//! Probes branches the coder's suite does not: Enter-to-start on the value
-//! input, rounded measured seconds, paused/resume, picker filtering and busy
-//! disabling. Observations come from the runtime tree and host events.
 
 use std::collections::BTreeMap;
 use std::rc::Rc;
@@ -93,8 +88,6 @@ fn press_enter(rt: &mut Runtime<Probe>) {
     rt.frame(1.0);
 }
 
-/// React's value input starts the scan on Enter (onKeyDown); the port must
-/// route the same keyboard intent to the host's on_start port.
 #[test]
 fn enter_in_value_starts_the_scan() {
     let mut p = probe();
@@ -112,8 +105,6 @@ fn enter_in_value_starts_the_scan() {
     );
 }
 
-/// React rounds elapsed ms to the nearest second (`Math.round`) before the
-/// note; a floor would under-report a 1.5s scan as 1s.
 #[test]
 fn done_note_rounds_the_measured_seconds() {
     let mut p = probe();
@@ -134,8 +125,6 @@ fn done_note_rounds_the_measured_seconds() {
     );
 }
 
-/// A paused scan offers Resume and a running one offers Pause; both keep the
-/// Cancel affordance (the coder's suite only pins pause).
 #[test]
 fn paused_scan_offers_resume() {
     let mut p = probe();
@@ -158,7 +147,6 @@ fn paused_scan_offers_resume() {
     assert_eq!(rt.state.events, [Event::Resume]);
 }
 
-/// The picker narrows by schema-qualified key; matching is case-insensitive.
 #[test]
 fn picker_filter_narrows_by_qualified_key() {
     let mut p = probe();
@@ -170,7 +158,6 @@ fn picker_filter_narrows_by_qualified_key() {
     assert!(has(&rt, "value-search-table-option-archive.customers"));
 }
 
-/// While a scan runs the value input and the selectors are not editable.
 #[test]
 fn busy_scan_disables_the_value_input() {
     let mut p = probe();

@@ -1,7 +1,3 @@
-//! T532: `StructureIndexTable` — the React `suggestedIndexName` contract,
-//! capability-gated columns/controls, rows/flags, host actions and rect
-//! geometry at both sizes in both palettes. Every edit is a recorded
-//! [`StructureIndexAction`]; no fake IPC.
 
 use std::cell::RefCell;
 use std::rc::Rc;

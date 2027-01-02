@@ -1,17 +1,3 @@
-//! Independent audit for T072 (the OnboardingWindow Rune port).
-//!
-//! Tester-written: the coder's module is treated as a black box and every
-//! assertion below comes from re-reading
-//! `packages/frontend/src/windows/onboarding/OnboardingWindow.tsx` plus the
-//! shell chrome it absorbs from `OnboardingWizard.tsx`: the root row with
-//! the wizard's `onboarding-wizard` testid filling the window over
-//! `bg-surface`, the brand sidebar composed on the left with its version
-//! footer (em-dash placeholder until the host delivers), the `<main>`
-//! column taking the remaining width, the wizard slot painting only when
-//! the host supplies it, and the completion action seam retaining React's
-//! `handleComplete` (`invoke('onboarding_complete')`) for the wizard.
-//! Element evidence comes from `Runtime::elements()` (runtime layout),
-//! never from a value the component reports about itself.
 
 use rune::{Cx, El, Env, Runtime};
 
@@ -19,8 +5,6 @@ use datazen_ui::ui::kit::kit;
 use datazen_ui::views::onboarding::brand_sidebar::ASIDE_WIDTH;
 use datazen_ui::views::onboarding::onboarding_window::OnboardingWindow;
 
-/// The default onboarding window (960×720 — the size the desktop bootstrap
-/// creates; the T021 audit's default too).
 const W: f32 = 960.0;
 const H: f32 = 720.0;
 
@@ -37,8 +21,6 @@ fn view(s: &Scene, _cx: &mut Cx<Scene>) -> El {
         window = window.version(version);
     }
     if s.wizard {
-        // A stand-in for T114's slot: one keyed column mounted as the
-        // children of React's `<main>`.
         window = window.wizard(
             rune::col()
                 .key("probe-wizard")
@@ -78,7 +60,6 @@ fn text_of(rt: &Runtime<Scene>, key: &str) -> String {
     maybe(rt, key).and_then(|e| e.text).unwrap_or_default()
 }
 
-// ---- runtime evidence -------------------------------------------------------
 
 #[test]
 fn the_root_row_fills_the_window_over_the_surface_fill() {
@@ -172,7 +153,6 @@ fn every_part_stays_inside_the_window() {
     }
 }
 
-// ---- the completion seam (the React file's one piece of logic) --------------
 
 struct Probe {
     fired: bool,
@@ -180,16 +160,12 @@ struct Probe {
 
 #[test]
 fn the_completion_action_retains_reacts_handler() {
-    // React: `handleComplete = async () => { await invoke('onboarding_complete'); }`,
-    // handed to the wizard as its `onComplete` prop. The shell never fires
-    // it; it must retain and re-deliver it for the wizard seam.
     let window = OnboardingWindow::<Probe>::new()
         .on_complete(|s: &mut Probe| s.fired = true);
     let action = window.completion_action().expect("the handler is retained");
     let mut probe = Probe { fired: false };
     action(&mut probe);
     assert!(probe.fired, "the delivered action is the one supplied");
-    // ... and the shell still builds with the action in place.
     let _ = window.build(true);
 }
 

@@ -1,4 +1,3 @@
-//! The one saved Dashboard tab strip, shared across read capabilities.
 use super::*;
 
 pub(super) fn board_tabs<'a>(
@@ -17,9 +16,6 @@ pub(super) fn board_tabs<'a>(
         .scroll_x()
         .on_scroll_offset(move |position| watch.set(position))
         .on_wheel(move |_: &mut AppState, wheel, tx| {
-            // The board tabs are the only target of the React-style vertical
-            // wheel redirect. Leave native horizontal gestures and Shift+wheel
-            // to Rune's normal scroll path.
             if wheel.mods != Mods::default()
                 || !wheel.dy.is_finite()
                 || wheel.dy == 0.0

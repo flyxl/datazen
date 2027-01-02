@@ -1,4 +1,3 @@
-//! Bounded request-shaping helpers for Native AI chat.
 
 use datazen::ai::ToolDefinition;
 use datazen::ai::{AiSafetyGateConfig, ChatMessage, MessageRole};

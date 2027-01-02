@@ -267,8 +267,6 @@ fn stock_sql_add_final_publish_failure_keeps_old_board_and_does_not_retry_hidden
     let records_before = std::fs::read(&workflow)
         .map(|b| serde_json::from_slice::<Vec<serde_json::Value>>(&b).unwrap())
         .unwrap_or_default();
-    // The board writer is busy after the domain has written the hidden recipe.
-    // Only the synthetic test takes the same local lock as the real board writer.
     let gate = std::fs::OpenOptions::new()
         .read(true)
         .write(true)

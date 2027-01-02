@@ -1,5 +1,3 @@
-//! Read-only Native evidence, never an edit authorization. Object numbers are
-//! local to one snapshot; do not persist them or use them to select a target.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Source {
     Workflow,
@@ -25,11 +23,8 @@ pub enum Coverage {
 pub struct Point {
     pub source: Source,
     pub object_number: usize,
-    /// Bounded plain authored title for display only. Otherwise show the localized source and number.
     pub display_title: Option<String>,
-    /// Generated structural role, never an artifact name, definition or query.
     pub role: String,
-    /// Query/migration history is count-only, not a live execution dependency.
     pub historical_count: Option<usize>,
 }
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -1,76 +1,3 @@
-//! Shared verdict surface for the P5 migration tools, ported 1:1 from
-//! `packages/frontend/src/components/migration/MigrationJobVerdictPanel.tsx`.
-//!
-//! This is a pure, domain-free presentation component: Data Transfer, Schema
-//! Diff and Data Sync all render "how did this run actually end" from the same
-//! facts. It never invents a conclusion the backend did not reach. The three
-//! load-bearing rules from the React source are preserved verbatim:
-//!
-//! - "cancel requested" is shown as an *intent* sentence next to where the run
-//!   stopped, never as a completed rollback;
-//! - a boundary with no evidence is shown as *unverified*, never as committed;
-//! - an uncertain verdict is phrased as uncertain — there is no severity branch
-//!   that beautifies "we don't know" into success.
-//!
-//! # Consumer / removal stage
-//!
-//! No production consumer yet. The Schema Diff / Data Sync "migration job view"
-//! track will wire it (passing its `MigrationJobVerdict` snapshot plus raw
-//! counters). Until then every reusable item carries a per-item
-//! `#[allow(dead_code)]` with this removal stage noted; drop those attributes
-//! when that view calls [`MigrationJobVerdictPanel::new`].
-//!
-//! # Key convention
-//!
-//! React `data-testid` becomes the element key (the convention used across this
-//! crate). With the default prefix `migration-job`:
-//!
-//! | React testid / part        | key                                             |
-//! |----------------------------|-------------------------------------------------|
-//! | root (`data-*`)            | `migration-job-verdict`                         |
-//! | status (`role=status`)     | `migration-job-verdict-status`                  |
-//! | cancel sentence            | `migration-job-cancel`                          |
-//! | unknown-job sentence       | `migration-job-cancel-unknown-job`              |
-//! | progress counts            | `migration-job-progress`                        |
-//! | committed rows             | `migration-job-rows`                            |
-//! | replayed receipt           | `migration-job-replayed`                        |
-//! | boundary list              | `migration-job-boundaries`                      |
-//! | one boundary row           | `migration-job-boundary-<stageId>`              |
-//! | empty-boundaries sentence  | `migration-job-boundaries-empty`                |
-//! | artifact list / rows       | `migration-job-artifacts` / `-artifact`         |
-//! | recovery verdict/reason    | `-recovery-verdict` / `-recovery-reason`        |
-//! | resume-through             | `migration-job-recovery-resume-through`          |
-//! | uncertainty badge          | `migration-job-uncertainty`                     |
-//! | reconcile sentence         | `migration-job-reconcile`                       |
-//! | error (CopyableError)      | `migration-job-error` (+ `-text` / `-copy`)     |
-//!
-//! React renders the *same* testid (`-artifact`) on every artifact row; the
-//! Rune runtime suffixes later duplicate keys with `#dupN`, so probes count
-//! artifact rows by key prefix. That is a faithful mirror of React's
-//! `$$('[data-testid="…"]')`, not a key defect.
-//!
-//! # Documented deviations from React
-//!
-//! - **No `data-*` API**: rune cannot set arbitrary DOM attributes. The root's
-//!   `data-severity`/`data-cancel-disposition`/`data-uncertainty`/
-//!   `data-verified-boundaries`/`data-unverified-boundaries`/`data-plan-*` are
-//!   mirrored by (a) pure [`VerdictSeverity::as_str`] /
-//!   [`CancelDisposition::as_str`] / [`UncertaintyReason::as_str`] accessors and
-//!   (b) a zero-size, `a11y_hidden` keyed marker child whose a11y label carries
-//!   every attribute value. `data-evidence-gap` and `data-boundary-verified`
-//!   get their own keyed markers. Values that are already visible text (artifact
-//!   id, recovery verdict/reason) need no extra channel.
-//! - **No action buttons / table / Banner in the React source**: the only
-//!   interactive affordance is the copy control inside `CopyableError`; there
-//!   is no `Button`, `<table>` or `ErrorBanner` in this component, so none are
-//!   invented here.
-//! - **Copied feedback**: React's `CopyableError` owns a 1500ms
-//!   `useCopyFeedback` timer. The rune base schedules the same `wake_after`
-//!   but leaves the deadline in host state, so the panel exposes
-//!   [`MigrationJobVerdictPanel::copied`] and
-//!   [`MigrationJobVerdictPanel::on_copy_tx`] for the future view to mirror
-//!   `copied_until = tx.clock() + 1.5`.
-//! - All colours come from `kit(dark)`; no `oklch` literal appears here.
 
 use std::{borrow::Cow, rc::Rc};
 
@@ -79,7 +6,6 @@ use crate::ui::prelude::*;
 use crate::ui::badge::{Badge, BadgeTone};
 use crate::ui::copyable::CopyableError;
 
-/// React `VerdictSeverity = 'ok' | 'partial' | 'uncertain' | 'failed'`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum VerdictSeverity {
     Ok,
@@ -91,9 +17,7 @@ pub enum VerdictSeverity {
 
 impl VerdictSeverity {
     crate::ui::choice_labels! {
-        /// Exact `data-severity` value from React.
         pub fn as_str;
-        /// Exact i18n key from React's `severityKey()`.
         pub fn key;
         {
             Ok => ("ok", "migration.verdict.ok"),
@@ -104,8 +28,6 @@ impl VerdictSeverity {
     }
 }
 
-/// React `CancelDisposition` — a cancel *intent* contrasted with where the run
-/// actually stopped. "Cancel requested" is never "cancelled".
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum CancelDisposition {
     #[default]
@@ -120,9 +42,7 @@ pub enum CancelDisposition {
 
 impl CancelDisposition {
     crate::ui::choice_labels! {
-        /// Exact `data-cancel-disposition` value / key segment from React.
         pub fn as_str;
-        /// Exact i18n key from React's `cancelDispositionKey()`.
         pub fn key;
         {
             None => ("none", "migration.cancel.none"),
@@ -137,7 +57,6 @@ impl CancelDisposition {
 }
 
 crate::state_macros::named_enum! {
-    /// React `UncertaintyReason`. `None` returns no badge at all.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub enum UncertaintyReason {
         #[default]
@@ -148,12 +67,10 @@ crate::state_macros::named_enum! {
         MissingEvidence => "missingEvidence",
         ManualReviewRequired => "manualReviewRequired",
     }
-    /// Exact `data-uncertainty` value from React.
     pub fn as_str;
 }
 
 impl UncertaintyReason {
-    /// Exact i18n key from React's `uncertaintyKey()`; `None` mounts no badge.
     pub fn key(self) -> Option<&'static str> {
         match self {
             Self::None => None,
@@ -166,7 +83,6 @@ impl UncertaintyReason {
     }
 }
 
-/// The presentation model React receives as `MigrationJobVerdict`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct MigrationJobVerdict {
     pub severity: VerdictSeverity,
@@ -180,10 +96,8 @@ pub struct MigrationJobVerdict {
 
 pub type JobProgress = super::progress::Progress;
 
-/// A real native receipt boundary. Empty evidence is unverified.
 pub use datazen_ui_api::native_database_transfer::TransferJobCommitBoundary as CommitBoundary;
 
-/// Identity attached to the exact plan this receipt belongs to.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PlanInfo<'a> {
     pub plan_id: Option<Cow<'a, str>>,
@@ -191,8 +105,6 @@ pub struct PlanInfo<'a> {
     pub selection_revision: Option<u64>,
 }
 
-/// A frame-local view of the receipt. Native jobs borrow their persisted facts;
-/// legacy compact receipts and independent component fixtures may own theirs.
 #[derive(Clone, Debug, Default)]
 pub struct VerdictPanelVm<'a> {
     pub verdict: MigrationJobVerdict,
@@ -200,12 +112,10 @@ pub struct VerdictPanelVm<'a> {
     pub commit_boundaries: Cow<'a, [CommitBoundary]>,
     pub artifact_ids: Cow<'a, [String]>,
     pub cancel_requested: bool,
-    /// `false` means the backend had no such Job — a cancel that did nothing.
     pub cancel_acknowledged: bool,
     pub replayed: bool,
     pub recovery_verdict: Option<Cow<'a, str>>,
     pub recovery_reason: Option<Cow<'a, str>>,
-    /// `None` means "nothing safe to resume", which is not the same as `0`.
     pub recovery_resume_through: Option<u64>,
     pub error: Option<Cow<'a, str>>,
     pub plan: Option<PlanInfo<'a>>,
@@ -214,8 +124,6 @@ pub struct VerdictPanelVm<'a> {
 
 type CopyCallback<S> = Rc<dyn Fn(&mut S, &mut Tx)>;
 
-/// Builder for the verdict panel. `S` is the host state that owns the copied
-/// feedback deadline (mirroring React's `useCopyFeedback` hook).
 pub struct MigrationJobVerdictPanel<'a, S: 'static> {
     vm: VerdictPanelVm<'a>,
     copied: bool,
@@ -232,14 +140,9 @@ impl<'a, S: 'static> MigrationJobVerdictPanel<'a, S> {
     }
 
     crate::ui::setters! {
-        /// Whether the transient "已复制" feedback is visible this frame. The host
-        /// computes this as `now < copied_until`.
         pub copied: bool;
     }
 
-    /// React `useCopyFeedback`'s deadline write: record
-    /// `copied_until = tx.clock() + 1.5` in host state. The control itself
-    /// copies the message and schedules the real 1500ms runtime wake.
     pub fn on_copy_tx(mut self, f: impl Fn(&mut S, &mut Tx) + 'static) -> Self {
         self.on_copy = Some(Rc::new(f));
         self
@@ -262,11 +165,8 @@ impl<'a, S: 'static> MigrationJobVerdictPanel<'a, S> {
             .fill(k.c.layer_02)
             .padding(24.0);
 
-        // data-* mirror: a hidden keyed node carries every root attribute in an
-        // a11y label (rune has no arbitrary data attribute API).
         root = root.child(data_attrs(prefix, &vm));
 
-        // Status line: the exact severity key, coloured by the React class map.
         let tone = match verdict.severity {
             VerdictSeverity::Ok => k.c.success.fg,
             VerdictSeverity::Partial | VerdictSeverity::Uncertain => k.c.warning.fg,
@@ -280,7 +180,6 @@ impl<'a, S: 'static> MigrationJobVerdictPanel<'a, S> {
                 .color(tone),
         );
 
-        // Intent sentence (cancel) is deliberately separate from the outcome.
         root = root.child(
             k.muted_text(
                 t(verdict.cancel_disposition.key()),
@@ -311,7 +210,6 @@ impl<'a, S: 'static> MigrationJobVerdictPanel<'a, S> {
             );
         }
 
-        // Unknown rows are counted *beside* committed ones, never folded in.
         let committed_rows = vm
             .progress
             .as_ref()
@@ -340,8 +238,6 @@ impl<'a, S: 'static> MigrationJobVerdictPanel<'a, S> {
         if !vm.artifact_ids.is_empty() {
             let mut list = col().key(format!("{prefix}-artifacts")).gap(4.0).min_w(0.0);
             for artifact_id in vm.artifact_ids.iter() {
-                // React uses the same testid on every row; the runtime's #dupN
-                // suffix is the faithful equivalent of React's $$() query.
                 list = list.child(
                     crate::ui::typography::compact(k, artifact_id.clone())
                         .key(format!("{prefix}-artifact"))
@@ -382,8 +278,6 @@ impl<'a, S: 'static> MigrationJobVerdictPanel<'a, S> {
     }
 }
 
-/// Build the boundaries list (or the "no boundaries" sentence with its
-/// `data-evidence-gap` marker).
 fn build_boundaries(mut root: El, k: &'static Kit, prefix: &str, vm: &VerdictPanelVm<'_>) -> El {
     if !vm.commit_boundaries.is_empty() {
         let mut list = col()
@@ -420,7 +314,6 @@ fn build_boundaries(mut root: El, k: &'static Kit, prefix: &str, vm: &VerdictPan
             ))
             .child(k.muted_text("·", crate::ui::typography::SMALL))
             .child(styled_text(t(verdict_key), crate::ui::typography::SMALL, verdict_tone).wrap());
-            // data-boundary-verified mirror (a rune keyed marker).
             row_el = row_el.child(
                 row()
                     .key(format!(
@@ -431,8 +324,6 @@ fn build_boundaries(mut root: El, k: &'static Kit, prefix: &str, vm: &VerdictPan
                     .absolute(0.0, 0.0)
                     .a11y_hidden(),
             );
-            // React's internal key was `${stageId}:${committedAt}`; keep the
-            // committed-at observable without polluting the testid key.
             row_el = row_el.child(
                 row()
                     .key(format!(
@@ -469,7 +360,6 @@ fn build_boundaries(mut root: El, k: &'static Kit, prefix: &str, vm: &VerdictPan
                 .wrap(),
         );
         if evidence_gap {
-            // data-evidence-gap mirror (a rune keyed marker sibling).
             root = root.child(
                 row()
                     .key(format!("{prefix}-boundaries-empty-attrs-true"))
@@ -482,7 +372,6 @@ fn build_boundaries(mut root: El, k: &'static Kit, prefix: &str, vm: &VerdictPan
     root
 }
 
-/// Build the recovery verdict / reason / resume-through sentences.
 fn build_recovery<'a>(mut root: El, k: &'static Kit, prefix: &str, vm: &VerdictPanelVm<'_>) -> El {
     if let Some(recovery_verdict) = vm.recovery_verdict.as_deref() {
         let shown = if recovery_verdict == "notExecuted" {
@@ -527,7 +416,6 @@ fn build_recovery<'a>(mut root: El, k: &'static Kit, prefix: &str, vm: &VerdictP
     root
 }
 
-/// Hidden marker carrying all root `data-*` attributes in one a11y label.
 fn data_attrs(prefix: &str, vm: &VerdictPanelVm<'_>) -> El {
     let plan_id = vm
         .plan

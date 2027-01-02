@@ -1,4 +1,3 @@
-//! Built-in syntax themes for the actual native SQL workspace.
 use crate::ui::prelude::*;
 use crate::views::settings::settings_ui::plain_row;
 use datazen_ui_api::{
@@ -152,20 +151,15 @@ pub(super) fn row(
     )
 }
 
-/// Light Settings uses the reference menu's leading edge, 4px offset and
-/// at least trigger-width option surface. Keep Rune's underlying selection,
-/// scroll, focus restoration, and dismiss scrim rather than reimplement them.
 fn theme_select_trigger(select: Select, kit: &Kit, overlays: &mut Vec<El>, open: bool) -> El {
     let mut menu = Vec::new();
     let mut trigger = stock_select_trigger(select, kit, &mut menu);
     if open && !kit.dark {
-        // The pinned kit appends its anchored list after the optional scrim.
         if let Some(surface) = menu.pop() {
             let surface =
                 surface.anchored_fit(THEME_TRIGGER, rune::Side::Bottom, rune::Align::Start, 4.0);
             let width = rune::memo::layout_with(THEME_TRIGGER, |rect| rect[2]);
             menu.push(match width {
-                // All authored labels fit the full-width Settings field.
                 Some(width) if width > 0.0 => surface.w(width).min_w(width).max_w(width),
                 _ => surface,
             });
@@ -198,7 +192,6 @@ fn syntax_field_kit(kit: &Kit) -> Kit {
 }
 
 fn preview_radius(dark: bool) -> f32 {
-    // The original rounded-lg follows each stock appearance token.
     if dark {
         12.0
     } else {
@@ -215,9 +208,6 @@ fn preview(
 ) -> El {
     let foreground = colors.foreground.unwrap_or(Color::BLACK);
     let (source, spans) = sample_token_spans(&palette, foreground);
-    // A horizontal viewport lays its direct children out side by side.
-    // Give it one naturally sized, vertical code block, so the longest
-    // line can scroll without turning the five lines into a filmstrip.
     let mut lines = col()
         .key("settings-sql-syntax-preview-content")
         .items_start()
@@ -255,8 +245,6 @@ fn preview(
         .radius(radius)
         .clip_rounded(radius)
         .border(1.0, kit.c.border_base)
-        // CSS puts the five-line pre inside a 1px border box. Rune
-        // paints the edge but does not add it to the child's quadrant.
         .padding(1.0)
         .fill(colors.background.unwrap_or(kit.c.bg_base))
         .child(

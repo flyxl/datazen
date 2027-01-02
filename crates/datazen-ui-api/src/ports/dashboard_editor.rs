@@ -100,7 +100,6 @@ pub trait DashboardEditorPort {
             &mut self,
             _board_id: &str,
         ) -> Result<native_dashboard_sql_add::Prepared, native_dashboard_sql_add::Error>;
-        /// Advisory metadata for exactly this opening and current editor SQL.
         fn preview_native_dashboard_sql_add_columns(
             &self,
             _lease: &native_dashboard_sql_add::LeaseId,
@@ -115,9 +114,6 @@ pub trait DashboardEditorPort {
 
     fn release_native_dashboard_sql_add(&mut self, _lease: &native_dashboard_sql_add::LeaseId) {}
 
-    /// Save a widget through the host's dashboard use case (N13): a title
-    /// and its query text. An empty title is refused at the port. The
-    /// default answers the fixed error; only an explicit demo uses memory.
     fn save_dashboard_widget(&mut self, _title: &str, _query: &str) -> Result<u64, String> {
         Err(DESKTOP_NOT_IMPLEMENTED.into())
     }

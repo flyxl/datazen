@@ -1,4 +1,3 @@
-//! Real secondary pointer and menu item dispatch on the mounted native Query page.
 use datazen_ui::{app_key, test_support::*};
 use rune::{Key, KeyEvent, Mods};
 
@@ -33,7 +32,7 @@ fn actual_secondary_press_edits_only_the_current_query_and_dismisses_without_wri
     });
     rt.frame(0.0);
     menu(&mut rt);
-    click(&mut rt, "query-document-context-item3"); // Select All
+    click(&mut rt, "query-document-context-item3");
     assert_eq!(rt.state.sql.selected_text(), sql);
     menu(&mut rt);
     assert_eq!(
@@ -41,7 +40,7 @@ fn actual_secondary_press_edits_only_the_current_query_and_dismisses_without_wri
         sql,
         "right-click must preserve the selection"
     );
-    click(&mut rt, "query-document-context-item8"); // Toggle Comment
+    click(&mut rt, "query-document-context-item8");
     assert_eq!(rt.state.sql.doc(), "-- SELECT 1;\n-- SELECT 2;");
     assert!(rt.find("query-document-context-menu").is_none());
     rt.key(KeyEvent {
@@ -96,7 +95,7 @@ fn selection_action_runs_only_the_selected_statement() {
     rt.frame(0.0);
     rt.state.sql.set_main_selection(0, "SELECT 1".len());
     menu(&mut rt);
-    click(&mut rt, "query-document-context-item6"); // Run Selection
+    click(&mut rt, "query-document-context-item6");
     assert_eq!(
         rt.state
             .results
@@ -109,8 +108,6 @@ fn selection_action_runs_only_the_selected_statement() {
     assert_eq!(rt.state.sql.doc(), sql);
 }
 
-/// Exercise the mounted entry, not just the chooser or SQL text resolver.
-/// This adapter attests one SQLite attachment and records dispatch; no real DB.
 #[test]
 fn context_run_respects_ask_before_dispatch_and_preserves_selection_precedence() {
     use datazen_ui_api::native_navigator_objects::Attachment;
@@ -242,17 +239,17 @@ fn context_run_respects_ask_before_dispatch_and_preserves_selection_precedence()
         mods: Mods::default(),
     });
     rt.frame(0.0);
-    click(&mut rt, "editor-execution-strategy-button"); // Current → Ask
+    click(&mut rt, "editor-execution-strategy-button");
     menu(&mut rt);
-    click(&mut rt, "query-document-context-item5"); // Run
+    click(&mut rt, "query-document-context-item5");
     assert!(rt.find("execution-strategy-ask-modal-close").is_some());
     assert!(calls.borrow().is_empty(), "no SQL before a choice");
     click(&mut rt, "execution-strategy-ask-modal-close");
     assert!(calls.borrow().is_empty(), "cancel must not dispatch");
 
-    rt.state.sql.set_main_selection(9, 10); // newline only, caret at statement two
+    rt.state.sql.set_main_selection(9, 10);
     menu(&mut rt);
-    click(&mut rt, "query-document-context-item5"); // Ordinary Run
+    click(&mut rt, "query-document-context-item5");
     assert!(rt.find("execution-strategy-ask-modal-close").is_some());
     assert!(
         calls.borrow().is_empty(),
@@ -262,7 +259,7 @@ fn context_run_respects_ask_before_dispatch_and_preserves_selection_precedence()
 
     rt.state.sql.set_main_selection(10, 18);
     menu(&mut rt);
-    click(&mut rt, "query-document-context-item6"); // Run Selection
+    click(&mut rt, "query-document-context-item6");
     assert!(rt.find("execution-strategy-ask-modal-close").is_none());
     assert_eq!(&*calls.borrow(), &["SELECT 2"]);
     assert_eq!(rt.state.sql.doc(), SQL);
@@ -276,8 +273,6 @@ fn whitespace_only_selection_uses_the_current_caret_statement_in_current_mode() 
     rt.state.open_query_tab("Query").unwrap();
     rt.frame(0.0);
     click(&mut rt, "sql-editor-scroll");
-    // MemoryWorkspace accepts SELECT 1 but not SELECT 101. Only the
-    // second statement can produce the expected result.
     let sql = "SELECT 101;\n  SELECT 1;";
     rt.key(KeyEvent {
         key: Key::Text(sql.into()),
@@ -287,7 +282,7 @@ fn whitespace_only_selection_uses_the_current_caret_statement_in_current_mode() 
     let start = sql.find('\n').unwrap();
     rt.state.sql.set_main_selection(start, start + 3);
     menu(&mut rt);
-    click(&mut rt, "query-document-context-item5"); // Ordinary Run, default Current
+    click(&mut rt, "query-document-context-item5");
     assert_eq!(
         rt.state
             .results

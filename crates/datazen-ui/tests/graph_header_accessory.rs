@@ -76,7 +76,6 @@ fn owned_input_receives_live_text_without_selection_or_graph_drag_and_title_can_
     rt.key(KeyEvent{key:Key::Enter,mods:Mods::default()});
     rt.frame(0.0);
     assert_eq!(rt.state.submitted,["a"]);
-    // Keep the old mounted event closure momentarily, then retire its owner.
     rt.state.owner=2;
     rt.key(KeyEvent{key:Key::Text("z".into()),mods:Mods::default()});
     rt.frame(0.0);

@@ -1,5 +1,3 @@
-//! File save and explicit favorite capture are distinct editor actions.
-//! Only a confirmed title is allowed to cross the host's favorites-store port.
 
 use std::rc::Rc;
 
@@ -80,14 +78,11 @@ impl AppState {
     }
 
     pub(crate) fn open_query_favorite(&mut self) {
-        // The toolbar star captures the whole draft.
         if let Some(draft) = self.favorite_draft(self.sql.doc().trim()) {
             self.open_captured_query_favorite(draft);
         }
     }
 
-    /// Right-click snapshots its own SQL and connection, before the menu can
-    /// receive focus or outlive its original caret/worksheet.
     pub(crate) fn capture_query_context_favorite(&self) -> Option<FavoriteDraft> {
         use crate::components::sql_editor::format_editor_document::context_statement_text;
         use datazen_ui_api::native_sql_format::trim_like_react;
@@ -123,8 +118,6 @@ impl AppState {
     ) {
         use QueryTransactionModalAction::{FavoriteCancel, FavoriteSave};
 
-        // Don't let a late callback from a removed/previous modal write,
-        // close a newer dialog, or capture SQL from the newly selected tab.
         if self.native_query_favorite.epoch != epoch || !self.native_query_favorite_active() {
             return;
         }
@@ -140,13 +133,9 @@ impl AppState {
                     &draft.sql,
                 );
                 if result.is_ok() {
-                    // A favorite may only contain a selection. It never changes
-                    // the file's saved revision or clears the editor's dirty mark.
                     crate::views::workspace::query_favorite_ui::refresh(self);
                     true
                 } else {
-                    // The host error may contain a local path. Keep the form
-                    // retryable and show a localized, non-sensitive error.
                     self.native_query_favorite.save_failed = true;
                     false
                 }
@@ -157,9 +146,6 @@ impl AppState {
             return;
         }
 
-        // Both production openers capture an exact Query draft, and dispatch
-        // above checked its epoch, attachment, and selected viewport. Do not
-        // steal an unrelated focus that already left the live modal.
         let restore = !self.results.focused
             && tx
                 .focused()
@@ -179,7 +165,6 @@ pub(super) fn shortcut(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool
     {
         return false;
     }
-    // Consume the shortcut even on an empty document and ignore key repeat.
     if !tx.key_repeat() {
         state.save_query_file(tx);
     }

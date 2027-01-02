@@ -1,7 +1,5 @@
-//! Typed vocabulary for live native migration tools.
 use crate::native_transfer_scope::{SourceSelection, SourceSelectionReview};
 
-/// Selection hints for the migration UI. The worker revalidates each request.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct MigrationEngines {
     pub targets: Vec<MigrationTarget>,
@@ -102,13 +100,11 @@ impl TransferSide {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TransferChoice {
-    /// Explicit namespace selected by the user or restored from a migration profile.
     pub requested_scope: Option<NativeSqlScope>,
     pub connection_id: String,
     pub table: Option<String>,
 }
 
-/// Only a verified database file can authorize repeating a failed Schema Diff read.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FileSchemaCatalogFailure {
     pub message: String,
@@ -124,7 +120,6 @@ pub struct NativeSqlScope {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TransferCatalog {
-    /// Switchable namespaces for this SQL endpoint, when supported.
     pub scope_databases: Vec<String>,
     pub scope_schemas: Vec<String>,
     pub choice: TransferChoice,
@@ -132,7 +127,6 @@ pub struct TransferCatalog {
     pub columns: Vec<String>,
     pub column_types: Vec<TransferColumnType>,
     pub primary_keys: Vec<String>,
-    /// Opaque physical identity; the worker checks it again before executing.
     pub identity: String,
     pub read_only: bool,
     pub sql_scope: Option<NativeSqlScope>,
@@ -147,7 +141,6 @@ pub struct TransferColumnType {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TransferEndpoint {
-    /// The SQL scope was chosen explicitly instead of using the saved connection defaults.
     pub explicit_scope: bool,
     pub connection_id: String,
     pub table: String,
@@ -162,7 +155,6 @@ pub struct NativeTransferRequest {
     pub columns: Vec<(String, String)>,
     pub options: NativeDatabaseTransferOptions,
     pub source_selection: SourceSelection,
-    /// Required for server and scoped writes, issued by the read-only review.
     pub reviewed_schema: Option<String>,
 }
 
@@ -172,7 +164,6 @@ pub struct NativeTransferReview {
     pub source_selection: SourceSelectionReview,
 }
 
-/// Settings for inserting data into an existing database table.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NativeDatabaseTransferOptions {
     pub batch_size: u32,
@@ -188,8 +179,6 @@ impl Default for NativeDatabaseTransferOptions {
     }
 }
 
-/// Only a native save dialog may mint this destination. Its native path
-/// remains owned by the Transfer window's host adapter.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NativeSqlFileDestination {
     pub token: String,
@@ -243,7 +232,6 @@ impl Default for NativeSqlFileOptions {
 pub struct NativeSqlFileTableMapping {
     pub source_table: String,
     pub target_table: String,
-    /// None resolves identity mappings from the verified source schema.
     pub columns: Option<Vec<(String, String)>>,
     pub source_selection: SourceSelection,
 }
@@ -257,7 +245,6 @@ pub struct NativeSqlFileTransferRequest {
     pub compression: NativeSqlFileCompression,
     pub database: Option<String>,
     pub schema: Option<String>,
-    /// The explicitly selected base tables in the verified source scope.
     pub tables: Vec<NativeSqlFileTableMapping>,
     pub mode: NativeSqlFileMode,
     pub options: NativeSqlFileOptions,
@@ -279,7 +266,6 @@ pub struct NativeSqlFileTableReview {
     pub source_selection: SourceSelectionReview,
 }
 
-/// A read-only request. Unlike transfer, it carries no mappings or write mode.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FileReadComparison {
     pub source: TransferEndpoint,
@@ -290,9 +276,7 @@ pub struct FileReadComparison {
 pub struct NativeSchemaDiff {
     pub missing_on_target: Vec<String>,
     pub extra_on_target: Vec<String>,
-    /// Column name plus the attributes that differ (not executable SQL).
     pub changed: Vec<(String, Vec<String>)>,
-    /// None when either catalog has unrepresented driver syntax.
     pub objects: Option<NativeSchemaObjects>,
     pub unresolved: Vec<String>,
 }
@@ -305,7 +289,6 @@ pub struct NativeSchemaObjects {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NativeNamedDefinitionDiff {
-    /// Object name and descriptive definition, not a deploy operation.
     pub expected_on_target: Vec<(String, String)>,
     pub unexpected_on_target: Vec<(String, String)>,
 }
@@ -316,20 +299,16 @@ pub struct NativeSyncPreview {
     pub changed: usize,
     pub unchanged: usize,
     pub target_only: usize,
-    /// Existing column names and the exact number of changed (updated) rows
-    /// in which each differs. This never carries values or row identities.
     pub changed_columns: Vec<(String, usize)>,
     pub omitted_changed_columns: usize,
 }
 
 pub const NATIVE_SYNC_ROW_LIMIT: u32 = 1000;
 
-/// Existing settings keys for the real Host migration-limitations service.
 pub const SCHEMA_DIFF_LIMITATIONS_DISMISSED_KEY: &str = "datazen:schema-diff-limitations-dismissed";
 pub const TRANSFER_LIMITATIONS_DISMISSED_KEY: &str = "datazen:transfer-limitations-dismissed";
 
 wire_enum! {
-    /// Operation scopes used by the persisted migration run history.
     #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
     #[serde(rename_all = "camelCase")]
     pub enum MigrationOperation {
@@ -355,11 +334,9 @@ pub struct NativeMigrationHistoryRow {
     pub rollback_outcome: String,
     pub error_summary: Option<String>,
     pub confirmed_data_rows: Vec<Option<u64>>,
-    /// Opaque revision of the selected unknown run, including its redacted endpoints.
     pub recovery_revision: Option<[u8; 32]>,
 }
 
-/// A history recovery can only prepare an explicit, new comparison.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum NativeSyncHistoryRecovery {
     Restored {

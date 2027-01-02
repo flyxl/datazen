@@ -1,5 +1,3 @@
-//! T286: `CompareSummary` port — the summary's five counters, the
-//! incompatible-conditional, the button mounts, and the copied word.
 
 use rune::{col, Cx, El, Env, Runtime};
 
@@ -75,7 +73,6 @@ fn the_summary_counters_render_in_the_pack_spellings() {
     assert_eq!(text_of(&rt, "data-sync-summary-updates"), "~2 更新");
     assert_eq!(text_of(&rt, "data-sync-summary-deletes"), "−3 删除");
     assert_eq!(text_of(&rt, "data-sync-summary-unchanged"), "4 张表无差异");
-    // Zero incompatible: the span does not mount.
     assert!(!has_key(&rt, "data-sync-summary-incompatible"));
 }
 
@@ -103,8 +100,6 @@ fn both_buttons_mount_with_wirings() {
     let rt = mount_summary(Host::default());
     assert!(has_key(&rt, "data-sync-copy-report"));
     assert!(has_key(&rt, "data-sync-explain-diff"));
-    // The copy label is the un-copied word by default (a button's label,
-    // not its text).
     assert_eq!(
         rt.elements()
             .into_iter()

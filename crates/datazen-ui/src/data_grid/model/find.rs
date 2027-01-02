@@ -1,8 +1,6 @@
-//! Row-major search and navigation for the result grid.
 use super::{DataGrid, Selection};
 
 use std::borrow::Cow;
-/// React `ResultFindOperator`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum FindOperator {
     #[default]
@@ -12,7 +10,6 @@ pub enum FindOperator {
     Suffix,
 }
 
-/// React `ResultFindQuery` / `EMPTY_RESULT_FIND_QUERY`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct FindQuery {
     pub needle: String,
@@ -21,8 +18,6 @@ pub struct FindQuery {
     pub match_case: bool,
 }
 
-/// Normalize the needle once per pass. Filtering and replacement use the same
-/// Unicode lowercase string, including contextual forms such as final sigma.
 pub(crate) struct Matcher<'a> {
     query: &'a FindQuery,
     needle: Cow<'a, str>,
@@ -88,8 +83,6 @@ impl Matcher<'_> {
         if self.query.match_case {
             return Some(text.replace(self.needle.as_ref(), replacement));
         }
-        // A lowercase character can span multiple code points. Only splice
-        // whole original characters, never a partial expansion.
         let mut size = 0;
         let mut boundaries = Vec::new();
         if !text.is_ascii() {
@@ -144,47 +137,36 @@ impl DataGrid {
         self.clear_find();
     }
 
-    /// A5: clear the active find — no hits, no highlight.
     pub fn clear_find(&mut self) {
         self.find_needle.clear();
         self.find_hits.clear();
         self.find_index = None;
     }
 
-    /// A5: the search needle currently applied to this grid.
     pub fn find_needle(&self) -> &str {
         &self.find_needle
     }
 
-    /// A5: total number of matching cells.
     pub fn find_hit_count(&self) -> usize {
         self.find_hits.len()
     }
 
-    /// A5: 1-based index of the current hit, or 0 when there are no hits.
     pub fn find_current_index(&self) -> usize {
         self.find_index.map(|i| i + 1).unwrap_or(0)
     }
 
-    /// A5: the current hit's cell, if any.
     pub fn current_find_hit(&self) -> Option<(u32, u32)> {
         self.find_index.and_then(|i| self.find_hits.get(i).copied())
     }
 
-    /// A5: true when the cell is any match of the active find.
     pub fn is_find_hit(&self, row: u32, col: u32) -> bool {
         self.find_hits.binary_search(&(row, col)).is_ok()
     }
 
-    /// A5: true when the cell is the current (navigated) match.
     pub fn is_current_find_hit(&self, row: u32, col: u32) -> bool {
         self.current_find_hit() == Some((row, col))
     }
 
-    /// A5: recompute find hits for `needle` across the whole grid in row-major
-    /// order. An empty needle clears the find. The current hit becomes the first
-    /// hit at or after the focused cell (wrapping to the first hit) so navigation
-    /// continues from the user's position; focus moves to that hit.
     pub fn set_find_needle(&mut self, needle: &str) {
         self.find_needle.clear();
         self.find_needle.push_str(needle);
@@ -209,8 +191,6 @@ impl DataGrid {
         if self.find_hits.is_empty() {
             return;
         }
-        // Pick the first hit at/after focus so search feels anchored.
-        // Hits are appended in row-major order, as required by is_find_hit.
         let idx = self.find_hits.partition_point(|&hit| hit < self.focus);
         self.find_index = Some(if idx == self.find_hits.len() { 0 } else { idx });
         self.focus_find_hit();
@@ -228,8 +208,6 @@ impl DataGrid {
         }
     }
 
-    /// A5: advance to the next hit, wrapping around. Returns true when a hit
-    /// was selected.
     pub fn find_next(&mut self) -> bool {
         if self.find_hits.is_empty() {
             return false;
@@ -243,8 +221,6 @@ impl DataGrid {
         true
     }
 
-    /// A5: move to the previous hit, wrapping around. Returns true when a hit
-    /// was selected.
     pub fn find_prev(&mut self) -> bool {
         if self.find_hits.is_empty() {
             return false;

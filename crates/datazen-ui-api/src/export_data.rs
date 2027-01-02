@@ -1,7 +1,5 @@
-//! Export wire values shared by the grid, the export dialogs and the host.
 
 wire_enum! {
-    /// React `BatchExportOutputMode = 'single' | 'zip'`.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub enum BatchExportOutputMode {
         #[default]
@@ -11,7 +9,6 @@ wire_enum! {
 }
 
 wire_enum! {
-    /// React `BatchExportMode = 'data_only' | 'structure_only' | 'data_and_structure'`.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub enum BatchExportMode {
         #[default]
@@ -22,8 +19,6 @@ wire_enum! {
 }
 
 wire_enum! {
-    /// React `BatchExportDataFormat` — the eight wire spellings the Rust exporter
-    /// accepts (`commands/file.ts::ExportDataFormat`).
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub enum BatchExportDataFormat {
         #[default]

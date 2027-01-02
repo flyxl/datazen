@@ -1,5 +1,3 @@
-//! Connection folders use exact, case-sensitive names in the shared store.
-//! A dialog keeps its opening snapshot; Cancel never calls the mutator.
 use super::{
     check_scope, ConnectionRepositoryError, ConnectionScope, FileConnectionRepository, StoreFile,
 };
@@ -9,8 +7,6 @@ use std::collections::{HashMap, HashSet};
 
 mod navigator;
 
-/// Only the folder projection is compared: changing credentials, colors or
-/// timestamps while a dialog is open cannot be lost nor spuriously veto it.
 #[derive(Clone, Debug)]
 pub struct FolderSnapshot {
     store_path: std::path::PathBuf,
@@ -143,8 +139,6 @@ impl FileConnectionRepository {
         ))
     }
 
-    /// The supplied snapshot and mutation are checked under the same lock as
-    /// all other store writers. No full connection save or secret unsealing.
     pub fn edit_folder(
         &self,
         scope: &ConnectionScope,
@@ -168,8 +162,6 @@ impl FileConnectionRepository {
                     if names.iter().any(|n| n == name) {
                         return Ok((Unchanged, false));
                     }
-                    // The first explicit list materializes inferred groups in
-                    // display order, matching the saved-group ordering contract.
                     let mut groups = names;
                     groups.push(name.to_owned());
                     s.groups = Some(groups);

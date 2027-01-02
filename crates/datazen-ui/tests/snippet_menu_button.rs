@@ -1,7 +1,3 @@
-//! T516: `SnippetMenuButton` port — the React toolbar journey pinning the
-//! trigger key/label/help, the seven exact built-in items with prefixes and
-//! templates, user snippets, host insert actions, and rect geometry at both
-//! sizes in both palettes.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -18,8 +14,6 @@ use datazen_ui_api::Snippet;
 const MIN: (f32, f32) = (960.0, 640.0);
 const DESIGN: (f32, f32) = (1440.0, 816.0);
 
-// Test fixture state, not another production menu DTO. The anchored component
-// receives the same actual typed row shape Native reads from its host.
 #[derive(Clone, Default)]
 struct Scenario {
     open: bool,
@@ -317,11 +311,7 @@ fn geometry_fits_both_sizes_in_both_themes() {
     }
 }
 
-// ── T516 independent audit (appended; reuses this module's Scene) ────────
 
-/// React passes `title={t('query.snippetsTitle')}` as the toolbar button's
-/// tooltip (`SnippetMenuButton.tsx:59`). The port maps it to `.help(...)`; that
-/// exact text is untested by the coder suite.
 #[test]
 fn audit_trigger_tooltip_is_the_snippets_title() {
     let rt = runtime(scene(Scenario::default(), true), DESIGN);
@@ -332,9 +322,6 @@ fn audit_trigger_tooltip_is_the_snippets_title() {
     );
 }
 
-/// React's `iconOnly` trigger keeps the name as aria-label while hiding the
-/// visible text (`SnippetMenuButton.tsx:24,58`). The port must keep the label on
-/// the button element even when icon-only.
 #[test]
 fn audit_icon_only_trigger_keeps_the_aria_label() {
     let vm = Scenario::default();
@@ -346,10 +333,6 @@ fn audit_icon_only_trigger_keeps_the_aria_label() {
     );
 }
 
-/// React's menu comes from the app-wide native context menu: a menu whose items
-/// are clickable (`SnippetMenuButton.tsx:38-49`). The port models it as an
-/// real anchored `role=menu`/`role=menuitem` tree; those roles are the a11y channel and
-/// were not asserted.
 #[test]
 fn audit_menu_and_items_expose_menu_roles() {
     let mut rt = runtime(scene(Scenario::default(), true), DESIGN);
@@ -361,8 +344,6 @@ fn audit_menu_and_items_expose_menu_roles() {
     }
 }
 
-/// The actual popup has a mandatory callback and returns to its exact
-/// opener on dismissal; an unbound, clickable fake menu is not mounted.
 #[test]
 fn audit_escape_dismisses_the_actual_anchored_popup_without_inserting() {
     let mut rt = runtime(scene(Scenario::default(), true), DESIGN);

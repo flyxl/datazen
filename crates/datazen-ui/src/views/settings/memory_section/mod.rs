@@ -1,72 +1,4 @@
-//! Port of `packages/frontend/src/windows/settings/MemorySection.tsx`
-//! (T360, split) — Settings → AI → 记忆.
-//!
-//! The AI memory administration surface: the settings card (the opt-in
-//! enable with its first-use privacy acknowledgement card, auto-learn
-//! with its token-cost line, the cloud policy select), the read-only
-//! organization list, and the personal entries list — the search box,
-//! the connection/kind/status filters, the candidates bar (confirm-all,
-//! show-candidates when the page has none but the stats do,
-//! merge-selected), the rows with their stale/conflict badges and
-//! candidate confirm/reject, the inline edit form, the select-all bar
-//! with delete-selected, the export pair, and the privacy footer.
-//!
-//! ## What maps where
-//!
-//! - `useAiStore.saveSettingsConfig` is the host seam: the persist is
-//!   applied after the host accepts it through
-//!   [`MemorySectionState::note_persist_result`].
-//! - The load uses the typed host filters from
-//!   [`MemorySectionState::list_params`]. Accepted pages, stats and
-//!   organization rows go back through the same state reducer.
-//! - `deletedIds` (the ref) is the state's `deleted_ids` tombstone set
-//!   — a deleted row never flashes back on a racing refresh.
-//! - `toggleEnabled`'s first-use gate, `confirmEnable`, and
-//!   `setCloudPolicy` are the state's plan methods; the export notice
-//!   arms at [`MemorySectionState::note_export_ready`] (the file download
-//!   itself is the host's — React's `downloadText` is browser DOM).
-//! - `SectionTitle` / `ToggleRow` are the `settingsUi.tsx` port; the
-//!   selects are the kit [`Select`]; the checkboxes are the kit
-//!   [`Checkbox`]; the icon buttons ride the icons registry. React
-//!   `Button` variants map per T022 (`secondary` → `Outline`,
-//!   `primary` → `Submit`, `ghost` → `Ghost`).
-//! - `normalizeMemorySettings` (lib/aiMemorySettings): the typed
-//!   struct makes it the identity; the host normalizes JSON-level
-//!   partials before delivery (the state module's header note).
-//!
-//! ## Keys
-//!
-//! React `data-testid` values stay verbatim: `ai-memory-settings`,
-//! `ai-memory-enabled`, `ai-memory-auto-learn`,
-//! `ai-memory-auto-learn-cost`, `ai-memory-cloud-policy`,
-//! `ai-memory-first-use` (confirm `-confirm`, cancel `-cancel`),
-//! `ai-memory-disabled-note`, `ai-org-memory-section`,
-//! `ai-org-memory-note`, `ai-org-memory-empty`, `ai-org-memory-list`,
-//! `ai-org-memory-row-{id}`, `ai-memory-export-json`,
-//! `ai-memory-export-markdown`, `ai-memory-export-notice`,
-//! `ai-memory-search`, `ai-memory-filter-connection`,
-//! `ai-memory-filter-kind`, `ai-memory-filter-status`,
-//! `ai-memory-refresh`, `ai-memory-candidates-title`,
-//! `ai-memory-candidate-count`, `ai-memory-confirm-all`,
-//! `ai-memory-show-candidates`, `ai-memory-merge-selected`,
-//! `ai-memory-notice`, `ai-memory-empty`, `ai-memory-list`,
-//! `ai-memory-select-all`, `ai-memory-delete-selected`,
-//! `ai-memory-row-{id}`, `ai-memory-select-{id}`,
-//! `ai-memory-edit-form-{id}`, `ai-memory-edit-subject`,
-//! `ai-memory-edit-content`, `ai-memory-edit-save`,
-//! `ai-memory-edit-cancel`, `ai-memory-stale-{id}`,
-//! `ai-memory-conflict-{id}`, `ai-memory-review-stale-{id}`,
-//! `ai-memory-confirm-{id}`, `ai-memory-reject-{id}`,
-//! `ai-memory-edit-{id}`, `ai-memory-delete-{id}`.
-//!
-//! Known deltas: the edit form's content `<textarea>` renders as the
-//! kit's single-line [`TextField`] (the value keeps the multi-line
-//! form); the search box and the edit fields are `TextField`s over
-//! the state's `TextEdit`s (the host wires the lenses); the `Select`
-//! listboxes' open state is the host's (the `open_select` slot).
 
-// Mounted by the Native Settings → AI view; the same migrated surface is
-// exercised by the focused component audit in `tests/memory_section_audit.rs`.
 
 use crate::ui::prelude::*;
 use std::rc::Rc;
@@ -86,21 +18,15 @@ use crate::ui::select::Select;
 use crate::ui::toggle::Checkbox;
 use crate::views::settings::settings_ui::{section_title, toggle_row, ToggleRow as ToggleRowSpec};
 
-/// React `text-xs` / `text-[11px]` / `text-[9px]` / `text-[10px]`.
 const TEXT_XS: TextStyle = crate::ui::typography::SMALL;
 const TEXT_11: TextStyle = TextStyle::new(11.0, 400.0).lh(16.0);
 const TEXT_9: TextStyle = TextStyle::new(9.0, 400.0);
 const TEXT_10: TextStyle = TextStyle::new(10.0, 400.0);
 
-/// `MemorySection({ config })`: the section over the state, the host's
-/// connection list, and the action slots.
 pub struct MemorySection<'a, S: 'static> {
     state: &'a MemorySectionState,
     dark: bool,
-    /// The connection store's list (`id`, `name`) — the filter's known
-    /// connections.
     connections: &'a [(String, String)],
-    // the text inputs' lenses
     search_edit: Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut TextEdit>,
     edit_subject_edit: Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut TextEdit>,
     edit_content_edit: Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut TextEdit>,
@@ -109,58 +35,35 @@ pub struct MemorySection<'a, S: 'static> {
 
 crate::ui::callback_group! {
     Callbacks<S> for MemorySection<'_, S> {
-        /// `toggleEnabled(next)` — the host runs the first-use gate then
-        /// persists when it answers true.
         on_toggle_enabled(&mut S, bool);
-        /// `confirmEnable`.
         on_confirm_enable(&mut S);
-        /// The first-use card's cancel.
         on_cancel_enable(&mut S);
-        /// The auto-learn toggle's write.
         on_set_auto_learn(&mut S, bool);
-        /// `setCloudPolicy`.
         on_set_cloud_policy(&mut S, &'static str);
-        /// The search box's debounced commit (the host notes the filter
-        /// change).
         on_search_commit(&mut S);
         on_set_connection_filter(&mut S, String);
         on_set_kind_filter(&mut S, String);
         on_set_status_filter(&mut S, String);
-        /// `refresh`.
         on_refresh(&mut S);
         on_toggle_selected(&mut S, String);
-        /// `toggleAll`.
         on_toggle_all(&mut S);
-        /// The edit form's save (`updateRow`).
         on_update_row(&mut S, String);
-        /// `confirmAll`.
         on_confirm_all(&mut S);
         on_delete_one(&mut S, String);
-        /// `deleteSelected`.
         on_delete_selected(&mut S);
-        /// `mergeSelected`.
         on_merge_selected(&mut S);
-        /// One candidate's check button.
         on_confirm_entry(&mut S, String);
-        /// One candidate's X button.
         on_reject_entry(&mut S, String);
-        /// A stale row's mark-reviewed.
         on_mark_reviewed(&mut S, String);
-        /// The pencil press.
         on_begin_edit(&mut S, String);
-        /// The edit form's cancel.
         on_cancel_edit(&mut S);
-        /// The export pair.
         on_export(&mut S, &mut Tx, MemoryExportFormat);
-        /// A select's trigger press (the one-open-listbox rule).
         on_select_toggle(&mut S, MemorySelect);
-        /// Close the open listbox.
         on_select_close(&mut S);
     }
 }
 
 impl<'a, S: 'static> MemorySection<'a, S> {
-    /// The section over the state and the three text lenses.
     #[allow(clippy::too_many_arguments)]
     pub fn new(
         state: &'a MemorySectionState,
@@ -181,14 +84,12 @@ impl<'a, S: 'static> MemorySection<'a, S> {
         }
     }
 
-    /// The section body.
     pub fn build(self, layer: &mut Vec<El>) -> El {
         let dark = self.dark;
         let k = kit(dark);
 
         let mut body = layout::stack("ai-memory-settings", 20.0);
 
-        // The heading + the privacy summary.
         let mut head = col().key("ai-memory-heading").gap(4.0);
         head = head.child(section_title(
             &k,
@@ -200,16 +101,12 @@ impl<'a, S: 'static> MemorySection<'a, S> {
         head = head.child(k.muted_text(t("settings.ai.memory.privacySummary"), TEXT_XS));
         body = body.child(head);
 
-        // The settings card.
         body = body.child(self.settings_card(&k, layer));
 
-        // The org list.
         body = body.child(self.org_block(&k));
 
-        // The entries list.
         body = body.child(self.list_block(&k, layer, dark));
 
-        // The privacy footer.
         body = body.child(
             col()
                 .key("ai-memory-privacy")
@@ -235,8 +132,6 @@ impl<'a, S: 'static> MemorySection<'a, S> {
         body
     }
 
-    /// The settings card: the two toggles, the cost line, the policy
-    /// select, the first-use card, the disabled note.
     fn settings_card(&self, k: &Kit, layer: &mut Vec<El>) -> El {
         let state = self.state;
 
@@ -271,7 +166,6 @@ impl<'a, S: 'static> MemorySection<'a, S> {
             card.push_child(toggle_row(k, layer, spec, change));
         }
 
-        // The cost line, only while auto-learn is on.
         if state.memory.auto_learn {
             let i18n = UseI18n::new();
             card = card.child(
@@ -286,7 +180,6 @@ impl<'a, S: 'static> MemorySection<'a, S> {
             );
         }
 
-        // The cloud policy row.
         let options = MEMORY_CLOUD_POLICIES.map(|p| (p.as_str(), t(cloud_policy_key(p))));
         let mut select = Select::from_pairs("ai-memory-cloud-policy", options)
             .current(Some(t(cloud_policy_key(state.memory.cloud_policy))))
@@ -304,8 +197,6 @@ impl<'a, S: 'static> MemorySection<'a, S> {
         if let Some(f) = &self.callbacks.on_set_cloud_policy {
             let f = Rc::clone(f);
             select = select.on_choose(move |s: &mut S, value: &str, _tx: &mut rune::Tx| {
-                // The slot hands the host the POLICY VALUE (the wire
-                // spelling), matching the closed list first.
                 if let Some(policy) = MEMORY_CLOUD_POLICIES.iter().find(|p| p.as_str() == value) {
                     f(s, policy.as_str());
                 }
@@ -335,7 +226,6 @@ impl<'a, S: 'static> MemorySection<'a, S> {
             );
         card = card.child(policy_row);
 
-        // The first-use card.
         if state.pending_enable {
             let mut first_use = col()
                 .key("ai-memory-first-use")
@@ -354,7 +244,7 @@ impl<'a, S: 'static> MemorySection<'a, S> {
             first_use =
                 first_use.child(k.muted_text(t("settings.ai.memory.firstUseBody"), TEXT_XS));
             let confirm = Button::new(t("settings.ai.memory.firstUseConfirm"))
-                .variant(ButtonVariant::Submit) // React primary
+                .variant(ButtonVariant::Submit)
                 .control_size(ControlSize::Large)
                 .on_optional_press(&self.callbacks.on_confirm_enable);
             let cancel = button::large(t("common.cancel"), ButtonVariant::Ghost)
@@ -380,7 +270,6 @@ impl<'a, S: 'static> MemorySection<'a, S> {
 
 mod list;
 
-/// One org row (the read-only shape).
 fn org_row(k: &Kit, entry: &AiMemoryEntry) -> El {
     let dark = k.dark;
     layout::full_column(format!("ai-org-memory-row-{}", entry.id))
@@ -417,8 +306,6 @@ fn org_row(k: &Kit, entry: &AiMemoryEntry) -> El {
         .child(k.muted_text(entry.content.clone(), TEXT_11))
 }
 
-/// One `bg-surface-alt` mini badge — the Badge atom, Neutral tone.
-/// `cloud_policy_key`: the label key of one policy.
 fn cloud_policy_key(policy: datazen_ui_api::AiMemoryCloudPolicy) -> &'static str {
     use datazen_ui_api::AiMemoryCloudPolicy as P;
     match policy {
@@ -428,7 +315,6 @@ fn cloud_policy_key(policy: datazen_ui_api::AiMemoryCloudPolicy) -> &'static str
     }
 }
 
-/// `kind_key`.
 fn kind_key(kind: datazen_ui_api::AiMemoryKind) -> &'static str {
     use datazen_ui_api::AiMemoryKind as K;
     match kind {
@@ -443,7 +329,6 @@ fn kind_key(kind: datazen_ui_api::AiMemoryKind) -> &'static str {
     }
 }
 
-/// `status_key`.
 fn status_key(status: datazen_ui_api::AiMemoryStatus) -> &'static str {
     use datazen_ui_api::AiMemoryStatus as T;
     match status {
@@ -455,7 +340,6 @@ fn status_key(status: datazen_ui_api::AiMemoryStatus) -> &'static str {
     }
 }
 
-/// The delete-selected label (`{ count }` param).
 fn delete_selected_label(state: &MemorySectionState) -> String {
     let i18n = UseI18n::new();
     i18n.t_with_params(
@@ -464,14 +348,10 @@ fn delete_selected_label(state: &MemorySectionState) -> String {
     )
 }
 
-/// The kit's dark flag (the badge atom takes it, not the kit).
 fn dark_of(k: &Kit) -> bool {
     k.dark
 }
 
-/// Always installs a select's toggle/close pair (the kit's guard
-/// panics on an enabled select with no on_toggle at all): the host's
-/// slots run when wired, a no-op rides when not.
 fn wire_select_toggle<S: 'static>(
     select: Select,
     which: MemorySelect,

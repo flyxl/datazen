@@ -1,6 +1,3 @@
-//! Native file adapter for saved tunnel definitions. Its JSON records use
-//! the existing saved-tunnel contract; other records and untouched fields
-//! survive edits verbatim at the value level. No transport is opened here.
 use std::{
     collections::HashSet,
     fs::{self, OpenOptions},
@@ -19,7 +16,6 @@ use serde_json::{Map, Value};
 #[path = "live_tunnels_route.rs"]
 pub(crate) mod route;
 
-/// Operations that do not own a tunnel lease must fail before opening a driver.
 pub(crate) fn require_direct_native_connection(
     config: &datazen_driver_api::ConnectionConfig,
 ) -> Result<(), &'static str> {
@@ -29,10 +25,7 @@ pub(crate) fn require_direct_native_connection(
     Ok(())
 }
 
-/// A preflight bound to the exact persisted profile and proxy catalog row.
-/// It carries the original upstream verification authority, never secrets.
-/// Not a lease: it must not authorize connecting or rewriting a host.
-#[allow(dead_code)] // consumed by the future continuously driven opener
+#[allow(dead_code)]
 pub(crate) struct SavedHttpProxyOpenPlan {
     pub(crate) profile_id: String,
     pub(crate) tunnel_id: String,
@@ -148,7 +141,6 @@ impl NativeTunnelFile {
     }
 
     pub(crate) fn summaries(&self) -> Result<Vec<SavedTunnelSummary>, Error> {
-        // This path does not unlock the keyring or read any decrypted row.
         self.document()?.iter().map(summary).collect()
     }
 
@@ -220,8 +212,6 @@ impl NativeTunnelFile {
                 decrypt_field(value, &key).map_err(|_| Error::Credential)?;
             }
         }
-        // The encrypted fields belong to this catalog's key. Cloning them
-        // keeps unknown fields intact without exposing plaintext to the view.
         copy["id"] = Value::String(uuid::Uuid::new_v4().to_string());
         copy["name"] = Value::String(format!("{}{suffix}", source.name));
         let copied = summary(&copy)?;
@@ -250,8 +240,6 @@ impl NativeTunnelFile {
             return Status::Unverified;
         };
         let current = || -> Option<[u8; 32]> {
-            // Open only an existing regular, singly-linked file. The raw row
-            // is never sent outside the host; parsing does not unlock secrets.
             let file = crate::store::open_delete_store_file(&self.path).ok()??;
             let raw = read_unique_inspection_json(file)?;
             let rows = validated_document(serde_json::from_value(raw).ok()?).ok()?;
@@ -351,7 +339,7 @@ impl NativeTunnelFile {
         Ok(relay)
     }
 
-    #[allow(dead_code)] // the preflight cannot stand in for a transport lease
+    #[allow(dead_code)]
     pub(crate) fn plan_saved_http_proxy(
         &self,
         config: &datazen_driver_api::ConnectionConfig,
@@ -483,8 +471,6 @@ impl NativeTunnelFile {
         if let Some(password) = encrypted {
             replace_optional(fields, "password", password.map(Value::String));
         }
-        // Build the response from the exact row being committed while the
-        // catalog lock is held. No post-save name lookup can pick a decoy.
         let saved = summary(row)?;
         if index.is_none() {
             if rows
@@ -517,8 +503,6 @@ impl NativeTunnelFile {
             }
             Err(_) => return Err(Error::Credential),
         };
-        // A mismatched key may read but must not split the store into
-        // records requiring different keys. Plaintext stays in-memory.
         if ciphertexts
             .iter()
             .any(|cipher| decrypt_field(cipher, &key).is_err())

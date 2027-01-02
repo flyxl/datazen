@@ -45,7 +45,7 @@ fn failure_does_not_replace_actual_locale_and_requires_a_fresh_read() {
     assert!(state.finish(fresh, Ok("zh-CN".into())));
     let (write, expected) = state.begin_write(BuiltinLanguage::English).unwrap();
     assert_eq!(expected, "zh-CN");
-    assert!(state.finish(write, Ok("zh-CN".into()))); // contradictory receipt
+    assert!(state.finish(write, Ok("zh-CN".into())));
     assert_eq!(state.status().phase, Phase::WriteFailed);
     assert_eq!(
         state.status().observed,

@@ -1,29 +1,12 @@
-//! T053: React `packages/frontend/src/shell.ts` parity.
-//!
-//! `shell.ts` is an X-class file: a doc comment plus four pure
-//! `export { .. } from '..'` statements, with no constants and no logic of its
-//! own. It exists only so the desktop shell (TitleBar / WindowControls) has a
-//! small shared surface: the i18n hook, the OS-dimension platform hook, the UI
-//! store and the window-surface colour helper. Once the React shell is gone
-//! there is nothing to port — Rune's shell is `app::view` + `views::chrome`,
-//! composed directly from the framework.
-//!
-//! These tests are the receipt for that decision: they show the four concerns
-//! the barrel re-exported are all present in the Rune root view, sourced from
-//! `t()`, `Cx`/`Env`, `AppState` and the DataZen palette instead of a re-export. A
-//! future "port shell.ts" that duplicated a separate shell component would be
-//! wrong; this file documents why.
 
 use datazen_ui::test_support::*;
 
-/// Render the real root view once and return its runtime.
 fn root_shell() -> Runtime<AppState> {
     let mut rt = runtime();
     rt.frame(0.0);
     rt
 }
 
-/// A laid-out element by key, from the tree (not from any component's report).
 fn element_by_key(rt: &Runtime<AppState>, key: &str) -> rune::ElementInfo {
     rt.elements()
         .into_iter()
@@ -35,7 +18,6 @@ fn element_by_key(rt: &Runtime<AppState>, key: &str) -> rune::ElementInfo {
 fn shell_ts_is_x_class_and_the_rune_root_carries_its_four_concerns() {
     let mut rt = root_shell();
 
-    // Chrome: the nodes the desktop shell used to reach through the barrel.
     for key in [
         "datazen-root",
         "datazen-titlebar",
@@ -47,11 +29,9 @@ fn shell_ts_is_x_class_and_the_rune_root_carries_its_four_concerns() {
         assert!(rt.find(key).is_some(), "shell chrome node missing: {key}");
     }
 
-    // i18n hook concern: rail labels are resolved t() strings, not key echoes.
     for section in Section::ALL {
         let label = section.label();
         if section == Section::Tools {
-            // Tools has no React sidebar entry; it keeps a literal.
             assert_eq!(label, "Tools");
             continue;
         }
@@ -67,8 +47,6 @@ fn shell_ts_is_x_class_and_the_rune_root_carries_its_four_concerns() {
         Some(Section::Connections.label())
     );
 
-    // Platform hook concern: the self-drawn titlebar is the 40pt OS-chrome band
-    // (Rune supplies the window-control inset through `Cx`, no React hook).
     let titlebar = element_by_key(&rt, "datazen-titlebar");
     assert!(
         (titlebar.rect[3] - 40.0).abs() < 0.5,
@@ -76,8 +54,6 @@ fn shell_ts_is_x_class_and_the_rune_root_carries_its_four_concerns() {
         titlebar.rect[3]
     );
 
-    // UI store concern: one shared AppState drives both the rail selection and
-    // the titlebar. Pressing a rail item moves state and the titlebar follows.
     let (x, y) = rt
         .find(&format!("rail-{}", Section::WorkspacePages.key()))
         .expect("workspace rail");

@@ -1,7 +1,3 @@
-//! T148: `windows/data-sync/DataSyncJobStatusPanel.tsx` port — the exact
-//! native-counter semantics, the recovery-verdict label branches, the committed
-//! fallback chain, the conditional banners / history list, the button
-//! mounts + disabled logic + callbacks, and window-width geometry.
 
 use rune::{Cx, El, Env, Runtime, col};
 
@@ -97,8 +93,6 @@ fn text_of<S>(rt: &Runtime<S>, key: &str) -> String {
     maybe(rt, key).and_then(|e| e.text).unwrap_or_default()
 }
 
-/// A kit button's accessible label: the button element itself carries it
-/// (`ElementInfo.label`).
 fn label_of<S>(rt: &Runtime<S>, key: &str) -> String {
     maybe(rt, key)
         .and_then(|e| e.label)
@@ -155,7 +149,6 @@ fn recovery_verdict_round_trips_the_wire_spellings() {
     assert_eq!(JobRecoveryVerdict::from_str(""), None);
 }
 
-// ---- pure helpers: the label and committed chains ----
 
 #[test]
 fn state_label_prefers_the_two_named_verdicts() {
@@ -204,7 +197,6 @@ fn committed_is_absent_when_authoritative_receipt_does_not_report_it() {
     );
 }
 
-// ---- mounted rendering ----
 
 #[test]
 fn empty_state_mounts_only_the_root() {
@@ -334,7 +326,6 @@ fn row_state_label_renders_the_verdict_texts() {
     );
 }
 
-// ---- button mounts, disabled logic, callbacks ----
 
 #[test]
 fn verify_recovery_button_mounts_only_for_pending_verification() {
@@ -399,8 +390,6 @@ fn verify_recovery_press_carries_exact_id_and_version() {
         rt.state.verify,
         [(receipt.id.clone(), receipt.state_version)]
     );
-    // Only the exact action identity is captured, the original receipt and its
-    // resolved counter/verdict remain unchanged in the actual owning state.
     assert_eq!(rt.state.vm.durable_jobs[0], receipt);
     assert_eq!(
         text_of(&rt, &format!("{}-committed", row_key(JOB_ID))),
@@ -529,10 +518,8 @@ fn missing_callbacks_leave_the_buttons_harmless() {
     rt.frame(0.0);
     click(&mut rt, "data-sync-verify-recovery-sync-job-1");
     click(&mut rt, "data-sync-cancel-job-sync-job-1");
-    // No callbacks registered, no panic, no state change to observe.
 }
 
-// ---- geometry ----
 
 #[test]
 fn five_full_rows_fit_the_window_without_horizontal_overflow() {

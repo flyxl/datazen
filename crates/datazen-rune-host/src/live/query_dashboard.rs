@@ -1,4 +1,3 @@
-//! Bind one completed query from this host to the dashboard recipe use case.
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -199,7 +198,6 @@ impl LiveAdapter {
                 0,
             ))
             .ok()?;
-        // A zero cap still verifies the complete artifact's original count.
         if source.artifact.row_count == 0
             || source.artifact.row_count as usize > CHART_ROWS
             || table.columns.iter().map(|c| c.name.as_str()).ne(source
@@ -221,8 +219,6 @@ impl LiveAdapter {
             .sync_runtime
             .block_on(live_query_export::retained_table(&self.runtime, source, 0))
             .ok()?;
-        // The existing chart route may display bounded or empty artifacts;
-        // confirm exact column lineage without widening either behavior.
         table
             .columns
             .iter()
@@ -296,8 +292,6 @@ pub(super) fn capture_error(
     }
 }
 
-// Fingerprint the exact read recipe and profile endpoint. Credentials,
-// cosmetic preferences and transient revision counters never enter this seal.
 pub(super) fn refresh_binding(
     profile: &datazen_driver_api::ConnectionConfig,
     database: Option<&str>,
@@ -410,8 +404,6 @@ pub(super) async fn refresh(
         |output| pages.push(output),
     )
     .await;
-    // A capture/IO/retention failure is not itself an execution outcome.
-    // Query only the exact issued receipt, and accept two terminal codes.
     let view = runtime
         .get_execution(context, receipt.execution_id.clone())
         .await
@@ -504,8 +496,6 @@ pub(super) async fn refresh(
     dashboards.update_query_refresh_with_alert(request, &record, source, binding, alert)
 }
 
-// None means a genuine success: the caller must still obtain and verify the
-// exact retained artifact before committing it. Some(true) is timeout.
 fn terminal_refresh_outcome(
     state: ExecutionState,
     code: Option<datazen::execution::ExecutionErrorCode>,
@@ -532,8 +522,6 @@ fn query_error(error: datazen::shared::error::ApiError) -> NativeDashboardCaptur
     }
 }
 
-/// The report editor refreshes the persisted source even when the navigator
-/// still has a different connection open.
 pub(super) async fn refresh_saved_sql(
     drivers: &DriverCatalog,
     runtime: &Arc<RuntimeConnectionUseCases>,

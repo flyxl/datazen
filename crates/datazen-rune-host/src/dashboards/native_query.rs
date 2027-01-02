@@ -1,4 +1,3 @@
-//! Identity, scope, and persistence vocabulary for retained Query captures.
 mod capture_binding;
 mod capture_read;
 mod refresh_history;
@@ -155,8 +154,6 @@ impl DashboardQueryCapture {
     }
 }
 
-/// Retain exact artifact identities. The existing artifact repository owns
-/// the result payload, ACL and retention, including across process restarts.
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct DashboardQueryCapture {

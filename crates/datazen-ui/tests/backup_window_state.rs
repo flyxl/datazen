@@ -1,12 +1,3 @@
-//! T026-S1: `BackupWindowVm` state model + selection logic
-//! (`BackupWindow.tsx`).
-//!
-//! Pure-logic tests (no runtime except the `ProgressLog` mount probe):
-//! the dialect option tables, the `supportsBackup` gate, the select /
-//! session-apply journey, grouping + search ranking, database filtering,
-//! file-name derivation, URL prefill, and the cross-window close
-//! listener. Every assertion is checked against the React source named
-//! in the module docs.
 
 use rune::{Cx, El, Env, Runtime};
 
@@ -54,7 +45,6 @@ fn option_ids(options: &[datazen_ui::views::BackupOption]) -> Vec<&str> {
     options.iter().map(|o| o.id).collect()
 }
 
-// ---- fresh state ----------------------------------------------------------
 
 #[test]
 fn fresh_vm_has_untitled_file_name_and_empty_state() {
@@ -104,7 +94,6 @@ fn the_i18n_keys_the_slice_asks_for_resolve() {
     }
 }
 
-// ---- driver meta table ----------------------------------------------------
 
 #[test]
 fn db_labels_come_from_the_driver_metas_with_id_fallback() {
@@ -114,7 +103,6 @@ fn db_labels_come_from_the_driver_metas_with_id_fallback() {
     assert_eq!(db_label("ob_oracle"), "OceanBase (Oracle)");
     assert_eq!(db_label("turso"), "Turso / libSQL");
     assert_eq!(db_label("manticore"), "ManticoreSearch");
-    // Unknown type: React's `DB_REGISTRY[type]?.label ?? type`.
     assert_eq!(db_label("presto"), "presto");
     assert_eq!(db_label(""), "");
 }
@@ -273,15 +261,12 @@ fn backup_options_follow_the_selected_connection() {
             "single-transaction"
         ]
     );
-    // Unsupported type: the memo returns [] even though a connection
-    // is selected (`!meta?.supportsBackup`).
     vm.selected_conn_id = Some("kv".to_owned());
     assert!(vm.backup_options().is_empty());
     vm.selected_conn_id = Some("missing".to_owned());
     assert!(vm.backup_options().is_empty());
 }
 
-// ---- grouping -------------------------------------------------------------
 
 #[test]
 fn grouped_declared_groups_first_then_extras_then_ungrouped() {
@@ -320,8 +305,6 @@ fn grouped_keeps_pinned_first_within_each_group_when_not_searching() {
 
 #[test]
 fn grouped_search_keeps_ranked_order_not_pinned_order() {
-    // Both match "app" by name; c1 ranks better (prefix) than c2
-    // (contains) even though c2 is pinned.
     let conns = vec![
         conn_full("c1", "apple", "mysql", Some("g"), false, None),
         conn_full("c2", "pineapple", "mysql", Some("g"), true, None),
@@ -331,7 +314,6 @@ fn grouped_search_keeps_ranked_order_not_pinned_order() {
     assert_eq!(ids(&groups[0].connections), ["c1", "c2"]);
 }
 
-// ---- search ranking -------------------------------------------------------
 
 #[test]
 fn connection_match_ranks_exact_prefix_contains() {
@@ -393,9 +375,6 @@ fn connection_match_scores_host_database_and_type_after_name() {
             context: "appdb".to_owned()
         })
     );
-    // Database type id and label both score at offset 30; "postgres"
-    // is a prefix of "postgresql", so both score 31 — the id candidate
-    // is pushed first and wins the context tie-break.
     assert_eq!(
         connection_match(&conn("b", "zzz", "postgresql"), "postgres"),
         Some(ConnectionMatch {
@@ -456,9 +435,6 @@ fn rank_connections_empty_query_returns_all_sorted_by_recency() {
         conn_full("never", "Never", "mysql", Some("g"), false, None),
         conn_full("bad", "Bad", "mysql", Some("g"), false, Some("not-a-date")),
     ];
-    // Pinned first, then most recently connected, then null/invalid
-    // dates last — and among those, the group/name/id tie-breaks
-    // still apply ("Bad" sorts before "Never").
     assert_eq!(
         ids(&rank_connections(&conns, "")),
         ["pin", "new", "old", "bad", "never"]
@@ -517,8 +493,6 @@ fn rank_connections_parses_date_only_fractional_and_negative_offsets() {
             Some("2026-08-30T05:00:00-05:00"),
         ),
     ];
-    // 05:00 at -05:00 is 10:00Z. The fractional timestamp follows it,
-    // 500 milliseconds later than the date-only midnight. Invalids sort by name.
     assert_eq!(
         ids(&rank_connections(&conns, "")),
         ["negoff", "fra", "dateonly", "badday", "badHour", "badmonth"]
@@ -527,8 +501,6 @@ fn rank_connections_parses_date_only_fractional_and_negative_offsets() {
 
 #[test]
 fn grouped_duplicates_a_declared_group_name_like_react() {
-    // React pushes one result row per `groups` entry (the map dedupes,
-    // the result list does not), so a duplicate name appears twice.
     let conns = vec![conn_full("a", "A", "mysql", Some("g"), false, None)];
     let groups = group_connections(&conns, &["g".to_owned(), "g".to_owned()], "");
     assert_eq!(
@@ -633,7 +605,6 @@ fn rank_connections_tie_breaks_fall_through_group_name_id() {
 
 #[test]
 fn rank_connections_offset_timestamps_compare_as_instants() {
-    // 10:00 at +08:00 is 02:00Z — older than 03:00Z.
     let conns = vec![
         conn_full(
             "plus8",
@@ -655,7 +626,6 @@ fn rank_connections_offset_timestamps_compare_as_instants() {
     assert_eq!(ids(&rank_connections(&conns, "")), ["utc", "plus8"]);
 }
 
-// ---- database filtering / labels / toggles --------------------------------
 
 #[test]
 fn filtered_dbs_is_a_trimmed_case_insensitive_substring() {
@@ -741,7 +711,6 @@ fn file_name_derivation_follows_the_gzip_and_format_custom_rules() {
     assert_eq!(vm.default_file_name(), "mydb-2026.sql.gz");
 }
 
-// ---- load / select journey --------------------------------------------------
 
 #[test]
 fn apply_connections_loaded_expands_every_group() {
@@ -842,7 +811,6 @@ fn apply_session_connected_loads_databases_picks_default_and_options() {
         ["app", "other"]
     );
     assert_eq!(vm.selected_db.as_deref(), Some("app"));
-    // Postgres offers routines + triggers, so both default on.
     assert!(vm.enabled_options.contains("routines"));
     assert!(vm.enabled_options.contains("triggers"));
     assert_eq!(vm.enabled_options.len(), 2);
@@ -861,7 +829,6 @@ fn apply_session_connected_falls_back_to_the_connection_database() {
             connection_id: "pg".to_owned()
         }
     );
-    // No preferred database: the caller passes `preferred ?? conn.database`.
     vm.apply_session_connected(SessionConnected {
         db_session_id: "sess-1".to_owned(),
         server_version: None,
@@ -889,9 +856,7 @@ fn apply_session_connected_skips_a_default_that_is_not_listed() {
         default_database: Some("missing".to_owned()),
     });
     assert_eq!(vm.selected_db, None);
-    // Empty server version is falsy in React: the version stays "".
     assert_eq!(vm.server_version, "");
-    // SQLite offers neither routines nor triggers: no defaults.
     assert!(vm.enabled_options.is_empty());
     assert!(!vm.can_start(), "no database selected yet");
 }
@@ -914,7 +879,6 @@ fn can_start_needs_a_session_a_database_and_no_run() {
     assert!(!vm.can_start());
 }
 
-// ---- cross-window close / prefill -----------------------------------------
 
 #[test]
 fn connection_closed_clears_only_the_matching_session() {
@@ -974,7 +938,6 @@ fn prefill_without_a_match_does_not_mark_applied_so_it_retries() {
     );
 }
 
-// ---- ProgressLog mount ------------------------------------------------------
 
 fn mount_view(_s: &(), _cx: &mut Cx<()>) -> El {
     rune_kit::root(progress_log_mount(), Vec::new())

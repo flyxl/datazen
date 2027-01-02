@@ -1,6 +1,3 @@
-//! Lines use a rounded Y domain only on linear, categorical axes.
-//! Time-domain charts omit both regular and active dots. Labels are
-//! anchored at the top of the row band below the shared hit layer.
 
 use crate::ui::layout::Flexible;
 use rune::{col, el, row, text, Align, El, LineCap, Shape};
@@ -24,16 +21,9 @@ pub const VALUES_KEY: &str = "line-chart-values";
 pub const VALUES_BAND_PREFIX: &str = "line-chart-values-band-";
 pub const VALUE_PREFIX: &str = "line-chart-value-";
 
-/// React `dot` `r`.
 const DOT_R: f32 = 3.0;
-/// React `activeDot` `r`.
 const ACTIVE_DOT_R: f32 = 5.0;
 
-/// Five-tick categorical Line axis. Recharts 3.10.1's default lower bound
-/// includes zero for positive data, but its upper `auto` is the data maximum
-/// even when negative. Snap the step, anchor at zero or a near-midpoint
-/// multiple, and pad until four intervals cover the data. Avoid guessing
-/// extrema when ordinary finite double arithmetic cannot resolve the steps.
 fn categorical_linear_y_domain(values: &[f64]) -> Option<[f64; 2]> {
     let (&first, rest) = values.split_first()?;
     let (lo, hi) = rest
@@ -57,8 +47,6 @@ fn categorical_linear_y_domain(values: &[f64]) -> Option<[f64; 2]> {
         }
         let digits = rough.log10().floor() as i32 + 1;
         let quantum = 10.0_f64.powi(digits) * if digits == 1 { 0.1 } else { 0.05 };
-        // Decimal arithmetic in the reference does not push exact integers a
-        // tick up. Snap binary roundoff only within a few ulps of an integer.
         let near_integer = |v: f64| {
             let n = v.round();
             if (v - n).abs() <= 8.0 * f64::EPSILON * v.abs().max(1.0) {
@@ -102,20 +90,11 @@ fn categorical_linear_y_domain(values: &[f64]) -> Option<[f64; 2]> {
 
 #[derive(Clone, Debug)]
 pub struct LineSeriesPlan {
-    /// React `dataKey`.
     pub key: String,
-    /// `colors[i % colors.length]` — the stroke, the dot fill and the label
-    /// swatch all read it.
     pub color: rune::Color,
-    /// `dashMap[yKey]` (the on/off lengths, `None` = solid).
     pub dash: Option<&'static [f32]>,
-    /// `hiddenSeries.has(yKey)`.
     pub hidden: bool,
-    /// Plot fractions per data row (`None` = the row has no drawable point —
-    /// recharts' gap on null/NaN: no line segment, no dot, no label).
     pub points: Vec<Option<[f32; 2]>>,
-    /// The `LabelList` text per row when `config.showValues` (`None` = no
-    /// drawable point, or the toggle is off).
     pub labels: Vec<Option<String>>,
 }
 
@@ -171,9 +150,6 @@ fn dots_shape(plan: &LineChartPlan) -> Shape {
     shape
 }
 
-/// The `activeDot`s at the hovered row: one `r: 5` disc per visible series
-/// (React `activeDot={config.timeDomain ? false : { r: 5, ... }}` — the
-/// caller gates the layer on the time domain).
 fn active_dots_shape(plan: &LineChartPlan, index: usize) -> Shape {
     let mut shape = Shape::new().view_box(1.0, 1.0);
     for series in plan.series.iter().filter(|s| !s.hidden) {
@@ -212,7 +188,7 @@ fn values_overlay(plan: &LineChartPlan, k: &Kit) -> El {
             .key(format!("{VALUES_BAND_PREFIX}{r}"))
             .w_frac(band)
             .h_full()
-            .justify_start(); // position="top": the labels ride the band's top
+            .justify_start();
         for series in &plan.series {
             let label = if series.hidden {
                 None
@@ -223,11 +199,11 @@ fn values_overlay(plan: &LineChartPlan, k: &Kit) -> El {
                 Some(t) => text(t)
                     .key(format!("{VALUE_PREFIX}{r}-{}", series.key))
                     .w_full()
-                    .font(k.ty.small) // LabelList fontSize: 11
-                    .color(k.c.text_muted) // fill: var(--c-fg-secondary)
-                    .align(Align::Center) // centred over the point's band
+                    .font(k.ty.small)
+                    .color(k.c.text_muted)
+                    .align(Align::Center)
                     .wrap(),
-                None => el().w_full(), // the empty slot keeps the geometry
+                None => el().w_full(),
             };
             band_col = band_col.child(slot_el);
         }

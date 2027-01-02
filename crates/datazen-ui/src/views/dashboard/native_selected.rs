@@ -1,5 +1,3 @@
-//! Exact board readback, separate from the singleton hidden-SQL bar flow.
-//! Entering this route or clicking a board must never execute a workflow.
 use crate::ui::prelude::*;
 use std::sync::Arc;
 
@@ -70,8 +68,6 @@ impl Selection {
     }
 }
 
-/// Presentation preference only. Life and revision checks come from the
-/// retained Query store; these strings are neither connection nor SQL inputs.
 #[derive(Clone, PartialEq, Eq)]
 struct QueryViewOwner {
     board: String,

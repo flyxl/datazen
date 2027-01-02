@@ -1,48 +1,3 @@
-//! Port of
-//! `packages/frontend/src/windows/settings/TunnelTestDialog.tsx`
-//! (T459) — the live probe for a saved tunnel.
-//!
-//! The target host/port is a required input, not a decoration: the
-//! probe sends a CONNECT handshake to that target (http proxy) or
-//! opens a channel to it (websocket `datazen_v1`). The scope note
-//! states honestly what a pass proves — an SSH probe only reaches
-//! the jump host, `raw_binary` only reaches the relay.
-//!
-//! ## What maps where
-//!
-//! - The `useEffect([open, tunnel?.id])` open-reset is
-//!   [`TunnelTestDialogState::open_changed`]: an open always starts
-//!   from the clean form (`host` back to `127.0.0.1`, `port` blank,
-//!   no run in flight, no answer). A close keeps the stale form
-//!   (React's `if (!open) return;`) — invisible until the next open.
-//! - `isValidPort` is [`is_valid_port`]: non-blank, integral and in
-//!   `1..=65535` (React's `Number.isInteger` over `Number(value)`
-//!   is a `f64` parse with a zero fraction).
-//! - `handleRun` is [`Self::run_gate`] + [`Self::begin_run`] +
-//!   [`Self::run_request`] and the host's `on_run(id, host, port)`
-//!   slot: the host runs T432's `test_tunnel_request` rail and
-//!   answers through [`Self::note_success`] (the elapsed
-//!   milliseconds) or [`Self::note_failure`] (the classified
-//!   message; blank falls back to `common.operationFailed` —
-//!   React's `messageOf(e) ?? t('common.operationFailed')`).
-//! - `scopeKey` is [`Self::scope_key`]: ssh / httpProxy /
-//!   websocket (a missing tunnel falls through to websocket, the
-//!   React ternary's last arm).
-//! - The success line / error banner / target hint are
-//!   [`Self::success_line`] / `error` + `t(...).replace("{error}")`
-//!   / [`Self::target_hint`] (host first, port second).
-//!
-//! ## Keys
-//!
-//! The React `data-testid`s stay verbatim (`tunnel-test-dialog`,
-//! `tunnel-test-close`, `tunnel-test-run`, `tunnel-test-host`,
-//! `tunnel-test-port`, `tunnel-test-scope`,
-//! `tunnel-test-scope-general`, `tunnel-test-success`,
-//! `tunnel-test-error`, `tunnel-test-target-hint`).
-//!
-//! Known deltas: none behavioural — the run is the host's invoke
-//! (Rune has no async await here), everything else is the React
-//! file's verbatim.
 
 use crate::ui::prelude::*;
 use std::rc::Rc;
@@ -54,14 +9,10 @@ use crate::ui::banner::{Banner, BannerElement, BannerVariant};
 use crate::ui::dialog::{focused_enter, Dialog};
 use crate::ui::label::Label;
 
-/// The `host` input's default (and placeholder).
 const DEFAULT_TARGET_HOST: &str = "127.0.0.1";
 
-/// `text-xs` — the success line.
 const TEXT_XS: TextStyle = TextStyle::new(12.0, 400.0);
-/// `text-[11px]` — the scope notes and the target hint.
 const TEXT_11: TextStyle = TextStyle::new(11.0, 400.0);
-/// `isValidPort(value)`: non-blank, an integer, in `1..=65535`.
 fn is_valid_port(value: &str) -> bool {
     let trimmed = value.trim();
     if trimmed.is_empty() {
@@ -74,29 +25,19 @@ fn is_valid_port(value: &str) -> bool {
 }
 
 crate::state_macros::state_with_defaults! {
-    /// The dialog's state.
     #[derive(Clone, PartialEq)]
     pub struct TunnelTestDialogState {
         pub open: bool,
-        /// The tunnel under test (`None` = closed / none).
         pub tunnel: Option<SavedTunnelSummary>,
-        /// The target host input (defaults to `127.0.0.1`).
         pub host: TextEdit = TextEdit::new(DEFAULT_TARGET_HOST.to_owned()),
-        /// The target port input (blank until typed).
         pub port: TextEdit,
-        /// The probe in flight.
         pub running: bool,
-        /// The probe's answer: elapsed milliseconds.
         pub elapsed_ms: Option<u64>,
-        /// The probe's failure sentence (already the display text).
         pub error: Option<String>,
     }
 }
 
 impl TunnelTestDialogState {
-    /// The `useEffect([open, tunnel?.id])` arm: an open always
-    /// starts from the clean form; a close keeps the stale one
-    /// (React's early return).
     pub fn open_changed(&mut self, open: bool, tunnel: Option<&SavedTunnelSummary>) {
         self.open = open;
         self.tunnel = tunnel.cloned();
@@ -110,39 +51,28 @@ impl TunnelTestDialogState {
         self.error = None;
     }
 
-    /// `hostMissing` — a blank host (after trim).
     pub fn host_missing(&self) -> bool {
         self.host.text.trim().is_empty()
     }
 
-    /// `portMissing` — not a valid port.
     pub fn port_missing(&self) -> bool {
         !is_valid_port(&self.port.text)
     }
 
-    /// `invalid = hostMissing || portMissing` — the run button's
-    /// disabled gate and the hint's show gate.
     pub fn invalid(&self) -> bool {
         self.host_missing() || self.port_missing()
     }
 
-    /// The run button's gate: `if (!tunnelId || invalid || running)
-    /// return;`.
     pub fn run_gate(&self) -> bool {
         self.tunnel.is_some() && !self.invalid() && !self.running
     }
 
-    /// `handleRun`'s preamble: mark the probe in flight and clear
-    /// the previous answer.
     pub fn begin_run(&mut self) {
         self.running = true;
         self.elapsed_ms = None;
         self.error = None;
     }
 
-    /// `handleRun`'s ask: the tunnel id, the trimmed target host
-    /// and the target port (`Number(port)`). `None` when the gate
-    /// refuses.
     pub fn run_request(&self) -> Option<(String, String, u16)> {
         if !self.run_gate() {
             return None;
@@ -153,16 +83,11 @@ impl TunnelTestDialogState {
         Some((id, host, port as u16))
     }
 
-    /// The probe's success answer (`setElapsedMs(ms)`), landing in
-    /// the `finally`'s shadow.
     pub fn note_success(&mut self, elapsed_ms: u64) {
         self.running = false;
         self.elapsed_ms = Some(elapsed_ms);
     }
 
-    /// The probe's failure answer: `messageOf(e) ??
-    /// t('common.operationFailed')` — a blank message falls back to
-    /// the generic sentence.
     pub fn note_failure(&mut self, message: &str) {
         self.running = false;
         self.error = Some(if message.is_empty() {
@@ -172,7 +97,6 @@ impl TunnelTestDialogState {
         });
     }
 
-    /// `scopeKey` — which surface a pass actually proves.
     pub fn scope_key(&self) -> &'static str {
         match self.tunnel.as_ref().map(|t| t.kind) {
             Some(SavedTunnelKind::Ssh) => "settings.tunnels.test.scope.ssh",
@@ -181,14 +105,11 @@ impl TunnelTestDialogState {
         }
     }
 
-    /// The success line (`role="status"`): `t('…success', { ms })`.
     pub fn success_line(&self) -> Option<String> {
         self.elapsed_ms
             .map(|ms| t("settings.tunnels.test.success").replace("{ms}", &ms.to_string()))
     }
 
-    /// The target hint: the host's sentence first, the port's
-    /// second, nothing when both are valid.
     pub fn target_hint(&self) -> Option<&'static str> {
         if self.host_missing() {
             Some("settings.tunnels.test.hostRequired")
@@ -200,20 +121,14 @@ impl TunnelTestDialogState {
     }
 }
 
-/// `TunnelTestDialog({ open, tunnel, onClose, onRun })`: the dialog
-/// over the state, the state lens and the host's action slots.
 pub struct TunnelTestDialog<'a, S: 'static> {
     state: &'a TunnelTestDialogState,
     dark: bool,
     dialog_edit: Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut TunnelTestDialogState>,
     on_close: Option<Rc<dyn Fn(&mut S)>>,
-    /// `onRun(id, host, port)` — the host runs the probe (T432's
-    /// rail) and answers through the note methods.
     on_run: Option<Rc<dyn Fn(&mut S, &str, &str, u16)>>,
 }
 
-/// The host lens adapter for the `host` input (a top-level fn: the
-/// HRTB needs the named shape).
 fn host_edit_of<S: 'static>(
     dialog_edit: &Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut TunnelTestDialogState>,
 ) -> Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut TextEdit> {
@@ -221,7 +136,6 @@ fn host_edit_of<S: 'static>(
     Rc::new(move |s: &mut S| &mut dialog_edit(s).host)
 }
 
-/// The port lens (same shape).
 fn port_edit_of<S: 'static>(
     dialog_edit: &Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut TunnelTestDialogState>,
 ) -> Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut TextEdit> {
@@ -247,15 +161,10 @@ impl<'a, S: 'static> TunnelTestDialog<'a, S> {
     }
 
     crate::ui::callbacks! {
-        /// `onClose` (a no-op while the probe runs — the dialog's
-        /// dismissal rule).
         on_close(&mut S);
-        /// `onRun(id, host, port)`: the host runs the probe and answers
-        /// through the note methods.
         on_run(&mut S, &str, &str, u16);
     }
 
-    /// The dialog (nothing when closed).
     pub fn build(self, k: &Kit, layer: &mut Vec<El>) {
         let state = self.state;
         if !state.open {
@@ -270,7 +179,6 @@ impl<'a, S: 'static> TunnelTestDialog<'a, S> {
             .fit()
             .body_max_height(340.0)
             .description(description);
-        // The dismissal policy: a no-op while the probe runs.
         {
             let running = state.running;
             let on_close = self.on_close.clone();
@@ -284,9 +192,7 @@ impl<'a, S: 'static> TunnelTestDialog<'a, S> {
             });
         }
 
-        // The body: the target grid, the scope notes, then the
-        // answer lines.
-        let mut body = col().key("tunnel-test-body").w_full().gap(12.0); // space-y-3
+        let mut body = col().key("tunnel-test-body").w_full().gap(12.0);
 
         let mut grid = row().key("tunnel-test-grid").w_full().gap(12.0);
         let mut host_block = crate::ui::layout::flexible_stack("tunnel-test-host-block", 6.0);
@@ -351,7 +257,6 @@ impl<'a, S: 'static> TunnelTestDialog<'a, S> {
         );
 
         if let Some(line) = state.success_line() {
-            // React `role="status"`, `text-green-500`.
             body = body.child(
                 k.success_text(line, TEXT_XS)
                     .key("tunnel-test-success")
@@ -359,7 +264,6 @@ impl<'a, S: 'static> TunnelTestDialog<'a, S> {
             );
         }
         if let Some(error) = &state.error {
-            // React <ErrorBanner as="p">.
             let line = t("settings.tunnels.test.failed").replace("{error}", error);
             if let Some(banner) = Banner::new("tunnel-test-error", line)
                 .variant(BannerVariant::Plain)
@@ -376,7 +280,6 @@ impl<'a, S: 'static> TunnelTestDialog<'a, S> {
         });
         dialog = dialog.child(body);
 
-        // The footer: the close + the run.
         let running = state.running;
         let close_handler = self.on_close;
         let close_press = close_handler.clone();
@@ -453,7 +356,6 @@ mod tests {
     #[test]
     fn the_open_resets_the_form() {
         let mut state = opened();
-        // A previous run's leftovers.
         state.host.text = "  10.0.0.5 ".to_owned();
         state.port.text = "5432".to_owned();
         state.running = true;
@@ -465,12 +367,10 @@ mod tests {
         assert!(!state.running);
         assert_eq!(state.elapsed_ms, None);
         assert_eq!(state.error, None);
-        // A close keeps the stale form (React's early return).
         state.port.text = "5432".to_owned();
         state.open_changed(false, None);
         assert_eq!(state.port.text, "5432");
         assert!(!state.open);
-        // The default state matches the React initial state.
         let fresh = TunnelTestDialogState::default();
         assert_eq!(fresh.host.text, "127.0.0.1");
         assert_eq!(fresh.port.text, "");
@@ -482,7 +382,7 @@ mod tests {
             ("5432", true),
             (" 5432 ", true),
             ("65535", true),
-            ("1e2", true), // Number("1e2") is the integer 100
+            ("1e2", true),
             ("", false),
             ("   ", false),
             ("0", false),
@@ -512,7 +412,6 @@ mod tests {
         );
         state.port.text = "5432".to_owned();
         assert_eq!(state.target_hint(), None);
-        // `invalid` is the same pair.
         assert!(!state.invalid());
         state.host.text = " ".to_owned();
         assert!(state.invalid());
@@ -523,15 +422,12 @@ mod tests {
         let mut state = opened();
         state.port.text = "5432".to_owned();
         assert!(state.run_gate(), "a valid form runs");
-        // No tunnel.
         state.tunnel = None;
         assert!(!state.run_gate());
         state = opened();
         state.port.text = "5432".to_owned();
-        // An invalid form (blank host).
         state.host.text = " ".to_owned();
         assert!(!state.run_gate());
-        // A run in flight.
         state = opened();
         state.port.text = "5432".to_owned();
         state.begin_run();
@@ -548,10 +444,8 @@ mod tests {
             state.run_request().map(|(_, h, p)| (h, p)),
             Some(("10.0.0.9".to_owned(), 5432))
         );
-        // React's Number(port): exponent forms are integers.
         state.port.text = "1e2".to_owned();
         assert_eq!(state.run_request().map(|(_, _, p)| p), Some(100));
-        // The gate refuses reach through.
         state.host.text = "   ".to_owned();
         assert_eq!(state.run_request(), None);
         state.host.text = "db".to_owned();
@@ -571,7 +465,6 @@ mod tests {
             state.success_line(),
             Some(t("settings.tunnels.test.success").replace("{ms}", "1234"))
         );
-        // A rerun clears the previous success.
         state.begin_run();
         assert_eq!(state.elapsed_ms, None);
         assert_eq!(state.success_line(), None);
@@ -585,7 +478,6 @@ mod tests {
     fn a_blank_failure_falls_back_to_the_generic_sentence() {
         let mut state = opened();
         state.begin_run();
-        // `messageOf(e) ?? t('common.operationFailed')`.
         state.note_failure("");
         assert_eq!(state.error.as_deref(), Some(t("common.operationFailed")));
         assert!(!state.running);
@@ -601,7 +493,6 @@ mod tests {
         assert_eq!(state.scope_key(), "settings.tunnels.test.scope.httpProxy");
         state.open_changed(true, Some(&summary_kind(SavedTunnelKind::WebSocket)));
         assert_eq!(state.scope_key(), "settings.tunnels.test.scope.websocket");
-        // A missing tunnel keeps the last arm.
         state.open_changed(true, None);
         assert_eq!(state.scope_key(), "settings.tunnels.test.scope.websocket");
     }

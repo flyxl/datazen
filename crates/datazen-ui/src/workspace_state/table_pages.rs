@@ -1,4 +1,3 @@
-//! Page loading, sorting, filters and staged cell edits for the selected table.
 use super::{TableNextProbe, TablePageSizeOwner};
 use crate::data_grid::DataGrid;
 use crate::state_def::AppState;
@@ -33,7 +32,6 @@ impl AppState {
         self.current_desktop_profile().is_some()
     }
 
-    /// Resolve an ordinary table in the live catalog, not in retained grid rows.
     pub(super) fn table_page_size_owner(&self, title: &str) -> Option<TablePageSizeOwner> {
         if self.connect_loading.is_some() || self.native_kv.is_some() {
             return None;
@@ -80,8 +78,6 @@ impl AppState {
             .unwrap_or_else(|| self.table_page_size())
     }
 
-    /// Offer the control only for a delivered page from the existing live
-    /// ordinary read job, not demo/synchronous fallback or a driver allowlist.
     pub(crate) fn table_page_size_control_owner(&self) -> Option<(u32, u32, u32)> {
         let (owner, read) = self.table_page_size_offer.as_ref()?;
         if self.active != Section::Workspace
@@ -97,7 +93,6 @@ impl AppState {
         Some((owner.tab, owner.session, *read))
     }
 
-    /// Keep the rendered control, its toggle, and late selection events in sync.
     pub(crate) fn table_page_size_editable(&self) -> bool {
         self.table_loading.is_none()
             && self.commit_loading.is_none()
@@ -176,10 +171,6 @@ impl AppState {
             return true;
         }
 
-        // N1: a live host takes the read as a job and answers on its own
-        // schedule. Until the delivery lands the grid keeps its previous
-        // page and the footer says the read is in flight; a declined job
-        // falls through to the synchronous paths below (H4's contract).
         let generation = self.next_read_generation();
         let read_owner = self.table_page_size_owner(title);
         let has_override = self.table_page_size_override(title).is_some();
@@ -212,13 +203,10 @@ impl AppState {
             if let Some(owner) = read_owner.as_ref() {
                 self.capture_time_display_raw(owner, generation, page_size);
             }
-            // Same-name tabs can retain the preceding rows while the read
-            // runs; never display the preceding tab's column layout there.
             crate::data_grid::field_filter::restore_after_read(self);
             return true;
         }
         if has_override {
-            // Never satisfy this live tab using the demo fallback.
             self.table_loading = None;
             self.grid.set_editable(false);
             self.table_read_error = Some("The table page could not be loaded.".into());
@@ -231,8 +219,6 @@ impl AppState {
                 }));
             return false;
         }
-        // A real synchronous adapter remains supported. Only explicit demo
-        // state may read from the in-memory tables if that adapter declines.
         let demo = self.demo_fallback_allowed();
         let page = self.table_page;
         let filter = self.filter.as_ref();
@@ -340,12 +326,9 @@ impl AppState {
                         && read.page.filter == probe.filter
                         && read.page.rows.is_empty()
                     {
-                        // The previous published rows remain genuinely visible;
-                        // this empty, same-scope probe only answers "no Next".
                         self.table_page = probe.from;
                         probe.exhausted = true;
                         self.table_next_probe = Some(probe);
-                        // Same displayed page: the scoped empty successor did not replace it.
                         crate::data_grid::filter_sql::bind_delivery(self);
                         return;
                     }
@@ -387,9 +370,6 @@ impl AppState {
         }
     }
 
-    /// Reopen the selected table tab at the current page, sort and filter.
-    /// A retained tab may request its database once, but never its table rows
-    /// before the current catalog verifies that exact relation again.
     fn begin_catalog_for_unbound_tab(
         &mut self,
         owner: &datazen_ui_api::NativeStructureTarget,
@@ -494,7 +474,6 @@ impl AppState {
         self.reload_table_page();
     }
 
-    /// Only the selected table tab owns a manual ordering for this read.
     pub(crate) fn manual_sort_for_table(&self, title: &str) -> Option<&ColumnSort> {
         if self.connect_loading.is_some() {
             return None;
@@ -526,7 +505,6 @@ impl AppState {
                 .is_some_and(|tab| tab.title == self.grid.table_label())
     }
 
-    /// A header click cycles its column: none, ascending, descending, back to none.
     pub fn cycle_sort(&mut self, column: u32) {
         if !self.can_cycle_table_sort() {
             return;
@@ -550,7 +528,6 @@ impl AppState {
         self.reload_table_page();
     }
 
-    /// The filter bar's Enter: read the editor, target the chosen column, return to page 1.
     pub fn apply_filter(&mut self) {
         self.clear_structured_filters();
         if let Some(tab) = self.tabs.selected() {
@@ -578,7 +555,6 @@ impl AppState {
         }
     }
 
-    /// Commit every staged edit to the stored rows, then reload the page.
     pub fn commit_staged_edits(&mut self) {
         if self.table_loading.is_some()
             || self.connect_loading.is_some()
@@ -590,9 +566,6 @@ impl AppState {
         if self.grid.has_any_staged_row_deletion() {
             return;
         }
-        // N1/N6: a live host takes the batch as a job. The dirty marks stay
-        // until the delivery lands — the job twin of H5's rule that a real
-        // failure keeps them.
         if let Some(batch) = self.grid.commit_batch() {
             let generation = self.read_generation;
             if self
@@ -608,8 +581,6 @@ impl AppState {
             self.table_commit_error = Some("The copied changes require the current typed table page. Could not start that commit.".into());
             return;
         }
-        // The synchronous port gets one real batch. A missing port may
-        // use staged memory edits only in demo; any hosted failure stays dirty.
         if self.grid.has_nullable_edits() || self.grid.has_binary_edits() {
             return;
         }
@@ -634,7 +605,6 @@ impl AppState {
         }
     }
 
-    /// Drop every staged edit and reload the page back to the stored values.
     pub fn rollback_staged_edits(&mut self) {
         self.table_commit_error = None;
         if self.demo_fallback_allowed() {

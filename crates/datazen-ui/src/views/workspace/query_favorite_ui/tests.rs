@@ -34,8 +34,6 @@ fn delayed_dismiss_cannot_take_the_new_menu_and_wrong_route_is_retired() {
     assert!(state.query_favorite_menu.restore.is_none());
     assert!(!poll(&mut state, &mut Tx::default()));
 
-    // Leaving the workspace without closing the dock still needs the
-    // polling fallback to retire a menu from the previous route.
     state.select_query_sidebar(QuerySidebarPanel::Favorites);
     state.query_favorite_menu.current = Some(second.clone());
     assert!(active(&state));
@@ -142,8 +140,6 @@ fn scoped_rows_fail_closed_on_owner_or_generation_change_without_touching_histor
         }],
     };
     deliver(&mut state, first, Ok(response.clone()));
-    // The actual render iterator carries the original typed DTO and only the
-    // immutable scoped identity for later callbacks, not a second SQL string.
     {
         let authoritative = &snapshot(&state).unwrap().rows[0].favorite;
         let mut entries = rows(&state).entries();
@@ -190,7 +186,6 @@ fn scoped_rows_fail_closed_on_owner_or_generation_change_without_touching_histor
     assert!(row.saved(&state).is_none());
     assert!(state.query_library_dock_is_open(History));
 
-    // The navigator search owns a fresh read, independent of the editor dock.
     state.open_sql_search();
     let library_generation = *jobs.borrow().last().unwrap();
     assert_ne!(third, library_generation);

@@ -1,4 +1,3 @@
-//! The live native Data Browsing view presents only preferences with real host writes.
 
 use crate::ui::prelude::*;
 use datazen_ui_api::types::WorkflowStepResultOrder;
@@ -82,8 +81,6 @@ pub(super) fn view(state: &AppState, theme: tok::Theme, dark: bool) -> El {
             },
         ));
     }
-    // No dormant editor when the switch is off. A legacy host without a
-    // switch still supports its original numeric preference.
     if let Some(rows) = select_limit.map_or(Some(legacy_max_rows), |limit| limit.effective_rows) {
         let select = result_limit_select(state, rows, &k, &mut overlays);
         section = section.child(plain_row(
@@ -208,7 +205,6 @@ pub(super) fn view(state: &AppState, theme: tok::Theme, dark: bool) -> El {
             message
         }
     };
-    // Backup has one live destination in Tools, not a demo job in Settings.
     let file_tools = layout::stack("settings-data-tools", 12.0)
         .pt(16.0)
         .border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_base)
@@ -239,7 +235,6 @@ fn browsing_toggle(
         .radius(7.0)
         .fill(Color::WHITE)
         .a11y_hidden();
-    // The auto-chart row has a hint and a raised knob. The limit switch is flat.
     let (caption, knob) = if let Some(hint) = hint {
         let color = Color::BLACK.alpha(26.0 / 255.0);
         (
@@ -324,7 +319,6 @@ fn workflow_step_order_row(state: &AppState, k: &Kit, overlays: &mut Vec<El>) ->
     )
 }
 
-/// The stock native help overlay is driven by actual pointer movement.
 fn data_hint(k: &Kit, key: &str, label: &str, hint: &str) -> El {
     row()
         .key(format!("{key}-hint-tooltip-trigger"))
@@ -348,8 +342,6 @@ fn data_hint(k: &Kit, key: &str, label: &str, hint: &str) -> El {
         )
 }
 
-/// React wraps the label within its 160px column, reserving a nonshrinking
-/// hint and the 4px row gap + 4px hint margin.
 fn hinted_setting_row(k: &Kit, key: &str, label: &str, hint: &str, select: El) -> El {
     const LABEL_WIDTH: f32 = 160.0;
     const HINT_WIDTH: f32 = 16.0;

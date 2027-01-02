@@ -1,18 +1,3 @@
-//! Independent audit for T247 (the WizardFooter Rune port).
-//!
-//! Tester-written: the coder's module is treated as a black box and every
-//! assertion below comes from re-reading
-//! `packages/frontend/src/windows/onboarding/WizardFooter.tsx` (plus the
-//! wizard's `{state.step !== 's3' && <WizardFooter … />}` mount and its
-//! `__tests__/OnboardingWizard.test.tsx`): the shared 56px chrome height
-//! ending on the same bottom line as the sidebar's version row, the step
-//! indicator's two dots and label (hidden but laid out on S0/S3), the
-//! skip/back/continue/finish visibility and disabled rules, and the four
-//! action wirings. Runtime evidence comes from `Runtime::elements()`
-//! (runtime layout) with the footer mounted exactly as production mounts
-//! it — as the wizard's footer seat inside the T072 window — never from a
-//! value the component reports about itself; the S3 guards are probed on
-//! a standalone mount because the shell never seats the footer at S3.
 
 use rune::{col, Cx, El, Env, Runtime};
 
@@ -22,7 +7,6 @@ use datazen_ui::views::onboarding::onboarding_window::OnboardingWindow;
 use datazen_ui::views::onboarding::onboarding_wizard::{OnboardingWizard, Step};
 use datazen_ui::views::onboarding::wizard_footer::WizardFooter;
 
-/// The default onboarding window (960×720 — the T021/T072 audits' default).
 const W: f32 = 960.0;
 const H: f32 = 720.0;
 
@@ -33,9 +17,6 @@ struct Scene {
     show_continue: bool,
     show_finish: bool,
     busy: bool,
-    /// Mount the footer standalone (not through the wizard's seat), so the
-    /// component's own S3 guards are probeable — the shell never seats the
-    /// footer at S3.
     standalone: bool,
     dark: bool,
     skip_fired: usize,
@@ -76,12 +57,8 @@ fn footer(s: &Scene) -> El {
 fn view(s: &Scene, _cx: &mut Cx<Scene>) -> El {
     let footer = footer(s);
     if s.standalone {
-        // The component on its own — its S3 guards without the seat's gate.
         return col().key("footer-standalone").w_full().child(footer);
     }
-    // The production mounting: the wizard's footer seat inside the T072
-    // window (the seat itself gates on the step, exactly as React's
-    // conditional).
     let wizard = OnboardingWizard::<Scene>::new().step(s.step).footer(footer);
     OnboardingWindow::<Scene>::new().wizard(wizard.build()).build(s.dark)
 }
@@ -115,9 +92,6 @@ fn text_of(rt: &Runtime<Scene>, key: &str) -> String {
     maybe(rt, key).and_then(|e| e.text).unwrap_or_default()
 }
 
-/// The first text element under the element keyed `key` — a button's label
-/// (the `ai_provider_step_audit` helper: a kit button keeps its ink in a
-/// `role == "text"` child, and the hand-rolled skip row does the same).
 fn label_under(rt: &Runtime<Scene>, key: &str) -> String {
     let Some(el) = maybe(rt, key) else {
         return String::new();
@@ -130,16 +104,12 @@ fn label_under(rt: &Runtime<Scene>, key: &str) -> String {
         .unwrap_or_default()
 }
 
-/// Advance the clock past the kit's enter/hover motion (~0.4s) so freshly
-/// mounted parts read their full geometry (the sibling audits' helper).
 fn settle(rt: &mut Runtime<Scene>) {
     for _ in 0..24 {
         rt.frame(1.0 / 60.0);
     }
 }
 
-/// Click the element keyed `key` (pointer move first — hit-testing follows
-/// the pointer; the T107 lesson).
 fn press(rt: &mut Runtime<Scene>, key: &str) {
     let (x, y) = rt.find(key).unwrap_or_else(|| panic!("{key} is laid out"));
     rt.pointer_move(x, y);
@@ -149,12 +119,7 @@ fn press(rt: &mut Runtime<Scene>, key: &str) {
     settle(rt);
 }
 
-// ---- the chrome row -------------------------------------------------------------
 
-/// React's one layout rule (the file's own doc comment): the footer shares
-/// its fixed 56px (42pt) height with the brand sidebar's version row, both
-/// centring their content, so the step indicator and the version label end
-/// on the same bottom line.
 #[test]
 fn the_footer_shares_the_chrome_height_with_the_sidebar() {
     for dark in [true, false] {
@@ -174,7 +139,6 @@ fn the_footer_shares_the_chrome_height_with_the_sidebar() {
             (footer_bottom - sidebar_bottom).abs() < 0.5,
             "dark={dark}: both chrome rows end on the same bottom line (footer {footer_bottom} vs sidebar {sidebar_bottom})"
         );
-        // The step row sits at the footer's left padding (px-[48px] = 36pt).
         let indicator = maybe(&rt, "onboarding-step-indicator").expect("the step indicator");
         assert!(
             (indicator.rect[0] - (footer.rect[0] + 48.0)).abs() < 0.5,
@@ -183,7 +147,6 @@ fn the_footer_shares_the_chrome_height_with_the_sidebar() {
     }
 }
 
-/// Nothing renders outside the window horizontally, in either theme.
 #[test]
 fn every_part_stays_inside_the_window_horizontally() {
     for dark in [true, false] {
@@ -201,15 +164,9 @@ fn every_part_stays_inside_the_window_horizontally() {
     }
 }
 
-// ---- the step indicator ----------------------------------------------------------
 
-/// The indicator is hidden — but still laid out — on the entry (S0) and
-/// done (S3) screens: React's `invisible` keeps the geometry, so the port
-/// paints it at opacity 0 (never an unmounted subtree, which would move
-/// nothing but change the a11y tree).
 #[test]
 fn the_step_indicator_hides_but_lays_out_on_s0_and_s3() {
-    // S0, through the production seat.
     {
         let mut rt = rt(Scene { ..base() });
         settle(&mut rt);
@@ -220,8 +177,6 @@ fn the_step_indicator_hides_but_lays_out_on_s0_and_s3() {
             indicator.opacity
         );
         assert!(indicator.rect[2] > 0.0, "S0: the indicator keeps its geometry");
-        // The hidden indicator never crowds the actions: both dots and the
-        // label are inside its box.
         let label = maybe(&rt, "onboarding-step-label").expect("the label is laid out on S0");
         assert!(
             label.rect[0] >= indicator.rect[0]
@@ -230,7 +185,6 @@ fn the_step_indicator_hides_but_lays_out_on_s0_and_s3() {
         );
     }
 
-    // S3, on a standalone mount (the shell never seats the footer there).
     {
         let mut rt = rt(Scene { step: Step::S3, standalone: true, ..base() });
         settle(&mut rt);
@@ -243,9 +197,6 @@ fn the_step_indicator_hides_but_lays_out_on_s0_and_s3() {
     }
 }
 
-/// The two dots: the current step's is the wide accent bar (`w-5` =
-/// 15pt), a passed step's the accent pin at 40%, a future step's the
-/// edge-coloured pin — every dot 7px (5.25pt) tall.
 #[test]
 fn the_dots_mark_the_current_and_passed_steps() {
     for (step, wide, narrow) in [(Step::S1, "onboarding-footer-dot-1", "onboarding-footer-dot-2"), (Step::S2, "onboarding-footer-dot-2", "onboarding-footer-dot-1")] {
@@ -272,7 +223,6 @@ fn the_dots_mark_the_current_and_passed_steps() {
             assert!(dot.radius >= dot.rect[3] / 2.0, "{step:?}: rounded-full (a pill)");
         }
     }
-    // S1: dot 2 is the future pin (edge ink, a solid surface).
     {
         let rt = rt(Scene { step: Step::S1, ..base() });
         let future = maybe(&rt, "onboarding-footer-dot-2").expect("S1's future dot");
@@ -282,7 +232,6 @@ fn the_dots_mark_the_current_and_passed_steps() {
             future.fill.a
         );
     }
-    // S2: dot 1 is the passed pin — the accent at 40%.
     {
         let rt = rt(Scene { step: Step::S2, ..base() });
         let passed = maybe(&rt, "onboarding-footer-dot-1").expect("S2's passed dot");
@@ -294,8 +243,6 @@ fn the_dots_mark_the_current_and_passed_steps() {
     }
 }
 
-/// The label: the shared chrome text (`WIZARD_CHROME_TEXT_CLASS`'s mono
-/// half) reading step 1's / step 2's own pack entry.
 #[test]
 fn the_label_reads_the_steps_own_pack_entry() {
     {
@@ -306,39 +253,30 @@ fn the_label_reads_the_steps_own_pack_entry() {
         let rt = rt(Scene { step: Step::S2, ..base() });
         assert_eq!(text_of(&rt, "onboarding-step-label"), t("onboarding.s2.stepLabel"));
     }
-    // The hidden S0 indicator still labels itself step 1's way (React
-    // renders the same span; `invisible` only stops the painting).
     {
         let rt = rt(Scene { ..base() });
         assert_eq!(text_of(&rt, "onboarding-step-label"), t("onboarding.s1.stepLabel"));
     }
 }
 
-// ---- the buttons -----------------------------------------------------------------
 
-/// Skip: every step except S3 (the component's own guard — the shell's
-/// seat adds the same gate in production). Back: S1 and S2 only.
 #[test]
 fn skip_and_back_follow_their_step_guards() {
-    // S0: skip yes, back no (the cards are the only way back).
     {
         let rt = rt(Scene { ..base() });
         assert!(has(&rt, "onboarding-skip"), "S0 shows skip");
         assert!(!has(&rt, "onboarding-back"), "S0 hides back");
     }
-    // S1 and S2: both.
     for step in [Step::S1, Step::S2] {
         let rt = rt(Scene { step, ..base() });
         assert!(has(&rt, "onboarding-skip"), "{step:?} shows skip");
         assert!(has(&rt, "onboarding-back"), "{step:?} shows back");
     }
-    // S3 (standalone mount): neither — the footer's own guards.
     {
         let rt = rt(Scene { step: Step::S3, standalone: true, ..base() });
         assert!(!has(&rt, "onboarding-skip"), "S3 hides skip (the component's own guard)");
         assert!(!has(&rt, "onboarding-back"), "S3 hides back");
     }
-    // The skip button's X glyph leads its label, in the muted chrome ink.
     let mut rt = rt(Scene { ..base() });
     settle(&mut rt);
     let x = maybe(&rt, "onboarding-footer-skip-icon").expect("the skip X glyph");
@@ -354,16 +292,12 @@ fn skip_and_back_follow_their_step_guards() {
     assert_eq!(label.text_color, Some(datazen_ui::ui::kit::kit(true).c.text_faint), "text-fg-muted");
 }
 
-/// Continue appears only when the step asks for it, and only a complete
-/// step 1 unlocks it (React's `disabled={!canContinue}`).
 #[test]
 fn continue_shows_and_unlocks_with_the_step() {
-    // Hidden on S0 (the entry cards are the way forward).
     {
         let rt = rt(Scene { ..base() });
         assert!(!has(&rt, "onboarding-continue"), "S0 shows no continue");
     }
-    // Shown but disabled while step 1 is incomplete.
     {
         let mut rt = rt(Scene { step: Step::S1, show_continue: true, can_continue: false, ..base() });
         settle(&mut rt);
@@ -375,7 +309,6 @@ fn continue_shows_and_unlocks_with_the_step() {
         press(&mut rt, "onboarding-continue");
         assert_eq!(rt.state.continue_fired, 0, "the disabled Continue never fires");
     }
-    // Complete: enabled, and the press reaches the host.
     {
         let mut rt = rt(Scene { step: Step::S1, show_continue: true, can_continue: true, ..base() });
         settle(&mut rt);
@@ -391,11 +324,8 @@ fn continue_shows_and_unlocks_with_the_step() {
     }
 }
 
-/// Finish replaces Continue on S2 (`showFinish`), gated by the AI draft's
-/// saving state (React's `disabled={busy}`).
 #[test]
 fn finish_replaces_continue_on_s2() {
-    // S2, not busy: Finish shown and enabled, no Continue in sight.
     {
         let mut rt = rt(Scene { step: Step::S2, show_finish: true, ..base() });
         settle(&mut rt);
@@ -405,7 +335,6 @@ fn finish_replaces_continue_on_s2() {
         press(&mut rt, "onboarding-finish");
         assert_eq!(rt.state.finish_fired, 1, "the enabled Finish fires the host action");
     }
-    // Busy: disabled, never fires.
     {
         let mut rt = rt(Scene { step: Step::S2, show_finish: true, busy: true, ..base() });
         settle(&mut rt);
@@ -421,7 +350,6 @@ fn finish_replaces_continue_on_s2() {
     }
 }
 
-/// Back and skip fire their host actions at the steps that show them.
 #[test]
 fn back_and_skip_fire_their_actions() {
     let mut rt = rt(Scene { step: Step::S1, ..base() });
@@ -436,8 +364,6 @@ fn back_and_skip_fire_their_actions() {
     );
 }
 
-/// The actions sit at the footer's right padding (`ml-auto`): the spacer
-/// between the indicator and the buttons consumes the free width.
 #[test]
 fn the_actions_push_to_the_right_edge() {
     let mut rt = rt(Scene { step: Step::S1, show_continue: true, ..base() });

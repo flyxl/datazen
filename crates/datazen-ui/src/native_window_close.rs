@@ -1,4 +1,3 @@
-//! Route macOS close requests into the main window's query guard.
 
 use std::cell::RefCell;
 use std::sync::OnceLock;
@@ -43,8 +42,6 @@ fn intercept_close(window: &WindowHandle) {
             };
             let guarded = DELEGATE_CLASS.get_or_init(|| subclass(original));
             if let Some(guarded) = guarded.filter(|class| class.superclass() == Some(original)) {
-                // The subclass adds no instance data. All other delegate
-                // messages and the original winit state remain inherited.
                 object_setClass(delegate, guarded);
             }
         }
@@ -70,6 +67,5 @@ extern "C" fn request_close(_: *mut AnyObject, _: Sel, _: *mut AnyObject) -> Boo
             main.update(AppState::request_main_window_close);
         }
     });
-    // Rune's Tx closes the window once the query guard permits it.
     Bool::NO
 }

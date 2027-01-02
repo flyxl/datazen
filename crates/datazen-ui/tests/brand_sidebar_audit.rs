@@ -1,19 +1,3 @@
-//! Independent audit for T021 (the BrandSidebar Rune port).
-//!
-//! Tester-written: the coder's module is treated as a black box and every
-//! assertion below comes from re-reading
-//! `packages/frontend/src/windows/onboarding/BrandSidebar.tsx`: the 352px
-//! fixed-width column, the brand row (database glyph + DataZen), the
-//! heading/description texts from the zh-CN pack, the three feature rows in
-//! React's order (import / AI / dashboard) with the registry icons, the
-//! mt-auto version footer sharing the wizard footer's 56px height, and the
-//! `v{version}` label with the em-dash placeholder when the host never
-//! delivers. Element evidence comes from `Runtime::elements()` (runtime
-//! layout), never from a value the component reports about itself.
-//!
-//! This port's only logic is [`version_label`]; the rest is paint, so the
-//! mutation proof lives at the runtime level (typechecked here, executed on
-//! the coordinator's reference machine) plus the label helper below.
 
 use rune::{Cx, El, Env, Runtime};
 
@@ -32,7 +16,6 @@ fn view(s: &Scene, _cx: &mut Cx<Scene>) -> El {
     if let Some(version) = s.version {
         sidebar = sidebar.version(version);
     }
-    // The wizard root is a full-height row; the aside stretches inside it.
     rune::row().key("probe").h_full().child(sidebar.build(s.dark))
 }
 
@@ -40,7 +23,7 @@ fn rt(scene: Scene) -> Runtime<Scene> {
     let mut rt = Runtime::new(
         scene,
         view,
-        (960.0, 720.0), // the onboarding window's default size
+        (960.0, 720.0),
         Env {
             system_dark: true,
             scale: 1.0,
@@ -64,17 +47,14 @@ fn text_of(rt: &Runtime<Scene>, key: &str) -> String {
     maybe(rt, key).and_then(|e| e.text).unwrap_or_default()
 }
 
-// ---- the one piece of logic -------------------------------------------------
 
 #[test]
 fn version_label_prefixes_the_v() {
-    // React renders `v{version}` with the useState('…') default.
     assert_eq!(version_label("…"), "v…");
     assert_eq!(version_label("1.2.3"), "v1.2.3");
     assert_eq!(version_label(""), "v");
 }
 
-// ---- runtime evidence -------------------------------------------------------
 
 #[test]
 fn the_column_has_the_brands_fixed_width_and_fills_the_height() {
@@ -103,7 +83,6 @@ fn the_brand_row_wordmark_and_texts_come_from_the_zh_pack() {
 #[test]
 fn the_three_feature_rows_render_in_react_order() {
     let rt = rt(Scene { version: None, dark: true });
-    // React's order: import (download), AI (sparkles), dashboard (gauge).
     let expected = [
         ("0", "一键导入", "DBeaver、DataGrip、Navicat、TablePlus。"),
         ("1", "AI 原生", "感知 Schema 的 SQL 辅助。"),
@@ -112,9 +91,6 @@ fn the_three_feature_rows_render_in_react_order() {
     for (index, title, desc) in expected {
         let row = maybe(&rt, &format!("onboarding-sidebar-feature-{index}"))
             .unwrap_or_else(|| panic!("feature row {index} is keyed"));
-        // Rune's plain `row()` carries no special role (a `group`); the flex
-        // layout itself is what React's `<div className="flex gap-3">` gives,
-        // pinned by the icon/title geometry below.
         let [rx, ry, _, _] = row.rect;
         assert_eq!(
             text_of(&rt, &format!("onboarding-sidebar-feature-{index}-title")),
@@ -144,8 +120,6 @@ fn the_three_feature_rows_render_in_react_order() {
 
 #[test]
 fn the_version_footer_sits_on_the_bottom_line_with_its_height() {
-    // React: mt-auto + WIZARD_FOOTER_HEIGHT_CLASS — the footer ends at the
-    // sidebar's bottom edge, 42pt tall.
     let rt = rt(Scene { version: None, dark: false });
     let aside = maybe(&rt, "onboarding-sidebar").expect("aside");
     let foot = maybe(&rt, "onboarding-sidebar-foot").expect("footer");
@@ -161,7 +135,6 @@ fn the_version_footer_sits_on_the_bottom_line_with_its_height() {
         "inside the padded column flow (React's px-[34px] aside padding)"
     );
     let _ = fw;
-    // The em-dash placeholder while the host never delivers.
     assert_eq!(text_of(&rt, "onboarding-version-label"), "v…");
 }
 

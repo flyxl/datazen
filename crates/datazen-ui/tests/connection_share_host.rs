@@ -1,9 +1,3 @@
-//! T167: `components/connection/ConnectionShareDialogHost.tsx` ported to Rune.
-//!
-//! Probes drive the host-owned state directly (React drives a zustand store)
-//! and observe the mounted dialogs through the runtime element tree. Callback
-//! wiring is pinned by feeding T137 `ShareEvent`s through the host port and
-//! reading the resulting message dialog / refresh count — no fake IPC.
 
 use rune::{col, Cx, El, Env, Runtime, Tx};
 
@@ -124,7 +118,6 @@ fn assert_inside<S>(rt: &Runtime<S>, size: (f32, f32), label: &str) {
     assert!(outside.is_empty(), "{label}: {} node(s) outside {:?}: {outside:?}", outside.len(), size);
 }
 
-// --- 1. open / mode transitions ---------------------------------------------
 
 #[test]
 fn open_uses_the_requested_mode_and_source_and_cancel_closes_it() {
@@ -162,7 +155,6 @@ fn re_opening_with_a_new_mode_resets_the_dialog_state() {
     ));
 }
 
-// --- 2. callback wiring ------------------------------------------------------
 
 #[test]
 fn export_success_closes_and_shows_the_success_message_without_refresh() {
@@ -226,7 +218,6 @@ fn an_error_closes_shows_the_error_copy_control_and_does_not_refresh() {
     assert_eq!(scene.host.message.text, "boom");
     assert_eq!(port.count, 0);
 
-    // A stale epoch must produce no output at all.
     scene.host.share.epoch = 2;
     scene.host.apply_event(ShareEvent::Exported { epoch: 1, result: Ok(9) }, "fallback", &mut port);
     assert_eq!(scene.host.message.text, "boom", "a late answer cannot overwrite the message");
@@ -256,7 +247,6 @@ fn the_message_ok_button_dismisses_only_the_message_dialog() {
     assert!(!has_key(&after, MESSAGE), "the message dialog unmounts on the next mount");
 }
 
-// --- 3. geometry -------------------------------------------------------------
 
 #[test]
 fn share_and_message_dialogs_fit_both_window_sizes_and_both_palettes() {

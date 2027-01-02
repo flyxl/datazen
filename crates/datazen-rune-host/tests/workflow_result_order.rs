@@ -1,4 +1,3 @@
-//! Mount actual Settings/Workflow controls against a fresh stock LiveAdapter.
 use datazen_ui_api::ports::PreferencesPort;
 #[path = "support/viewport.rs"]
 mod viewport;
@@ -138,8 +137,6 @@ fn mounted_settings_and_report_share_one_persisted_order_without_reordering_hist
         let legacy = serde_json::to_vec(&before).unwrap();
         fs::write(&path, &legacy).unwrap();
 
-        // This mounted test uses a known persisted history fixture, not a
-        // synthetic panel event. The separate stock CLI plan executes SQL.
         let report = serde_json::to_vec(&json!([{
             "id":"order-fixture", "workflowId":"order-flow", "workflowName":"Order flow",
             "variables":{}, "createdAt":"2026-01-01T00:00:00Z",
@@ -189,8 +186,6 @@ fn mounted_settings_and_report_share_one_persisted_order_without_reordering_hist
         press(&mut rt, "settings-back");
         check_report(&rt, Asc, "read_first");
 
-        // Force the actual atomic write to fail, independently at each UI
-        // entry point. Visible order and prior byte-for-byte profile remain.
         let temp_collision = path.with_extension("json.tmp");
         fs::create_dir(&temp_collision).unwrap();
         press(&mut rt, TOGGLE);
@@ -245,8 +240,6 @@ fn no_read_or_failed_write_changes_legacy_or_corrupt_documents() {
     drop(adapter);
     adapter = LiveAdapter::with_data_dir(repository.clone(), profile.path());
     assert_eq!(adapter.read_workflow_step_result_order().unwrap(), Asc);
-    // A corrupted file encountered after boot must not be reset to the
-    // cached valid document, and the old visible value remains available.
     fs::write(&path, b"{ this is corrupt").unwrap();
     assert!(adapter.write_workflow_step_result_order(Desc).is_err());
     assert_eq!(adapter.read_workflow_step_result_order().unwrap(), Asc);
@@ -309,9 +302,6 @@ fn workflow_order_has_separate_wrapping_label_hint_and_select_in_the_live_host()
             );
         }
 
-        // Move to the actual independent 16px hit target. Before the fix
-        // this point was inside the Select, and the shared mark had no
-        // automatic tooltip behavior.
         assert_eq!(help_mark.help.as_deref(), Some(help));
         rt.pointer_move(mark[0] + mark[2] / 2.0, mark[1] + mark[3] / 2.0);
         for _ in 0..90 {

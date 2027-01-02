@@ -1,4 +1,3 @@
-//! The explicit sample completion operation for an admitted missing desktop profile.
 use datazen_driver_bundle::file as local_db;
 use std::{fs::File, io, path::Path};
 
@@ -19,13 +18,6 @@ mod sample_publish;
 mod seed_seal;
 pub use import_dbx::ImportPreview;
 
-/// The first-run journey's AI save (React's onboarding wizard configures
-/// its model-profile hook with `onSave` marking the saved profile the
-/// default): persist through the same encrypted store Settings → AI edits,
-/// so the profile is there the moment the main window opens. The store is
-/// per-call — the live adapter is only constructed after the durable
-/// commit, and the two writes (connections vs `ai/profiles.enc`) never
-/// share a lock. The store assigns the identity (`existing_id: None`).
 fn save_first_run_ai_profile(
     store: crate::ai_profiles::NativeAiProfileStore,
     profile: datazen_ui_api::AiModelProfile,
@@ -43,7 +35,6 @@ fn save_first_run_ai_profile(
         .map_err(|_| ())
 }
 
-/// Stage an optional AI profile with a single final profile publication.
 fn stage_ai(
     stage: &fs::StagedDirectory,
     profile: datazen_ui_api::AiModelProfile,
@@ -99,17 +90,10 @@ pub fn finish_with_ai(
     .map(|_| ())
 }
 
-/// The first-run import pre-check (React's `detect_connection_import_path`
-/// invoke): does this client have a supported config on this machine? An
-/// unknown source id answers false (failures degrade to "nothing
-/// detected", exactly like a rejected promise in the hook).
 pub fn detect_import_source(source: &str) -> bool {
     detect_import_source_path(source).is_some()
 }
 
-/// The pre-check's full answer (the T346 `DetectPath` effect): the detected
-/// config's display path when found, `None` otherwise. The import step's
-/// data-path field consumes it; the welcome card only reads found/not-found.
 pub fn detect_import_source_path(source: &str) -> Option<String> {
     use datazen::connection_import::{detect_import_path, ImportApp, PathContext};
     let app = ImportApp::parse(source).ok()?;
@@ -122,18 +106,13 @@ pub const SAMPLE_CONNECTION_NAME: &str = "Sample Playground";
 #[derive(Debug)]
 pub struct SampleCompletion {
     pub connection_id: String,
-    /// False means the profile was published, but syncing its parent failed.
-    /// The caller must not retry publication or delete the committed profile.
     pub parent_synced: bool,
 }
 
-/// Called only after explicit Open, using the canonical parent descriptor
-/// retained by first-run admission. No profile directory is taken over.
 pub fn publish(parent: &File, root: &Path, version: i32) -> io::Result<SampleCompletion> {
     publish_connection(parent, root, version, None)
 }
 
-/// A successful local probe binds the exact draft path/file identity.
 pub struct ManualDatabaseFile {
     name: String,
     path: std::path::PathBuf,
@@ -200,8 +179,6 @@ impl ManualDatabaseFile {
     }
 }
 
-/// A real seeded database file and a real connection record. Kept private until Open;
-/// Back/cancel drop the unpublished generation without adopting another profile.
 pub struct PreparedSample {
     stage: fs::StagedDirectory,
     seal: seed_seal::SeedSeal,
@@ -238,8 +215,6 @@ impl PreparedSample {
         })
     }
 
-    /// The saved connection's stable path. The seeded file is promoted to it
-    /// with the rest of the staged profile in a single non-replacing rename.
     pub fn database_path(&self) -> std::path::PathBuf {
         sample_publish::sample::database_path(&self.root)
     }
@@ -259,8 +234,6 @@ impl PreparedSample {
         }
         self.seal
             .verify(&self.stage.directory, &self.stage.path, false)?;
-        // Keep the ready seed untouched on failure: stage the same fixture and
-        // connection ID anew so retry cannot publish partial AI artifacts.
         let result = sample_publish::publish_with(
             parent,
             root,
@@ -407,16 +380,12 @@ fn publish_connection_and_ai(
 #[cfg(test)]
 mod tests;
 
-/// Explicitly requested onboarding and Settings calls use the same fixed
-/// loopback-only catalog transport. No saved credential is consulted.
 pub fn begin_local_model_action(
     request: datazen_ui_api::native_ai_profiles::LocalModelAction,
 ) -> Option<datazen_ui_api::native_ai_profiles::LocalModelDelivery> {
     crate::ai_profiles::begin_local_model_action(request)
 }
 
-/// Credentials are consumed only by the pinned official catalog transport.
-/// No endpoint or provider string is accepted from the wizard.
 pub fn begin_openai_catalog(
     api_key: String,
     validate: bool,

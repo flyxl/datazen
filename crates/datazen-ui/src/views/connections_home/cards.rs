@@ -1,4 +1,3 @@
-//! Bind the migrated React connection card list to Native host state.
 
 use std::{collections::HashMap, rc::Rc};
 
@@ -18,7 +17,6 @@ pub(in crate::views) fn build(
     connections: Vec<ConnectionProfile>,
     dark: bool,
 ) -> El {
-    // Preserve the first match if a profile occurs in multiple memberships.
     let mut groups = HashMap::new();
     if let Some(view) = &state.native_folders.view {
         for (id, group) in &view.memberships {
@@ -48,7 +46,6 @@ pub(in crate::views) fn build(
         host,
     } in connections
     {
-        // Offline is the default. Keep the status map sparse.
         if state.connection_is_open(&id) {
             vm.active
                 .insert(id.clone(), CardConnectionStatus::Connected);
@@ -63,7 +60,6 @@ pub(in crate::views) fn build(
             pinned: entry.is_some_and(|row| row.pinned),
             last_connected_at: entry.and_then(|row| row.last_connected_at.clone()),
             group: groups.get(&id).copied().cloned(),
-            // The public profile omits database paths. Keep the safe fallback.
             database: Some(engine_label(&engine)),
             id,
             name,
@@ -77,7 +73,6 @@ pub(in crate::views) fn build(
         if state.connect_loading.is_some() {
             return;
         }
-        // "Open" resumes the existing workspace without reconnecting or resetting its grid.
         if !state.connection_is_open(&id) {
             state.open_connection(&id);
         }

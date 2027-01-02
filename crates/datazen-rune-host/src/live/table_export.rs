@@ -1,4 +1,3 @@
-//! Bind Core's export stream to a live driver handle and privately stage one file.
 use std::{
     io,
     path::Path,
@@ -23,8 +22,6 @@ use tempfile::{NamedTempFile, TempDir};
 
 use super::live_table_targets::TableTarget;
 
-/// Complete but unpublished. The caller must hold its still-valid attachment
-/// through the no-clobber publication, not while streaming to this file.
 pub(super) struct StagedTable {
     pub(super) file: NamedTempFile,
     pub(super) rows: u64,

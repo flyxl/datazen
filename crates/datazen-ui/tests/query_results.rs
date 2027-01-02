@@ -81,12 +81,10 @@ fn the_filter_bar_narrows_the_page_and_resets_to_the_first_page() {
     assert!(runtime.find("filter-column").is_some());
     assert!(runtime.find("filter-input").is_some());
 
-    // Page to the second page first: applying a filter returns to the first page.
     runtime.state.next_table_page();
     runtime.frame(0.0);
     assert_eq!(runtime.state.grid.page(), 1);
 
-    // The column chip cycles from id (column 0) to name (column 1).
     let (x, y) = runtime.find("filter-column").unwrap();
     runtime.pointer_down(x, y);
     runtime.pointer_up(x, y);
@@ -126,7 +124,6 @@ fn the_filter_bar_narrows_the_page_and_resets_to_the_first_page() {
         "submit blurs the filter input"
     );
 
-    // An empty editor clears the filter and brings the whole table back.
     runtime.state.filter_editor = rune::TextEdit::new(String::new());
     runtime.state.apply_filter();
     runtime.frame(0.0);
@@ -217,7 +214,6 @@ fn a_read_only_table_blocks_editing_and_shows_its_reason() {
         "staging through the port is rejected too"
     );
 
-    // Back on a writable table the editor opens again.
     runtime.state.open_table_tab("customers").unwrap();
     runtime.settle_all();
     runtime.frame(0.0);
@@ -497,7 +493,6 @@ fn a_cancelled_generation_never_reaches_the_grid() {
         "the cancelled result does not enter the grid"
     );
 
-    // A fresh run after the cancel still lands.
     let fresh = runtime.state.next_query_generation();
     let page = runtime.state.workspace.execute("select 1").unwrap();
     runtime.state.deliver_query_result(fresh, page);
@@ -552,7 +547,6 @@ fn command_enter_runs_the_statement_at_the_cursor() {
     runtime.state.sql.set_main_caret(0);
     runtime.frame(0.0);
 
-    // The caret sits at 0: the first statement runs.
     runtime.key(KeyEvent {
         key: Key::Enter,
         mods: Mods {
@@ -573,7 +567,6 @@ fn command_enter_runs_the_statement_at_the_cursor() {
     );
     assert_eq!(grid.cell(0, 1), "customer-0");
 
-    // Move the caret into the second statement: only that one runs.
     let doc = runtime.state.sql.doc().to_owned();
     let second = doc.find("select 1").unwrap();
     runtime.state.sql.set_main_caret(second + 2);
@@ -619,7 +612,6 @@ fn the_result_grid_takes_the_keyboard_and_copies_tsv() {
     runtime.frame(1.0);
     assert!(runtime.state.results.grid.is_some(), "the statement ran");
 
-    // Pressing a result cell takes the selection and the keyboard.
     let (x, y) = runtime.find("result-cell-0-1").expect("result cell");
     runtime.pointer_down(x, y);
     runtime.pointer_up(x, y);
@@ -630,8 +622,6 @@ fn the_result_grid_takes_the_keyboard_and_copies_tsv() {
         "the result grid holds the keyboard"
     );
 
-    // Shift-Down and Shift-Right grow the rectangle to 2x2, and Command-C
-    // puts the rectangle on the system clipboard as TSV.
     let shift = Mods {
         shift: true,
         ..Mods::default()
@@ -664,8 +654,6 @@ fn the_result_grid_takes_the_keyboard_and_copies_tsv() {
         "2x2 TSV lands on the clipboard"
     );
 
-    // The editor can take the keyboard back from the real grid, and
-    // Command-V goes through the editor's paste handler.
     clipboard.set_text(" pasted");
     focus_query_editor(&mut runtime);
     runtime
@@ -687,8 +675,6 @@ fn the_result_grid_takes_the_keyboard_and_copies_tsv() {
         key: Key::Command('v'),
         mods: Mods::default(),
     });
-    // The paste request round-trips through the action queue: one frame
-    // hands it to the clipboard, the next lands the text in the editor.
     runtime.frame(0.0);
     runtime.frame(0.0);
     assert!(
@@ -717,7 +703,6 @@ fn the_table_grid_copies_a_2x2_selection_as_tsv() {
         "the first table page was prefetched"
     );
 
-    // Opening a connection prefetches data but does not open a table tab.
     for _ in 0..30 {
         runtime.frame(1.0 / 60.0);
     }
@@ -785,7 +770,6 @@ fn command_c_copies_the_editor_selection_and_command_x_cuts_it() {
     runtime.state.sql.focus();
     runtime.frame(0.0);
 
-    // A find selects its match: Command-C copies exactly that text.
     assert!(runtime.state.sql.find_next("SELECT"));
     runtime.frame(0.0);
     runtime.key(KeyEvent {
@@ -798,7 +782,6 @@ fn command_c_copies_the_editor_selection_and_command_x_cuts_it() {
         Some("SELECT")
     );
 
-    // Command-C with a bare caret copies nothing and leaves the clipboard.
     runtime.state.sql.set_main_caret(0);
     runtime.frame(0.0);
     clipboard.set_text("kept");
@@ -813,7 +796,6 @@ fn command_c_copies_the_editor_selection_and_command_x_cuts_it() {
         "no selection, no write"
     );
 
-    // Command-X copies and removes the selection in one history step.
     assert!(runtime.state.sql.find_next("FROM"));
     runtime.frame(0.0);
     runtime.key(KeyEvent {
@@ -1073,7 +1055,6 @@ fn the_mounted_ddl_view_copies_the_definition_and_reports_an_empty_result() {
     runtime.frame(0.0);
     assert!(runtime.find("data-grid").is_some());
 
-    // The analytics table has no DDL: show the load error and no DDL copy action.
     runtime.state.set_table_view(datazen_ui::TableView::Ddl);
     runtime.state.open_table_tab("catalog").unwrap();
     runtime.settle_all();

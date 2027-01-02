@@ -1,5 +1,3 @@
-//! Native Current/Selection preflight. The host remains authoritative
-//! for read-only/Safe Mode and validates the same attachment at admission.
 use std::rc::Rc;
 
 use datazen_ui_api::{
@@ -59,8 +57,6 @@ fn evaluate(
         return (Disposition::Block, ReviewDisplay::default());
     }
     let mode = ExecutionRiskMode {
-        // The live host alone enforces the actual read-only role. An omitted
-        // role here cannot grant execution privileges.
         safe_mode: safe_mode.unwrap_or(true),
         confirm_dangerous: confirm != Some(false),
         ..ExecutionRiskMode::default()
@@ -93,8 +89,6 @@ fn evaluate(
         (
             Disposition::Block,
             ReviewDisplay {
-                // Unknown classification returned above. A fail-closed policy
-                // fallback is not proof that the user enabled Safe Mode.
                 proven_safe_mode_block: safe_mode == Some(true)
                     && risk.hard_block_reason == Some(HardBlockReason::SafeMode),
                 ..ReviewDisplay::default()
@@ -112,8 +106,6 @@ fn disposition(sql: &str, safe_mode: Option<bool>, confirm: Option<bool>) -> Dis
     evaluate(sql, safe_mode, confirm).0
 }
 
-/// Bind dialogs and receipts to the exact attachment, tab and editor
-/// revision. This snapshot neither stores SQL nor authorizes a run.
 struct EditorLease {
     viewport: QueryEditorViewport,
     owner: AskOwner,
@@ -160,21 +152,17 @@ impl EditorLease {
 struct Pending {
     lease: EditorLease,
     sql: String,
-    // The vetted statement is an exact prefix of the displayed SQL, which
-    // may also include whitespace and its original trailing separator.
     policy_len: usize,
     display: ReviewDisplay,
     copied_until: Option<f64>,
 }
 
-/// An informational refusal never holds the statement or the backend error.
 struct SafeNotice {
     lease: EditorLease,
     copied_until: Option<f64>,
     read_only: bool,
 }
 
-/// Only the existing scoped review flow may request this refusal notice.
 pub(crate) enum ReadOnlyNoticeScope {
     Reviewed(Opener),
 }
@@ -223,8 +211,6 @@ fn safe_notice_controls_focused(tx: &Tx) -> bool {
     )
 }
 
-// Pointer identity cannot alias an old button callback, even if a later
-// review is of the same bytes. Consume before all confirmation checks.
 #[derive(Default)]
 pub(super) struct Review {
     pending: OneShot<Pending>,
@@ -277,7 +263,6 @@ impl AppState {
         let id = self.desktop_connection.as_deref();
         let engine = match attached.as_ref() {
             Some(live) if id == Some(live.connection.as_str()) => Some(live.engine.as_str()),
-            // A saved profile can require review, but can never authorize a run.
             _ if self.desktop.supports_native_query_stop() => self
                 .visible_profiles()
                 .iter()
@@ -364,8 +349,6 @@ impl AppState {
         if !p.lease.owns(self) {
             return;
         }
-        // The resolver also handles whole-document caret position. Reparse
-        // the actual payload to rule out invalid/ambiguous statement ranges.
         let canonical =
             execution_ask::canonical_ranges(&p.sql, self.desktop.editor_statement_ranges(&p.sql));
         if !canonical.is_ok_and(|rs| matches!(rs.as_slice(), [r] if p.sql.get(r.clone()).map(str::trim) == Some(p.sql.as_str()))) {
@@ -377,9 +360,6 @@ impl AppState {
                 self.query_action_notice(policy.transaction_error);
                 return;
             }
-            // These exact transaction-control bytes are scoped to the same
-            // attached editor session and do not need the data-risk review
-            // reserved for statements whose write effect is uncertain.
             self.issue_prepared_query(editor_tab, p.sql, Some(p.lease.owner), None);
             return;
         }
@@ -399,8 +379,6 @@ impl AppState {
                 Some(ReadOnlyNoticeScope::Reviewed(p.lease.opener)),
             ),
             Disposition::Review => {
-                // Preserve a proven outer separator only for this review.
-                // The ordinary safe Issue path keeps its existing payload.
                 let Some(review_sql) = self.review_execution_text().ok().flatten().filter(|text| {
                     text == &p.sql
                         || text.strip_suffix(';').map(str::trim_end) == Some(p.sql.as_str())
@@ -415,8 +393,6 @@ impl AppState {
         }
     }
 
-    // The receipt follows a single accepted owned Run, not the parked result
-    // slot or the running query (which terminal delivery may already clear).
     pub(crate) fn arm_query_read_only_flight(
         &mut self,
         editor_tab: u32,
@@ -667,8 +643,6 @@ impl AppState {
             self.query_action_notice("The selected statement changed. Run again to review it.");
             return;
         }
-        // A changed policy must not accidentally turn a once-reviewed draft
-        // into exempt execution; use fresh Run to resolve policy changes.
         let Some(policy_sql) = p.sql.get(..p.policy_len) else {
             return;
         };

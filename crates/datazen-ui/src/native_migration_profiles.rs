@@ -556,8 +556,6 @@ impl AppState {
     }
 }
 
-/// Profile restoration already owns the validated draft. Keep table identity
-/// and mapping/enable data for the caller; move only the selected DTO itself.
 fn take_source_drafts(tables: &mut [Table]) -> BTreeMap<String, SourceDraft> {
     tables
         .iter_mut()

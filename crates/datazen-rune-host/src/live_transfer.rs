@@ -1,4 +1,3 @@
-//! Migration workers for file-backed databases.
 use super::transfer_support::{
     file_driver as driver, read_profile, selected_columns, with_connection, TransferObservation,
 };
@@ -125,7 +124,6 @@ pub(super) async fn schema_catalog(
     choice: TransferChoice,
     expected_file: Option<&str>,
 ) -> Result<TransferCatalog, FileSchemaCatalogFailure> {
-    // One snapshot per attempt. Never refetch the bare connection ID after verification.
     let config = profile(service, &choice.connection_id)
         .await
         .map_err(|_| schema_catalog_reselect())?;
@@ -190,7 +188,6 @@ pub(super) async fn named_file_catalog(
     if expected.is_empty() || !choice.table.as_ref().is_some_and(|name| !name.is_empty()) {
         return Err(format!("Select an existing named {NAME} table."));
     }
-    // Read exactly once. Never reconnect through a second bare-ID lookup.
     let config = profile(service, &choice.connection_id).await?;
     file_catalog(registry, &config, choice, Some(expected))
         .await
@@ -284,8 +281,6 @@ async fn selected_table<'a>(
     if identity(driver, handle).await? != endpoint.identity {
         return Err(format!("A selected {NAME} file changed. Select it again."));
     }
-    // A schema lookup may also resolve a view or a case variant. Only the
-    // exact base table name from the original catalog is admissible.
     if !tables(driver, handle)
         .await?
         .iter()
@@ -387,7 +382,6 @@ pub(super) fn schema_diff(
     })
     .collect::<Vec<_>>();
     let objects = unresolved.is_empty().then(|| {
-        // Internal backing indexes are not independent secondary indexes.
         for schema in [&mut source, &mut target] {
             schema
                 .indexes
@@ -488,15 +482,11 @@ async fn finish_run(
 ) -> Result<u64, String> {
     let row = transfer_terminal_record(accepted, observation.terminal());
     if history.save_migration_run(&row).await.is_err() {
-        // History persistence is independent of the existing write verdict.
-        // Do not retry the transfer, claim rollback, or log raw store errors.
         tracing::warn!(run_id = %row.id, "Could not save terminal native transfer history");
     }
     reply
 }
 
-/// Called only from the confirmed Run worker arm, never its Preview, Review,
-/// or pre-confirm dismissal. UUID and endpoint IDs belong to this attempt.
 pub(super) async fn run(
     service: &ConnectionService,
     registry: &DriverRegistry,

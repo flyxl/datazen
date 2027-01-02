@@ -1,4 +1,3 @@
-//! Name-only transactions preserve the stored credential fields verbatim.
 use super::{ConnectionRepositoryError, FileConnectionRepository, StoreFile, StoredConnection};
 use sha2::{Digest, Sha256};
 

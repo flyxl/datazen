@@ -1,4 +1,3 @@
-//! One Rune catalog per workspace. Only unfinished databases need a status.
 use datazen_ui_api::DatabaseNode;
 
 use crate::state_def::AppState;

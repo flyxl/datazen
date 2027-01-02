@@ -1,7 +1,3 @@
-//! T360: `windows/data-sync/RecordsetEditor.tsx` port — the pure update
-//! chain (toggle, bound value/inclusive, order, tuple components, the
-//! limit validation), the mounted editor's branches (tuple vs scalar,
-//! the toggle, the limit row), and window-width geometry.
 
 use std::rc::Rc;
 
@@ -108,7 +104,6 @@ fn text_of<S>(rt: &Runtime<S>, key: &str) -> String {
         .unwrap_or_default()
 }
 
-/// A kit button's accessible label (the button element carries it).
 fn label_of<S>(rt: &Runtime<S>, key: &str) -> String {
     rt.elements()
         .into_iter()
@@ -246,7 +241,6 @@ fn tuple_enter_uses_only_the_addressed_buffer_and_preserves_stored_key_order() {
     assert!(range.end.is_none());
 }
 
-// ---- the pure chain ----
 
 #[test]
 fn default_order_is_the_single_key_only() {
@@ -266,43 +260,33 @@ fn tuple_mode_follows_the_react_disjunction() {
         ..Default::default()
     });
     assert!(tuple_mode(&keys(&["a", "b"]), tuple.as_ref()));
-    // Composite key + no scalar fields at all → tuple mode.
     assert!(tuple_mode(&keys(&["a", "b"]), Some(&TransferRecordset::default())));
-    // Single key never defaults to tuple.
     assert!(!tuple_mode(&keys(&["id"]), Some(&TransferRecordset::default())));
-    // Any scalar field set on a composite key → scalar.
     let with_order = recordset_with(Some("a"), None, None);
     assert!(!tuple_mode(&keys(&["a", "b"]), with_order.as_ref()));
     let with_start = recordset_with(None, Some(("", true)), None);
     assert!(!tuple_mode(&keys(&["a", "b"]), with_start.as_ref()));
-    // No recordset at all.
     assert!(!tuple_mode(&keys(&["a", "b"]), None));
 }
 
 #[test]
 fn the_toggle_creates_the_right_empty_recordset() {
-    // Composite key: a tuple range over the keys.
     let created = toggle_recordset(&keys(&["a", "b"]), None).unwrap();
     let range = created.tuple_range.expect("a tuple range");
     assert_eq!(range.columns, keys(&["a", "b"]));
     assert!(range.start.is_none() && range.end.is_none());
-    // Single key: order by it.
     let created = toggle_recordset(&keys(&["id"]), None).unwrap();
     assert_eq!(created.order_by.as_deref(), Some("id"));
-    // A recordset goes away entirely.
     assert!(toggle_recordset(&keys(&["id"]), recordset_with(Some("id"), None, None).as_ref()).is_none());
 }
 
 #[test]
 fn a_bound_value_edit_deletes_on_empty_and_keeps_inclusive() {
     let base = recordset_with(Some("id"), Some(("10", false)), None);
-    // A non-empty value keeps the bound's inclusive flag.
     let next = set_bound_value(base.as_ref(), BoundName::Start, "20");
     assert_eq!(next.start.as_ref().map(|b| (b.value.as_str(), b.inclusive)), Some(("20", false)));
-    // An empty value deletes the bound.
     let next = set_bound_value(Some(&next), BoundName::Start, "");
     assert!(next.start.is_none());
-    // A bound created from nothing defaults to inclusive.
     let next = set_bound_value(None, BoundName::End, "5");
     assert_eq!(next.end.as_ref().map(|b| (b.value.as_str(), b.inclusive)), Some(("5", true)));
 }
@@ -336,14 +320,11 @@ fn a_tuple_component_pads_and_deletes_when_all_empty() {
         }),
         ..Default::default()
     };
-    // Editing component 2 pads components 1 and 2 with ''.
     let next = set_tuple_component(&keys(&["a", "b", "c"]), Some(&base), BoundName::Start, 2, "9");
     let bound = next.tuple_range.as_ref().unwrap().start.as_ref().unwrap();
     assert_eq!(bound.values, vec!["1", "", "9"]);
     assert!(!bound.inclusive, "the existing inclusive flag survives");
-    // The scalar trio is cleared.
     assert!(next.order_by.is_none() && next.start.is_none() && next.end.is_none());
-    // All-empty components delete the bound, the range stays.
     let mut next2 = next.clone();
     next2.order_by = Some("x".to_owned());
     let next2 = set_tuple_component(&keys(&["a", "b", "c"]), Some(&next2), BoundName::Start, 0, "");
@@ -359,11 +340,9 @@ fn the_limit_accepts_whole_safe_positive_integers_only() {
     let (next, error) = set_limit(base.as_ref(), "42");
     assert!(!error);
     assert_eq!(next.limit, Some(42.0));
-    // An empty text clears the limit and the error.
     let (next, error) = set_limit(Some(&next), "");
     assert!(!error);
     assert!(next.limit.is_none());
-    // Everything else keeps the model and raises the error.
     for bad in ["0", "-3", "1.5", "abc", "  ", "1e3", "9999999999999999999", "+1"] {
         let (next, error) = set_limit(base.as_ref(), bad);
         assert!(error, "{bad:?} must be rejected");
@@ -371,7 +350,6 @@ fn the_limit_accepts_whole_safe_positive_integers_only() {
     }
 }
 
-// ---- the mounted editor ----
 
 #[test]
 fn no_recordset_mounts_only_the_header() {
@@ -407,7 +385,6 @@ fn a_single_key_recordset_mounts_the_scalar_editor() {
         label_of(&rt, "data-sync-recordset-toggle"),
         t("sync.recordsetDisable")
     );
-    // The toggle drops the recordset entirely.
     click(&mut rt, "data-sync-recordset-toggle");
     assert_eq!(rt.state.applied.len(), 1);
     assert!(rt.state.applied[0].is_none());
@@ -437,7 +414,6 @@ fn a_composite_key_mounts_the_tuple_editor() {
     assert_eq!(text_of(&rt, "data-sync-recordset-tuple-order"), "a → b");
     assert!(has_key(&rt, "data-sync-recordset-start-0"));
     assert!(has_key(&rt, "data-sync-recordset-start-1"));
-    // The end box has no bound: its inputs exist, its inclusive does not.
     assert!(has_key(&rt, "data-sync-recordset-end-0"));
     assert!(has_key(&rt, "data-sync-recordset-start-inclusive"));
     assert!(!has_key(&rt, "data-sync-recordset-end-inclusive"));
@@ -472,7 +448,6 @@ fn the_toggle_on_a_composite_key_creates_a_tuple_range() {
     assert_eq!(created.tuple_range.as_ref().unwrap().columns, keys(&["a", "b"]));
 }
 
-// ---- geometry ----
 
 #[test]
 fn the_editor_fits_both_window_widths() {

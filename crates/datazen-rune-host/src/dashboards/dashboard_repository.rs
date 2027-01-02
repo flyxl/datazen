@@ -1,4 +1,3 @@
-//! File-backed implementation of the Core Dashboard repository contract.
 
 use super::*;
 
@@ -89,8 +88,6 @@ impl DashboardRepository for FileDashboardStore {
             .filter(|widget| widget.dashboard_id == dashboard_id)
             .cloned()
             .collect();
-        // The stored order is the display order (the domain's save writes
-        // `sort_order` as the widget's position).
         widgets.sort_by_key(|widget| widget.sort_order);
         Ok(widgets)
     }

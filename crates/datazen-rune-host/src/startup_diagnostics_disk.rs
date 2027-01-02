@@ -1,6 +1,3 @@
-//! Linux-only Native diagnostics publication. No tracing subscriber,
-//! environment reads, settings writes, UI, or folder opener.
-//! Publication requires affirmative opt-in read from the pinned default profile.
 use super::{
     fd_path, owned_profile_dir, private_regular, read_regular, verified_path, ConsentEntry,
     LockFailure, ProfileAnchor, SavedConsent, DIR_FLAGS, MODE_FILE,
@@ -19,7 +16,6 @@ const MAX_SETTINGS_BYTES: usize = 64 * 1024;
 const SETTINGS: &str = "settings.json";
 const MODE_DIR: Mode = Mode::RUSR.union(Mode::WUSR).union(Mode::XUSR);
 
-/// Fixed lifecycle facts only. No arbitrary messages, extra members or paths.
 pub enum StartupEvent {
     OpeningProfile,
     TrayInitialized,
@@ -68,8 +64,6 @@ fn private_dir(file: &File) -> bool {
     })
 }
 
-// Ordinary settings can tune the allowlist filter, but cannot opt in.
-// Read a bounded physical regular snapshot; no-follow and NOATIME.
 fn configured_level(root: &File) -> LogLevel {
     let value = (|| -> Option<serde_json::Value> {
         let fd = super::open_entry(root, SETTINGS).ok()??;
@@ -156,7 +150,6 @@ fn write_at_checked(
         return Err(());
     }
 
-    // Inspect just the reserved namespace: no listing, deletion or overwrite.
     let mut empty = [false; SLOTS];
     for (index, vacant) in empty.iter_mut().enumerate() {
         *vacant = !slot(&dir, &format!("startup-{index:02}.jsonl"))?;
@@ -164,9 +157,6 @@ fn write_at_checked(
     if !empty.iter().any(|empty| *empty) {
         return Ok(Publication::StorageFull);
     }
-    // O_TMPFILE is required. A filesystem lacking it refuses the write; no
-    // named temporary fallback or broad permissions. Publication is anchored
-    // to the same verified directory, not to a newly resolved pathname.
     let mut staged = File::from(
         openat(
             &dir,
@@ -217,8 +207,6 @@ fn write_at_checked(
 }
 
 impl ProfileAnchor {
-    /// Call only after the ordinary GUI has successfully opened its repository.
-    /// At most three fixed events per launch; no writable handle is returned.
     pub fn publish_after_open(self, events: [Option<StartupEvent>; 3]) -> Publication {
         self.publish_with_level(None, events)
     }

@@ -1,8 +1,3 @@
-//! T202: `windows/data-transfer/SourceFilterEditor.tsx` port — the update
-//! chain (add / remove / operator value rule / rebuild with logic and
-//! recordset preserved), the empty state, the row mounts (value input
-//! hidden for the null pair), the logic row threshold, the disabled
-//! inertness, and window-width geometry.
 
 use std::rc::Rc;
 
@@ -113,7 +108,6 @@ fn click<S>(rt: &mut Runtime<S>, key: &str) {
     rt.frame(1.0 / 60.0);
 }
 
-// ---- the update chain (pure) ----
 
 #[test]
 fn rebuild_keeps_logic_defaulting_to_and() {
@@ -137,19 +131,15 @@ fn rebuild_preserves_the_sync_recordset() {
     });
     let next = rebuild_filter(Some(&prior), vec![condition("id", "eq", Some("2"))]).unwrap();
     assert_eq!(next.recordset.as_ref().and_then(|r| r.limit), Some(10.0));
-    // Emptying the list keeps the recordset alone.
     let emptied = rebuild_filter(Some(&prior), Vec::new()).unwrap();
     assert!(emptied.filters.is_empty());
     assert!(emptied.recordset.is_some());
-    // No recordset and no conditions: the whole filter goes undefined.
     let bare = filter(vec![condition("id", "eq", Some("1"))], None);
     assert!(rebuild_filter(Some(&bare), Vec::new()).is_none());
 }
 
 #[test]
 fn an_operator_switch_to_the_null_pair_clears_the_value() {
-    // `value_for_operator_change` is the operator-change rule; the pair
-    // mirrors it through the same rebuild the operator select drives.
     let prior = condition("id", "eq", Some("7"));
     let mut switched = prior.clone();
     switched.operator = "isNull".to_owned();
@@ -161,7 +151,6 @@ fn an_operator_switch_to_the_null_pair_clears_the_value() {
     .unwrap();
     assert_eq!(next.filters[0].operator, "isNull");
     assert_eq!(next.filters[0].value, None, "the null pair carries no value");
-    // Switching back: a value-less condition becomes the empty string.
     let mut back = next.filters[0].clone();
     back.operator = "eq".to_owned();
     back.value = back.value.clone().or(Some(json!("")));
@@ -169,7 +158,6 @@ fn an_operator_switch_to_the_null_pair_clears_the_value() {
     assert_eq!(next.filters[0].value, Some(json!("")));
 }
 
-// ---- the mounted editor ----
 
 #[test]
 fn no_filter_mounts_the_empty_state() {
@@ -239,7 +227,6 @@ fn the_value_input_is_hidden_for_the_null_pair() {
 
 #[test]
 fn without_value_drafts_the_rows_still_mount() {
-    // The drafts are optional wiring: the rows render without them.
     let rt = Runtime::new(
         Scene::with(&["id"], Some(filter(vec![condition("id", "eq", Some("1"))], None))),
         |scene: &Scene, _cx: &mut Cx<Scene>| {
@@ -259,7 +246,6 @@ fn without_value_drafts_the_rows_still_mount() {
     assert!(has_key(&rt, "data-transfer-source-filter-row-0-operator-trigger"));
 }
 
-// ---- the add button ----
 
 #[test]
 fn add_appends_a_default_condition_on_the_first_column() {
@@ -295,7 +281,6 @@ fn add_is_disabled_without_columns_and_while_disabled() {
     );
 }
 
-// ---- the remove button ----
 
 #[test]
 fn remove_drops_its_row_and_keeps_the_rest() {
@@ -327,7 +312,6 @@ fn removing_the_last_row_reports_none_without_a_recordset() {
     assert_eq!(rt.state.applied, vec![None]);
 }
 
-// ---- geometry ----
 
 #[test]
 fn the_editor_fits_both_window_widths() {

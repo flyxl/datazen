@@ -1,4 +1,3 @@
-//! Shared live adapter fixtures for the domain unit suites below.
 
 use super::{workflow_host::LiveWorkflowHost, *};
 use crate::store::test_support::sqlite_config;
@@ -20,12 +19,6 @@ fn temp_dir(tag: &str) -> PathBuf {
     dir
 }
 
-/// Build a real sqlite database with two tables, through the driver
-/// itself. The empty file is created first — the driver's
-/// `create_if_missing` is false, so a missing file is a connect error,
-/// not a fresh database (the same shape as the repo's other real-sqlite
-/// fixtures). The fixture runs inside its own current-thread tokio
-/// runtime, as the worker's jobs do.
 fn create_sqlite_file(path: &std::path::Path) {
     create_sqlite_file_with_shared(path, None);
 }
@@ -76,7 +69,6 @@ fn create_sqlite_file_with_shared(path: &std::path::Path, column: Option<&str>) 
     });
 }
 
-/// Save a connection over the file store, through the use case.
 fn save_connection(store_path: &std::path::Path, config: datazen_driver_api::ConnectionConfig) {
     let service = ConnectionService::new(Arc::new(
         FileConnectionRepository::open(store_path).unwrap(),
@@ -178,7 +170,6 @@ fn integer_display_case(wait_for_expiry: bool) {
     };
     drop(a);
     let mut a = open();
-    // Change live row values in-place; archived detail must not reread this query.
     let c = rusqlite::Connection::open(&db).unwrap();
     c.execute("UPDATE items SET qty=123 WHERE id=2", [])
         .unwrap();
@@ -246,9 +237,6 @@ fn integer_display_case(wait_for_expiry: bool) {
     assert!(!a.begin_native_dashboard_integer_table(&target, Action::Detail(id)));
 }
 
-// Test-only addition to live.rs's tests module; run the existing exact host owner target.
-/// Poll the adapter until its open job answers (the worker thread runs
-/// concurrently; a short retry window is plenty for a local file).
 fn poll_open(adapter: &mut LiveAdapter) -> Result<Catalog, String> {
     for _ in 0..300 {
         for delivery in adapter.poll_jobs() {
@@ -267,7 +255,6 @@ mod create_table_tests;
 
 mod index_change_tests;
 
-/// Poll the adapter until its read job answers.
 fn poll_native_read(adapter: &mut LiveAdapter) -> Result<NativeTablePage, String> {
     for _ in 0..300 {
         for delivery in adapter.poll_jobs() {
@@ -291,7 +278,6 @@ fn poll_read(adapter: &mut LiveAdapter) -> Result<TablePage, String> {
     })
 }
 
-/// Poll the adapter until its structure job answers (E1).
 fn poll_structure(adapter: &mut LiveAdapter, table: &str) -> Result<TableStructure, String> {
     for _ in 0..300 {
         for delivery in adapter.poll_jobs() {
@@ -311,7 +297,6 @@ fn poll_structure(adapter: &mut LiveAdapter, table: &str) -> Result<TableStructu
     panic!("the structure job never answered");
 }
 
-/// Poll the adapter until its bars job answers (E2).
 fn poll_bars(adapter: &mut LiveAdapter, id: u64) -> Result<Vec<(String, u32)>, String> {
     for _ in 0..300 {
         for delivery in adapter.poll_jobs() {
@@ -329,8 +314,6 @@ fn poll_bars(adapter: &mut LiveAdapter, id: u64) -> Result<Vec<(String, u32)>, S
     panic!("the bars job never answered");
 }
 
-/// Open the fixture connection through the adapter (the N3 job path) and
-/// return the adapter, ready for read jobs.
 fn opened_adapter(dir: &std::path::Path) -> LiveAdapter {
     opened_sqlite_adapter(dir, "live.db", false)
 }
@@ -361,7 +344,6 @@ pub(super) fn opened_sqlite_adapter(
 #[cfg(feature = "native-sql-formatter")]
 mod sql_format;
 
-/// Poll the adapter until its commit job answers.
 fn poll_commit(adapter: &mut LiveAdapter) -> Result<u32, String> {
     for _ in 0..300 {
         for delivery in adapter.poll_jobs() {
@@ -374,7 +356,6 @@ fn poll_commit(adapter: &mut LiveAdapter) -> Result<u32, String> {
     panic!("the commit job never answered");
 }
 
-/// Poll the adapter until its query job answers.
 fn poll_query(adapter: &mut LiveAdapter) -> Result<TablePage, String> {
     poll_native_query(adapter).map(|result| result.page)
 }
@@ -391,7 +372,6 @@ fn poll_native_query(adapter: &mut LiveAdapter) -> Result<NativeQueryPage, Strin
     panic!("the query job never answered");
 }
 
-/// Wait for a workflow run job's delivery (T8).
 fn poll_workflow_run(
     adapter: &mut LiveAdapter,
     generation: u32,
@@ -429,7 +409,6 @@ fn poll_native_workflow_run(
     None
 }
 
-/// Wait for a value search job's delivery (T4).
 fn poll_value_search(
     adapter: &mut LiveAdapter,
     generation: u32,
@@ -451,7 +430,6 @@ fn poll_value_search(
     None
 }
 
-/// Wait for a host job to reach a terminal status.
 fn wait_job(adapter: &LiveAdapter, job: u64) -> datazen_ui_api::ProgressSnapshot {
     for _ in 0..300 {
         if let Some(snapshot) = adapter.host_job_progress(job) {
@@ -464,7 +442,6 @@ fn wait_job(adapter: &LiveAdapter, job: u64) -> datazen_ui_api::ProgressSnapshot
     panic!("the job never finished");
 }
 
-/// Poll the adapter until its inbound job answers (E3).
 fn poll_inbound(adapter: &mut LiveAdapter, table: &str) -> Result<Vec<InboundRef>, String> {
     for _ in 0..300 {
         for delivery in adapter.poll_jobs() {

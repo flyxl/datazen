@@ -10,18 +10,14 @@ fn encode<T: serde::Serialize>(value: &T) -> serde_json::Value {
 
 #[test]
 fn counter_reads_both_wire_encodings_and_reemits_the_kernel_string() {
-    // A bare JSON number (the hand-written/mock payloads)…
     let from_number: Counter = decode(serde_json::json!(7));
     assert_eq!(from_number, Counter(7));
-    // …and the decimal string `platform-api` actually emits.
     let from_string: Counter = decode(serde_json::json!("18446744073709551615"));
     assert_eq!(from_string, Counter(u64::MAX));
-    // The re-emission is the CM-01-safe decimal string, never a number.
     assert_eq!(
         encode(&from_string),
         serde_json::json!("18446744073709551615")
     );
-    // A negative or non-decimal string is a contract violation, not a zero.
     assert!(serde_json::from_value::<Counter>(serde_json::json!("-3")).is_err());
     assert!(serde_json::from_value::<Counter>(serde_json::json!("12x")).is_err());
 }
@@ -138,11 +134,9 @@ fn a_statement_result_round_trips_its_provenance_legs() {
         pinned: None,
     };
     let wire = encode(&statement);
-    // `?: T | null` legs keep explicit nulls; plain `?:` legs stay absent.
     assert_eq!(wire["runtimeBinding"], serde_json::Value::Null);
     assert!(wire.get("rowsAffected").is_none());
     assert_eq!(wire["source"]["writableMapping"], "verified");
-    // The counter leg re-emits as the decimal string the kernel emits.
     assert_eq!(wire["provenance"]["configRevision"], "4");
     assert_eq!(wire["provenance"]["executedAt"], 1_732_600_000_000i64);
     let back: StatementResult = decode(wire);
@@ -238,10 +232,8 @@ fn the_stream_events_tag_their_variants_on_the_wire() {
     assert_eq!(events[3]["type"], "rows");
     assert_eq!(events[4]["type"], "statementSnapshot");
     assert_eq!(events[5]["type"], "statementEnd");
-    // `rowsAffected?: number` inside the variant stays absent.
     assert!(events[5].get("rowsAffected").is_none());
     assert_eq!(events[6]["type"], "done");
-    // Every event decodes back through the tagged union.
     for wire in events {
         let _: QueryStreamEvent = decode(wire);
     }

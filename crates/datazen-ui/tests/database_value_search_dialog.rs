@@ -1,6 +1,3 @@
-//! T454: `DatabaseValueSearchDialog` port — keys, validation, scope/type rules,
-//! answer surfaces, host actions and geometry at 960×640 / 1440×816 in both
-//! palettes. Observations come from the runtime element tree and host events.
 
 use std::collections::BTreeMap;
 use std::rc::Rc;

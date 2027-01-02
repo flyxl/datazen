@@ -1,13 +1,9 @@
-//! Shared values, scale selection, axes and stroke geometry. Renderers
-//! consume this data without depending on one another.
 use super::super::chart_canvas::{ChartConfig, ChartDataPoint, ChartValue};
 use super::super::log_scale_tooltip::ORIG_PREFIX;
 use crate::support::chart_series_overlap::dash_map;
 use rune_kit::Kit;
 use std::{collections::BTreeMap, rc::Rc};
 
-/// JS `Number(str)`: trimmed, `''` is 0, decimal grammar, else NaN (the
-/// JS-only hex/inf spellings deviate — T136's docs spell out the same caveat).
 fn js_number(s: &str) -> f64 {
     let trimmed = s.trim();
     if trimmed.is_empty() {
@@ -17,9 +13,6 @@ fn js_number(s: &str) -> f64 {
     }
 }
 
-/// JS `String(n)` for the representable forms. Shared with the bar engine
-/// (T192) — the plain-tooltip and `LabelList` value displays read the same
-/// coercion, so the slice is `pub` and both engines import it.
 pub fn js_string(n: f64) -> String {
     if n.is_nan() {
         "NaN".to_string()
@@ -36,11 +29,6 @@ pub fn js_string(n: f64) -> String {
     }
 }
 
-/// `transform.ts`'s `toNumber`: numbers pass (NaN included — JS
-/// `typeof NaN === 'number'`), strings parse (a finite parse is the number,
-/// a NaN parse is null), null → null. Shared with the bar engine (T192):
-/// `computeLogScaleHint`/`mapToLogScale` are one seam family, so the bar
-/// engine reads series slots through the same coercion rather than forking it.
 pub fn to_number(v: &ChartValue) -> Option<f64> {
     match v {
         ChartValue::Number(n) => Some(*n),
@@ -52,8 +40,6 @@ pub fn to_number(v: &ChartValue) -> Option<f64> {
     }
 }
 
-/// `seriesOverlap.ts`'s `Number(pt[key])` + `Number.isFinite` gate: absent →
-/// NaN (skipped), null → 0 (kept — JS `Number(null) === 0`).
 fn finite_coercion(v: Option<&ChartValue>) -> Option<f64> {
     let n = match v {
         None => f64::NAN,
@@ -64,18 +50,12 @@ fn finite_coercion(v: Option<&ChartValue>) -> Option<f64> {
     n.is_finite().then_some(n)
 }
 
-/// Mirror of `LogScaleHint` (`{ use, domainMin }`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LogScaleHint {
-    /// React `use`.
     pub use_log: bool,
-    /// React `domainMin`.
     pub domain_min: f64,
 }
 
-/// `transform.ts`'s `computeLogScaleHint`, arm by arm (the module docs own the
-/// full-file attribution to T182): two-plus series, no negatives, a positive
-/// max, and a >10x max/min-positive spread.
 pub fn compute_log_scale_hint(data: &[ChartDataPoint], series_keys: &[String]) -> LogScaleHint {
     let off = LogScaleHint {
         use_log: false,
@@ -90,10 +70,10 @@ pub fn compute_log_scale_hint(data: &[ChartDataPoint], series_keys: &[String]) -
     for key in series_keys {
         for point in data {
             let Some(v) = to_number(point.get(key).unwrap_or(&ChartValue::Null)) else {
-                continue; // toNumber's null skip
+                continue;
             };
             if v < 0.0 {
-                has_negative = true; // NaN fails this in JS and Rust alike
+                has_negative = true;
             }
             if v > global_max {
                 global_max = v;
@@ -116,10 +96,6 @@ pub fn compute_log_scale_hint(data: &[ChartDataPoint], series_keys: &[String]) -
     }
 }
 
-/// `transform.ts`'s `mapToLogScale`: clone each point, stash the original
-/// under `__orig__${key}` (the slot T136's tooltip reads), and rewrite the
-/// slot as `log10(max(v, domainMin))` — with JS `Math.max` NaN semantics
-/// preserved.
 pub fn map_to_log_scale(
     data: &[ChartDataPoint],
     series_keys: &[String],
@@ -131,11 +107,11 @@ pub fn map_to_log_scale(
             for key in series_keys {
                 let raw = point.get(key).unwrap_or(&ChartValue::Null);
                 let Some(v) = to_number(raw) else {
-                    continue; // v == null → untouched
+                    continue;
                 };
                 clone.insert(format!("{ORIG_PREFIX}{key}"), ChartValue::Number(v));
                 let clamped = if v.is_nan() {
-                    f64::NAN // Math.max(NaN, d) === NaN; Rust's f64::max would keep d
+                    f64::NAN
                 } else {
                     v.max(domain_min)
                 };
@@ -146,18 +122,15 @@ pub fn map_to_log_scale(
         .collect()
 }
 
-/// `colors.ts`'s `STROKE_DASH_PATTERNS` as on/off point lengths (`undefined`
-/// is solid).
 pub const STROKE_DASH_PATTERNS: [Option<&'static [f32]>; 6] = [
-    None,                        // undefined — solid
-    Some(&[8.0, 4.0]),           // '8 4' dashed
-    Some(&[2.0, 4.0]),           // '2 4' dotted
-    Some(&[8.0, 4.0, 2.0, 4.0]), // '8 4 2 4' dash-dot
-    Some(&[12.0, 4.0]),          // '12 4' long dash
-    Some(&[4.0, 4.0]),           // '4 4' short dash
+    None,
+    Some(&[8.0, 4.0]),
+    Some(&[2.0, 4.0]),
+    Some(&[8.0, 4.0, 2.0, 4.0]),
+    Some(&[12.0, 4.0]),
+    Some(&[4.0, 4.0]),
 ];
 
-/// Mark overlapping lines using the chart's finite-value interpretation.
 pub fn build_overlap_dash_map(
     data: &[ChartDataPoint],
     y_axes: &[String],
@@ -167,19 +140,11 @@ pub fn build_overlap_dash_map(
     })
 }
 
-// ---- The format seams (lib/chart/format.ts, T079) -----------------------------
 
-/// The three `lib/chart/format.ts` entry points this engine calls, injectable
-/// (T079 ports the file; tests and callers wire their own). The defaults are
-/// lean line-by-line slices that keep React's arm structure.
 #[derive(Clone)]
 pub struct FormatSeams {
-    /// `formatCompact` — the Y tick formatter (and `logTickFormatter`'s inner
-    /// call) plus the tooltip values.
     pub format_compact: Rc<dyn Fn(f64) -> String>,
-    /// `formatAxisTick` — the categorical X tick formatter.
     pub format_axis_tick: Rc<dyn Fn(&ChartValue) -> String>,
-    /// `formatEpochMs` — the time-domain X tick formatter.
     pub format_epoch_ms: Rc<dyn Fn(f64) -> String>,
 }
 
@@ -193,14 +158,10 @@ impl Default for FormatSeams {
     }
 }
 
-/// The renderer uses Rust precision formatting, including ties to even.
 fn lean_format_compact(v: f64) -> String {
     crate::support::chart_format::compact_with(v, |value, digits| format!("{value:.digits$}"))
 }
 
-/// Lean `formatNumber`: integers via `String(n)` — no `toLocaleString`
-/// grouping in the slice — and fractions rounded to ≤2 decimals, trailing
-/// zeros trimmed.
 fn lean_format_number(v: f64) -> String {
     if v.is_finite() && v.fract() == 0.0 {
         return js_string(v);
@@ -215,8 +176,6 @@ fn lean_format_number(v: f64) -> String {
     s
 }
 
-/// Lean `formatEpochMs`: the `HH:mm:ss` clock, read in UTC (no host locale
-/// clock in the engine); a non-finite timestamp spells JS's NaN arms.
 fn lean_format_epoch_ms(ts: f64) -> String {
     if !ts.is_finite() {
         return "NaN:NaN:NaN".to_string();
@@ -228,9 +187,6 @@ fn lean_format_epoch_ms(ts: f64) -> String {
     format!("{h:02.0}:{m:02.0}:{s:02.0}")
 }
 
-/// Lean `formatAxisTick`: null → `''`, numbers through the epoch window as
-/// clock time else `formatNumber`, strings truncated at 20 chars (Unicode
-/// scalars, not JS UTF-16 units — the deviation class T136 counted).
 fn lean_format_axis_tick(v: &ChartValue) -> String {
     match v {
         ChartValue::Null => String::new(),
@@ -245,12 +201,6 @@ fn lean_format_axis_tick(v: &ChartValue) -> String {
     }
 }
 
-/// The lean `getColorPalette` (T352 owns `colors.ts` and its fixed-hex
-/// palettes): one kit-token series palette for every scheme name — the same
-/// "series colours are data, chrome is CSS variables" split React's file
-/// documents, read from kit semantic colours so no new raw colour is spelled.
-/// Shared with the bar engine (T192): both engines' `colors[i % colors.length]`
-/// read the same five-colour kit palette, so the slice is `pub`.
 pub fn series_palette(k: &Kit) -> [rune::Color; 5] {
     [
         k.c.info.fg,
@@ -261,27 +211,19 @@ pub fn series_palette(k: &Kit) -> [rune::Color; 5] {
     ]
 }
 
-// ---- The geometry plan --------------------------------------------------------
 
-/// One Y axis tick: the axis-space value and its formatted label.
 #[derive(Clone, Debug, PartialEq)]
 pub struct YTick {
     pub value: f64,
     pub label: String,
 }
 
-/// One X axis tick: the data row whose band shows it, and its label.
 #[derive(Clone, Debug, PartialEq)]
 pub struct XTick {
     pub row: usize,
     pub label: String,
 }
 
-/// The recharts default domain, lean: `[0, max]` for non-negative data,
-/// `[min, 0]` for non-positive, `[min, max]` across zero; flat data widens by
-/// one; no data is an honest `[0, 1]` frame. Shared with the bar engine
-/// (T192): both charts ride recharts' default Y domain, so the slice is
-/// `pub` and the bar engine imports it instead of forking it.
 pub fn lean_y_domain(values: &[f64]) -> [f64; 2] {
     if values.is_empty() {
         return [0.0, 1.0];
@@ -304,9 +246,6 @@ fn dist(a: [f32; 2], b: [f32; 2]) -> f32 {
     ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2)).sqrt()
 }
 
-/// Cut a polyline into the dash pattern's on-runs: the port of SVG
-/// `strokeDasharray` (Rune strokes have no dash of their own), so the overlap
-/// patterns actually paint.
 pub fn dashed_segments(points: &[[f32; 2]], pattern: &[f32]) -> Vec<Vec<[f32; 2]>> {
     let pattern: Vec<f32> = pattern.iter().copied().filter(|l| *l > 0.0).collect();
     let mut out = Vec::new();
@@ -356,8 +295,6 @@ pub fn dashed_segments(points: &[[f32; 2]], pattern: &[f32]) -> Vec<Vec<[f32; 2]
     out
 }
 
-/// Hidden series still contribute to the domain. Hiding a line therefore
-/// does not move the other lines or change the log-scale decision.
 pub(super) struct SeriesData {
     pub chart_data: Vec<ChartDataPoint>,
     pub log_hint: LogScaleHint,
@@ -393,8 +330,6 @@ impl SeriesData {
     }
 }
 
-/// Format a drawable point for the label layer. A log-scaled row holds
-/// the exponent, while ordinary text retains the user's original spelling.
 pub(super) fn value_label(value: &ChartValue, use_log: bool, seams: &FormatSeams) -> String {
     if use_log {
         return (seams.format_compact)(10.0_f64.powf(to_number(value).unwrap_or(f64::NAN)));

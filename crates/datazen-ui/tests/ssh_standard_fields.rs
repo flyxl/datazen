@@ -1,6 +1,3 @@
-//! T281: `SshTunnelFields`, `StandardConnectionFields` and the form-body wiring
-//! that replaced T103's stand-ins — keys, validation/toggles, callbacks and
-//! two-window/two-palette geometry.
 
 use rune::{col, Cx, El, Env, Runtime, TextEdit};
 use rune_kit::root;
@@ -126,12 +123,9 @@ fn click<S>(rt: &mut Runtime<S>, key: &str) {
 
 fn refresh(rt: &mut Runtime<Probe>) {
     rt.invalidate();
-    // A non-zero dt completes the mount fade-in of nodes revealed by a state
-    // change; otherwise they stay at opacity 0 and cannot receive a press.
     rt.frame(1.0);
 }
 
-// ---- SSH --------------------------------------------------------------------------------------
 
 #[test]
 fn ssh_fields_hide_when_unsupported() {
@@ -228,7 +222,6 @@ fn ssh_enable_and_jump_toggles_dispatch_and_reveal_jump_fields() {
     assert_eq!(rt.state.actions.last(), Some(&SshAction::SetJumpAuth(SshAuthMethod::PrivateKey)));
 }
 
-// ---- Standard ---------------------------------------------------------------------------------
 
 #[test]
 fn standard_fields_keys_values_and_validation() {
@@ -258,7 +251,6 @@ fn standard_fields_keys_values_and_validation() {
     }
 }
 
-// ---- Form body wiring -------------------------------------------------------------------------
 
 #[test]
 fn form_body_uses_the_real_standard_fields_port() {
@@ -266,16 +258,12 @@ fn form_body_uses_the_real_standard_fields_port() {
     for key in ["new-conn-host", "new-conn-port", "new-conn-database", "new-conn-username", "new-conn-password"] {
         assert!(has(&rt, key), "form body still mounts {key} after the stand-in swap");
     }
-    // The source no longer defines the local stand-in.
     let src = include_str!("../src/components/connection/connection_form_body.rs");
     assert!(!src.contains("fn standard_fields"), "the local standard stand-in is gone");
     assert!(src.contains("StandardConnectionFields::new"), "the real port is used");
 }
 
-// ---- Geometry ----------------------------------------------------------------------------------
 
-/// The SSH group is embedded in a scrollable form body in production; pin
-/// horizontal containment for all nodes and full containment for compact groups.
 fn assert_rects_inside<S>(rt: &Runtime<S>, w: f32, h: f32, label: &str, horizontal_only: bool) {
     let mut outside = Vec::new();
     for e in rt.elements() {

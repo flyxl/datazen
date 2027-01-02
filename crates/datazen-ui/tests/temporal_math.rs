@@ -1,21 +1,3 @@
-//! Independent audit for T207 (the valuePresentation temporalMath port).
-//!
-//! Every assertion comes from re-reading
-//! `packages/frontend/src/lib/valuePresentation/temporalMath.ts` and its
-//! React test `__tests__/temporalMath.test.ts` (96 cases) — the PRD anchor
-//! instants, the floor invariant for negative instants, fraction-digit
-//! preservation, the ±100000-year support bounds, DST ambiguity refusal,
-//! historical LMT offsets and the offset text helpers.
-//!
-//! Type-level elisions (documented in the module header, not retestable
-//! against Rust types): `not-a-string` / `not-a-number-or-string` /
-//! non-object wall input, fractional or negative numeric fields
-//! (`epochMs: 1.5`, `nanos: -1`, `nanos: 0.5`, `fractionDigits: -1`) — the
-//! `&str` / `UnixValue` / `WallComponents` / `InstantParts` types cannot
-//! carry them. The JS `process.env.TZ` pinning test is likewise structural
-//! here: the wall-clock parser takes no ambient zone input at all (no
-//! `chrono::Local` read exists in the module), so the three samples are
-//! pinned to their exact components instead.
 
 use std::cmp::Ordering;
 
@@ -28,11 +10,7 @@ use datazen_ui::support::value_presentation::temporal_math::{
     MAX_SUPPORTED_EPOCH_MS, MIN_SUPPORTED_EPOCH_MS,
 };
 
-// ---------------------------------------------------------------------------
-// Helpers (mirroring the React test file's own helpers)
-// ---------------------------------------------------------------------------
 
-/// Parse a zoned timestamp expected to succeed; fail loud with the input.
 fn instant_of(text: &str) -> InstantParts {
     match parse_zoned_timestamp(text) {
         InstantParseResult::Ok(instant) => instant,
@@ -42,7 +20,6 @@ fn instant_of(text: &str) -> InstantParts {
     }
 }
 
-/// Parse a Unix value expected to succeed; fail loud.
 fn unix_of(value: UnixValue<'_>, unit: UnixUnit) -> InstantParts {
     match parse_unix_value(value, unit) {
         InstantParseResult::Ok(instant) => instant,
@@ -50,8 +27,6 @@ fn unix_of(value: UnixValue<'_>, unit: UnixUnit) -> InstantParts {
     }
 }
 
-/// Wall components with the React helper's neutral default (2026-01-15
-/// 00:00:00, no fraction digits).
 fn wall() -> WallComponents {
     WallComponents {
         year: 2026,
@@ -69,15 +44,10 @@ fn parts(epoch_ms: i64, sub_second_nanos: u32) -> InstantParts {
     InstantParts { epoch_ms, sub_second_nanos, fraction_digits: None }
 }
 
-/// Exact ordering reference: the instant as a single integer nanosecond
-/// count (React's BigInt `instantKey`).
 fn instant_key(instant: &InstantParts) -> i128 {
     i128::from(instant.epoch_ms) * 1_000_000 + i128::from(instant.sub_second_nanos)
 }
 
-// ---------------------------------------------------------------------------
-// parseZonedTimestamp — valid forms
-// ---------------------------------------------------------------------------
 
 #[test]
 fn zoned_parses_the_prd_anchor_instant() {
@@ -133,7 +103,6 @@ fn zoned_treats_negative_zero_offset_as_zero() {
 
 #[test]
 fn zoned_accepts_seconds_omitted_shape() {
-    // 14:30 wall at +08:00 → 06:30Z same day.
     assert_eq!(
         instant_of("2026-01-15T14:30+08:00"),
         InstantParts {
@@ -206,7 +175,6 @@ fn zoned_preserves_all_zero_9_digit_source_precision() {
 
 #[test]
 fn zoned_satisfies_floor_invariant_for_negative_instants() {
-    // -876.544 ms → epochMs floor -877, remainder 456000 ns.
     assert_eq!(
         instant_of("1969-12-31T23:59:59.123456Z"),
         InstantParts {
@@ -225,8 +193,6 @@ fn zoned_accepts_leap_days_for_actual_leap_years_only() {
 
 #[test]
 fn zoned_maps_0_99_years_to_first_century() {
-    // Date.UTC(50, …) is 1950 in JS; the module must land on astronomical
-    // year 50. chrono has no such quirk — same expected value either way.
     assert_eq!(instant_of("0050-01-01T00:00:00Z").epoch_ms, -60_589_296_000_000);
     assert_eq!(instant_of("0000-01-01T00:00:00Z").epoch_ms, -62_167_219_200_000);
 }
@@ -237,9 +203,6 @@ fn zoned_accepts_signed_extended_years_in_range() {
     assert_eq!(instant_of("-0050-01-15T12:00:00Z").epoch_ms, -63_743_803_200_000);
 }
 
-// ---------------------------------------------------------------------------
-// parseZonedTimestamp — invalid inputs
-// ---------------------------------------------------------------------------
 
 #[test]
 fn zoned_rejects_non_timestamp_text() {
@@ -268,7 +231,6 @@ fn zoned_rejects_impossible_days() {
         parse_zoned_timestamp("2026-02-29T00:00:00Z"),
         Err(TemporalParseError::InvalidDay)
     );
-    // 1900 is not a leap year (the 400-year exception does not hit).
     assert_eq!(
         parse_zoned_timestamp("1900-02-29T00:00:00Z"),
         Err(TemporalParseError::InvalidDay)
@@ -335,7 +297,6 @@ fn zoned_rejects_out_of_range_zone_offsets() {
         parse_zoned_timestamp("2026-01-15T14:30:00+24:00"),
         Err(TemporalParseError::InvalidOffset)
     );
-    // +05:60 combines to a whole hour — the parsed fields must still reject.
     assert_eq!(
         parse_zoned_timestamp("2026-01-15T14:30:00+05:60"),
         Err(TemporalParseError::InvalidOffset)
@@ -352,7 +313,6 @@ fn zoned_rejects_years_beyond_support_range() {
         parse_zoned_timestamp("-100001-01-01T00:00:00Z"),
         Err(TemporalParseError::OutOfRange)
     );
-    // Six-digit garbage year: beyond chrono's range → the NaN path.
     assert_eq!(
         parse_zoned_timestamp("999999-12-31T23:59:59.999Z"),
         Err(TemporalParseError::OutOfRange)
@@ -365,9 +325,6 @@ fn zoned_accepts_exact_support_range_boundaries() {
     assert_eq!(instant_of("-100000-01-01T00:00:00Z").epoch_ms, MIN_SUPPORTED_EPOCH_MS);
 }
 
-// ---------------------------------------------------------------------------
-// parseUnixValue — number input
-// ---------------------------------------------------------------------------
 
 #[test]
 fn unix_parses_zero_as_epoch() {
@@ -401,7 +358,6 @@ fn unix_parses_negative_values_as_pre_1970() {
 
 #[test]
 fn unix_converts_seconds_to_milliseconds_exactly() {
-    // PRD anchor: 1705316400 s = 2024-01-15T11:00:00Z.
     assert_eq!(
         parse_unix_value(UnixValue::Number(1_705_316_400.0), UnixUnit::Seconds),
         Ok(InstantParts {
@@ -415,8 +371,8 @@ fn unix_converts_seconds_to_milliseconds_exactly() {
 #[test]
 fn unix_rejects_numbers_that_are_not_safe_integers() {
     for bad in [
-        9_007_199_254_740_992.0,  // 2^53
-        -9_007_199_254_740_992.0, // -(2^53)
+        9_007_199_254_740_992.0,
+        -9_007_199_254_740_992.0,
         1.5,
         f64::NAN,
         f64::INFINITY,
@@ -428,9 +384,6 @@ fn unix_rejects_numbers_that_are_not_safe_integers() {
     }
 }
 
-// ---------------------------------------------------------------------------
-// parseUnixValue — BUG-003 millisecond remainder
-// ---------------------------------------------------------------------------
 
 #[test]
 fn unix_reports_3_digits_for_nonzero_millisecond_remainder() {
@@ -446,7 +399,6 @@ fn unix_reports_3_digits_for_nonzero_millisecond_remainder() {
 
 #[test]
 fn unix_reports_3_digits_for_negative_millisecond_value() {
-    // -1 ms → civil millisecond 999 within the wall second.
     assert_eq!(
         parse_unix_value(UnixValue::Number(-1.0), UnixUnit::Milliseconds),
         Ok(InstantParts { epoch_ms: -1, sub_second_nanos: 0, fraction_digits: Some(3) })
@@ -489,13 +441,9 @@ fn unix_agrees_between_number_and_string_paths() {
     );
 }
 
-// ---------------------------------------------------------------------------
-// parseUnixValue — string input
-// ---------------------------------------------------------------------------
 
 #[test]
 fn unix_accepts_integer_syntax_with_explicit_sign() {
-    // BUG-003: +12 ms has a nonzero remainder → 3 digits.
     assert_eq!(
         parse_unix_value(UnixValue::Text("+12"), UnixUnit::Milliseconds),
         Ok(InstantParts { epoch_ms: 12, sub_second_nanos: 0, fraction_digits: Some(3) })
@@ -556,9 +504,6 @@ fn unix_rejects_values_beyond_supported_range() {
     );
 }
 
-// ---------------------------------------------------------------------------
-// parseWallClockText — shapes
-// ---------------------------------------------------------------------------
 
 #[test]
 fn wall_text_parses_date_only() {
@@ -626,16 +571,9 @@ fn wall_text_parses_time_only_including_minute_precision() {
     );
 }
 
-// ---------------------------------------------------------------------------
-// parseWallClockText — zone-freedom (React pins process.env.TZ; the Rust
-// parser has no ambient-zone read at all, so the samples pin to components)
-// ---------------------------------------------------------------------------
 
 #[test]
 fn wall_text_is_zone_free_by_construction() {
-    // Same three samples as the React TZ-pinning test; the exact components
-    // are asserted (they were already asserted above for two of them — here
-    // the third, '2026-03-01 00:15:30.123', is pinned byte-exactly).
     assert_eq!(
         parse_wall_clock_text("2026-03-01 00:15:30.123"),
         WallClockTextParse::Datetime(WallComponents {
@@ -703,13 +641,9 @@ fn wall_text_rejects_fractions_beyond_9_digits() {
     );
 }
 
-// ---------------------------------------------------------------------------
-// wallClockToInstant — normal conversion
-// ---------------------------------------------------------------------------
 
 #[test]
 fn wall_to_instant_converts_utc_with_nanosecond_precision() {
-    // 1969-07-20 20:17:40.123456 UTC (negative epochMs).
     let mut input = wall();
     input.year = 1969;
     input.month = 7;
@@ -731,8 +665,6 @@ fn wall_to_instant_converts_utc_with_nanosecond_precision() {
 
 #[test]
 fn wall_to_instant_applies_floor_carry_for_negative_sub_second() {
-    // 1969-12-31 23:59:59.765999999 UTC = -234.000001 ms → floor -235,
-    // remainder 999999 ns (the documented InstantParts invariant).
     let mut input = wall();
     input.year = 1969;
     input.month = 12;
@@ -754,8 +686,6 @@ fn wall_to_instant_applies_floor_carry_for_negative_sub_second() {
 
 #[test]
 fn wall_to_instant_converts_shanghai_across_the_date_line() {
-    // 2026-01-16 07:30 at +08:00 → 2026-01-15T23:30Z. fractionDigits stays
-    // absent when the wall input carries none (no invented zeros).
     let mut input = wall();
     input.month = 1;
     input.day = 16;
@@ -805,13 +735,9 @@ fn wall_to_instant_round_trips_negative_instant() {
     assert_eq!(back.offset_minutes, 0);
 }
 
-// ---------------------------------------------------------------------------
-// wallClockToInstant — DST transitions
-// ---------------------------------------------------------------------------
 
 #[test]
 fn wall_to_instant_reports_spring_forward_as_dst_invalid() {
-    // America/New_York jumps 02:00 → 03:00 on 2026-03-08 (2nd Sunday).
     let mut input = wall();
     input.month = 3;
     input.day = 8;
@@ -837,7 +763,6 @@ fn wall_to_instant_accepts_wall_times_around_spring_forward_gap() {
 
 #[test]
 fn wall_to_instant_reports_fall_back_as_dst_ambiguous() {
-    // America/New_York repeats 01:00–02:00 on 2026-11-01 (1st Sunday).
     let mut input = wall();
     input.month = 11;
     input.day = 1;
@@ -872,9 +797,6 @@ fn wall_to_instant_does_not_flag_dst_in_transition_free_zones() {
     assert!(wall_clock_to_instant(&input, "Asia/Shanghai").is_ok());
 }
 
-// ---------------------------------------------------------------------------
-// wallClockToInstant — error paths
-// ---------------------------------------------------------------------------
 
 #[test]
 fn wall_to_instant_rejects_invalid_zone_names() {
@@ -890,9 +812,6 @@ fn wall_to_instant_rejects_invalid_zone_names() {
 
 #[test]
 fn wall_to_instant_rejects_invalid_components() {
-    // Each bad override must produce InvalidComponents. Negative/fractional
-    // field values are type-level (u32 cannot hold them) — see the module
-    // header; every representable violation is covered here.
     let cases: Vec<WallComponents> = vec![
         WallComponents { month: 13, ..wall() },
         WallComponents { day: 32, ..wall() },
@@ -923,9 +842,6 @@ fn wall_to_instant_rejects_years_beyond_supported_range() {
     );
 }
 
-// ---------------------------------------------------------------------------
-// instantToWallParts
-// ---------------------------------------------------------------------------
 
 #[test]
 fn instant_to_wall_converts_utc_2330_to_shanghai_0730() {
@@ -956,8 +872,6 @@ fn instant_to_wall_handles_negative_whole_hour_offset() {
 
 #[test]
 fn instant_to_wall_exposes_historical_lmt_offsets_precisely() {
-    // Asia/Shanghai before 1901 used LMT +08:05:43 (29143 s); the minutes
-    // convenience field truncates to 485.
     let result = instant_to_wall_parts(&parts(-3_785_572_800_000, 0), "Asia/Shanghai");
     let value = result.expect("valid");
     let mut expected = wall_with(1, 15, 20, 5);
@@ -970,8 +884,6 @@ fn instant_to_wall_exposes_historical_lmt_offsets_precisely() {
 
 #[test]
 fn instant_to_wall_maps_bc_era_to_negative_astronomical_years() {
-    // -0050-01-15T12:00:00Z in New York (LMT -04:56:02): "51 BC 07:03:58"
-    // → astronomical year -50.
     let result = instant_to_wall_parts(&parts(-63_743_803_200_000, 0), "America/New_York");
     let value = result.expect("valid");
     let mut expected = wall_with(1, 15, 7, 3);
@@ -1008,7 +920,6 @@ fn instant_to_wall_carries_sub_second_nanos_without_borrow() {
 
 #[test]
 fn instant_to_wall_keeps_civil_millisecond_carry_for_negative_epoch() {
-    // epochMs -235 (civil 765 ms) + 999999 ns → 23:59:59.765999999.
     let value =
         instant_to_wall_parts(&InstantParts { epoch_ms: -235, sub_second_nanos: 999_999, ..parts(0, 0) }, "UTC")
             .expect("valid");
@@ -1027,9 +938,9 @@ fn instant_to_wall_keeps_minutes_consistent_with_seconds() {
         (1_768_487_400_000, "Asia/Shanghai"),
         (1_768_487_400_000, "Asia/Kathmandu"),
         (1_768_487_400_000, "America/New_York"),
-        (1_772_951_400_000, "America/New_York"), // 2026-03-08T06:30Z, EST side
-        (1_772_955_000_000, "America/New_York"), // 2026-03-08T07:30Z, EDT side
-        (-3_785_572_800_000, "Asia/Shanghai"),   // 1850 LMT
+        (1_772_951_400_000, "America/New_York"),
+        (1_772_955_000_000, "America/New_York"),
+        (-3_785_572_800_000, "Asia/Shanghai"),
     ];
     for (epoch_ms, zone) in probes {
         let value = instant_to_wall_parts(&parts(epoch_ms, 0), zone).expect("valid");
@@ -1056,15 +967,10 @@ fn instant_to_wall_rejects_invalid_zones_and_instants() {
     );
 }
 
-/// `wall()` with the date/time fields the React tests override at once
-/// (month, day, hour, minute); second and nanos stay zero.
 fn wall_with(month: u32, day: u32, hour: u32, minute: u32) -> WallComponents {
     WallComponents { month, day, hour, minute, ..wall() }
 }
 
-// ---------------------------------------------------------------------------
-// InstantParts composition math + total order
-// ---------------------------------------------------------------------------
 
 #[test]
 fn composition_represents_micro_and_nano_instants_losslessly() {
@@ -1094,7 +1000,6 @@ fn composition_satisfies_floor_with_non_negative_remainder() {
     );
     let manual = InstantParts { epoch_ms: -1235, sub_second_nanos: 999_999, fraction_digits: None };
     assert_eq!(validate_instant_parts(&manual), None);
-    // Instant = -1234.000001 ms, strictly before -1234 ms.
     assert_eq!(
         compare_instants(&manual, &parts(-1234, 0)),
         Ordering::Less
@@ -1104,7 +1009,6 @@ fn composition_satisfies_floor_with_non_negative_remainder() {
 #[test]
 fn compare_returns_equal_for_identical_instants_regardless_of_digits() {
     assert_eq!(compare_instants(&parts(1_768_487_400_000, 0), &parts(1_768_487_400_000, 0)), Ordering::Equal);
-    // .123 and .123000 denote the same instant with different precision.
     assert_eq!(
         compare_instants(&instant_of("2026-01-15T14:30:00.123Z"), &instant_of("2026-01-15T14:30:00.123000Z")),
         Ordering::Equal
@@ -1149,16 +1053,12 @@ fn compare_is_strict_total_order_over_scrambled_set() {
     let mut reference = instants;
     reference.sort_by_key(instant_key);
     assert_eq!(sorted, reference);
-    // Antisymmetry on neighbours.
     for pair in sorted.windows(2) {
         assert_eq!(compare_instants(&pair[0], &pair[1]), Ordering::Less);
         assert_eq!(compare_instants(&pair[1], &pair[0]), Ordering::Greater);
     }
 }
 
-// ---------------------------------------------------------------------------
-// validateInstantParts
-// ---------------------------------------------------------------------------
 
 #[test]
 fn validate_accepts_boundary_and_normal_values() {
@@ -1184,7 +1084,6 @@ fn validate_accepts_boundary_and_normal_values() {
 
 #[test]
 fn validate_rejects_out_of_domain_components() {
-    // Fractional/negative JS values are type-level here (see header).
     assert_eq!(
         validate_instant_parts(&parts(0, 1_000_000)),
         Some(InstantValidationError::InvalidInstant)
@@ -1211,9 +1110,6 @@ fn validate_rejects_out_of_range_epochs() {
     );
 }
 
-// ---------------------------------------------------------------------------
-// Offset text helpers
-// ---------------------------------------------------------------------------
 
 #[test]
 fn offset_minutes_formats_whole_minutes() {
@@ -1224,14 +1120,12 @@ fn offset_minutes_formats_whole_minutes() {
 
 #[test]
 fn offset_minutes_formats_zero_without_z() {
-    // No Z special case; only the `iso` format emits Z.
     assert_eq!(format_offset_minutes(0.0), "+00:00");
 }
 
 #[test]
 fn offset_minutes_truncates_toward_zero() {
     assert_eq!(format_offset_minutes(345.9), "+05:45");
-    // Math.trunc(-0.5) === -0 and -0 < 0 is false → +00:00.
     assert_eq!(format_offset_minutes(-0.5), "+00:00");
 }
 
@@ -1249,9 +1143,6 @@ fn offset_seconds_formats_sub_minute_historical_offsets() {
     assert_eq!(format_offset_seconds(-17_762.0), "-04:56:02");
 }
 
-// ---------------------------------------------------------------------------
-// Time-zone name validation
-// ---------------------------------------------------------------------------
 
 #[test]
 fn zone_names_accept_real_iana_names() {
@@ -1270,7 +1161,6 @@ fn zone_names_accept_real_iana_names() {
 
 #[test]
 fn zone_names_are_case_insensitive_like_icu() {
-    // Intl/ICU canonicalizes lowercase zone ids — locked Node behavior.
     assert!(is_valid_time_zone_name("asia/shanghai"));
 }
 
@@ -1286,13 +1176,9 @@ fn zone_names_reject_non_iana_character_sets() {
     assert!(!is_valid_time_zone_name("Asia/上海"));
 }
 
-// ---------------------------------------------------------------------------
-// Support-range constants
-// ---------------------------------------------------------------------------
 
 #[test]
 fn support_range_covers_exactly_plus_minus_100000_years() {
-    // React asserts against Date.UTC; the same instants via chrono.
     let min = chrono::NaiveDate::from_ymd_opt(-100_000, 1, 1)
         .and_then(|d| d.and_hms_milli_opt(0, 0, 0, 0))
         .map(|t| t.and_utc().timestamp_millis())

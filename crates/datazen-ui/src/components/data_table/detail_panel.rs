@@ -1,77 +1,4 @@
-//! T236: the row-detail drawer, ported from
-//! `packages/frontend/src/components/DataTable/DetailPanel.tsx`.
-//!
-//! The aside that shows one row's fields beside the grid: a column search,
-//! one field row per column, and the same value presentation the grid reads.
-//! The drawer shows the **same columns** as the grid next to it (the driver's
-//! `cellTypeHints` answer the same type question, and the presentation plans
-//! are built from the same (columns, source, snapshot) triple), so grid and
-//! aside agree cell for cell.
-//!
-//! | React piece | here |
-//! |---|---|
-//! | `DetailPanelProps` | [`DetailPanel`] builder + [`DetailPanelState`] |
-//! | `filteredColumns` (`useMemo`) | [`filtered_columns`] |
-//! | `multiRow` | [`multi_row`] |
-//! | `FieldRow`'s type/value classification | [`FieldFacts`] / [`field_facts`] |
-//! | the display `<pre>`'s content chain | [`displayed_text`] |
-//! | the blob line's byte count | [`blob_byte_count`] |
-//! | `InlineFieldEditor.commit` | [`commit_field_edit`] |
-//! | `InlineFieldEditor.handleKeyDown` (the model) | [`editor_key_decision`] / [`EditorKeyDecision`] (Enter commits a short field; a long-text field's Return inserts the newline via `on_submit`, the `ai_context_settings` shape) |
-//! | the search box's `TextEdit` | [`DetailPanelState::query`] |
-//! | BUG-005's display/edit modes | [`DetailPanelState::enter_edit`] / [`exit_edit`] |
-//! | `quickLookOpen` per field | [`DetailPanelState::quick_look`] |
-//! | `presentationColumn` | [`DetailPanelState::presentation_column`] |
-//! | `isBlobType` / `isJsonValue` / `prettyJson` imports | [`super::quick_look_dialog`] (T378's file, started early) |
-//! | `ColumnPresentationDialog` | actual host-owned dialog mounted independently of the drawer |
-//!
-//! ## Deliberate boundaries
-//!
-//! * **QuickLookDialog awaits T378** (same segment): the drawer owns the
-//!   state and the gate (`can_quick_look` + [`DetailPanelState::quick_look`])
-//!   and renders the per-field button, but the dialog element itself is not
-//!   mounted yet; T378 grows `quick_look_dialog.rs` into the viewer and adds
-//!   the mount.
-//! * The session-merged snapshot (`useSessionValuePresentationSnapshot`) is a
-//!   host-side merge through the ported
-//!   `hooks::use_column_presentation_session` hook, exactly as DataTable
-//!   consumes it; the drawer receives the already-merged snapshot.
-//! * The type label's Tailwind class (`dataTypeTextClass`) is the kit's
-//!   semantic colour token here: [`crate::support::data_type_colors::data_type_color`].
-//!
-//! ## Deviations from the React source (deliberate)
-//!
-//! - `value.length` is UTF-16 code units in React; the byte-count line and
-//!   the quick-look gate count Unicode code points
-//!   ([`crate::support::to_edit_string::count_code_points`]), the same
-//!   documented convention the rest of the crate pins.
-//! - The hover-only reveal of the quick-look / presentation buttons
-//!   (`opacity-0 group-hover:opacity-100`) stays visible: Rune rows have no
-//!   group-hover cascade, and an always-visible affordance beats an
-//!   invisible one (the buttons remain `title`-labelled).
-//! - `Number(trimmed)` in the commit path accepts only the plain
-//!   decimal/exponent forms `f64` parses; JS-only spellings (`0x10`,
-//!   whitespace padding) degrade to the null commit instead of their JS
-//!   values, and the wire's `NaN → null` equivalence is kept verbatim.
-//! - `toLocaleString` is not involved here; the badge's `{count}` placeholder
-//!   is formatted by the caller (`t("detail.editingRows")` keeps `{count}`).
-//! - **Commits land on Return, not on blur** (the T023-S3 /
-//!   `column_mapping_editor` shape): Rune exposes no field-level Escape or
-//!   blur hook, so the short field's `on_submit` is the commit and the
-//!   long-text field's `on_submit` inserts the newline React's textarea
-//!   inserts. The runtime's field Escape blurs the caret and nothing else:
-//!   the editing entry stays until a submit, and the next activation re-seeds
-//!   the local from the value — which is React's Escape restore; React's
-//!   blur-commit is the same deviation class. React's `autoFocus` on the
-//!   editor is the field's own click (Rune has no programmatic focus).
-//!
-//! The element keys: the root is `detail-panel`; the field rows are
-//! `detail-field-<index>` (Rune keys derive from position, React's list key
-//! `col.id` is parity-only), and the presentation button keeps React's
-//! `data-testid` shape `detail-field-presentation-<column name>` as its key.
 
-// The drawer's host (the grid shell that mounts the aside beside it) lands
-// with a later task; until then nothing in the crate constructs the view.
 
 mod field_values;
 mod legacy_fields;
@@ -107,95 +34,63 @@ use crate::support::cell_types::CellTypeHints;
 use crate::support::to_edit_string::to_edit_string;
 use crate::support::value_presentation::registry::ValuePresentationRegistry;
 
-// Tailwind → pt constants (the codebase's px-to-pt convention).
-const ASIDE_W: f32 = 288.0; // w-72
-const HEADER_H: f32 = 40.0; // h-10
-const HEADER_PAD_X: f32 = 12.0; // px-3
-const HEADER_GAP: f32 = 8.0; // gap-2
-const SEARCH_PAD_X: f32 = 12.0; // px-3
-const SEARCH_PAD_Y: f32 = 8.0; // py-2
-const SEARCH_ICON: f32 = 14.0; // h-3.5 w-3.5
-const CLEAR_ICON: f32 = 12.0; // h-3 w-3
-const FIELD_ICON: f32 = 12.0; // h-3 w-3 (Maximize2)
-const INPUT_H: f32 = 28.0; // h-7
-const INPUT_PAD_X: f32 = 8.0; // px-2 (the editor)
-const INPUT_PAD_Y: f32 = 4.0; // py-1 (the editor)
-const FIELD_PAD_X: f32 = 12.0; // px-3
-const FIELD_PAD_Y: f32 = 10.0; // py-2.5
-const FIELD_GAP: f32 = 6.0; // gap-1.5
-const FIELD_LABEL_GAP: f32 = 4.0; // mb-1
-const PRE_MAX_H: f32 = 128.0; // max-h-32
-const BADGE_PAD_X: f32 = 8.0; // px-2
-const BADGE_PAD_Y: f32 = 2.0; // py-0.5
-const BADGE_RADIUS: f32 = 8.0; // rounded-full → the crate's pill radius
-const BUTTON_PAD: f32 = 2.0; // p-0.5
-const EDITOR_MIN_H: f32 = 28.0; // min-h-[28px] (the textarea form)
-/// The byte budget a string must exceed before the quick-look gate opens
-/// (React's `value.length > 120`).
+const ASIDE_W: f32 = 288.0;
+const HEADER_H: f32 = 40.0;
+const HEADER_PAD_X: f32 = 12.0;
+const HEADER_GAP: f32 = 8.0;
+const SEARCH_PAD_X: f32 = 12.0;
+const SEARCH_PAD_Y: f32 = 8.0;
+const SEARCH_ICON: f32 = 14.0;
+const CLEAR_ICON: f32 = 12.0;
+const FIELD_ICON: f32 = 12.0;
+const INPUT_H: f32 = 28.0;
+const INPUT_PAD_X: f32 = 8.0;
+const INPUT_PAD_Y: f32 = 4.0;
+const FIELD_PAD_X: f32 = 12.0;
+const FIELD_PAD_Y: f32 = 10.0;
+const FIELD_GAP: f32 = 6.0;
+const FIELD_LABEL_GAP: f32 = 4.0;
+const PRE_MAX_H: f32 = 128.0;
+const BADGE_PAD_X: f32 = 8.0;
+const BADGE_PAD_Y: f32 = 2.0;
+const BADGE_RADIUS: f32 = 8.0;
+const BUTTON_PAD: f32 = 2.0;
+const EDITOR_MIN_H: f32 = 28.0;
 const QUICK_LOOK_MIN_LENGTH: usize = 120;
 
-// ---------------------------------------------------------------------------
-// The drawer's state (the host owns one; React's hooks land here)
-// ---------------------------------------------------------------------------
 
-/// The drawer's own UI state — everything React kept in `useState` inside
-/// `DetailPanel` and its two children. The row, the columns and the props
-/// are per-frame inputs ([`DetailPanel`]); only the editable state lives
-/// here.
 #[derive(Clone, Debug, Default)]
 pub struct DetailPanelState {
-    /// The search box's text (`query`).
     pub query: TextEdit,
-    /// BUG-005's per-field edit state: a column name → its editor text. A
-    /// field with no entry is in the display state (the default); entering
-    /// the editor seeds it with `toEditString(value)` and leaving drops it,
-    /// which is React's `useEffect` reset in the ownership world.
     pub editing: BTreeMap<String, TextEdit>,
-    /// Which column's Quick Look is open (`quickLookOpen`, per field);
-    /// the dialog element itself awaits T378.
     pub quick_look: Option<String>,
-    /// Which column's presentation dialog is open (`presentationColumn`).
     pub presentation_column: Option<String>,
 }
 
 impl DetailPanelState {
-    /// The empty drawer: no query, every field displaying, nothing open.
     pub fn new() -> Self {
         Self::default()
     }
 
-    /// BUG-005's "enter the editor": seed the field's local text with the
-    /// value's edit form (React's `useState(display)` on mount — the local
-    /// starts from the raw value, never the presented one).
     pub fn enter_edit(&mut self, column: &str, value: &Value) {
         self.editing
             .insert(column.to_owned(), TextEdit::new(to_edit_string(value)));
     }
 
-    /// BUG-005's "return to display": drop the field's local text. The next
-    /// entry re-seeds it, which is the reset half of React's `useEffect`.
     pub fn exit_edit(&mut self, column: &str) {
         self.editing.remove(column);
     }
 
-    /// The field's editor text, if the field is editing.
     pub fn field_editor(&self, column: &str) -> Option<&TextEdit> {
         self.editing.get(column)
     }
 
-    /// The search text as the filter reads it (the raw `TextEdit` string).
     pub fn query_text(&self) -> &str {
         &self.query.text
     }
 }
 
-// ---------------------------------------------------------------------------
-// The view
-// ---------------------------------------------------------------------------
 
-/// The drawer, one per grid. Callers wire the per-frame data (row, columns,
-/// selection) plus the host callbacks; [`build`](DetailPanel::build) paints
-/// the aside and, when the presentation dialog is open, its layer element.
 pub struct DetailPanel<'a, S> {
     state: &'a DetailPanelState,
     open: bool,
@@ -227,7 +122,6 @@ pub struct DetailPanel<'a, S> {
 }
 
 impl<'a, S: 'static> DetailPanel<'a, S> {
-    /// The drawer for `state`, closed until [`open`](DetailPanel::open).
     pub fn new(state: &'a DetailPanelState) -> Self {
         Self {
             state,
@@ -261,18 +155,10 @@ impl<'a, S: 'static> DetailPanel<'a, S> {
     }
 
     crate::ui::setters! {
-        /// React `open`: `false` mounts nothing.
         pub open: bool;
-        /// The grid's columns — the drawer shows the same columns, so the type
-        /// labels answer the same question the grid's do.
         pub columns: &'a [Column];
-        /// The selected row (`row[col.name]` reads each field; `None` paints the
-        /// no-selection line).
         pub row: Option<&'a Value>;
-        /// Dedicated read-only Table input. None means no selected row and
-        /// never falls through to the legacy missing-field-as-NULL path.
         pub(crate) header_action: Option<El>;
-        /// An actual owner's notice above the header, within the same aside.
         pub(crate) above_header: Option<El>;
     }
 
@@ -286,8 +172,6 @@ impl<'a, S: 'static> DetailPanel<'a, S> {
         self
     }
 
-    /// Borrow the live owner's display-only label projection. The renderer
-    /// invokes it only for visible fields, and never for editing or NULL.
     pub(crate) fn owned_display_label(
         mut self,
         label: &'a dyn Fn(u32, &str) -> Option<String>,
@@ -296,8 +180,6 @@ impl<'a, S: 'static> DetailPanel<'a, S> {
         self
     }
 
-    /// Query results own a distinct input scope (editor, result, and epoch).
-    /// Keep the Table search keys and their lease checks unchanged.
     pub(crate) fn query_search_scope(mut self, scope: String) -> Self {
         self.query_search_scope = Some(scope);
         self
@@ -336,47 +218,22 @@ impl<'a, S: 'static> DetailPanel<'a, S> {
     }
 
     crate::ui::setters! {
-        /// React `rowIndex` — the row the edits commit to.
         pub row_index: Option<usize>;
-        /// React `editable`: whether the fields offer the editor at all.
         pub editable: bool;
-        /// The size of React's `selectedRows` set (the badge only needs the
-        /// count).
         pub selected_rows: usize;
-        /// React `cellTypeHints`.
         pub cell_type_hints: &'a CellTypeHints => Some;
-        /// The session-merged presentation snapshot (the host merges through the
-        /// ported session hook, the same merge DataTable consumes).
         pub presentation_snapshot: &'a ValuePresentationSnapshot => Some;
-        /// React `presentationSource` (the table identity; `None` for
-        /// query-result columns, where overrides are unavailable).
         pub presentation_source: &'a ColumnSource => Some;
-        /// React `presentationRegistry` (the default is the global one when the
-        /// caller wires none).
         pub presentation_registry: &'a ValuePresentationRegistry => Some;
-        /// The timestamp engine's presenter, the same one the dialog previews
-        /// with; `None` leaves `ready` plans on the `plan-error` fallback.
         pub presentation_presenter: &'a TimestampPresenter => Some;
     }
 
     crate::ui::callbacks! {
-        /// React `onFieldEdit(row, col, value)` — the drawer's edit commits.
-        /// Without it the fields never offer the editor (`editable &&
-        /// onCommit` in React).
         on_field_edit(&mut S, usize, &str, Value);
-        /// The drawer's own state accessor — the search box, the per-field edit
-        /// state and the quick-look / presentation records live behind it.
         host(&mut S) -> &mut DetailPanelState;
-        /// React `onOpenColumnPresentation` (T09): the aside field-menu entry.
-        /// The button mounts only when the callback exists, exactly as React's
-        /// `{onOpenColumnPresentation && (<button …>)}`; the host bridges the
-        /// drawer's `presentationColumn` and the dialog state's config/open.
         on_open_column_presentation(&mut S, &str);
     }
 
-    /// Build the aside. The real host mounts the shared presentation dialog
-    /// separately. Keep the existing layer argument for the legacy builder's
-    /// callers; a closed drawer mounts nothing.
     pub fn build(mut self, dark: bool, _layer: &mut Vec<El>) -> Option<El> {
         if !self.open {
             return None;
@@ -395,8 +252,6 @@ impl<'a, S: 'static> DetailPanel<'a, S> {
             .children(above_header)
             .child(self.header(&k, multi, header_action));
 
-        // The mounted Table Detail is a fixed-width peer of the grid.
-        // Preserve the old sizing for the generic renderer.
         aside = if self.owned_fields.is_some() {
             aside.min_w(ASIDE_W).max_w(ASIDE_W)
         } else {
@@ -421,8 +276,6 @@ impl<'a, S: 'static> DetailPanel<'a, S> {
             }
         } else {
             match self.row {
-                // React's null row: the centered no-selection line, and nothing
-                // else (no search box either — it lives inside the non-null arm).
                 None => col()
                     .key("detail-panel-empty-row")
                     .grow(1.0)
@@ -444,8 +297,6 @@ impl<'a, S: 'static> DetailPanel<'a, S> {
         Some(aside)
     }
 
-    /// The title row: `DETAIL` on the left, the bulk-edit badge when
-    /// `multiRow`.
     fn header(&self, k: &Kit, multi: bool, action: Option<El>) -> El {
         let mut header = row()
             .key("detail-panel-header")
@@ -485,8 +336,6 @@ impl<'a, S: 'static> DetailPanel<'a, S> {
         key
     }
 
-    /// The search row: the leading search glyph, the mono query input and,
-    /// while a query is typed, the trailing clear button.
     fn search_row(&self, k: &Kit) -> El {
         let state = self.state;
         let mut search = row()
@@ -502,12 +351,6 @@ impl<'a, S: 'static> DetailPanel<'a, S> {
                     .color(k.c.text_muted),
             );
 
-        // React's input: `h-7 w-full rounded-sm border border-edge/50
-        // bg-surface-raised/30 pl-8 pr-7 font-mono text-xs`. The leading
-        // glyph and trailing clear button are siblings in the row here (React
-        // absolutely positions them inside the input's own padding), so the
-        // field grows instead of taking the full width — the clear button
-        // keeps its space at the row's end instead of being squeezed out.
         let mut input = text_input(&state.query, k.ty.mono)
             .key(self.search_key("input"))
             .flex_width()
@@ -526,8 +369,6 @@ impl<'a, S: 'static> DetailPanel<'a, S> {
         }
         search = search.child(input);
 
-        // The clear button mounts only while a query is typed
-        // (`{query && (<button …>)}`).
         if !state.query.text.is_empty() {
             let mut clear = row()
                 .key(self.search_key("clear"))
@@ -550,8 +391,6 @@ impl<'a, S: 'static> DetailPanel<'a, S> {
             } else if let Some(host) = &self.host {
                 let host = Rc::clone(host);
                 clear = clear.on_press(move |s: &mut S| {
-                    // React's `setQuery('')`: the whole text, not just the
-                    // selection, clears.
                     host(s).query = TextEdit::new(String::new());
                 });
             }

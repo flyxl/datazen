@@ -1,4 +1,3 @@
-//! Approval step for a single actual Rune Save picker response.
 use std::path::Path;
 
 pub(super) fn approved_destination<'a>(

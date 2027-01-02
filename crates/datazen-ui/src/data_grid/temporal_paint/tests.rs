@@ -92,8 +92,6 @@ fn page(page_size: u32) -> NativeTablePage {
         primitive_identity_proven: false,
         bounded_offset: false,
         applied_plan: None,
-        // Even a TIMESTAMP declaration does not prove the raw storage
-        // class; the second row has a synthetic non-Text marker.
         cell_copy_kinds: vec![
             vec![Scalar, Text, Text, Text],
             vec![Scalar, Scalar, Text, Text],
@@ -186,7 +184,7 @@ fn fixture() -> AppState {
                 state.grid.cols,
                 [
                     ((0, 1), instant_text()),
-                    ((1, 1), instant_text()), // Generic page's real storage gate still rejects Scalar.
+                    ((1, 1), instant_text()),
                 ],
             )
             .expect("unique in-bounds per-cell evidence"),
@@ -274,10 +272,10 @@ fn native_sqlite_time_display_mounts_the_real_sheet_and_leaves_raw_reads_alone()
     let mut rt = render_fixture(fixture());
     let help = format!("UTC: {UTC}");
     assert_cell(&rt, "cell-0-1", UTC, Some(&help));
-    assert_cell(&rt, "cell-0-2", RAW, None); // Identical raw text; no qualified cell receipt.
-    assert_cell(&rt, "cell-0-3", RAW, None); // DATE is outside this slice.
-    assert_cell(&rt, "cell-1-1", RAW, None); // Declared TIMESTAMP but not real storage Text.
-    assert_cell(&rt, "cell-2-1", RAW, None); // Same TIMESTAMP and real Text, but a different row with no marker.
+    assert_cell(&rt, "cell-0-2", RAW, None);
+    assert_cell(&rt, "cell-0-3", RAW, None);
+    assert_cell(&rt, "cell-1-1", RAW, None);
+    assert_cell(&rt, "cell-2-1", RAW, None);
     assert_eq!(rt.state.grid.original(0, 1), RAW);
     assert_eq!(rt.state.grid.copy_source_cell(0, 1), Some(RAW));
     assert_eq!(rt.state.grid.sort(), Some((1, true)));
@@ -298,8 +296,6 @@ fn native_sqlite_time_display_mounts_the_real_sheet_and_leaves_raw_reads_alone()
         None
     );
 
-    // Once staged, even a lexically eligible replacement remains the
-    // original edit text and never masquerades as fresh host data.
     const DRAFT: &str = "2030-08-01T02:03:04+03:00";
     rt.state.grid.editor = rune::TextEdit::new(DRAFT);
     rt.state.grid.commit_edit();
@@ -330,8 +326,6 @@ fn native_sqlite_time_display_uses_the_raw_ordinal_after_column_projection() {
         .receipt
         .as_mut()
         .unwrap();
-    // These deliberately invalid side entries simulate a broken future
-    // decoder. Exact type/name still protect the underlying columns.
     proof.temporal_text.0.insert(
         (0, 2),
         TemporalTextEvidence {
@@ -412,8 +406,6 @@ fn native_sqlite_time_display_rejects_an_in_flight_receipt_from_before_off_or_in
         let queued = staged.receipt.as_mut().unwrap();
         queued.read_generation = generation;
         assert_eq!(Some(queued.preference_epoch), before);
-        // Same final committed configuration but a different opt-in
-        // epoch while the genuine ordinary read remains in flight.
         staged.committed_preference.transition(disabled);
         staged
             .committed_preference
@@ -445,8 +437,6 @@ fn native_sqlite_time_display_rejects_the_previous_tab_with_identical_table_and_
         generation,
         page: Ok(delivery),
     });
-    // Even if a decoder reports the newest generation for the same
-    // table, the old tab's proof cannot be applied to the new tab.
     staged.receipt.as_mut().unwrap().read_generation = generation;
     state.grid.temporal_paint_fixture = Some(staged);
     let rt = render_fixture(state);
@@ -825,11 +815,11 @@ fn authentic_mixed_or_empty_proof_paints_only_strict_values_and_checks_every_mar
         CellEvidence {
             row: 4,
             ..empty.clone()
-        }, // NULL, not empty TEXT
+        },
         CellEvidence {
             row: 5,
             ..empty.clone()
-        }, // out of bounds
+        },
     ] {
         let mut forged = proof.clone();
         forged.cells.push(extra);
@@ -1125,8 +1115,6 @@ fn native_sqlite_time_display_worker_refusal_timeout_or_route_race_preserves_raw
         let published = rt.state.read_generation;
         click(&mut rt, "table-time-display-refresh");
         let candidate = last_candidate(&calls);
-        // Success before a stage must not mint a page. Even real ACK
-        // enqueue after the stage is not authority to publish one.
         apply_delivery(&mut rt, scoped_commit(&candidate, 42, true));
         apply_delivery(&mut rt, scoped_delivery(&candidate, false));
         assert_cell(&rt, "cell-0-1", RAW, None);

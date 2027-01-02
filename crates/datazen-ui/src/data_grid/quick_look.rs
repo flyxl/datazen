@@ -1,4 +1,3 @@
-//! Quick Look for the owned table grid and row detail routes.
 
 use crate::ui::prelude::*;
 use rune::{text_input, TextEdit};
@@ -105,8 +104,6 @@ impl Live<'_> {
     }
 }
 
-/// Requires the caller to resolve the exact currently active Detail owner.
-/// The live table and its loaded source selection are independently checked.
 pub(super) fn table_lease(state: &AppState) -> Option<HeaderLease> {
     if blocks_grid_keys(state) {
         return None;
@@ -114,8 +111,6 @@ pub(super) fn table_lease(state: &AppState) -> Option<HeaderLease> {
     header_lease(state)
 }
 
-// Acquire table_lease before borrowing the grid and modal slot separately;
-// callers must not carry it across await, frame or state changes.
 pub(super) fn live(grid: &DataGrid, table: HeaderLease, field: FieldOwner) -> Option<Live<'_>> {
     let (column, declared_type, delivered) = delivered(grid, field)?;
     Some(Live {
@@ -173,8 +168,6 @@ pub(super) fn can_open(grid: &DataGrid, field: FieldOwner) -> bool {
     })
 }
 
-/// Cheap paint-time screen. Exact structured validation stays on the
-/// physical press and never parses every painted row.
 pub(super) fn may_have_middle(grid: &DataGrid, row: u32, raw: u32) -> bool {
     if grid.grid_binary(row, raw).is_some() {
         return true;
@@ -207,8 +200,6 @@ fn looks_structured(value: &str) -> bool {
 }
 
 fn eligible(ty: &str, value: &str) -> bool {
-    // Preserve d2fa's restricted plain-text behavior; do not classify from
-    // rendered strings, JSON shape, NULL, short values or opaque BLOBs.
     ["TEXT", "VARCHAR", "CLOB"]
         .iter()
         .any(|t| ty.eq_ignore_ascii_case(t))
@@ -323,9 +314,6 @@ impl Slot {
             .as_mut()
     }
 
-    /// Revalidate before closing; stale handlers cannot close replacements
-    /// or restore a retired field. Keyboard dismissal restores the ring;
-    /// pointer close restores the widget without a keyboard ring.
     pub(super) fn close(
         &mut self,
         ticket: Ticket,
@@ -393,9 +381,6 @@ pub(super) fn modal_key(source: Source) -> &'static str {
     }
 }
 
-/// Render only an exact current ticket. The owner supplies the sole close
-/// callback, which must reacquire its live field before calling Slot::close.
-/// Nothing here auto-focuses a detached grid, edits, saves or exports.
 pub(super) fn mount<S: 'static>(
     slot: &Slot,
     live: &Live<'_>,
@@ -490,8 +475,6 @@ pub(super) fn mount<S: 'static>(
             },
         }
     };
-    // Fit small hex payloads; allow the inner 360pt hex viewport to
-    // reach its own cap without the generic outer body cropping it first.
     let max_body = if matches!(&look.payload, Snapshot::Binary(_)) {
         467.0
     } else {

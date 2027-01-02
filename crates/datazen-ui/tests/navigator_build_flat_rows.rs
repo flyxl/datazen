@@ -1,9 +1,3 @@
-//! T570: the navigator flat-row builder, ported from React's
-//! `navigator/buildFlatRows.ts`. The tests pin the same contracts the React
-//! suite pins (its `buildFlatRows.dbError.test.ts` runs here almost
-//! case-for-case), plus the contracts its deps carry: the depth ladder, the
-//! search rules, the locator ranking, the object filter, and the stable row
-//! keys.
 
 use std::collections::{HashMap, HashSet};
 
@@ -15,9 +9,6 @@ use datazen_ui::views::navigator::build_flat_rows::inputs::{
 use datazen_ui::views::navigator::types::{row_key as navigator_row_key, NavigatorRow};
 use datazen_ui::views::navigator::build_flat_rows::{build_navigator_flat_rows, BuildFlatRowsParams};
 
-// ---------------------------------------------------------------------------
-// fixtures (the shapes React's own tests build)
-// ---------------------------------------------------------------------------
 
 fn tbl(name: &str, table_type: TableType) -> TableInfo {
     TableInfo {
@@ -85,9 +76,6 @@ fn mysql_conn() -> ConnectionSnapshot {
     ConnectionSnapshot::new("c1", "MySQL", "mysql")
 }
 
-// ---------------------------------------------------------------------------
-// the section/group ladder
-// ---------------------------------------------------------------------------
 
 #[test]
 fn empty_grouped_emits_the_no_connections_row() {
@@ -105,7 +93,6 @@ fn a_group_header_precedes_its_connections_and_respects_the_expand_set() {
         group: "g1".to_owned(),
         connections: vec![mysql_conn()],
     }];
-    // Not in the expand set: header only, connection itself is not expanded.
     params.expanded_groups = HashSet::new();
     let rows = rows_of(&params);
     assert_eq!(kinds(&rows), vec!["group"]);
@@ -120,7 +107,7 @@ fn a_group_header_precedes_its_connections_and_respects_the_expand_set() {
         panic!()
     };
     assert_eq!(group_name, "g1");
-    assert_eq!(display_name, "g1"); // custom keys pass through verbatim
+    assert_eq!(display_name, "g1");
     assert_eq!(*count, 1);
     assert!(!*expanded);
     assert_eq!(*depth_pair, (0, 0));
@@ -138,7 +125,6 @@ fn preset_group_keys_get_their_localized_labels() {
     let NavigatorRow::Group { display_name, .. } = &rows[0] else {
         panic!()
     };
-    // The generated zh-CN table supplies the label; the key never leaks.
     assert_ne!(display_name, "production");
     assert!(!display_name.is_empty());
 }
@@ -184,8 +170,6 @@ fn pinned_and_recent_sections_use_section_rows_not_group_rows() {
     assert_eq!(sections.len(), 2);
     assert_eq!(navigator_row_key(sections[0]), "sec:pinned");
     assert_eq!(navigator_row_key(sections[1]), "sec:recent");
-    // Under a search the sections collapse into one unnamed flat section, so
-    // neither section nor group headers appear — the connections stand alone.
     let mut searching = params.clone();
     searching.query = "mysql".to_owned();
     let rows = rows_of(&searching);
@@ -213,17 +197,11 @@ fn connections_dedupe_across_sections_by_id() {
         .iter()
         .filter(|row| row.kind() == "connection")
         .collect();
-    // The pinned section comes first; the ungrouped copy is a different
-    // section's *view* of the same connection, and both appear (React
-    // deduplicates for the *locator*, not for section membership).
     assert_eq!(connection_rows.len(), 2);
     assert_eq!(navigator_row_key(connection_rows[0]), "conn:__pinned__:c1");
     assert_eq!(navigator_row_key(connection_rows[1]), "conn::c1");
 }
 
-// ---------------------------------------------------------------------------
-// connection rows and their placeholders
-// ---------------------------------------------------------------------------
 
 #[test]
 fn an_idle_connection_row_emits_no_children() {
@@ -245,8 +223,8 @@ fn an_idle_connection_row_emits_no_children() {
         panic!()
     };
     assert_eq!(status, "idle");
-    assert!(!expanded); // not connected: announces nothing open
-    assert_eq!(*depth_pair, (1, 1)); // CONNECTION_CHILD_DEPTH - 1
+    assert!(!expanded);
+    assert_eq!(*depth_pair, (1, 1));
 }
 
 #[test]
@@ -287,7 +265,6 @@ fn a_connected_connection_without_a_schema_shows_the_session_spinner() {
     params
         .active_connections
         .insert("c1".into(), connected_entry("sess-1"));
-    // No entry in params.schemas for sess-1.
     let rows = rows_of(&params);
     assert_eq!(kinds(&rows), vec!["group", "connection", "db-loading"]);
     let NavigatorRow::DbLoading { owner_key, .. } = &rows[2] else {
@@ -321,25 +298,16 @@ fn connection_rows_carry_the_locator_match_under_a_search() {
     let payload = match_payload
         .as_ref()
         .expect("a search must attach its best match");
-    // The connection is *named* mysql: exact name match, rank 0.
     assert_eq!(payload.rank, 0);
     assert_eq!(
         payload.reason,
         datazen_ui::views::navigator::build_flat_rows::deps::locator::MatchReason::Name
     );
     assert_eq!(payload.context, "MySQL");
-    // Search suppresses the group header: the connection paints at 0. Only
-    // rows at or below CONNECTION_CHILD_DEPTH lose an announced level, and 0
-    // is above it — the connection announces its own rung (level 1 after the
-    // aria conversion adds TREE_TOP_LEVEL).
     assert_eq!(*depth_pair, (0, 0));
-    // And force-expands it.
     assert!(expanded);
 }
 
-// ---------------------------------------------------------------------------
-// the dbError contract (React buildFlatRows.dbError.test.ts, case for case)
-// ---------------------------------------------------------------------------
 
 fn db_error_params() -> BuildFlatRowsParams {
     let mut params = base_params();
@@ -382,7 +350,6 @@ fn a_failed_database_load_becomes_a_visible_error_row() {
     assert_eq!(owner_key, "db:c1::orders");
     assert_eq!(message, "connection refused");
     assert_eq!(*depth_pair, (3, 3));
-    // The error is the database's only child: no category list below it.
     let after_db = rows.iter().position(|row| row.kind() == "db").unwrap();
     let between = &rows[after_db + 1..];
     assert!(!between.iter().any(|row| row.kind() == "category"));
@@ -450,9 +417,6 @@ fn no_error_row_while_the_load_is_in_flight() {
     assert!(rows.iter().any(|row| row.kind() == "db-loading"));
 }
 
-// ---------------------------------------------------------------------------
-// the multi-database ladder
-// ---------------------------------------------------------------------------
 
 #[test]
 fn databases_come_from_the_schema_state_and_carry_open_and_loading_flags() {
@@ -489,7 +453,7 @@ fn a_collapsed_database_hides_its_tables_but_still_paints_the_row() {
         "sess-1::orders".into(),
         vec![tbl("invoices", TableType::Table)],
     );
-    params.expanded_dbs = HashSet::new(); // collapsed
+    params.expanded_dbs = HashSet::new();
     let rows = rows_of(&params);
     assert_eq!(kinds(&rows), vec!["group", "connection", "db"]);
     let NavigatorRow::Db { expanded, .. } = &rows[2] else {
@@ -512,7 +476,7 @@ fn tables_and_views_split_into_their_categories_with_counts() {
             tbl("logs", TableType::SystemTable),
             tbl("daily", TableType::View),
             tbl("rollup", TableType::MaterializedView),
-            tbl("", TableType::Table), // nameless: dropped
+            tbl("", TableType::Table),
         ],
     );
     let rows = rows_of(&params);
@@ -529,8 +493,6 @@ fn tables_and_views_split_into_their_categories_with_counts() {
     };
     assert_eq!(*cat_id, "views");
     assert_eq!(*count, 2, "view + materializedView");
-    // Both categories list their rows as `table` rows (React's UnifiedRow has
-    // one variant for items, whatever the category) at database depth + 1.
     let tables: Vec<&NavigatorRow> = rows.iter().filter(|row| row.kind() == "table").collect();
     assert_eq!(tables.len(), 4);
     let by_cat: Vec<(&str, &str)> = tables
@@ -551,7 +513,6 @@ fn tables_and_views_split_into_their_categories_with_counts() {
 #[test]
 fn other_kinds_read_the_shared_object_cache_scoped_to_the_owner_schema() {
     let mut params = db_error_params();
-    // PG-shaped: one database, schemas from the table list.
     params.db_registry.insert(
         "postgresql".to_owned(),
         DriverMeta {
@@ -589,8 +550,6 @@ fn other_kinds_read_the_shared_object_cache_scoped_to_the_owner_schema() {
             tbl_in("audit", "trail", TableType::Table),
         ],
     );
-    // The driver command lists both schemas' functions; each schema's category
-    // shows only its own.
     params.db_objects_map.insert(
         "pg1::app::public::function".to_owned(),
         vec![
@@ -599,14 +558,12 @@ fn other_kinds_read_the_shared_object_cache_scoped_to_the_owner_schema() {
             obj("function", "fn_anon"),
         ],
     );
-    // Objects with no schema metadata stay (some drivers do not expose it).
     let mut fn_anon = obj("function", "fn_anon");
     fn_anon.schema = None;
     params
         .db_objects_map
         .get_mut("pg1::app::public::function")
         .unwrap()[2] = fn_anon;
-    // The audit schema's own cache key (the sibling category).
     params.db_objects_map.insert(
         "pg1::app::audit::function".to_owned(),
         vec![{
@@ -617,15 +574,10 @@ fn other_kinds_read_the_shared_object_cache_scoped_to_the_owner_schema() {
     );
 
     let rows = rows_of(&params);
-    // Schemas sort: extras absent, both come from the tables; preferred none.
     let schema_rows: Vec<&NavigatorRow> =
         rows.iter().filter(|row| row.kind() == "schema").collect();
     assert_eq!(schema_rows.len(), 2);
     let objects: Vec<&NavigatorRow> = rows.iter().filter(|row| row.kind() == "object").collect();
-    // public's category holds fn_pub (schema=null stays? no: filter keeps
-    // objects with schema==null OR schema==public; fn_audit has schema=null in
-    // the shared list and so also stays — the scope filter only drops objects
-    // whose schema names *another* schema).
     let names: Vec<&str> = objects
         .iter()
         .map(|o| match o {
@@ -634,7 +586,6 @@ fn other_kinds_read_the_shared_object_cache_scoped_to_the_owner_schema() {
         })
         .collect();
     assert!(names.contains(&"fn_pub"));
-    // An object that declares the *other* schema is dropped from public's list.
     let mut dropped = obj("function", "fn_other");
     dropped.schema = Some("audit".into());
     params
@@ -655,7 +606,6 @@ fn other_kinds_read_the_shared_object_cache_scoped_to_the_owner_schema() {
         !names.contains(&"fn_other"),
         "an object naming another schema does not leak in"
     );
-    // The audit schema's own category lists its own function.
     assert!(names.contains(&"fn_audit"));
 }
 
@@ -685,7 +635,6 @@ fn a_single_schema_matching_the_database_name_folds_away() {
     );
     params.expanded_connections.insert("::pg1".to_owned());
     params.expanded_dbs.insert("pg1::app".to_owned());
-    // Every table carries the database's own name as its schema: no ladder.
     params.db_tables_map.insert(
         "pgs::app".into(),
         vec![tbl_in("app", "events", TableType::Table)],
@@ -693,7 +642,6 @@ fn a_single_schema_matching_the_database_name_folds_away() {
     let rows = rows_of(&params);
     assert!(!rows.iter().any(|row| row.kind() == "schema"));
     assert!(rows.iter().any(|row| row.kind() == "category"));
-    // Two schemas would keep the ladder.
     params
         .db_tables_map
         .get_mut("pgs::app")
@@ -790,8 +738,6 @@ fn a_schema_less_item_builds_the_empty_name_group_beside_named_ones() {
             _ => None,
         })
         .collect();
-    // React keys a schema-less item under '' — it is its own group, sorted
-    // first, and it shows its own categories when expanded.
     assert_eq!(schemas, vec!["", "public"]);
     params.expanded_schemas.insert("pg1::app::".to_owned());
     params.expanded_cats.insert("pg1::app::::tables".to_owned());
@@ -840,12 +786,10 @@ fn the_schema_ladder_skips_nameless_items_and_pg_prefixed_schemas() {
         "pgs::app".into(),
         vec![
             tbl_in("public", "events", TableType::Table),
-            tbl_in("public", "", TableType::Table), // nameless: not in any group
+            tbl_in("public", "", TableType::Table),
             tbl_in("pg_temp", "orphan", TableType::Table),
         ],
     );
-    // Without the pref: all three schemas show (public, pg_temp, and the
-    // nameless item's key '' -- it belongs to no group, so it is dropped).
     let rows = rows_of(&params);
     let schemas: Vec<&str> = rows
         .iter()
@@ -859,7 +803,6 @@ fn the_schema_ladder_skips_nameless_items_and_pg_prefixed_schemas() {
         vec!["pg_temp", "public"],
         "the nameless item builds no empty group"
     );
-    // With hideSystemSchemas: pg_temp drops (the pg_ prefix is system too).
     let mut conn = ConnectionSnapshot::new("pg1", "PG", "postgresql");
     conn.options = Some(serde_json::json!({ "objectFilter": { "hideSystemSchemas": true } }));
     params.grouped[0].connections[0] = conn;
@@ -872,7 +815,6 @@ fn the_schema_ladder_skips_nameless_items_and_pg_prefixed_schemas() {
         })
         .collect();
     assert_eq!(schemas, vec!["public"]);
-    // And a lone nameless schema-less item conjures no ladder at all, pref or not.
     params
         .db_tables_map
         .insert("pgs::app".to_owned(), vec![tbl("", TableType::Table)]);
@@ -881,10 +823,6 @@ fn the_schema_ladder_skips_nameless_items_and_pg_prefixed_schemas() {
         !rows.iter().any(|row| row.kind() == "schema"),
         "a lone nameless item is not a schema group"
     );
-    // A schema whose only member is nameless still shows as a group: React's
-    // dbSchemaNames (the extras) collect schema names off every item, and the
-    // nameless filter in groupBySchema is defense-in-depth the category list
-    // re-applies — so the empty group is visible, exactly as in React.
     params.db_tables_map.insert(
         "pgs::app".to_owned(),
         vec![
@@ -904,9 +842,6 @@ fn the_schema_ladder_skips_nameless_items_and_pg_prefixed_schemas() {
     assert_eq!(schemas, vec!["ghost", "public"]);
 }
 
-// ---------------------------------------------------------------------------
-// the object filter
-// ---------------------------------------------------------------------------
 
 fn filtered_conn_params(filter_json: serde_json::Value) -> BuildFlatRowsParams {
     let mut params = db_error_params();
@@ -944,7 +879,6 @@ fn hiding_system_schemas_drops_system_tables_and_system_schemas() {
 
 #[test]
 fn include_and_exclude_patterns_filter_table_names() {
-    // Glob include: only names matching `* invoices *`-shaped patterns.
     let params = filtered_conn_params(serde_json::json!({ "tableNameInclude": "inv*" }));
     let rows = rows_of(&params);
     let tables: Vec<&str> = rows
@@ -956,7 +890,6 @@ fn include_and_exclude_patterns_filter_table_names() {
         .collect();
     assert_eq!(tables, vec!["invoices"]);
 
-    // Substring exclude.
     let params = filtered_conn_params(serde_json::json!({ "tableNameExclude": "temp" }));
     let rows = rows_of(&params);
     let tables: Vec<&str> = rows
@@ -1012,9 +945,6 @@ fn system_databases_hide_under_the_same_pref() {
     assert_eq!(dbs, vec!["orders"]);
 }
 
-// ---------------------------------------------------------------------------
-// the key-value branch
-// ---------------------------------------------------------------------------
 
 #[test]
 fn key_value_connections_list_databases_as_kv_rows_with_their_command() {
@@ -1079,7 +1009,6 @@ fn a_kv_list_that_is_refreshing_but_loaded_still_shows_its_dbs() {
     params
         .active_connections
         .insert("r1".into(), connected_entry("rss"));
-    // Loading, but the list already has entries: rows, not a spinner.
     params.schemas.insert(
         "rss".into(),
         SchemaStateSnapshot {
@@ -1129,9 +1058,6 @@ fn a_loading_key_value_list_shows_the_session_spinner() {
     assert_eq!(owner_key, "session:rss");
 }
 
-// ---------------------------------------------------------------------------
-// the namespace-tree branch (custom tree / path-hierarchy drivers)
-// ---------------------------------------------------------------------------
 
 fn ns_tree() -> SqlNamespace {
     use std::collections::BTreeMap;
@@ -1168,7 +1094,7 @@ fn ns_params() -> BuildFlatRowsParams {
         "mss".into(),
         SchemaStateSnapshot {
             namespace_tree: ns_tree(),
-            tables: vec![tbl("events", TableType::View)], // leafKind override
+            tables: vec![tbl("events", TableType::View)],
             ..Default::default()
         },
     );
@@ -1183,7 +1109,6 @@ fn namespace_branches_flatten_into_rows_with_path_keys() {
         .iter()
         .filter(|row| row.kind() == "namespace-node")
         .collect();
-    // Branches sorted, then their leaves; search off, branches collapsed.
     let names: Vec<&str> = ns
         .iter()
         .map(|row| match row {
@@ -1231,7 +1156,6 @@ fn an_expanded_empty_namespace_branch_shows_the_path_spinner_unless_loaded() {
     };
     assert_eq!(owner_key, "ns:empty");
 
-    // Loaded paths replace the spinner with (still no) children.
     params
         .schemas
         .get_mut("mss")
@@ -1265,7 +1189,6 @@ fn a_namespace_leaf_takes_its_kind_from_the_tables_metadata() {
     );
     assert_eq!(segments, &["public".to_owned(), "events".to_owned()]);
     assert_eq!(*depth_pair, (3, 3));
-    // users has no metadata: default kind is table.
     let users = rows
         .iter()
         .find(|row| matches!(row, NavigatorRow::NamespaceNode { name, .. } if name == "users"))
@@ -1294,9 +1217,6 @@ fn an_empty_namespace_tree_shows_the_session_spinner_only_while_working() {
     assert_eq!(owner_key, "session:mss");
 }
 
-// ---------------------------------------------------------------------------
-// the search rules
-// ---------------------------------------------------------------------------
 
 #[test]
 fn a_search_suppresses_group_headers_and_rekeys_connections_to_the_flat_section() {
@@ -1308,11 +1228,9 @@ fn a_search_suppresses_group_headers_and_rekeys_connections_to_the_flat_section(
     );
     params.query = "invoices".to_owned();
     let rows = rows_of(&params);
-    // One flat section, no group header, connection at depth 0.
     assert!(!rows.iter().any(|row| row.kind() == "group"));
     let connection = first_of(&rows, "connection");
     assert_eq!(connection.depth(), 0);
-    // The database row is force-expanded by the search.
     let NavigatorRow::Db {
         db_name, expanded, ..
     } = first_of(&rows, "db")
@@ -1321,7 +1239,6 @@ fn a_search_suppresses_group_headers_and_rekeys_connections_to_the_flat_section(
     };
     assert_eq!(db_name, "orders");
     assert!(expanded, "a search force-expands matches");
-    // The matching table is visible, its category too, non-matching tables not.
     let tables: Vec<&str> = rows
         .iter()
         .filter_map(|row| match row {
@@ -1380,7 +1297,6 @@ fn a_search_matching_only_a_database_keeps_it_via_its_tables() {
             _ => None,
         })
         .collect();
-    // orders matches nothing (name and tables alike); billing survives.
     assert_eq!(dbs, vec!["billing"]);
 }
 
@@ -1418,20 +1334,14 @@ fn a_search_below_the_connection_subtracts_one_announced_level() {
     );
     params.query = "invoices".to_owned();
     let rows = rows_of(&params);
-    // Connection paints at 0 announcing 1 (no hidden parent); the database
-    // paints at 2 announcing 1 — one rung up from its painted depth.
     let NavigatorRow::Db { depth_pair, .. } = first_of(&rows, "db") else {
         panic!()
     };
     assert_eq!(*depth_pair, (2, 1));
     let table = first_of(&rows, "table");
-    // Table rows sit under the database + category: painted 4, announced 3.
     assert_eq!(table.depth_pair(), (4, 3));
 }
 
-// ---------------------------------------------------------------------------
-// the locator's ranking contract
-// ---------------------------------------------------------------------------
 
 #[test]
 fn an_empty_query_returns_every_connection_with_null_matches() {
@@ -1500,7 +1410,6 @@ fn a_search_ranks_exact_names_above_hosts_above_table_hits() {
             _ => "",
         })
         .collect();
-    // Exact name (rank 0) < host prefix (10+1) < table substring (50+2).
     assert_eq!(ids, vec!["c-named", "c-host", "c-holding"]);
     let NavigatorRow::Connection { match_payload, .. } = connections[2] else {
         panic!()
@@ -1516,8 +1425,6 @@ fn a_search_ranks_exact_names_above_hosts_above_table_hits() {
 #[test]
 fn an_exact_table_hit_outranks_a_substring_table_hit() {
     let mut params = base_params();
-    // Names deliberately invert the name tiebreak: if the ranks tie (the
-    // mutation), "Aaa..." sorts first and the assertion fails.
     let exact = ConnectionSnapshot::new("c-exact", "Zzz", "mysql");
     let substring = ConnectionSnapshot::new("c-sub", "Aaa", "mysql");
     params.grouped = vec![GroupedSection {
@@ -1571,7 +1478,6 @@ fn pinned_and_recent_connections_outrank_the_rest_at_equal_match_rank() {
     fresh.last_connected_at = Some("2026-11-01T00:00:00Z".into());
     let mut stale = ConnectionSnapshot::new("c-stale", "archive3", "mysql");
     stale.last_connected_at = Some("2026-01-01T00:00:00Z".into());
-    // Group order: stale's group sorts before fresh's — but recency beats it.
     stale.group = Some("a".into());
     fresh.group = Some("z".into());
     params.grouped = vec![GroupedSection {
@@ -1588,8 +1494,6 @@ fn pinned_and_recent_connections_outrank_the_rest_at_equal_match_rank() {
             _ => "",
         })
         .collect();
-    // All three match their name as a prefix (rank 1). Pinned first, then
-    // most recently connected, then the group order.
     assert_eq!(ids, vec!["c-pin", "c-fresh", "c-stale"]);
 }
 
@@ -1602,27 +1506,19 @@ fn a_search_with_no_matches_yields_only_the_nothing_found_shape() {
     }];
     params.query = "zzz-nothing".to_owned();
     let rows = rows_of(&params);
-    // The flat section exists but is empty: the loop skips it, no rows at all
-    // (the host shows its own empty state).
     assert!(rows.is_empty());
 }
 
-// ---------------------------------------------------------------------------
-// the multi-database decision and the single-database branch
-// ---------------------------------------------------------------------------
 
 #[test]
 fn a_pinned_logical_database_locks_the_standard_tree_but_a_domain_does_not() {
     use datazen_ui::views::navigator::utils::should_use_multi_database_tree;
-    // name-typed field: a configured database locks the tree.
     assert!(!should_use_multi_database_tree(true, "name", Some("shop")));
     assert!(
         should_use_multi_database_tree(true, "name", Some("  ")),
         "blank locks nothing"
     );
     assert!(should_use_multi_database_tree(true, "name", None));
-    // domain-typed (Kiwi): the configured value is the instance domain, not a
-    // database choice — the multi-database tree stays.
     assert!(should_use_multi_database_tree(
         true,
         "domain",
@@ -1652,7 +1548,7 @@ fn a_single_database_connection_names_its_db_from_the_session_then_the_config() 
         "sss".into(),
         SchemaStateSnapshot {
             database_type: Some("sqliteish".into()),
-            current_database: None, // session has not said: fall back to config
+            current_database: None,
             tables: vec![tbl("rows", TableType::Table)],
             ..Default::default()
         },
@@ -1665,8 +1561,6 @@ fn a_single_database_connection_names_its_db_from_the_session_then_the_config() 
     assert_eq!(db_name, "config.db");
     assert!(rows.iter().any(|row| row.kind() == "category"));
 
-    // No database anywhere: React skips the db row entirely — a database
-    // with no name is not a row, and the connection stands alone.
     params.schemas.get_mut("sss").unwrap().current_database = None;
     params.grouped[0].connections[0].database = None;
     params.expanded_dbs.clear();
@@ -1742,8 +1636,6 @@ fn the_single_database_branch_reads_schema_names_for_its_ladder() {
     );
     params.expanded_dbs.insert("s1::local".to_owned());
     let rows = rows_of(&params);
-    // The session's schema list seeds a ladder even for schemas with no
-    // tables — single-db has no same-name folding.
     let schemas: Vec<&str> = rows
         .iter()
         .filter_map(|row| match row {
@@ -1754,9 +1646,6 @@ fn the_single_database_branch_reads_schema_names_for_its_ladder() {
     assert_eq!(schemas, vec!["empty", "main"]);
 }
 
-// ---------------------------------------------------------------------------
-// stable keys, end to end
-// ---------------------------------------------------------------------------
 
 #[test]
 fn every_row_kind_has_a_unique_stable_key() {
@@ -1801,7 +1690,6 @@ fn identically_named_objects_in_two_connections_get_distinct_keys() {
             .active_connections
             .insert(id.to_owned(), connected_entry("s"));
     }
-    // One shared session: both connections show the same objects.
     params.schemas.insert(
         "s".into(),
         SchemaStateSnapshot {
@@ -1837,8 +1725,6 @@ fn the_expand_key_is_scoped_per_section() {
     use datazen_ui::views::navigator::build_flat_rows::deps::locator::connection_expand_key;
     assert_eq!(connection_expand_key("g1", "c1"), "g1::c1");
     assert_eq!(connection_expand_key("", "c1"), "::c1");
-    // The builder only expands the connection in the section whose key is in
-    // the set: expanding in pinned must not expand the ungrouped copy.
     let mut params = base_params();
     params
         .active_connections

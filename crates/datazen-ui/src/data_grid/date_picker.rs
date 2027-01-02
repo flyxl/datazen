@@ -1,4 +1,3 @@
-//! Date selection for the precise cell that opened the table context menu.
 
 use crate::ui::button::KeyedButton;
 use std::rc::Rc;
@@ -203,8 +202,6 @@ fn pick_time(state: &mut AppState, time: Option<TimeValue>) {
 }
 
 fn calendar_placement(kind: PickerKind) -> (Placement, f32) {
-    // Use the same vertical room as the React picker when choosing a side.
-    // Its estimate includes a longer month and the optional time row.
     let estimated_height = if kind == PickerKind::DateTime {
         292.0
     } else {

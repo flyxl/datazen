@@ -187,7 +187,6 @@ impl StoredProfile {
                     options: transfer::model::TransferOptions {
                         batch_size: options.batch_size,
                         stop_on_error: options.stop_on_error,
-                        // A later execution always obtains its own explicit consent.
                         confirmed_destructive: false,
                         use_target_default_collation: options.use_target_default_collation,
                     },
@@ -291,8 +290,6 @@ impl StoredProfile {
                 let target = target.ok_or(api::Error::Invalid)?;
                 let mut names = Vec::new();
                 for table in tables.into_iter().filter(|table| table.enabled) {
-                    // The shared setup is a list of object identities; it
-                    // cannot represent arbitrary source/target renames.
                     if table.source_table != table.target_table || !table.columns.is_empty() {
                         return Err(api::Error::UnsupportedScope);
                     }
@@ -390,8 +387,6 @@ fn transfer_draft(profile: transfer::TransferProfile) -> Result<api::Draft, api:
             if table.ddl_override.is_some() && file {
                 return Err(api::Error::UnsupportedScope);
             }
-            // An explicitly skipped column cannot be turned into auto-mapping by the
-            // port. An empty column list means metadata will choose the mappings.
             let source_selection = super::super::live_transfer_scope::read(&table)
                 .map_err(|_| api::Error::UnsupportedScope)?;
             let target_type_overrides: Vec<_> = table
@@ -467,7 +462,6 @@ fn transfer_draft(profile: transfer::TransferProfile) -> Result<api::Draft, api:
             write_mode: profile.write_mode,
             batch_size: profile.options.batch_size,
             stop_on_error: profile.options.stop_on_error,
-            // The profile is reusable settings, not the current run's consent.
             confirmed_destructive: false,
             use_target_default_collation: profile.options.use_target_default_collation,
         }),
@@ -607,8 +601,6 @@ fn to_port_object(
     }
 }
 
-/// Profiles share storage with the React tool. Save the scoped, serialized
-/// CREATE, so loading the profile cannot carry executable comments or escapes.
 pub(super) fn validate_ddl_edits(
     engine: &datazen_driver_api::DatabaseType,
     draft: &mut api::Draft,

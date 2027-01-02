@@ -1,4 +1,3 @@
-//! Mounted stdio configuration editing without starting any transport.
 #![cfg(unix)]
 
 use std::{fs, path::Path, sync::Arc};
@@ -42,7 +41,6 @@ fn press(rt: &mut Runtime<AppState>, key: &str) {
 
 fn field(rt: &mut Runtime<AppState>, key: &str, text: &str) {
     press(rt, key);
-    // Match the native primary shortcut: Command on macOS, Control on Linux.
     let select_all = KeyEvent {
         key: Key::Command('a'),
         mods: Mods {
@@ -84,7 +82,6 @@ fn mounted_stdio_create_rename_and_reopen_without_process() {
     let command = path.join("absent").join("node");
     assert!(!command.exists());
     field(&mut rt, "mcp-server-command", command.to_str().unwrap());
-    // Configure an offline entry explicitly before saving. No transport may start.
     press(&mut rt, "mcp-form-enabled-switch");
     press(&mut rt, "mcp-form-enabled-for-ai-switch");
     press(&mut rt, "mcp-save");

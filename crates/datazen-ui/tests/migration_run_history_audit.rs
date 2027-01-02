@@ -1,11 +1,3 @@
-//! Independent audit for T140: `MigrationRunHistoryDialog` port.
-//!
-//! The coder's suite covers the headline paths. These tests fill three real
-//! gaps: the two known Transfer rollback outcomes it never exercised
-//! (`notStarted` / `rolledBack`), the `on_reconcile.is_some()` false branch,
-//! and the absent optional profile/error lines in the detail card. A final
-//! geometry probe reads laid-out rects (not the component's own report) in
-//! both window sizes and palettes.
 
 use rune::{col, Cx, El, Env, Runtime};
 
@@ -109,10 +101,6 @@ fn run(operation: MigrationOperation, outcome: &str, rollback: &str) -> Migratio
     }
 }
 
-/// The coder's rollback matrix tests `unknown`, `partiallyApplied`,
-/// `notRequired`, a legacy value and non-Transfer cases — but not the two
-/// other *known* Transfer outcomes. Both must be localized (no raw key on
-/// screen) and must NOT carry the uncertain warning.
 #[test]
 fn not_started_and_rolled_back_are_localized_without_warning() {
     for (outcome, key) in [
@@ -155,8 +143,6 @@ fn not_started_and_rolled_back_are_localized_without_warning() {
     }
 }
 
-/// The `can_reconcile` predicate also requires `on_reconcile.is_some()`. The
-/// coder's probe always wires the callback, so this guard was never exercised.
 #[test]
 fn reconcile_action_is_absent_without_a_callback() {
     let rt = new_rt(
@@ -181,8 +167,6 @@ fn reconcile_action_is_absent_without_a_callback() {
     assert_eq!(rt.state.reconcile_calls, 0);
 }
 
-/// `profile_id` and `error_summary` are optional in React. The coder's `run()`
-/// helper always sets both, so the omission branches were untested.
 #[test]
 fn detail_omits_optional_profile_and_error_lines_when_absent() {
     let rt = new_rt(
@@ -211,10 +195,6 @@ fn detail_omits_optional_profile_and_error_lines_when_absent() {
     }
 }
 
-/// Observation channel independent of any self-report: rects from the laid-out
-/// tree. Beyond "nothing overflows", assert the dialog and its scroll surface
-/// are actually on-screen and sized — a zero-height body would pass a pure
-/// no-overflow check while drawing nothing.
 #[test]
 fn the_dialog_and_scroll_surface_are_sized_and_on_screen() {
     for (width, height) in [(960.0, 640.0), (1440.0, 816.0)] {

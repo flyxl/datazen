@@ -1,10 +1,8 @@
-//! Page-level connection, database and scheduling controls.
 use super::*;
 use crate::ui::kit::KitBorder;
 use crate::ui::typography::KitText;
 
 impl<'a, S: 'static> WorkflowForm<'a, S> {
-    // ── the page-only connection + database section ────────────────────────
 
     pub(super) fn connection_select(
         &self,
@@ -14,7 +12,6 @@ impl<'a, S: 'static> WorkflowForm<'a, S> {
     ) -> Select {
         let choices = self.connections.iter().map(|c| (&c.id, &c.name));
         let field = Select::with_choices(key, empty, choices, selected);
-        // A new workflow can hold an unresolved ID until connections have loaded.
         if self.native_create
             && selected.is_some_and(|id| !self.connections.iter().any(|c| c.id == id))
         {
@@ -65,7 +62,6 @@ impl<'a, S: 'static> WorkflowForm<'a, S> {
                 ),
         );
 
-        // The workflow-level database picker (multi-db connections only).
         if self.native_create {
             section = section.child(
                 col()
@@ -137,13 +133,11 @@ impl<'a, S: 'static> WorkflowForm<'a, S> {
         section
     }
 
-    // ── the page-only schedule box ────────────────────────────────────────
 
     pub(super) fn schedule_box(&self, s: &S, k: &Kit, dark: bool) -> El {
         let draft = (self.slots.draft)(s);
         let slots = self.slots;
         let protected = self.has_saved_steps();
-        // `rounded-lg border p-3 space-y-2`
         let mut schedule = crate::ui::layout::full_column("workflow-form-schedule")
             .shrink()
             .gap(COMPACT_GAP)

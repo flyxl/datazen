@@ -1,11 +1,9 @@
-//! Borrow the actual mapping verdicts and full comparison summaries.
 
 use datazen_ui_api::native_data_sync::{MappingInspection, TablePair, TableSummary};
 use std::{borrow::Cow, collections::HashSet};
 
 use crate::views::data_sync::data_sync_compare_step::{DataSyncMappingStatus, TableDiffFilter};
 
-/// Local exclusions dim a row and turn an otherwise matched verdict into Disabled.
 pub fn mapping_status(
     row: &MappingInspection,
     disabled: &HashSet<String>,
@@ -17,7 +15,6 @@ pub fn mapping_status(
     }
 }
 
-/// `mappingLabelKey`: the zh-CN key of one mapping status's label.
 pub fn mapping_label_key(status: DataSyncMappingStatus) -> &'static str {
     match status {
         DataSyncMappingStatus::Matched => "sync.mappingMatched",
@@ -28,8 +25,6 @@ pub fn mapping_label_key(status: DataSyncMappingStatus) -> &'static str {
     }
 }
 
-/// `displayTableName`: `source → target` when both exist and differ;
-/// whichever exists otherwise.
 pub fn display_table_name<'a>(source: &'a str, target: &'a str) -> Cow<'a, str> {
     if !source.is_empty() && !target.is_empty() && source != target {
         Cow::Owned(format!("{source} → {target}"))
@@ -40,7 +35,6 @@ pub fn display_table_name<'a>(source: &'a str, target: &'a str) -> Cow<'a, str> 
     }
 }
 
-/// `summarizeMappings`: the four status buckets of the mapping step.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct MappingSummary {
     pub matched: usize,
@@ -68,9 +62,6 @@ pub fn summarize_mappings(
 
 pub use super::data_sync_compare_step::CompareSummaryStats;
 
-/// The caller folds the typed search text once for the entire table list.
-/// A blank search needs no display name, and the counts remain in the
-/// authoritative summary rather than a copied presentation record.
 pub fn table_matches_filter(
     pair: &TablePair,
     status: DataSyncMappingStatus,

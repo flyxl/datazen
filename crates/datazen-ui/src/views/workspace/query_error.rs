@@ -1,4 +1,3 @@
-//! The mounted query failure surface, using the migrated QueryErrorPanel.
 
 use crate::{components::query::QueryErrorPanel, i18n::t, AppState};
 use rune::El;

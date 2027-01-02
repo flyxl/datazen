@@ -1,64 +1,15 @@
-//! The error banner: a short, announced message that something failed.
-//!
-//! This is a reusable base ported from `packages/ui/src/ErrorBanner.tsx`. No
-//! `views/` caller uses it yet; it exists so later tasks can compose it instead
-//! of re-styling error bars by hand.
-//!
-//! ## What it owns
-//!
-//! - `role="alert"` on the root, so a banner that appears is announced without
-//!   each call site remembering to set it.
-//! - Three shapes, matching the React call sites rather than a designer scale:
-//!   - `plain`: inline danger text (form footers, list headers).
-//!   - `boxed`: a tinted, bordered block for a message that must read as its own
-//!     card (a dialog's submit error).
-//!   - `strip`: a full-bleed band with a bottom rule that separates regions.
-//! - Optional leading content (`icon`), an optional dismiss control, and a
-//!   `build` that returns nothing when the message is empty (as the React
-//!   `as: div | p | span` form does for empty children).
-//!
-//! Everything visual comes from [`Kit`]: colours from
-//! `c.danger.{bg,fg,border,icon}` / `c.text_base`, type from `k.ty.text_xsmall`,
-//! radii from `k.radius`, and the dismiss glyph from `k.glyph.close`. No
-//! colour literals live here.
-//!
-//! ## What it leaves out
-//!
-//! - Warnings. Amber notices are a different meaning and must not be rendered
-//!   through an error component.
-//! - Translation. Callers own their text (pass `t(...)` or a composed string);
-//!   the component does not translate, so extracting a banner cannot silently
-//!   change a string.
-//! - The React `as` element choice is carried as [`BannerElement`] for API
-//!   parity but does not change Rune layout semantics in a meaningful way.
-//!
-//! ## Key convention
-//!
-//! | part    | key             |
-//! |---------|-----------------|
-//! | root    | `<key>`         |
-//! | text    | `<key>-text`    |
-//! | dismiss | `<key>-dismiss` |
-//!
-//! The dismiss control is focusable, labelled with the caller-supplied label,
-//! and runs its handler on press via `El::on_press`.
 
 use crate::ui::layout::Flexible;
 use rune::{col, icon, row, El};
 use rune_kit::Kit;
 
-/// How much chrome the banner carries.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BannerVariant {
-    /// Inline danger text next to the thing that failed.
     Plain,
-    /// A self-contained tinted card.
     Boxed,
-    /// A full-bleed band with a bottom rule.
     Strip,
 }
 
-/// Host element hint, carried for parity with the React API.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BannerElement {
     Div,
@@ -68,7 +19,6 @@ pub enum BannerElement {
 
 type Dismiss = Box<dyn FnOnce(El) -> El>;
 
-/// An announced error message.
 pub struct Banner {
     key: String,
     message: String,
@@ -94,18 +44,15 @@ impl Banner {
         pub variant: BannerVariant;
     }
 
-    /// Carried for parity; does not materially change layout.
     pub fn as_element(mut self, as_: BannerElement) -> Self {
         self.as_ = as_;
         self
     }
 
     crate::ui::setters! {
-        /// Leading content placed before the message.
         pub icon: El => Some;
     }
 
-    /// A dismiss control. The label is required for accessibility.
     pub fn on_dismiss<S: 'static>(
         mut self,
         label: &'static str,
@@ -115,7 +62,6 @@ impl Banner {
         self
     }
 
-    /// Builds the banner, or returns `None` when the message is empty.
     pub fn build(self, k: &Kit) -> Option<El> {
         if self.message.is_empty() {
             return None;
@@ -133,7 +79,6 @@ impl Banner {
             text_el
         };
 
-        // Start from the element shape; all variants share alert role and text color.
         let mut root = match self.as_ {
             BannerElement::Span => row().key(self.key.clone()),
             BannerElement::Div | BannerElement::P => col().key(self.key.clone()),
@@ -142,7 +87,6 @@ impl Banner {
 
         match self.variant {
             BannerVariant::Plain => {
-                // Inline danger text; no chrome.
             }
             BannerVariant::Boxed => {
                 root = root
@@ -152,7 +96,6 @@ impl Banner {
                     .padding(8.0);
             }
             BannerVariant::Strip => {
-                // Full-bleed band with a bottom rule (border-b): px-3 py-1.5.
                 root = root
                     .fill(k.c.danger.bg)
                     .border_sides([0.0, 0.0, 1.0, 0.0], k.c.danger.border)

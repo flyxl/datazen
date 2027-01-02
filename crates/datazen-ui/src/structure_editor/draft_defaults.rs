@@ -1,18 +1,7 @@
-//! Port of `packages/frontend/src/lib/structureEditor/draftDefaults.ts`.
-//!
-//! The three helpers build fresh column/index drafts with the exact React
-//! field values: empty name, the caller-supplied default type/method, nullable
-//! columns, no default/comment, all flags false; an index starts with an empty
-//! column list and its `indexType` set to the default method. The create-table
-//! seed is two columns — the first is `id`, not nullable and a primary key —
-//! built by overriding the fields of one `emptyColumnDraft`, just as the React
-//! object spread does.
 
 use super::draft_ids::{new_column_id, new_index_id};
 use super::{StructureColumnDraft, StructureEditorUiConfig, StructureIndexDraft};
 
-/// Port of `emptyColumnDraft(defaultType)`.
-// consumers: the future structure-editor view; delete this allow when it lands.
 pub fn empty_column_draft(default_type: &str) -> StructureColumnDraft {
     StructureColumnDraft {
         id: new_column_id(),
@@ -27,8 +16,6 @@ pub fn empty_column_draft(default_type: &str) -> StructureColumnDraft {
     }
 }
 
-/// Port of `emptyIndexDraft(defaultMethod)`.
-// consumers: the future structure-editor view; delete this allow when it lands.
 pub fn empty_index_draft(default_method: &str) -> StructureIndexDraft {
     StructureIndexDraft {
         id: new_index_id(),
@@ -43,8 +30,6 @@ pub fn empty_index_draft(default_method: &str) -> StructureIndexDraft {
     }
 }
 
-/// Port of `defaultCreateColumns(uiConfig)`.
-// consumers: the future structure-editor view; delete this allow when it lands.
 pub fn default_create_columns(ui_config: &StructureEditorUiConfig) -> Vec<StructureColumnDraft> {
     let mut first = empty_column_draft(&ui_config.default_column_type);
     first.name = "id".to_owned();

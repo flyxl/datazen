@@ -1,12 +1,3 @@
-//! Independent audit for T178 (the SchemaDiffPlanPanel Rune port).
-//!
-//! Tester-written: every assertion comes from re-reading
-//! `packages/frontend/src/windows/schema-diff/SchemaDiffPlanPanel.tsx` and
-//! the React tests (`__tests__/SchemaDiffPanels.test.tsx` — the empty-plan
-//! distinction, the requirements section, the rollback status and the
-//! type-suggestions journey): branch presence, exact labels, the derived
-//! override input, and the callbacks. Element evidence comes from
-//! `Runtime::elements()`; presses and typing go through real events.
 
 use std::collections::HashMap;
 
@@ -123,16 +114,12 @@ fn text_of(rt: &Runtime<Scene>, key: &str) -> String {
     maybe(rt, key).and_then(|e| e.text).unwrap_or_default()
 }
 
-/// The first text element inside a keyed element's subtree (fields carry
-/// their text on an inner element, not the keyed root).
 fn text_under(rt: &Runtime<Scene>, key: &str) -> String {
     let elements = rt.elements();
     let index = elements
         .iter()
         .position(|e| !e.exiting && e.key.as_deref() == Some(key))
         .unwrap_or_else(|| panic!("{key} is laid out"));
-    // The keyed element may itself carry the text (a textbox); otherwise
-    // the first text-bearing element in its subtree.
     if let Some(text) = &elements[index].text {
         return text.clone();
     }
@@ -162,8 +149,6 @@ fn press(rt: &mut Runtime<Scene>, key: &str) {
     rt.frame(0.0);
 }
 
-/// The empty-plan line distinguishes clean plans from warning-only ones
-/// (the React test).
 #[test]
 fn empty_plan_distinguishes_clean_from_warning_only() {
     let mut scene = Scene::base();
@@ -183,8 +168,6 @@ fn empty_plan_distinguishes_clean_from_warning_only() {
     );
 }
 
-/// Backfill and unsupported requirements render above the statements (the
-/// React test: title, target, hint, and `target: reason`).
 #[test]
 fn requirements_render_backfill_and_unsupported() {
     let mut scene = Scene::base();
@@ -204,7 +187,6 @@ fn requirements_render_backfill_and_unsupported() {
     ];
     let runtime = rt(scene);
     assert!(maybe(&runtime, "schema-diff-plan-requirements").is_some());
-    // The backfill card: title, mono target, hint.
     assert_eq!(
         text_of(&runtime, "backfill-users.status-name"),
         "users.status"
@@ -216,12 +198,10 @@ fn requirements_render_backfill_and_unsupported() {
     )
     .expect("backfill card");
     assert_eq!(card.fill, k.alpha(k.c.warning.fg, 0.10), "bg-yellow-500/10");
-    // The unsupported banner: title + `target: reason`.
     assert_eq!(
         text_of(&runtime, "unsupported-users.meta-detail"),
         "users.meta: Operation is not supported by mysql"
     );
-    // Both render ABOVE the statements list.
     let section = maybe(&runtime, "schema-diff-plan-requirements").expect("section");
     let statements = maybe(&runtime, "schema-diff-plan-statements").expect("statements");
     assert!(
@@ -230,8 +210,6 @@ fn requirements_render_backfill_and_unsupported() {
     );
 }
 
-/// The rollback status: partial (yellow, {count}) and available (green) —
-/// the React test's two scenes.
 #[test]
 fn rollback_status_partial_and_available() {
     let mut scene = Scene::base();
@@ -262,9 +240,6 @@ fn rollback_status_partial_and_available() {
     assert_eq!(line.text_color, Some(k.c.success.fg), "available is green");
 }
 
-/// The type-suggestions journey (the React test): the notice renders its
-/// labels, the input carries the derived value, an edit lands in the
-/// override slot, and Apply fires.
 #[test]
 fn type_suggestions_notice_journey() {
     let mut scene = Scene::base();
@@ -308,12 +283,10 @@ fn type_suggestions_notice_journey() {
         ),
         "Indexed column; MySQL requires explicit key prefix length"
     );
-    // The derived input shows the current type.
     assert_eq!(
         text_under(&runtime, "type-suggestion-input-region"),
         "VARCHAR(255)"
     );
-    // An override wins over the current type once the host mirrors it.
     runtime.update(|s, _| {
         s.edits.insert(
             "demo_customers.region".to_owned(),
@@ -325,13 +298,10 @@ fn type_suggestions_notice_journey() {
         text_under(&runtime, "type-suggestion-input-region"),
         "VARCHAR(64)"
     );
-    // Apply fires the callback.
     press(&mut runtime, "schema-diff-apply-suggestions");
     assert_eq!(runtime.state.applies, 1);
 }
 
-/// The options row: both checkboxes toggle, Regenerate fires and disables
-/// while regenerating.
 #[test]
 fn options_row_toggles_and_regenerates() {
     let mut runtime = rt(Scene::base());
@@ -352,8 +322,6 @@ fn options_row_toggles_and_regenerates() {
     );
 }
 
-/// The cross-dialect note shows only for mixed dialects; the warnings box
-/// renders its bullets; the risk chips colour by risk.
 #[test]
 fn note_warnings_and_risk_chips() {
     let mut scene = Scene::base();
@@ -377,7 +345,6 @@ fn note_warnings_and_risk_chips() {
     );
     assert_eq!(text_of(&runtime, "schema-diff-plan-warning-w1"), "w1");
 
-    // The statement card's risk chip: additive → success ink.
     let k = kit(runtime.state.dark);
     let chip = maybe(&runtime, "0-summary-risk").expect("risk chip");
     assert_eq!(chip.text_color, Some(k.c.success.fg));
@@ -385,8 +352,6 @@ fn note_warnings_and_risk_chips() {
     assert_eq!(card.fill, k.c.layer_01, "bg-surface-alt");
 }
 
-/// The derived input value prefers the host override, then the current
-/// type, over the suggested type (`??` chain).
 #[test]
 fn derived_value_prefers_override_then_current() {
     let mut scene = Scene::base();
@@ -413,8 +378,6 @@ fn derived_value_prefers_override_then_current() {
             reason: "r".to_owned(),
             is_key_or_indexed: false,
         });
-    // No edit slot: the frozen branch shows each row's current type, not
-    // the suggestion.
     let runtime = rt(scene.clone());
     assert_eq!(
         text_under(&runtime, "type-suggestion-input-c"),
@@ -436,7 +399,6 @@ fn derived_value_prefers_override_then_current() {
         .expect("the field contains a separate text line");
     let middle = |rect: [f32; 4]| rect[1] + rect[3] / 2.0;
     assert!((middle(value.rect) - middle(field.rect)).abs() <= 0.5);
-    // A host override for (t, c) wins for that row only.
     let mut scene = scene;
     scene.overrides = vec![ColumnTypeOverrideVm {
         table: "t".to_owned(),
@@ -452,7 +414,6 @@ fn derived_value_prefers_override_then_current() {
     );
 }
 
-/// The Apply button stays inert while regenerating.
 #[test]
 fn apply_is_disabled_while_regenerating() {
     let mut scene = Scene::base();
@@ -471,7 +432,6 @@ fn apply_is_disabled_while_regenerating() {
     assert_eq!(runtime.state.applies, 0, "disabled while regenerating");
 }
 
-/// A no-statements plan renders no rollback line (React's null branch).
 #[test]
 fn no_statements_means_no_rollback_line() {
     let mut scene = Scene::base();

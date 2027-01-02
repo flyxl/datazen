@@ -1,4 +1,3 @@
-//! Narrow Basic SQL drawer over the host's guarded save capability.
 use super::widget_editor_drawer::{drawer_panel, mount_drawer_shell};
 use crate::ui::field::FieldFrame;
 use crate::ui::prelude::*;

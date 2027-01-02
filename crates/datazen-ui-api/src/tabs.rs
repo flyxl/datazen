@@ -1,5 +1,3 @@
-//! Workspace tabs for tables, queries, and database objects. Titles may repeat.
-//! Empty titles are rejected. Ids start at 1 and are never reused.
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TabKind {
@@ -61,8 +59,6 @@ impl Tabs {
         self.open_title(kind, title.trim())
     }
 
-    /// A catalog identifier can include leading or trailing spaces. Keep it
-    /// intact when the workspace reuses the title for a scoped read.
     pub fn open_bound_table(&mut self, target: &crate::NativeStructureTarget) -> Option<u32> {
         self.open_title(TabKind::Table, &target.table)
     }
@@ -82,7 +78,6 @@ impl Tabs {
         Some(id)
     }
 
-    /// Returns false when `id` is not open. The previous selection stays.
     pub fn select(&mut self, id: u32) -> bool {
         if !self.tabs.iter().any(|tab| tab.id == id) {
             return false;
@@ -91,14 +86,10 @@ impl Tabs {
         true
     }
 
-    /// Clear the active tab while keeping every open tab available for later
-    /// selection. Returns whether an active tab was cleared.
     pub fn clear_selection(&mut self) -> bool {
         self.selected.take().is_some()
     }
 
-    /// Closing the selected tab selects the tab on its left, or the new first tab
-    /// when the closed tab was first. Closing the last tab clears the selection.
     pub fn close(&mut self, id: u32) -> bool {
         let Some(index) = self.tabs.iter().position(|tab| tab.id == id) else {
             return false;

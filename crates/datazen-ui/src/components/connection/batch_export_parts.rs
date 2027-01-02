@@ -1,10 +1,3 @@
-//! Internal sub-structures of [`super::batch_export_dialog::BatchExportDialog`].
-//!
-//! React's batch-export form is four independent blocks — table selection,
-//! mode, format and output. Each is a small builder here so the modal keeps
-//! React's order without one giant paint function. They are siblings of the
-//! dialog module (not children) so neither file alone crosses the 800-line
-//! limit; the dialog owns the data model and passes its VM plus callbacks in.
 
 use crate::ui::prelude::*;
 use rune::ScrollSpec;
@@ -17,8 +10,6 @@ use super::batch_export_dialog::{
 use crate::ui::select::Select;
 use crate::ui::toggle::{Checkbox, RadioGroup, RadioItem};
 
-/// The table-selection block: label + select-all/clear-all + scrolling checkbox
-/// list (React's first `<div>` in the form).
 pub struct TableSelection<'a, S: 'static> {
     pub key: &'a str,
     pub vm: &'a BatchExportVm,
@@ -107,7 +98,6 @@ impl<S: 'static> TableSelection<'_, S> {
     }
 }
 
-/// The mode radio fieldset (React's `<fieldset>` with three radios).
 pub struct ModeOptions<'a, S: 'static> {
     pub key: &'a str,
     pub vm: &'a BatchExportVm,
@@ -136,7 +126,6 @@ impl<S: 'static> ModeOptions<'_, S> {
     }
 }
 
-/// The data-format block: label + kit `Select` (React's `DATA_FORMAT_OPTIONS`).
 pub struct FormatSelector<'a, S: 'static> {
     pub key: &'a str,
     pub vm: &'a BatchExportVm,
@@ -150,7 +139,6 @@ impl<S: 'static> FormatSelector<'_, S> {
         let key = self.key;
         let vm = self.vm;
 
-        // Web only offers CSV (React's `IS_DESKTOP_BUILD ? all : filter(csv)`).
         let formats = if vm.is_desktop {
             vec![
                 DataFormat::Csv,
@@ -193,8 +181,6 @@ impl<S: 'static> FormatSelector<'_, S> {
             select = select.on_close(move |s: &mut S| cb(s));
         }
         if let Some(cb) = self.format.clone() {
-            // The kit does not close its listbox on a choice; React's Select
-            // does, so selecting a format also runs the close callback.
             let close = self.format_close.clone();
             select = select.on_choose(move |s: &mut S, value: &str, _tx: &mut Tx| {
                 cb(s, DataFormat::from_value(value));
@@ -212,7 +198,6 @@ impl<S: 'static> FormatSelector<'_, S> {
     }
 }
 
-/// The output radio fieldset (React's `<fieldset>` with single/zip radios).
 pub struct OutputOptions<'a, S: 'static> {
     pub key: &'a str,
     pub vm: &'a BatchExportVm,

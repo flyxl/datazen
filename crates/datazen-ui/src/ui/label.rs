@@ -1,19 +1,3 @@
-//! Visible field label.
-//!
-//! Ported from `packages/ui/src/Label.tsx` (text label with optional required
-//! marker). Rune has no `for/id` DOM linkage; accessible naming is carried by
-//! associated controls (e.g. `TextField::label(...)` in `ui/field.rs`). This
-//! component provides the visible label row and does not duplicate control
-//! accessible-name wiring.
-//!
-//! ## Key convention
-//!
-//! | part     | key              |
-//! |----------|------------------|
-//! | root     | `<key>`          |
-//! | text     | `<key>-text`     |
-//! | required | `<key>-required` |
-//! | hint     | `<key>-hint`     |
 
 use crate::ui::typography;
 use crate::ui::typography::KitText;

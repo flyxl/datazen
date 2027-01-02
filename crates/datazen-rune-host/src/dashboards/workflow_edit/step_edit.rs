@@ -1,6 +1,3 @@
-//! Projection and exact-field writes for the Visual workflow step editor.
-//! Saved YAML remains authoritative; this module only edits the fields the
-//! shared form exposes and carries opaque fields from the original document.
 
 use std::collections::HashSet;
 

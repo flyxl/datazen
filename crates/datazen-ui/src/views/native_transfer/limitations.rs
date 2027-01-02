@@ -89,8 +89,6 @@ pub(super) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
         .label(t(&dismiss))
         .on_toggle(toggle)
         .build(&checkbox_kit)
-        // On macOS, Rune includes controls with their own keyboard action
-        // in Tab order even when system keyboard navigation is off.
         .on_key(move |state: &mut AppState, event, tx| {
             if event.mods != Mods::default() || !matches!(&event.key, Key::Text(key) if key == " ")
             {

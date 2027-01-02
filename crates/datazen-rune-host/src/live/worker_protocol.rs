@@ -1,4 +1,3 @@
-//! Private FIFO job and response contracts between the live adapter and its worker.
 use super::*;
 
 #[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
@@ -12,7 +11,6 @@ pub(super) enum NativeWorkflowWidgetJob {
     Run(tokio::sync::oneshot::Sender<Option<uuid::Uuid>>),
 }
 
-/// A job on the worker's channel, with the generation the UI expects back.
 pub(super) enum HostJob {
     NativeMcpClient {
         epoch: u64,
@@ -223,9 +221,6 @@ pub(super) enum HostJob {
     ReadRetainedTableTimeDisplay(time_display_dto::Candidate),
     #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
     AcceptRetainedTableTimeDisplay(time_display_dto::Ack),
-    /// One table's structure, four reads in one job (E1): the schema
-    /// (columns, indexes, foreign keys) and the DDL, over the live session
-    /// the worker owns.
     ReadBoundTable {
         generation: u32,
         session: QueuedSqlAdmission,
@@ -308,15 +303,11 @@ pub(super) enum HostJob {
         generation: u32,
         id: u64,
     },
-    /// One widget's chart bars (E2): the widget's query runs over the live
-    /// session the worker owns.
     WidgetBars {
         generation: u32,
         session: QueuedSqlAdmission,
         id: u64,
     },
-    /// One table's inbound references (E3): the catalog scan that lists the
-    /// tables referencing it, over the live session the worker owns.
     InboundRefs {
         generation: u32,
         session: QueuedSqlAdmission,
@@ -382,7 +373,6 @@ pub(super) enum HostJob {
     },
     SearchToolbarQueryHistory {
         generation: u32,
-        // Invalid input is dropped before crossing the worker queue.
         request: Option<datazen_ui_api::ToolbarQueryHistorySearchRequest>,
         owner: Option<QueuedSqlOwner>,
     },
@@ -427,15 +417,12 @@ pub(super) enum HostJob {
     },
 }
 
-/// Exact same-read optional extension carried only on the private channel.
 pub(super) type StructureFkSidecar = (
     datazen_ui_api::NativeForeignKeyActionsRequest,
     Vec<datazen_ui_api::NativeForeignKeyActions>,
 );
 
-/// A finished job on the answer channel.
 pub(super) enum HostAnswer {
-    /// Ready for the UI. The remaining cases need host-side state or validation.
     Deliver(AdapterDelivery),
     #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
     RetainedTableTimeDisplay {
@@ -456,7 +443,6 @@ pub(super) enum HostAnswer {
         feature = "native-workflow-widget-run"
     ))]
     NativeIntegerTableRan(legacy_dashboard_report::stock::Answer),
-    /// One widget's chart bars (or its failure sentence) (E2).
     WidgetBars {
         generation: u32,
         id: u64,

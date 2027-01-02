@@ -1,4 +1,3 @@
-//! Draw a received plan above a bounded output viewport without discarding retained results.
 use super::{query_toolbar::toolbar_button, AppState};
 use crate::components::query::explain_plan_tree::{toggle_node, ExpandOverrides, ExplainPlanTree};
 use crate::ui::layout;
@@ -120,7 +119,6 @@ pub(super) fn panel(state: &AppState, theme: tok::Theme, dark: bool) -> Option<E
             .role("region")
             .w_full()
             .grow(1.0)
-            // The editor may shrink to leave a reachable header and viewport.
             .min_h(96.0)
             .gap(4.0)
             .child(bar)
@@ -195,8 +193,6 @@ mod tests {
             outcome: None,
             tree_overrides: Default::default(),
         });
-        // Feed the same read-only delivery that the stock host gives the view.
-        // This is synthetic: there is no driver, SQL execution, or credential.
         state.deliver_host_job(AdapterDelivery::QueryExplained {
             generation,
             result: Ok(ExplainResult {
@@ -343,8 +339,6 @@ mod tests {
             .is_none());
         assert_eq!(element(&rt, late_key).expanded, Some(false));
 
-        // Close is outside the scroll; keyboard dismissal returns to the
-        // original Explain trigger without clearing a retained result or tab.
         assert_eq!(element(&rt, "query-explain-close").rect, close.rect);
         rt.update(|_, tx| tx.focus("query-explain-close", true));
         rt.frame(0.0);

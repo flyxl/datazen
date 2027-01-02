@@ -1,9 +1,5 @@
-//! Static UI metadata shared by the connection list, workbench, workflows
-//! and backup window. These are presentation defaults, not authorization
-//! to issue a command. The live driver owns runtime capabilities.
 use crate::ui::badge::BadgeTone;
 
-/// The three five-option profiles share the same options and ordering.
 #[derive(Clone, Copy)]
 pub(crate) enum BackupProfile {
     MySql,
@@ -19,8 +15,6 @@ struct Metadata {
     multi_database: bool,
 }
 
-/// Use exact registry keys. Callers accepting connection aliases normalize
-/// explicitly, so an alias alone does not unlock backup or database selection.
 fn metadata(key: &str) -> Option<Metadata> {
     use BackupProfile::*;
     use BadgeTone::*;
@@ -73,8 +67,6 @@ pub(crate) fn backup_profile(key: &str) -> Option<BackupProfile> {
     metadata(key)?.backup
 }
 
-/// React's workflow selector exposes (hasMultiDatabase, domain field).
-/// The domain-only entry has no registered badge or backup profile.
 pub fn db_registry_meta(key: &str) -> Option<(bool, bool)> {
     if key == "kiwi" {
         return Some((true, true));
@@ -93,8 +85,6 @@ pub(crate) fn canonical_db_type(database_type: &str) -> String {
     }
 }
 
-/// Extra preflight for an exact engine key. This cannot authorize execution.
-/// The live attachment must still match before review and again at dispatch.
 pub(crate) struct StatementReview {
     pub owner_error: &'static str,
     pub statement_error: &'static str,
@@ -114,8 +104,6 @@ pub(crate) fn statement_review(engine: &str) -> Option<&'static StatementReview>
     }
 }
 
-/// Only the literal warning accepts connection aliases. It never grants
-/// access to execution, review, or a session.
 pub(crate) fn quoted_literal_hint(engine: &str, sql: &str) -> Option<&'static str> {
     match canonical_db_type(engine).as_str() {
         "postgresql" if crate::support::sql_dialects::suspicious_double_quoted_value(sql) => {
@@ -125,8 +113,6 @@ pub(crate) fn quoted_literal_hint(engine: &str, sql: &str) -> Option<&'static st
     }
 }
 
-/// Connection cards and the picker use a smaller set of named badges
-/// than the workflow and backup registries. Aliases are presentation only.
 fn connection_badge(key: &str) -> Option<(&'static str, f32)> {
     let key = canonical_db_type(key);
     let hue = match key.as_str() {

@@ -48,7 +48,7 @@ fn latest_pending_work_replaces_superseded_work_without_waiting() {
     assert_eq!(starts.recv_timeout(WAIT).unwrap(), "first");
     worker.submit(2, "superseded".into(), options()).unwrap();
     worker.submit(3, "latest".into(), options()).unwrap();
-    worker.cancel(1); // A stale UI cancellation must not erase the latest one.
+    worker.cancel(1);
     assert_eq!(worker.mailbox.pending.len(), 1);
     assert!(worker.poll().is_none());
     release.send(()).unwrap();
@@ -129,8 +129,6 @@ fn dropping_worker_invalidates_inflight_job_and_does_not_join() {
     let mut worker = FormatterWorker::launch_with(move |_, _, cancel| {
         let _keep = &exit_probe;
         started.send(()).unwrap();
-        // Permit even a broken joining implementation to finish after the
-        // test reports failure, rather than keeping a stranded test thread.
         let _ = held.recv_timeout(WAIT * 2);
         cancelled.send(cancel.is_cancelled()).unwrap();
         Ok("must not deliver after shutdown".into())

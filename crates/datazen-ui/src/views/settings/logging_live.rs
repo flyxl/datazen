@@ -1,4 +1,3 @@
-//! Native logging controls. Keep the read and write paths under the same route guards.
 use super::settings_content_state::{SettingsField, SettingsSelect};
 use super::{settings_shell, startup_diagnostics_live};
 use crate::ui::typography::styled_text;

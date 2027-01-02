@@ -1,5 +1,3 @@
-//! Read-only snapshot for a future workflow picker. A matching receipt
-//! observes the past; it is not permission to edit/delete a definition.
 use super::workflow_transaction_lock::{self, Intent};
 use super::{
     known_dashboard_document, DashboardDocument, FileDashboardStore, WorkflowDefinitionRecord,
@@ -166,7 +164,6 @@ fn parse(bytes: &[u8]) -> Result<Vec<UnknownOriginRow>, Error> {
         .collect())
 }
 
-/// An exact disk-backed saved-record observation, not an edit or execution lease.
 pub(super) struct SavedWorkflowSnapshot {
     pub(super) record: WorkflowDefinitionRecord,
     pub(super) content_revision: [u8; 32],
@@ -236,8 +233,6 @@ fn select_workflow_kind(
     {
         return Err(Error::Invalid);
     }
-    // Serde preserves the YAML string byte-for-byte; the hash also incorporates
-    // exact record ID, visibility, birth, and modification time.
     let encoded = serde_json::to_vec(&("datazen-saved-workflow-source-v1", &record))
         .map_err(|_| Error::Invalid)?;
     Ok(SavedWorkflowSnapshot {
@@ -266,8 +261,6 @@ pub(super) fn recheck(
     }
 }
 
-/// Equality describes observed bytes only. There is no writer lock and
-/// this receipt can be stale immediately after returning.
 #[derive(PartialEq, Eq)]
 struct PairRevision {
     workflows: Revision,
@@ -348,9 +341,6 @@ pub(super) enum RevalidationError {
     Observation(Error),
 }
 
-/// Exact match under one cooperating lock, not an authorization or an
-/// atomic view against legacy writers. Keep the lock alive while using this
-/// observation. There is deliberately no conversion to a mutation token.
 pub(super) struct RevalidatedLinks<'a> {
     _intent: &'a Intent,
     _current: LinkedObservation,
@@ -390,7 +380,6 @@ pub(super) fn revalidate_links_under_intent<'a>(
 #[cfg(test)]
 mod tests;
 
-// Read-only, exact pair admission for the isolated legacy report candidate.
 #[cfg(any(test, feature = "native-legacy-dashboard-report"))]
 #[derive(PartialEq)]
 pub(super) struct LegacyReportObservation {
@@ -480,7 +469,6 @@ pub(super) fn observe_legacy_report(
     Ok(LegacyReportObservation { pair, plan })
 }
 
-// Exact persisted board and hidden recipe for the opt-in integer Table lane.
 #[cfg(any(test, feature = "native-legacy-dashboard-report"))]
 #[derive(PartialEq, Eq)]
 pub(crate) struct IntegerTableObservation {
@@ -638,7 +626,6 @@ pub(crate) fn observe_integer_table(
     ))
 }
 
-/// Reject unknown/duplicate keys, omitted axes, or bindings to absent columns.
 #[cfg(all(
     feature = "native-workflow-widget-run",
     feature = "native-legacy-dashboard-report"
@@ -717,7 +704,6 @@ pub(super) fn scalar_chart_source(
     })
 }
 
-/// Deliberately narrow: exact ordered projection, with no raw execution path.
 #[cfg(any(test, feature = "native-legacy-dashboard-report"))]
 pub(super) fn parse_integer_table(
     sql: &str,

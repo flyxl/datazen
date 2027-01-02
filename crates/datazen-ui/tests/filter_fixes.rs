@@ -1,7 +1,3 @@
-//! T021/T023 fixes from the filter-parts audit: the chip hugs its content,
-//! truncates inside a narrow filter column, and keeps React's accent-ink X.
-//! Also pins the low-risk items: the literal `NULL` value, the inverted
-//! warning's tooltip, and the connector's pressed state.
 
 use rune::{col, Cx, El, ElementInfo, Env, Key, KeyEvent, Mods, Runtime, TextEdit};
 

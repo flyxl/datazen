@@ -1,11 +1,9 @@
-//! Strict, parse-only MessagePack to a bounded, read-only JSON preview.
 use rmpv::{decode::read_value_ref_with_max_depth, ValueRef};
 use serde_json::{Map, Number, Value};
 use std::io::{self, Write};
 
 const MAX_INPUT: usize = 256;
 const MAX_OUTPUT: usize = 4096;
-// The borrowed reader spends multiple recursion steps for some scalars.
 const PARSER_DEPTH: usize = 64;
 const MAX_CONTAINER_DEPTH: usize = 16;
 const MAX_NODES: usize = 256;
@@ -72,7 +70,6 @@ fn to_json(value: ValueRef<'_>, depth: usize, nodes: &mut usize) -> Result<Value
             Value::Object(object)
         }
         ValueRef::Array(_) | ValueRef::Map(_) => return Err(INVALID),
-        // No lossy binary-to-text, extension resolution, or object reconstruction.
         ValueRef::Binary(_) | ValueRef::Ext(_, _) => return Err(UNSUPPORTED),
     })
 }
@@ -142,12 +139,12 @@ mod tests {
     #[test]
     fn refused_invalid_lossy_ambiguous_and_unsupported_values() {
         for wire in [
-            vec![0x91],                         // missing sole array member
-            vec![0xc0, 0x00],                   // a second value, not padding
-            vec![0xa1, 0xff],                   // invalid UTF-8
-            vec![0x81, 0xa1, 0xff, 0xc0],       // invalid UTF-8 map key
-            vec![0xdb, 0xff, 0xff, 0xff, 0xff], // impossible string length
-            vec![0xdd, 0xff, 0xff, 0xff, 0xff], // impossible array length
+            vec![0x91],
+            vec![0xc0, 0x00],
+            vec![0xa1, 0xff],
+            vec![0x81, 0xa1, 0xff, 0xc0],
+            vec![0xdb, 0xff, 0xff, 0xff, 0xff],
+            vec![0xdd, 0xff, 0xff, 0xff, 0xff],
             encoded(Mp::Map(vec![(Mp::from(1), Mp::Nil)])),
             encoded(Mp::Map(vec![
                 (Mp::from("x"), Mp::Nil),
@@ -168,8 +165,6 @@ mod tests {
         deep.push(0xc0);
         assert!(preview(&deep).is_err());
 
-        // Small stored input, bounded depth, but pretty indentation alone
-        // makes the projected JSON exceed 4096 bytes.
         let mut expanded = encoded(Mp::Array(vec![Mp::Nil; 160]));
         for _ in 0..MAX_CONTAINER_DEPTH - 1 {
             expanded.insert(0, 0x91);

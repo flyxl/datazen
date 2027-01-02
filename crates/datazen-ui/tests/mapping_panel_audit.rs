@@ -1,7 +1,3 @@
-//! T336 audit (tester): independent checks of the mapping panel, from
-//! separately-constructed scenes: two-row geometry at both window sizes,
-//! the same-source/different-target key uniqueness, the disabled-set
-//! dimming, and the source-less row's display name fallback.
 
 use std::collections::HashSet;
 
@@ -62,7 +58,6 @@ fn audit_vm(rows: Vec<MappingInspection>) -> AuditState {
     }
 }
 
-/// Both window sizes, no horizontal overflow of any panel element.
 #[test]
 fn audit_two_row_geometry_at_both_window_sizes() {
     let rows = vec![
@@ -88,8 +83,6 @@ fn audit_two_row_geometry_at_both_window_sizes() {
     }
 }
 
-/// Two rows sharing a source but differing in target keep distinct keys —
-/// the row key is the composite pair, not the source alone.
 #[test]
 fn audit_same_source_different_target_rows_keep_distinct_keys() {
     let rows = vec![
@@ -107,8 +100,6 @@ fn audit_same_source_different_target_rows_keep_distinct_keys() {
         .any(|e| e.key.as_deref() == Some("data-sync-mapping-row-users->tgt_b")));
 }
 
-/// A source-less row displays its target (mappingView's fallback), and the
-/// empty source means no include toggle press payload.
 #[test]
 fn audit_a_sourceless_row_displays_its_target() {
     let rows = vec![audit_table(
@@ -126,8 +117,6 @@ fn audit_a_sourceless_row_displays_its_target() {
     assert_eq!(name, "only_target");
 }
 
-/// The authoritative MATCHED receipt remains intact while the local user
-/// exclusion derives Disabled status and dims the row.
 #[test]
 fn audit_the_disabled_set_dims_a_matched_row() {
     let rows = vec![audit_table(
@@ -155,8 +144,6 @@ fn audit_the_disabled_set_dims_a_matched_row() {
             == Some("data-sync-mapping-row-logs->tgt_logs-data-sync-recordset")));
 }
 
-/// The summary text carries all four buckets' counts with the zh-CN
-/// template, re-derived by the tester from the pack.
 #[test]
 fn audit_the_summary_template_is_interpolated_per_bucket() {
     let rows = vec![

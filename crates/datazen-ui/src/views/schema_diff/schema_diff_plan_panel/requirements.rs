@@ -1,23 +1,3 @@
-//! `SchemaDiffPlanPanel`'s requirements section (T178, the React file's
-//! `PlanRequirements` internal component).
-//!
-//! Backfill requirements render as the yellow advisory card (⚠ title, mono
-//! target, hint); unsupported ones as the boxed error banner (❌ title,
-//! `target: reason`). An empty list renders nothing, like React's `null`.
-//!
-//! ## Keys
-//!
-//! React keys are `backfill-{target}-{reason}` / `unsupported-{target}-{reason}`
-//! with `target = table.column` (or the bare table when the column is
-//! empty — [`requirement_target`]); those stay verbatim. The section root
-//! keeps React's `data-testid` `schema-diff-plan-requirements`.
-//!
-//! Deltas: the ⚠ / ❌ emoji become registry icons
-//! ([`ICON_ALERT_TRIANGLE`] / [`ICON_X`]) in the matching tone — the
-//! error-boundary precedent; the unsupported banner reproduces the kit
-//! `ErrorBanner` Boxed chrome by hand (the banner atom is message-shaped,
-//! the React banner carries two styled rows); pixel classes → points
-//! (×0.75).
 
 use crate::ui::prelude::*;
 use rune::Color;
@@ -27,8 +7,6 @@ use crate::commands::schema_diff::wire::{
 };
 use crate::icons::{ICON_ALERT_TRIANGLE, ICON_X};
 
-/// React `requirementTarget`: `table.column` when the column is non-empty,
-/// else the bare table.
 pub(super) fn requirement_target(req: &PlanRequirementVm) -> String {
     if req.column.is_empty() {
         req.table.clone()
@@ -37,8 +15,6 @@ pub(super) fn requirement_target(req: &PlanRequirementVm) -> String {
     }
 }
 
-/// React `riskClass`: additive → success, destructive → danger,
-/// rewrite → warning.
 pub(super) fn risk_color(risk: StatementRiskVm, dark: bool) -> Color {
     let k = kit(dark);
     match risk {
@@ -48,23 +24,19 @@ pub(super) fn risk_color(risk: StatementRiskVm, dark: bool) -> Color {
     }
 }
 
-/// The requirements section (React's `PlanRequirements`): `None` when the
-/// list is empty, the section element otherwise.
 pub(super) fn plan_requirements(requirements: &[PlanRequirementVm], dark: bool) -> Option<El> {
     if requirements.is_empty() {
         return None;
     }
     let k = kit(dark);
-    let mut section = layout::stack("schema-diff-plan-requirements", 6.0); // React space-y-2
+    let mut section = layout::stack("schema-diff-plan-requirements", 6.0);
     for req in requirements {
         let target = requirement_target(req);
         if req.kind == PlanRequirementKindVm::Backfill {
-            // The yellow advisory card: ⚠ title, mono target, hint.
             section = section.child(
                 layout::stack(format!("backfill-{target}-{}", req.reason), 2.0)
-                    .padding(6.0) // React p-2
-                    .radius(3.0) // React rounded
-                    // border-yellow-500/30 + bg-yellow-500/10 + text-yellow-400
+                    .padding(6.0)
+                    .radius(3.0)
                     .border(0.75, k.alpha(k.c.warning.fg, 0.30))
                     .fill(k.alpha(k.c.warning.fg, 0.10))
                     .child(
@@ -85,13 +57,10 @@ pub(super) fn plan_requirements(requirements: &[PlanRequirementVm], dark: bool) 
                             type_xs(),
                         )
                         .key(format!("backfill-{target}-hint"))
-                        .mt(3.0), // React mt-1
+                        .mt(3.0),
                     ),
             );
         } else {
-            // The boxed ErrorBanner with its two styled rows (the kit
-            // banner is message-shaped, so the Boxed chrome is reproduced:
-            // radius/fill/border/padding from `BannerVariant::Boxed`).
             section = section.child(
                 layout::full_column(format!("unsupported-{target}-{}", req.reason))
                     .role("alert")
@@ -117,12 +86,10 @@ pub(super) fn plan_requirements(requirements: &[PlanRequirementVm], dark: bool) 
     Some(section)
 }
 
-/// React `text-sm font-medium` (10.5pt, weight 500).
 pub(super) fn type_sm_medium() -> TextStyle {
     TextStyle::new(10.5, 500.0)
 }
 
-/// React `text-xs` (12px → 9pt).
 pub(super) fn type_xs() -> TextStyle {
     TextStyle::new(9.0, 400.0)
 }

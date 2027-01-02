@@ -1,8 +1,3 @@
-//! T300: `WebSocketTunnelFields` and `AxisConfigurator` ports — keys, mode
-//! validation/normalization, axis config branches, config edits and geometry at
-//! 960×640 / 1440×816 in both palettes. Observations come from the runtime
-//! element tree and from the host-state callbacks, never from component self
-//! reports.
 
 use datazen_ui::components::connection::tunnel_field_contracts::TunnelFieldChoice;
 use std::collections::HashMap;
@@ -166,7 +161,6 @@ fn assert_inside<S>(rt: &Runtime<S>, size: (f32, f32), label: &str) {
     );
 }
 
-// ---- WebSocket tunnel fields ------------------------------------------------
 
 #[test]
 fn ws_fields_pin_testids_labels_values_and_hint() {
@@ -206,7 +200,6 @@ fn ws_fields_pin_testids_labels_values_and_hint() {
         rendered.iter().any(|text| text == "30"),
         "timeout value is shown"
     );
-    // React renders the auth token as a password input: no readable text node.
     assert!(
         element(&rt, "new-conn-ws-token").text.is_none(),
         "token field is secure"
@@ -246,7 +239,6 @@ fn ws_mode_select_opens_and_chooses_raw_binary() {
     assert!(!rt.state.ws.mode_open, "choosing closes the select");
 }
 
-// ---- Axis configurator ------------------------------------------------------
 
 #[test]
 fn axis_default_panel_pins_labels_and_controls() {
@@ -404,8 +396,6 @@ fn axis_select_edits_and_palette_press_emit_config() {
             .unwrap_or(false),
         "only the X select opens"
     );
-    // Pointer-open leaves the highlight invisible; two Downs reveal then move
-    // it to the second option (`revenue`), then Enter commits the value.
     for _ in 0..2 {
         rt.key(KeyEvent {
             key: Key::Down,
@@ -434,9 +424,6 @@ fn axis_select_edits_and_palette_press_emit_config() {
 
 #[test]
 fn axis_option_lists_match_the_react_sets() {
-    // The option lists are the exact React six and five; the defaults are the
-    // React `DEFAULT_CHART_CONFIG` values. Option labels only exist while the
-    // listbox is open, so each select is opened in its own runtime.
     let config = ChartConfig::default();
     assert_eq!(config.aggregation, AggregationType::None);
     assert_eq!(config.sort_by, ChartSort::None);
@@ -506,7 +493,6 @@ fn axis_recommendation_renders_its_reason() {
     );
 }
 
-// ---- Geometry ---------------------------------------------------------------
 
 #[test]
 fn both_panels_fit_both_windows_in_dark_and_light() {

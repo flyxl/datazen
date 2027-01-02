@@ -223,7 +223,4 @@ fn press_without_on_copy_callback_still_copies_and_schedules_wake() {
 #[test]
 #[ignore = "pending wake deadline is observable via Runtime::wake_deadline() in this runtime and is pinned above; keep only if runtime API changes"]
 fn wake_deadline_observability_placeholder() {
-    // Runtime::wake_deadline() is exposed and asserted in:
-    // - press_schedules_wake_deadline_1500ms_after_press_clock
-    // - press_without_on_copy_callback_still_copies_and_schedules_wake
 }

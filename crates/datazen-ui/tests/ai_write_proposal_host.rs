@@ -1,11 +1,3 @@
-//! T012: `AiWriteProposalHost` — the T24 confirmed-write dialog.
-//!
-//! Pure-logic tests call the state machine directly; runtime tests render
-//! the host in a probe `Runtime` and read back the laid-out element tree —
-//! never the component's own report of itself. Geometry is asserted on
-//! `rt.elements()` rects, which come from the layout engine, not from the
-//! code under test; the zh-CN strings are pinned against the literals in
-//! `packages/frontend/src/locales/zh-CN/ai.ts`.
 
 use chrono::{DateTime, SecondsFormat};
 use rune::{col, Cx, El, Env, Key, KeyEvent, Mods, Runtime};
@@ -18,8 +10,6 @@ use datazen_ui::i18n::t;
 use datazen_ui::ui::kit::kit;
 use datazen_ui::{view, AppState};
 
-// Literal zh-CN text from packages/frontend/src/locales/zh-CN/ai.ts —
-// pinned here, not through `t()`.
 const TITLE: &str = "批准数据库写入";
 const DESCRIPTION: &str = "请核对精确 SQL 与影响；目前尚未执行任何语句。";
 const EXPIRED: &str = "已过期";
@@ -35,7 +25,6 @@ const DENY: &str = "拒绝";
 const APPLIED_UNKNOWN: &str = "写入已执行：影响行数未知";
 const DISMISS: &str = "关闭";
 
-/// Fixed clock for the expiry tests: 2027-01-15T08:00:00Z in millis.
 const NOW_MS: u64 = 1_800_000_000_000;
 const SQL: &str = "UPDATE users SET role = 'admin' WHERE id = 42";
 const HASH: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
@@ -80,7 +69,6 @@ impl Probe {
         }
     }
 
-    /// A live proposal, ticked at the fixed clock: 300s remaining.
     fn live() -> Self {
         let mut probe = Self::new();
         assert!(probe.host.enqueue(proposal()));
@@ -104,8 +92,6 @@ fn host_view(state: &Probe, _cx: &mut Cx<Probe>) -> El {
     )
 }
 
-/// The same host with no accessor: the children render unwired, covering
-/// the `None` arms of every button.
 fn bare_view(state: &Probe, _cx: &mut Cx<Probe>) -> El {
     let mut layer = Vec::new();
     AiWriteProposalHost::<Probe>::new(&state.host).build(state.dark, &mut layer);
@@ -155,8 +141,6 @@ fn focused_key<S>(rt: &Runtime<S>) -> Option<String> {
         .and_then(|e| e.key)
 }
 
-/// Tab through the focus order until `key` is focused (at most 60 stops),
-/// so keyboard tests do not depend on the exact tab order.
 fn focus_by_tab<S>(rt: &mut Runtime<S>, key: &str) {
     for _ in 0..60 {
         if focused_key(rt).as_deref() == Some(key) {
@@ -184,8 +168,6 @@ fn any_text<S>(rt: &Runtime<S>, text: &str) -> bool {
         .any(|e| e.text.as_deref() == Some(text))
 }
 
-/// A multi-line text node (the diff `<pre>`) holds its lines in one
-/// element, so the line is found by substring, not by exact equality.
 fn any_text_containing<S>(rt: &Runtime<S>, needle: &str) -> bool {
     rt.elements()
         .iter()
@@ -198,7 +180,6 @@ fn has_key<S>(rt: &Runtime<S>, key: &str) -> bool {
         .any(|e| !e.exiting && e.key.as_deref() == Some(key))
 }
 
-/// Every laid-out element stays inside the window horizontally.
 fn assert_no_horizontal_overflow<S>(rt: &Runtime<S>, w: f32, label: &str) {
     let mut outside = Vec::new();
     for e in rt.elements() {
@@ -217,7 +198,6 @@ fn assert_no_horizontal_overflow<S>(rt: &Runtime<S>, w: f32, label: &str) {
     );
 }
 
-// ---- state machine ----------------------------------------------------------
 
 #[test]
 fn enqueue_ignores_empty_id_or_sql_and_dedups_by_id() {
@@ -259,7 +239,6 @@ fn tick_computes_remaining_seconds_with_ceiling() {
     assert_eq!(host.remaining_ms(), 300_000);
     assert_eq!(host.remaining_seconds(), 300);
     assert!(!host.expired());
-    // 500ms left still reads as 1s (React's Math.ceil).
     assert!(host.tick(NOW_MS + 299_500));
     assert_eq!(host.remaining_ms(), 500);
     assert_eq!(host.remaining_seconds(), 1);
@@ -288,14 +267,12 @@ fn tick_at_expiry_auto_denies_exactly_once() {
     assert!(host.expired());
     assert_eq!(host.deny_requests(), ["proposal-1"]);
     assert!(host.responding());
-    // The auto-deny is recorded once, however many ticks follow.
     assert!(!host.tick(NOW_MS + 301_000));
     assert_eq!(host.deny_requests(), ["proposal-1"]);
 }
 
 #[test]
 fn tick_with_unparseable_expiry_expires_immediately() {
-    // React's Date.parse returns NaN, so remainingMs is 0 at once.
     let mut host = AiWriteProposalHostState::new();
     let mut p = proposal();
     p.expires_at = "not-a-date".to_string();
@@ -318,8 +295,6 @@ fn allow_records_the_exact_apply_request_and_holds_responding() {
     assert_eq!(request.connection_id, "conn-1");
     assert_eq!(request.database, "app");
     assert_eq!(request.sql, SQL);
-    // A second allow while responding records nothing (React's button is
-    // disabled then).
     host.allow();
     assert_eq!(host.apply_requests().len(), 1);
 }
@@ -339,8 +314,6 @@ fn allow_is_a_noop_when_expired_or_not_allowed() {
     assert!(expired.enqueue(proposal()));
     assert!(expired.tick(NOW_MS + 300_000));
     assert!(expired.responding());
-    // The expiry auto-deny already holds `responding`; a fresh host that
-    // expired without a deny in flight also refuses the allow.
     let mut plain = AiWriteProposalHostState::new();
     assert!(plain.enqueue(proposal()));
     plain.tick(NOW_MS + 300_000);
@@ -383,8 +356,6 @@ fn deny_twice_records_only_one_request() {
     assert!(host.enqueue(proposal()));
     assert!(host.tick(NOW_MS));
     host.deny();
-    // The second deny lands while `responding` is held (React's button is
-    // disabled then) and records nothing.
     host.deny();
     assert_eq!(host.deny_requests(), ["proposal-1"]);
 }
@@ -449,20 +420,16 @@ fn audit_error_and_receipt_dismissals() {
 
 #[test]
 fn app_poll_sync_ticks_the_host_with_the_wall_clock() {
-    // A proposal that expired long ago auto-denies on the first poll tick,
-    // whatever the wall clock reads.
     let mut app = AppState::default();
     let mut p = proposal();
     p.expires_at = "2020-01-01T00:00:00Z".to_string();
     assert!(app.ai_write_proposal.enqueue(p));
     assert!(app.sync_ai_write_proposals());
     assert_eq!(app.ai_write_proposal.deny_requests(), ["proposal-1"]);
-    // And a host with nothing queued stays quiet.
     let mut empty = AppState::default();
     assert!(!empty.sync_ai_write_proposals());
 }
 
-// ---- runtime render ---------------------------------------------------------
 
 #[test]
 fn dialog_shows_exact_sql_target_hash_diff_and_impact() {
@@ -599,8 +566,6 @@ fn deny_click_records_the_request_and_the_bare_host_records_nothing() {
     click(&mut rt, "ai-write-proposal-deny");
     assert_eq!(rt.state.host.deny_requests(), ["proposal-1"]);
 
-    // Without the accessor the buttons render unwired: the press lands
-    // nowhere and records nothing.
     let mut bare = runtime_bare(Probe::live(), 1440.0, 900.0);
     click(&mut bare, "ai-write-proposal-allow");
     assert!(bare.state.host.apply_requests().is_empty());
@@ -756,8 +721,6 @@ fn dialog_is_centred_and_fits_at_both_sizes_in_both_themes() {
 
 #[test]
 fn full_app_view_mounts_the_host_from_app_state() {
-    // The modal_layer mount: the dialog's keys exist in the real `--tree`
-    // snapshot once a proposal is queued.
     let mut app = AppState::default();
     assert!(app.ai_write_proposal.enqueue(proposal()));
     assert!(app.ai_write_proposal.tick(NOW_MS));
@@ -767,9 +730,6 @@ fn full_app_view_mounts_the_host_from_app_state() {
     assert_eq!(element_text(&rt, "ai-write-proposal-connection"), "conn-1");
 }
 
-/// The `t()` keys the host asks for resolve in the zh-CN packs (the
-/// `i18n::every_key_the_ui_asks_for_exists` guard also covers this, but the
-/// list pins the exact set this port needs).
 #[test]
 fn used_i18n_keys_exist() {
     for key in [

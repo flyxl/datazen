@@ -1,8 +1,5 @@
 use super::*;
 
-/// Move the registry DTO into the UI's existing typed contract. The driver
-/// and presentation crates are independent; their public JSON encodings
-/// remain unchanged and are not a transport inside this process.
 fn workflow_command_definition(
     definition: datazen_driver_api::DriverCommandDefinition,
 ) -> datazen_ui_api::DriverCommandDefinition {

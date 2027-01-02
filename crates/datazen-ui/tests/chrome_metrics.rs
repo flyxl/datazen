@@ -11,8 +11,6 @@ use rune::{Env, Runtime};
 
 #[test]
 fn content_toolbar_and_panel_tab_bar_render_at_forty_eight_points() {
-    // L5: a 48pt content toolbar per section and a 48pt tablist tab bar
-    // for workspace tabs (focusable tabs, active underline, close control).
     let mut rt = runtime();
     rt.frame(0.0);
     let toolbar = rt
@@ -26,7 +24,6 @@ fn content_toolbar_and_panel_tab_bar_render_at_forty_eight_points() {
         toolbar.rect[3]
     );
 
-    // Workspace: tab strip becomes a 48pt tablist with focusable tab items.
     rt.state.active = Section::Workspace;
     let first = rt
         .state
@@ -83,8 +80,6 @@ fn content_toolbar_and_panel_tab_bar_render_at_forty_eight_points() {
 #[test]
 fn content_status_bar_replaces_migration_preview_with_context() {
     use datazen_ui_api::WorkspaceApi;
-    // L6: 40pt status bar shows connection state, context and shortcuts;
-    // the migration preview banner is removed.
     let mut rt = runtime();
     rt.state.workspace.connect("local").expect("open fixture");
     rt.state.open_table_tab("customers").expect("active panel");
@@ -126,8 +121,6 @@ fn content_status_bar_replaces_migration_preview_with_context() {
         !texts.iter().any(|t| t.contains("Migration preview")),
         "migration preview banner removed: {texts:?}"
     );
-    // The demo table has no live header lease. Only advertise shortcuts
-    // that are actually available to this host.
     assert!(!texts.iter().any(|line| line.contains("Space")));
     assert!(rt.find("status-shortcuts").is_none());
     rt.state.open_query_tab("Query").expect("query tab");
@@ -144,7 +137,6 @@ fn content_status_bar_replaces_migration_preview_with_context() {
 
 #[test]
 fn light_theme_renders_grid_editor_and_er_with_theme_tokens() {
-    // L7: hardcoded dark surfaces in grid/editor/ER follow the active theme.
     let mut rt = runtime();
     rt.state
         .write_ui_setting(Setting::Theme { dark: false })
@@ -156,7 +148,6 @@ fn light_theme_renders_grid_editor_and_er_with_theme_tokens() {
         "chrome renders in light mode"
     );
 
-    // Table grid renders under light theme.
     rt.state.active = Section::Workspace;
     let _ = rt
         .state
@@ -180,7 +171,6 @@ fn light_theme_renders_grid_editor_and_er_with_theme_tokens() {
     rt.frame(0.0);
     assert!(rt.find("data-grid").is_some(), "grid renders in light mode");
 
-    // SQL editor renders under light theme (selected query tab).
     let _ = rt.state.tabs.open(datazen_ui_api::TabKind::Query, "Query");
     rt.state.er_schema = None;
     rt.invalidate();
@@ -190,7 +180,6 @@ fn light_theme_renders_grid_editor_and_er_with_theme_tokens() {
         "sql editor renders in light mode"
     );
 
-    // ER canvas renders under light theme when schema is open and no query is selected.
     let table = rt
         .state
         .tabs
@@ -212,8 +201,6 @@ fn light_theme_renders_grid_editor_and_er_with_theme_tokens() {
 
 #[test]
 fn a4_row_number_gutter_renders_header_and_row_indices() {
-    // A4: the table grid shows a row-number gutter ("#" header + 1-based
-    // row numbers per visible row) as a leading column.
     let mut rt = runtime();
     rt.state.workspace.connect("local").unwrap();
     rt.state.open_table_tab("customers").unwrap();
@@ -232,13 +219,11 @@ fn a4_row_number_gutter_renders_header_and_row_indices() {
         "second data row has a row number cell"
     );
 
-    // Header text is "#" and first row shows global 1-based index 1.
     let elements = rt.elements();
     let header = elements
         .iter()
         .find(|e| e.key.as_deref() == Some("head-rownum"))
         .expect("gutter header element");
-    // The gutter cell contains a text child; search elements for the label.
     let texts: Vec<String> = elements.iter().filter_map(|e| e.text.clone()).collect();
     assert!(
         texts.iter().any(|t| t == "#"),
@@ -258,8 +243,6 @@ fn a4_row_number_gutter_renders_header_and_row_indices() {
 fn a4_column_width_persistence_round_trips_per_table() {
     use datazen_ui_api::WorkspaceApi;
 
-    // A4: column widths persist per table via Setting::Layout keys and are
-    // reapplied when the table page is (re)loaded.
     let mut rt = runtime();
     rt.state.workspace.connect("local").unwrap();
     rt.state.open_table_tab("customers").unwrap();
@@ -270,7 +253,6 @@ fn a4_column_width_persistence_round_trips_per_table() {
     let default_w = rt.state.grid.col_w(0);
     assert!(default_w > 0.0, "default width is positive");
 
-    // Set and persist a custom width for the first column.
     rt.state
         .set_table_column_width(&table, &col_name, 180)
         .expect("persist column width");
@@ -280,7 +262,6 @@ fn a4_column_width_persistence_round_trips_per_table() {
         "grid reflects updated width"
     );
 
-    // Persisted in layout settings under a stable per-table key.
     let key = rt.state.colw_key(&table, &col_name);
     assert_eq!(
         rt.state.layout_size(&key),
@@ -288,7 +269,6 @@ fn a4_column_width_persistence_round_trips_per_table() {
         "layout setting stored"
     );
 
-    // Round-trip: reload the page and the persisted width is reapplied.
     rt.state.grid.set_col_w(0, 120);
     assert_eq!(
         rt.state.grid.col_w(0) as u32,
@@ -306,10 +286,6 @@ fn a4_column_width_persistence_round_trips_per_table() {
 
 #[test]
 fn the_titlebar_keeps_its_theme_toggle_inside_the_window() {
-    // L3 regression: the section label is a grown leftover, not a
-    // `w_full` band. A full-width label measures the padding box and
-    // lays the trailing toggle out past the right edge — at every
-    // window width, including the 960pt minimum.
     for (width, height) in [(1440.0, 900.0), (960.0, 640.0)] {
         let env = Env {
             system_dark: true,
@@ -361,11 +337,6 @@ fn the_titlebar_keeps_its_theme_toggle_inside_the_window() {
 
 #[test]
 fn every_section_keeps_its_controls_inside_the_minimum_window_width() {
-    // L3 pins the window at 960x640. There the rail (112) and navigator
-    // (280) leave 567 for the page and ~471 inside its padding, so header
-    // action rows, settings label/control pairs and the dashboard form
-    // used to push their last control past the right edge. Nothing may
-    // leave the window horizontally (taller scroll content is fine).
     for section in [
         Section::Connections,
         Section::Workspace,
@@ -473,9 +444,6 @@ fn the_settings_page_fills_the_body_without_database_chrome() {
     }
 }
 
-/// Both dialogs must stay inside the window, keep their footer pinned to
-/// the panel's bottom edge, and keep the primary action inside the visible
-/// footer — at every window size the migration gate renders.
 fn assert_dialogs_fit(width: f32, height: f32) {
     for (dialog_key, footer_key, action_key, open) in [
         (
@@ -561,9 +529,6 @@ fn assert_dialogs_fit(width: f32, height: f32) {
 
 #[test]
 fn the_connection_and_import_dialogs_fit_the_minimum_window() {
-    // Both dialogs are larger than the 960x640 window's leftover page
-    // area, and the create/save action used to sit at the end of the
-    // scrolling form body instead of the always-visible footer.
     assert_dialogs_fit(960.0, 640.0);
 }
 
@@ -574,10 +539,6 @@ fn the_connection_and_import_dialogs_fit_the_default_window() {
 
 #[test]
 fn single_line_fields_put_their_text_in_the_middle() {
-    // The shared TextField delegates to rune-kit: the outer box is a fixed-height
-    // row that centers its content, so the text (and caret) sit in the middle of
-    // the requested height rather than pinned to the top. For 24/28/36pt fields the
-    // inner editor's vertical center must land on the box center within 0.6pt.
     fn probe(state: &AppState, _cx: &mut rune::Cx<AppState>) -> rune::El {
         rune::col()
             .gap(4.0)
@@ -616,8 +577,6 @@ fn single_line_fields_put_their_text_in_the_middle() {
             .find(|e| e.key.as_deref() == Some(key))
             .unwrap_or_else(|| panic!("{key} outer box present"));
         let outer_mid = outer.rect[1] + outer.rect[3] / 2.0;
-        // The kit renders the editable line in an inner element keyed "input".
-        // Prefer that element's center; fall back to the caret if exposed.
         let inner_mid = elements
             .iter()
             .filter(|e| e.key.as_deref() == Some("input"))
@@ -645,10 +604,6 @@ fn single_line_fields_put_their_text_in_the_middle() {
 
 #[test]
 fn the_text_field_component_keeps_the_requested_geometry() {
-    // The component owns the height and the padding that centres the line, so a
-    // caller cannot build a field taller than its line and leave the text
-    // pinned to the top. The padding sits inside the box: the field still takes
-    // the height it asked for, and therefore keeps its whole click target.
     fn probe(state: &AppState, _cx: &mut rune::Cx<AppState>) -> rune::El {
         rune::col()
             .child(
@@ -689,9 +644,6 @@ fn the_text_field_component_keeps_the_requested_geometry() {
 
 #[test]
 fn the_button_variants_keep_one_height_and_baseline() {
-    // A dialog footer mixes a ghost cancel with contrast and neutral actions.
-    // The kit owns height, padding and ink, so every variant lands on one row at
-    // one height and each label sits in the middle of its own box.
     fn probe(_state: &AppState, _cx: &mut rune::Cx<AppState>) -> rune::El {
         use rune_kit::{Button, ButtonVariant, ControlSize};
         let kit = datazen_ui::ui::kit::kit(true);

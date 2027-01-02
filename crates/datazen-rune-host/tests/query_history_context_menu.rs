@@ -1,4 +1,3 @@
-//! The real, connection-scoped file history on a disposable SQLite session, through the mounted UI.
 use datazen_rune_host::{FileConnectionRepository, LiveAdapter};
 use datazen_ui::{app_key, app_poll, start_shared_app_state, view, AppState};
 use rune::{Env, Key, KeyEvent, Mods, Runtime};
@@ -43,7 +42,6 @@ fn press(rt: &mut Runtime<AppState>, key: &str, secondary: bool) {
 fn history_right_click_copies_or_applies_only_the_saved_entry_without_executing_it() {
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();
-    // SQLite opens a zero-byte file as a valid empty database.
     let db = dir.join("isolated.sqlite");
     fs::write(&db, b"").unwrap();
     let profiles = dir.join("connections.json");
@@ -91,7 +89,6 @@ fn history_right_click_copies_or_applies_only_the_saved_entry_without_executing_
     assert_eq!(rt.state.sql.doc(), "SELECT 'scratch'");
     let before_db = fs::read(&db).unwrap();
     press(&mut rt, "query-library-history-toggle", false);
-    // Resolve the actual identities through the rendered labels, not a guessed store ordering.
     wait(&mut rt, "query-history-entry-1");
     let card = |r: &Runtime<AppState>, sql: &str| {
         r.elements()
@@ -110,20 +107,19 @@ fn history_right_click_copies_or_applies_only_the_saved_entry_without_executing_
     let decoy = card(&rt, other);
     assert_ne!(chosen_card, decoy);
     press(&mut rt, &chosen_card, true);
-    press(&mut rt, "history-context-menu-item1", false); // Copy SQL through in-memory Rune clipboard
+    press(&mut rt, "history-context-menu-item1", false);
     assert_eq!(
         clipboard.text().as_deref().map(String::as_str),
         Some(chosen)
     );
     assert_eq!(rt.state.sql.doc(), "SELECT 'scratch'");
     press(&mut rt, &chosen_card, true);
-    press(&mut rt, "history-context-menu-item0", false); // Apply to current draft only
+    press(&mut rt, "history-context-menu-item0", false);
     assert_eq!(rt.state.sql.doc(), chosen);
     assert_eq!(rt.state.tabs.selected().unwrap().id, tab);
     assert_eq!(rt.state.tabs.tabs().len(), tab_count);
     assert!(rt.state.results.grid.is_none());
     assert!(rt.find("query-result-tabs").is_none());
-    // Primary click applies to the owned draft and participates in its undo stack.
     press(&mut rt, &decoy, false);
     assert_eq!(rt.state.sql.doc(), other);
     assert_eq!(rt.state.tabs.selected().unwrap().id, tab);
@@ -139,7 +135,6 @@ fn history_right_click_copies_or_applies_only_the_saved_entry_without_executing_
     });
     frame(&mut rt);
     assert_eq!(rt.state.sql.doc(), chosen);
-    // A separate query is explicit. Applying history there leaves the first draft alone.
     press(&mut rt, "conn-toolbar-new-query", false);
     assert_ne!(rt.state.tabs.selected().unwrap().id, tab);
     assert_eq!(rt.state.tabs.tabs().len(), tab_count + 1);

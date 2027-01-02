@@ -1,5 +1,3 @@
-//! T514: exact label/tooltip, disabled sources, double-click guard,
-//! refresh action and geometry of the real shared button.
 
 #[path = "common/refresh_completion.rs"]
 mod fixture;

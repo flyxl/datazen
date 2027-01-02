@@ -2,8 +2,6 @@ use super::*;
 use crate::ui::layout;
 use crate::ui::typography::styled_text;
 use crate::{constants::PAGE_SIZE_OPTIONS, AppState};
-/// Range of rows actually delivered on this page. Unknown/estimated totals
-/// never invent a range or an exact count; empty pages have no start offset.
 fn delivered_row_range(page: u32, per_page: u32, rows: u32) -> (u64, u64) {
     if rows == 0 {
         return (0, 0);
@@ -187,8 +185,6 @@ fn table_page_size_control(
         .h(32.0);
     let trigger_key = format!("{KEY}-trigger");
     let select = select.on_key(move |s: &mut crate::AppState, event, tx| {
-        // The Select field appends "-trigger" to its control ID. Match that
-        // actual focused field even when Escape returned pointer-origin focus.
         if event.key != rune::Key::Enter
             || event.mods != rune::Mods::default()
             || tx.focused() != Some(trigger_key.as_str())
@@ -207,7 +203,6 @@ fn table_page_size_control(
 }
 
 pub(super) fn fits_empty_page_label(count: NativeTableRowCount, rows: u32, page: u32) -> bool {
-    // Only a delivered empty first page has the single-page display convention.
     matches!(count, NativeTableRowCount::Exact(0)) && rows == 0 && page == 0
 }
 
@@ -219,9 +214,9 @@ mod table_pager_tests {
     fn only_exact_empty_first_page_uses_single_page_label() {
         use NativeTableRowCount::{Estimated, Exact, Unknown};
         assert!(fits_empty_page_label(Exact(0), 0, 0));
-        assert!(!fits_empty_page_label(Exact(0), 0, 1)); // stale/page overshoot
-        assert!(!fits_empty_page_label(Exact(0), 1, 0)); // inconsistent read
-        assert!(!fits_empty_page_label(Exact(8), 0, 0)); // incomplete page
+        assert!(!fits_empty_page_label(Exact(0), 0, 1));
+        assert!(!fits_empty_page_label(Exact(0), 1, 0));
+        assert!(!fits_empty_page_label(Exact(8), 0, 0));
         assert!(!fits_empty_page_label(Estimated(0), 0, 0));
         assert!(!fits_empty_page_label(Unknown, 0, 0));
     }
@@ -236,7 +231,6 @@ mod table_pager_tests {
     }
 }
 
-/// Prev / next paging over the table behind the loaded page, and host job markers.
 pub(super) fn footer(
     state: &crate::AppState,
     ink: rune::Color,
@@ -278,7 +272,6 @@ pub(super) fn footer(
             button
         }
     };
-    // The text pager keeps Previous available on page one. Dispatch still checks the page.
     let prev = step(
         "page-prev",
         "‹ Prev",

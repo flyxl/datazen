@@ -1,11 +1,3 @@
-//! T134 independent audit: the query execution status strip, fresh vectors.
-//!
-//! The coder tests answer one scene per rule; this audit probes from the
-//! other side: the a11y surface (role/label/help), fresh numbers, a
-//! long-elapsed run, a zero-row terminal state, three presses counted, the
-//! inert button's accessible tooltip, and the strip's geometry under both
-//! windows and themes. The state machine (`queryExecActions`) is out of
-//! scope: the VM slice is the contract.
 
 use rune::{col, Cx, El, Env, Runtime};
 
@@ -26,7 +18,6 @@ struct Scene {
 impl Default for Scene {
     fn default() -> Self {
         Self {
-            // A fresh vector: a supported winding-down run with big numbers.
             vm: QueryExecutionStatusVm {
                 phase: QueryPhase::CancelRequested,
                 cancel_capability: CancelCapability::Supported,
@@ -79,8 +70,6 @@ fn text_of<S: 'static>(rt: &Runtime<S>, key: &str) -> String {
 fn the_strip_announces_itself_as_a_polite_status_region() {
     let rt = runtime(Scene::default(), DESIGN, true);
     let root = element(&rt, "query-execution-status");
-    // React's role="status"; `aria-live` has no rune surface yet (the module
-    // docs track the gap), so the role is the observable half.
     assert_eq!(root.role, "status");
 }
 
@@ -91,16 +80,13 @@ fn a_winding_down_run_paints_the_cancelling_label_and_its_minutes() {
         text_of(&rt, "query-execution-status-phase"),
         t("query.cancelling")
     );
-    // Fresh numbers, no grouping: 600000 ms and a 0-row result.
     assert_eq!(text_of(&rt, "query-execution-status-elapsed"), "600000 ms");
     assert_eq!(
         text_of(&rt, "query-execution-status-rows"),
         format!("0 {}", t("common.rows"))
     );
     assert!(!has(&rt, "query-execution-status-affected"));
-    // The stop button answers the phase, not the cancel state.
     assert_eq!(text_of(&rt, "label"), t("query.cancelling"));
-    // Requested: the button is inert while the run winds down.
     assert!(!element(&rt, "editor-stop-button").focusable);
 }
 
@@ -108,8 +94,6 @@ fn a_winding_down_run_paints_the_cancelling_label_and_its_minutes() {
 fn a_terminal_state_paints_its_verdict_not_the_run_indicators() {
     let mut scene = Scene::default();
     scene.vm.phase = QueryPhase::Succeeded;
-    // A terminal state never carries the spinner or the stop button, even
-    // with every field filled in.
     scene.vm.cancel_state = CancelActionState::Available;
     let rt = runtime(scene, DESIGN, true);
     assert_eq!(
@@ -120,8 +104,6 @@ fn a_terminal_state_paints_its_verdict_not_the_run_indicators() {
     assert!(!has(&rt, "editor-stop-button"));
     assert!(!has(&rt, "query-execution-status-cancel-note"));
 
-    // The failure verdicts share `common.failed`: unknown outcome is a
-    // failure verdict too, and it is not the success text.
     let mut scene = Scene::default();
     scene.vm.phase = QueryPhase::OutcomeUnknown;
     scene.vm.elapsed_ms = None;
@@ -167,10 +149,7 @@ fn the_inert_stop_button_carries_its_reason_as_the_tooltip() {
             CancelCapability::Unknown => t("query.cancelUnknown"),
             _ => t("query.cancelUnavailable"),
         };
-        // React's `title`: the reason the control is inert, announced as the
-        // accessible label of the row.
         assert_eq!(button.label.as_deref(), Some(expected), "{capability:?}");
-        // The note span repeats the same reason next to the button.
         assert_eq!(
             text_of(&rt, "query-execution-status-cancel-note"),
             expected,
@@ -178,7 +157,6 @@ fn the_inert_stop_button_carries_its_reason_as_the_tooltip() {
         );
     }
 
-    // A supported driver answers no tooltip at all.
     let mut scene = Scene::default();
     scene.vm.phase = QueryPhase::Running;
     let rt = runtime(scene, DESIGN, true);
@@ -200,7 +178,6 @@ fn the_idle_null_is_none_for_every_dark_and_size() {
 fn the_strip_keeps_inside_the_window_in_both_themes_and_sizes() {
     for dark in [true, false] {
         for (w, h) in [MIN, DESIGN] {
-            // The widest strip: every field present, note included.
             let mut scene = Scene::default();
             scene.vm.phase = QueryPhase::Running;
             scene.vm.cancel_capability = CancelCapability::Unknown;

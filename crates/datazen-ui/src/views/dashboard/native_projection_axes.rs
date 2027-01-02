@@ -1,8 +1,3 @@
-//! Scoped axis controls for the bounded Native Dashboard projection.
-//!
-//! The view never changes the displayed config itself or writes to storage.
-//! Its owner applies each typed edit to the identity/revision used to build
-//! the view. A picker is transient and must be cleared on scope/overlay loss.
 
 use crate::ui::prelude::*;
 use std::rc::Rc;
@@ -43,9 +38,6 @@ pub(super) enum AxisEdit {
     },
 }
 
-/// Ordered authoritative numeric columns and current effective configuration.
-/// Includes the physical PK in `fields`, allowed as either X or Y.
-/// Empty, duplicate or unoffered selected values fail closed.
 pub(super) struct AxisView<'a> {
     pub key_prefix: &'a str,
     pub fields: &'a [String],
@@ -184,8 +176,6 @@ pub(super) fn editor<S: 'static>(
         }
         ys = ys.child(controls);
     }
-    // Add the first unused numeric field in schema order, like React. It
-    // does not re-order already-selected fields or remove an overlapping X.
     ys.push_some(view.available_y(None).first(), |next| {
         action(
             key("add-y"),
@@ -288,9 +278,6 @@ fn remove<S: 'static>(
     edit: &Edit<S>,
     k: &Kit,
 ) -> El {
-    // The field and remove control share one row. A full text label consumes
-    // most of this responsive column; keep the full target in the accessible
-    // name while reserving the same square regardless of language/name length.
     let button = IconButton::new(&icons::ICON_X)
         .label(title)
         .variant(IconButtonVariant::Ghost)

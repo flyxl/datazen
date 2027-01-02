@@ -1,9 +1,3 @@
-//! T475 independent audit (tester, not coder).
-//!
-//! The shipped test asserts `.label` twice and calls the second one "tooltip",
-//! so the actual `help` string is never observed. These probes check the help
-//! tooltip, the full-round radius, exact status parsing, and a non-vacuous
-//! `visible`-rect geometry channel for all three drawn states.
 
 use rune::{col, row, Cx, El, Env, Runtime};
 

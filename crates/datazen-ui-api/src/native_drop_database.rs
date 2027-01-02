@@ -1,8 +1,4 @@
-//! Shared target selection for the destructive Native database action.
 
-/// Select the next safe database after dropping `dropping`, matching the
-/// React navigator's fallback order: PostgreSQL maintenance database, then
-/// configured database, then the first remaining catalog entry.
 pub fn resolve_fallback(
     databases: &[String],
     dropping: &str,

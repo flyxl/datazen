@@ -1,5 +1,3 @@
-//! Check the execution controls actually mounted by the workspace. Result dialog
-//! tests live beside the production message host in native_result_message.
 use std::rc::Rc;
 
 use datazen_ui::components::query::query_execution_status::{

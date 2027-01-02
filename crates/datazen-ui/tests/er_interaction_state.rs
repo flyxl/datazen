@@ -2,14 +2,12 @@ use datazen_ui::views::er::edge_labels::{fit_edge_label, label_fits};
 
 #[test]
 fn edge_labels_keep_a_single_column_label_when_it_fits() {
-    // A 110px gap holds about 16 characters — every plain foreign key.
     let columns = vec!["user_id".to_owned()];
     assert_eq!(fit_edge_label(&columns, 110.0), "user_id");
 }
 
 #[test]
 fn edge_labels_summarise_a_composite_label_that_would_not_fit() {
-    // `tenant_id, account_id` needs 138px and would overlap the nodes.
     let columns = vec!["tenant_id".to_owned(), "account_id".to_owned()];
     assert_eq!(fit_edge_label(&columns, 110.0), "tenant_id +1");
 }

@@ -1,5 +1,3 @@
-//! Ownership of destructive navigator actions. Each command has one slot:
-//! a second click cannot replace the object under an open confirmation.
 use datazen_ui_api::{
     DesktopAdapter, NativeQueryToolTarget, NativeRelationKind, NativeStructureTarget,
 };

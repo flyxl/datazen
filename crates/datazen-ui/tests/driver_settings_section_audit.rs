@@ -1,7 +1,3 @@
-//! Exercise the actual Extensions route over the admitted Native driver
-//! descriptor port. The previous standalone schema/custom/saved-window
-//! structs had no live caller; these tests observe real mounting, scoped
-//! writes and refusal instead of assigning values to those unused structs.
 
 use datazen_ui::{view, AppState, Section};
 use datazen_ui_api::{

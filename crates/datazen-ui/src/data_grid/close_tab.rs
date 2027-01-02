@@ -1,10 +1,8 @@
-//! Narrow keyboard close eligibility for an ordinary Data sheet.
-//! The close target is the tab, never the data displayed within it.
 use crate::AppState;
 use rune::Tx;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct Lease(u32, u32, u32); // tab, session, read generation
+pub(super) struct Lease(u32, u32, u32);
 
 pub(super) fn current(state: &AppState) -> Option<Lease> {
     let (tab, session, generation) = state.table_page_size_control_owner()?;
@@ -12,7 +10,6 @@ pub(super) fn current(state: &AppState) -> Option<Lease> {
         || state.table_loading.is_some()
         || state.commit_loading.is_some()
         || state.table_next_probe.is_some()
-        // Refuse inconsistent or transitional grid editability.
         || state.grid.is_editable() != state.grid.read_only_reason().is_none()
     {
         return None;
@@ -34,8 +31,6 @@ fn eligible_without_focus(state: &AppState) -> Option<Lease> {
     let lease = current(state)?;
     if state.grid.has_unfinished_interaction()
         || state.edit_preview.blocks_session_close()
-        // The legacy fallback can keep drafts from a previous read or tab.
-        // It lacks native tab identity; decline rather than guess ownership.
         || (state.grid.is_editable() && state.workspace.has_staged_cells())
         || state.table_page_size_picker.is_some()
         || state.table_freeze.has_popup()
@@ -51,9 +46,6 @@ fn eligible_without_focus(state: &AppState) -> Option<Lease> {
     Some(lease)
 }
 
-/// Data-local capability only: a hint must say the shortcut applies *when
-/// the grid is focused*. Rendering cannot establish actual Rune focus, and
-/// the caller still owns shell modal/menu/IME precedence.
 pub(super) fn can_hint_when_focused(state: &AppState) -> bool {
     if eligible_without_focus(state).is_none() {
         return false;
@@ -75,7 +67,6 @@ fn target(state: &AppState, focus: Option<&str>) -> Option<u32> {
     owns_focus.then_some(lease.0)
 }
 
-// Shell shortcuts must also honor global modal/menu/IME precedence.
 pub(crate) fn clean_focused_table_close_target(state: &AppState, tx: &Tx) -> Option<u32> {
     target(state, tx.focused())
 }
@@ -278,7 +269,6 @@ mod tests {
         assert_eq!(target(&state, focus), None);
         state.commit_loading = None;
 
-        // The fallback store can retain a draft after the grid resets/reloads.
         state.workspace.connect("local").unwrap();
         let page = state
             .workspace
@@ -295,7 +285,7 @@ mod tests {
 
         state.grid.begin_edit();
         assert_eq!(target(&state, focus), None);
-        state.grid.commit_edit(); // even an edit staged back to the original
+        state.grid.commit_edit();
         assert_eq!(state.grid.dirty_cells(), 0);
         assert_eq!(state.grid.staged_edits().len(), 1);
         assert_eq!(target(&state, focus), None);

@@ -1,7 +1,3 @@
-//! T534: `StructureView` — the React test cases as view/state tests: column
-//! rows with PK/UQ/AI badges, target-column highlight, edit action, summary
-//! counts, loading/error/no-schema states and rect geometry at both sizes in
-//! both palettes.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -26,8 +22,6 @@ struct Scene {
     dark: bool,
 }
 
-/// Test-owned fixture only. The actual renderer receives a borrowed view
-/// of the real delivered TableStructure, not the migration-era mirror.
 #[derive(Clone, Default)]
 struct TestView {
     table_name: String,
@@ -160,7 +154,6 @@ fn assert_inside(rt: &Runtime<Scene>, size: (f32, f32), label: &str) {
     assert!(outside.is_empty(), "{label}: outside {outside:?}");
 }
 
-// ── pure rules ────────────────────────────────────────────────────────────────
 
 #[test]
 fn unique_columns_exclude_primary_index() {
@@ -173,8 +166,6 @@ fn unique_columns_exclude_primary_index() {
 fn delivered_primary_names_and_first_exact_detail_are_authoritative() {
     let mut vm = ready();
     let schema = vm.schema.as_mut().unwrap();
-    // An old host may mark primary identity by name rather than the optional
-    // per-index flag. Never infer primary from uniqueness or emit UQ for it.
     schema.indexes[0].primary = None;
     schema
         .primary_index_names
@@ -227,8 +218,6 @@ fn target_column_matches_case_insensitively() {
     let mut vm = ready();
     vm.target_column = Some("ORDER_NO".to_owned());
     assert_eq!(vm.borrow().matched_column(), Some("order_no"));
-    // targetColumn only seeds the host highlight; once the host leaves it
-    // unset, effective_highlight is None (it is not re-derived from the target).
     assert_eq!(vm.borrow().effective_highlight(), None);
     vm.target_column = Some("missing".to_owned());
     assert_eq!(vm.borrow().matched_column(), None);
@@ -246,7 +235,6 @@ fn summary_counts_use_exact_i18n_keys() {
     assert_eq!(vm.borrow().foreign_key_count_text(), t("common.foreignKeyCount").replace("{count}", "0"));
 }
 
-// ── keys, rows, actions and states ───────────────────────────────────────────
 
 #[test]
 fn column_rows_and_headers_are_exact() {
@@ -287,8 +275,6 @@ fn target_column_is_highlighted() {
     vm.target_column = Some("order_no".to_owned());
     let rt = runtime(scene(vm, true), DESIGN);
     assert!(has_key(&rt, "struct-col-order_no"));
-    // The highlight is reflected in the matched-column helper (the row fill and
-    // focus border are computed from it).
     assert!(rt.state.vm.borrow().matched_column().is_some());
 }
 
@@ -336,11 +322,7 @@ fn geometry_fits_both_sizes_in_both_themes() {
     }
 }
 
-// ── T534 independent audit (appended; reuses this module's helpers) ──────
 
-/// React's default-value cell uses truthiness: `col.defaultValue ? value : '—'`
-/// (`StructureView.tsx:212-218`), so an empty string renders the em dash. The
-/// port uses `unwrap_or_else`, so `Some("")` renders a blank cell.
 #[test]
 fn audit_empty_default_value_shows_em_dash() {
     let mut vm = ready();
@@ -358,15 +340,11 @@ fn audit_empty_default_value_shows_em_dash() {
     );
 }
 
-/// React clears `highlightedCol` after the 1400ms fade (`StructureView.tsx:68-70`)
-/// while `targetColumn` stays set, so the row is no longer highlighted. The
-/// port's `effective_highlight()` falls back to `matched_column()` whenever the
-/// host highlight is None, so it keeps highlighting permanently.
 #[test]
 fn audit_cleared_highlight_does_not_fall_back_to_target() {
     let mut vm = ready();
     vm.target_column = Some("order_no".to_owned());
-    vm.highlighted_col = None; // host cleared the fade timer, React state = null
+    vm.highlighted_col = None;
     assert_eq!(
         vm.borrow().effective_highlight(),
         None,
@@ -374,8 +352,6 @@ fn audit_cleared_highlight_does_not_fall_back_to_target() {
     );
 }
 
-/// React renders an AI badge for `col.isAutoIncrement` (`:223`). The coder
-/// geometry test sets the flag but never asserts the badge is mounted.
 #[test]
 fn audit_auto_increment_badge_is_mounted() {
     let mut vm = ready();

@@ -1,4 +1,3 @@
-//! The unclosed-transaction confirm dialog (React `txUnclosedOpen` branch).
 
 use crate::ui::prelude::*;
 
@@ -12,8 +11,6 @@ pub const BODY_KEY: &str = "query-tx-unclosed-body";
 pub const CANCEL_KEY: &str = "query-tx-unclosed-cancel";
 pub const CONFIRM_KEY: &str = "query-tx-unclosed-confirm";
 
-/// React: `Dialog` with `query.inTransaction` in the body, a ghost cancel and a
-/// primary confirm. "Cancel" is also the close/Escape action.
 pub fn build<S: 'static>(dark: bool, layer: &mut Vec<El>, live_action: LiveAction<S>) {
     let k = kit(dark);
     let dialog = Dialog::new(UNCLOSED_KEY, t("query.txUnclosedTitle"))

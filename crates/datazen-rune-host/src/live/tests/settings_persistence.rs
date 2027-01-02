@@ -26,7 +26,6 @@ fn shell_appearance_projects_current_cache_without_writing_or_replacing_defaults
     }));
     assert_eq!(std::fs::read(&path).unwrap(), initial);
 
-    // Read the committed value from the same cache on the very next call.
     live.write_ui_setting(Setting::BuiltinLanguage {
         locale: BuiltinLanguage::SimplifiedChinese,
     })
@@ -246,8 +245,6 @@ fn unavailable_preferences_cache_refuses_reads_without_writing() {
         Arc::new(FileConnectionRepository::open(&profile.path().join("connections.json")).unwrap());
     let live = LiveAdapter::with_data_dir(repository, profile.path());
     let cache = Arc::clone(&live.settings_document);
-    // Intentionally poison only this test's isolated cache, not the actual
-    // file. Narrow projections decline and the old path returns an error.
     assert!(std::thread::spawn(move || {
         let _guard = cache.lock().unwrap();
         panic!("isolated fixture poisons settings cache");
@@ -295,9 +292,6 @@ fn native_custom_locale_restores_verified_install_without_replacing_builtin() {
         "install did not select"
     );
     assert_eq!(std::fs::read(&settings).unwrap(), start);
-    // An independent writer updates the profile after this host loaded it.
-    // The explicit locale transaction must preserve that edit, and only
-    // publish the active snapshot after an authoritative successful write.
     let displaced =
         br#"{"ui":{"language":"en","keep":7},"other":{"keep":true},"concurrent":17}"#;
     std::fs::write(&settings, displaced).unwrap();
@@ -344,9 +338,6 @@ fn native_custom_locale_restores_verified_install_without_replacing_builtin() {
         Some("キャンセル")
     );
 
-    // An explicit built-in choice retires the custom preference and its
-    // effective cache in the same success path, not on invalid or failed
-    // writes. The installed language itself is never removed.
     use datazen_ui_api::{BuiltinLanguage, Setting};
     let choose = Setting::BuiltinLanguage {
         locale: BuiltinLanguage::SimplifiedChinese,
@@ -412,8 +403,6 @@ fn native_custom_locale_restores_verified_install_without_replacing_builtin() {
         .contains(&choose));
     drop(chosen_after_restart);
 
-    // Continue the original missing-pack fallback case with its exact
-    // synthetic preimage and without altering the installed pack.
     std::fs::write(&settings, &stored).unwrap();
     std::fs::rename(pack, profile.path().join("held-pack")).unwrap();
     let mut fresh = LiveAdapter::with_data_dir(repo, profile.path());
@@ -469,9 +458,6 @@ fn native_custom_locale_and_nonactive_removal_share_the_same_checked_catalog() {
         .unwrap()
         .remove(0);
 
-    // The actual native removal helper is paused after it has checked
-    // that this pack is inactive, but before unlink. The catalog guard
-    // must still prevent selection in the independent adapter.
     let (entered, holding) = std::sync::mpsc::channel();
     let (allow_remove, resume) = std::sync::mpsc::channel();
     std::thread::scope(|scope| {
@@ -506,9 +492,6 @@ fn native_custom_locale_and_nonactive_removal_share_the_same_checked_catalog() {
         .unwrap()
         .is_empty());
 
-    // Reverse ordering: an independent adapter has an inactive review.
-    // Once guarded selection commits, the same row is still installed,
-    // but that prior removal decision must fail its active-status check.
     seed_pack();
     let reviewed = remover
         .read_native_installed_language_packs()
@@ -604,7 +587,6 @@ fn native_execute_shortcut_preserves_other_keys_and_only_publishes_atomic_write(
     assert_eq!(live.native_execute_shortcut(), Some(ModEnter));
     assert_eq!(std::fs::read_to_string(&path).unwrap(), before);
 
-    // The explicit save reads the latest document, not the boot snapshot.
     fixture["externalKeep"] = serde_json::json!({"added": true});
     std::fs::write(&path, fixture.to_string()).unwrap();
     live.write_native_execute_shortcut(ModR).unwrap();
@@ -659,8 +641,6 @@ fn ui_settings_persist_through_the_file_and_survive_a_reopen() {
     let store_path = dir.join("connections.json");
     let repository = Arc::new(FileConnectionRepository::open(&store_path).unwrap());
 
-    // A fresh adapter: no ui settings yet (the memory port's defaults
-    // answer the UI), a write lands in the file, a read answers it.
     let mut adapter = LiveAdapter::with_data_dir(repository.clone(), &dir);
     assert!(
         adapter.read_ui_settings().is_err(),
@@ -693,14 +673,11 @@ fn ui_settings_persist_through_the_file_and_survive_a_reopen() {
         "the settings file exists"
     );
 
-    // A fresh adapter over the same data dir sees them: persistence.
     let mut reopened = LiveAdapter::with_data_dir(repository.clone(), &dir);
     let settings = reopened.read_ui_settings().unwrap();
     assert!(settings.contains(&context_dir));
     assert!(settings.contains(&datazen_ui_api::Setting::TablePageSize { rows: 50 }));
 
-    // The validation rules are the product's, not the store's: an
-    // out-of-range page size is refused and nothing is written.
     let before = dir.join("settings.json");
     let before = std::fs::read_to_string(&before).unwrap();
     let error = reopened
@@ -713,9 +690,6 @@ fn ui_settings_persist_through_the_file_and_survive_a_reopen() {
     let after = std::fs::read_to_string(&dir.join("settings.json")).unwrap();
     assert_eq!(before, after, "a refused write changes nothing on disk");
 
-    // Layout sizes (L1) land in the ui object's layout sub-object and
-    // survive a reopen; a second write to the same region replaces in
-    // place, another region coexists.
     let size = |key: &str, points: u32| datazen_ui_api::Setting::Layout {
         key: key.into(),
         value: points,
@@ -741,8 +715,6 @@ fn ui_settings_persist_through_the_file_and_survive_a_reopen() {
         "the layout size survives a reopen"
     );
 
-    // The shared validation refuses a bad layout key and a bad size, and
-    // the file stays as it was.
     let before = std::fs::read_to_string(&dir.join("settings.json")).unwrap();
     let error = fresh.write_ui_setting(size("Navigator", 280)).unwrap_err();
     assert!(

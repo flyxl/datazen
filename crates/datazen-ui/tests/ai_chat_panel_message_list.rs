@@ -1,19 +1,3 @@
-//! T009-S4: AiChatPanel message list (`AiChatPanel.tsx:642–790`).
-//!
-//! Pure-logic tests call the state machine directly; runtime tests render
-//! the list in a probe `Runtime` and read back the laid-out element tree
-//! — never the component's own report of itself. Geometry is asserted on
-//! `rt.elements()` rects, which come from the layout engine, not from the
-//! code under test. Horizontal overflow is asserted on every element
-//! (the DoD's no-horizontal-overflow rule); vertical overflow is expected
-//! inside the scroll viewport and is not asserted there.
-//!
-//! The list is a view-model placeholder for the `aiStore` slice (T088):
-//! the tests seed the state through its `set_*` methods and assert the
-//! callbacks report presses, because no store exists to read back yet.
-//! The 4s remember-notice auto-clear and memory creation are the panel
-//! slice's job, so the tests pin the notice rendering and the dismiss
-//! report, not a timer firing.
 
 use rune::{col, Cx, El, Env, Key, KeyEvent, Mods, Runtime, Tx};
 
@@ -52,8 +36,6 @@ fn focused_key<S>(rt: &Runtime<S>) -> Option<String> {
         .and_then(|e| e.key)
 }
 
-/// Tab through the focus order until `key` is focused (at most 60 stops),
-/// so keyboard tests do not depend on the exact tab order.
 fn focus_by_tab<S>(rt: &mut Runtime<S>, key: &str) {
     for _ in 0..60 {
         if focused_key(rt).as_deref() == Some(key) {
@@ -81,9 +63,6 @@ fn has_key<S>(rt: &Runtime<S>, key: &str) -> bool {
         .any(|e| !e.exiting && e.key.as_deref() == Some(key))
 }
 
-/// Every laid-out element stays inside the window horizontally; the
-/// scroll viewport's content may extend below the window vertically, so
-/// only the horizontal span is checked here.
 fn assert_no_horizontal_overflow<S>(rt: &Runtime<S>, w: f32, label: &str) {
     let mut outside = Vec::new();
     for e in rt.elements() {
@@ -110,7 +89,6 @@ fn assert_rect_inside<S>(rt: &Runtime<S>, key: &str, w: f32, h: f32, label: &str
     );
 }
 
-// ---- fixtures ---------------------------------------------------------------
 
 fn user_msg(content: &str) -> AiChatMessage {
     AiChatMessage::new(AiChatRole::User, content)
@@ -242,8 +220,6 @@ fn runtime(probe: Probe, w: f32, h: f32) -> Runtime<Probe> {
     rt
 }
 
-/// The same list with no callbacks wired at all: the dismiss buttons and
-/// the jump pill render unwired, covering the `None` branches.
 fn bare_view(state: &Probe, _cx: &mut Cx<Probe>) -> El {
     let mut layer = Vec::new();
     rune_kit::root(
@@ -264,7 +240,6 @@ fn bare_runtime(probe: Probe, w: f32, h: f32) -> Runtime<Probe> {
     rt
 }
 
-// ---- AiChatMessageListState: pure logic -------------------------------------
 
 #[test]
 fn the_empty_state_needs_a_session_without_messages_or_streaming() {
@@ -291,7 +266,6 @@ fn the_last_assistant_message_inherits_session_memory_only_when_it_has_none() {
         assistant_msg("first").id("m1"),
         assistant_msg("last").id("m2"),
     ]);
-    // The first assistant message never inherits, even with an empty list.
     assert!(
         state
             .effective_message(0)
@@ -303,7 +277,6 @@ fn the_last_assistant_message_inherits_session_memory_only_when_it_has_none() {
         Some(vec![memory("M1")]),
         "last assistant with no own memory inherits the session memory"
     );
-    // Its own memory wins over the session's.
     state.set_messages(vec![assistant_msg("last")
         .id("m2")
         .memory_used(vec![memory("M9")])]);
@@ -312,7 +285,6 @@ fn the_last_assistant_message_inherits_session_memory_only_when_it_has_none() {
         Some(vec![memory("M9")]),
         "own memory is kept, session memory is not merged in"
     );
-    // A user message never inherits.
     state.set_messages(vec![user_msg("hi").id("m1")]);
     assert!(
         state
@@ -342,7 +314,6 @@ fn the_streaming_gates_follow_content_and_reasoning_truthiness() {
         state.show_streaming_bubble(),
         "reasoning alone opens the bubble"
     );
-    // The plain getters report exactly what was seeded.
     assert_eq!(state.stream_content(), "");
     assert_eq!(state.stream_reasoning(), "reasoning…");
     assert_eq!(state.stream_mcp_tool_name(), None);
@@ -390,11 +361,9 @@ fn the_thinking_label_formats_the_mcp_tool_name() {
 fn the_auto_scroll_state_machine_mirrors_use_auto_scroll() {
     let mut state = AiChatMessageListState::default();
     assert!(state.at_bottom() && state.unread_count() == 0);
-    // New messages while pinned never count as unread.
     state.note_new_messages(2);
     assert_eq!(state.unread_count(), 0, "pinned: arrivals are read");
     assert!(!state.show_jump_to_bottom());
-    // 120pt is the hook's threshold, inclusive.
     state.on_scroll(120.0);
     assert!(
         state.at_bottom(),
@@ -410,11 +379,9 @@ fn the_auto_scroll_state_machine_mirrors_use_auto_scroll() {
     assert!(state.show_jump_to_bottom(), "away + unread shows the pill");
     state.note_new_messages(2);
     assert_eq!(state.unread_count(), 5, "arrivals accumulate while away");
-    // Scrolling back to the bottom clears the count, as the hook does.
     state.on_scroll(0.0);
     assert!(state.at_bottom() && state.unread_count() == 0);
     assert!(!state.show_jump_to_bottom());
-    // Jump resets even without a scroll event.
     state.on_scroll(500.0);
     state.note_new_messages(1);
     state.jump_to_bottom();
@@ -425,12 +392,10 @@ fn the_auto_scroll_state_machine_mirrors_use_auto_scroll() {
 fn set_messages_resizes_the_per_message_states() {
     let mut state = AiChatMessageListState::default();
     state.set_messages(two_messages());
-    // Fresh per-message states match the defaults field by field.
     assert!(!state.bubble_state(0).reasoning_open());
     assert!(state.bubble_state(0).tool_collapsed());
     assert!(!state.bubble_state(0).memory_open());
     assert!(!state.bubble_state(1).reasoning_open());
-    // Out-of-range indices fall back instead of panicking.
     assert!(!state.bubble_state(9).reasoning_open());
     assert!(state.bubble_state(9).tool_collapsed());
     state.bubble_state_mut(0).toggle_reasoning();
@@ -441,7 +406,6 @@ fn set_messages_resizes_the_per_message_states() {
     );
 }
 
-// ---- rendering: empty state, messages, anchor -------------------------------
 
 #[test]
 fn the_empty_list_renders_the_welcome_line_and_the_anchor() {
@@ -472,7 +436,6 @@ fn messages_render_as_bubbles_with_the_react_keys() {
         element_text(&rt, "chat-bubble-content"),
         "select * from users"
     );
-    // Only the last assistant message gets the remember button (S2's gate).
     assert!(
         has_key(&rt, "ai-memory-remember"),
         "last assistant + on_remember"
@@ -507,7 +470,6 @@ fn a_bubble_toggle_reports_its_message_index() {
     );
 }
 
-// ---- rendering: toasts -------------------------------------------------------
 
 #[test]
 fn the_candidate_toast_shows_the_count_and_dismisses() {
@@ -557,7 +519,6 @@ fn both_toasts_stack_with_the_candidate_first() {
     );
 }
 
-// ---- rendering: streaming ----------------------------------------------------
 
 #[test]
 fn the_streaming_bubble_renders_streamed_content_without_callbacks() {
@@ -568,8 +529,6 @@ fn the_streaming_bubble_renders_streamed_content_without_callbacks() {
     let rt = runtime(p, 960.0, 640.0);
     assert!(has_key(&rt, "ai-chat-streaming-bubble"));
     assert!(!has_key(&rt, "ai-chat-streaming-thinking"));
-    // The streaming bubble gets no remember button: React passes no
-    // onRemember to it, and it is not the last settled message.
     assert!(!has_key(&rt, "ai-memory-remember"));
     let bubbles: Vec<_> = rt
         .elements()
@@ -605,7 +564,6 @@ fn the_thinking_row_names_the_mcp_tool_or_falls_back_to_thinking() {
     );
 }
 
-// ---- rendering: jump to bottom ------------------------------------------------
 
 #[test]
 fn the_jump_pill_shows_only_when_away_with_unread_and_jumps_on_press() {
@@ -638,8 +596,6 @@ fn the_jump_pill_stays_hidden_without_unread_even_when_away() {
     let mut p = probe();
     p.list.set_messages(two_messages());
     p.list.on_scroll(500.0);
-    // No note_new_messages: React's hook never increments the count, so
-    // the pill stays hidden — the dead gate, pinned, not worked around.
     let rt = runtime(p, 960.0, 640.0);
     assert!(
         !has_key(&rt, "jump-to-bottom"),
@@ -650,7 +606,6 @@ fn the_jump_pill_stays_hidden_without_unread_even_when_away() {
 #[test]
 fn the_viewport_reports_at_bottom_to_the_caller() {
     let mut p = probe();
-    // Enough messages to overflow the viewport, so the scroll state exists.
     p.list.set_messages(
         (0..30)
             .map(|i| {
@@ -668,7 +623,6 @@ fn the_viewport_reports_at_bottom_to_the_caller() {
     );
     p.wire_at_bottom = true;
     let mut rt = runtime(p, 960.0, 640.0);
-    // The report is queued during layout and dispatched on a later frame.
     for _ in 0..5 {
         rt.frame(1.0 / 60.0);
     }
@@ -679,7 +633,6 @@ fn the_viewport_reports_at_bottom_to_the_caller() {
     );
 }
 
-// ---- rendering: questions -----------------------------------------------------
 
 #[test]
 fn the_last_assistant_questions_block_answers_through_the_list() {
@@ -813,7 +766,6 @@ fn typing_custom_text_reaches_the_questions_state() {
     );
 }
 
-// ---- i18n + geometry ----------------------------------------------------------
 
 #[test]
 fn every_key_this_slice_asks_for_exists() {
@@ -855,8 +807,6 @@ fn the_list_and_its_pill_stay_inside_both_window_sizes() {
             h,
             &format!("{w}x{h} toast"),
         );
-        // The pill is centred under the viewport (stacked, not absolute —
-        // see the module docs): its centre tracks the window centre.
         let pill = element(&rt, "jump-to-bottom").rect;
         let centre = pill[0] + pill[2] / 2.0;
         assert!(

@@ -1,4 +1,3 @@
-//! Application color and theme tokens.
 
 use crate::support::color::{self, rgb};
 use rune::tok;
@@ -10,7 +9,6 @@ pub use datazen_ui_api::types::{
     SettingsThemePreference as ThemePreference, ThemePreferenceMode as ThemeMode,
 };
 
-/// The theme picker labels and semantic icon IDs share the same pack keys.
 pub(crate) const fn mode_key(mode: ThemeMode) -> &'static str {
     match mode {
         ThemeMode::Light => "theme.light",
@@ -19,8 +17,6 @@ pub(crate) const fn mode_key(mode: ThemeMode) -> &'static str {
     }
 }
 
-/// Declare each semantic color once, in CSS override order. A missing
-/// declaration keeps that mode's built-in value.
 macro_rules! theme_tokens {
     ($($field:ident: $name:literal => ($light:expr, $dark:expr);)+) => {
         #[derive(Clone, Copy)]
@@ -82,7 +78,6 @@ pub(crate) struct NativeThemePalettes {
 type PaletteStore = RwLock<Option<NativeThemePalettes>>;
 
 fn with_palettes<T>(f: impl FnOnce(&PaletteStore) -> T) -> T {
-    // App windows share one palette. Unit tests run independent apps in parallel.
     #[cfg(not(test))]
     {
         static STORE: PaletteStore = RwLock::new(None);
@@ -230,7 +225,6 @@ fn resolve_css_value(
 fn parse_css_color(value: &str) -> Option<Color> {
     let value = value.trim();
     if value.starts_with('#') {
-        // Theme CSS also accepts #rgba, which syntax presets do not.
         return if value.len() == 5 && value.is_ascii() {
             let alpha = u8::from_str_radix(&value[4..], 16).ok()?;
             Some(color::hex(&value[..4])?.alpha(f32::from(alpha * 17) / 255.0))
@@ -279,9 +273,6 @@ pub(crate) fn accent(dark: bool) -> Color {
     colors(dark).accent
 }
 
-/// React's accent at 15% composited on the Settings rail's opaque
-/// surface-alt. Blink and the native renderer quantize blend channels
-/// differently; keep the sRGB result for this fixed backdrop.
 pub(crate) fn settings_selected_fill(dark: bool) -> Color {
     rgb(if dark { 0x172c3b } else { 0xd9edf9 })
 }

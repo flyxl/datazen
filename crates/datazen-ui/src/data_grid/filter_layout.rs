@@ -1,7 +1,3 @@
-//! Stable two-lane placement for the table filter controls.
-//!
-//! The native FK and field-filter controls stay on their own line at every
-//! viewport width, matching the React Data Table's separate action row.
 
 use crate::ui::layout;
 use rune::{Color, El};

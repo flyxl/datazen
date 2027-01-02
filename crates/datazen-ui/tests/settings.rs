@@ -1,18 +1,3 @@
-//! Independent audit for T182 (the settings parse + snapshot builder and
-//! the bundled-contribution registration).
-//!
-//! Every assertion comes from re-reading
-//! `packages/frontend/src/lib/valuePresentation/settings.ts`,
-//! `registerBundledContributions.ts` and their React tests — plus the
-//! integration blocks the earlier audits deferred here: the column
-//! override isolation matrix, the override-beats-rule / restart-restore
-//! simulations (from `__tests__/columnOverrides.test.ts`) and the
-//! rules-through-snapshot end-to-end cases (from
-//! `__tests__/valuePresentationRules.test.ts`), all of which go through
-//! `buildValuePresentationSnapshot`.
-//!
-//! Elisions: "fresh objects instead of aliasing the shared default" is
-//! ownership (no shared default exists); `Object.freeze` does not apply.
 
 use std::collections::BTreeMap;
 
@@ -101,9 +86,6 @@ fn stored(enabled: bool, options: serde_json::Value) -> StoredValuePresentationS
     }
 }
 
-// ---------------------------------------------------------------------------
-// parseStoredValuePresentationSettings
-// ---------------------------------------------------------------------------
 
 #[test]
 fn parse_returns_the_default_for_non_objects() {
@@ -204,9 +186,6 @@ fn parse_drops_non_object_renderer_entries() {
     assert_eq!(parsed.renderers.len(), 1);
 }
 
-// ---------------------------------------------------------------------------
-// buildValuePresentationSnapshot
-// ---------------------------------------------------------------------------
 
 #[test]
 fn snapshot_builds_a_ready_config_for_a_valid_enabled_renderer() {
@@ -227,7 +206,6 @@ fn snapshot_builds_a_ready_config_for_a_valid_enabled_renderer() {
 
 #[test]
 fn snapshot_validates_options_through_the_contribution() {
-    // The validated config carries the canonical unix-ms shape.
     let snapshot = build_value_presentation_snapshot(
         &stored(true, unix_ms_shanghai()),
         &env_snapshot(),
@@ -316,8 +294,6 @@ fn snapshot_overrides_empty_when_nothing_stored() {
 
 #[test]
 fn snapshot_keeps_enabled_invalid_out_of_configs_for_missing_config() {
-    // Enabled but invalid options: out of configs, in neither list — the
-    // plan layer then reports missing-config (T155's audit pins that).
     let bad_options = json!({
         "interpretation": { "kind": "native" },
         "format": "iso",
@@ -331,7 +307,6 @@ fn snapshot_keeps_enabled_invalid_out_of_configs_for_missing_config() {
     );
     assert!(!snapshot.configs.contains_key(TIMESTAMP_CONTRIBUTION_ID));
     assert!(snapshot.enabled_renderer_ids.is_empty());
-    // The plan layer sees enabled-gate failure first: disabled.
     let plans = build_column_presentation_plans(
         &BuildColumnPresentationPlansInput {
             columns: vec![PresentationPlanColumn {
@@ -348,9 +323,6 @@ fn snapshot_keeps_enabled_invalid_out_of_configs_for_missing_config() {
     assert_eq!(plans[0].status, ColumnPresentationStatus::Disabled);
 }
 
-// ---------------------------------------------------------------------------
-// parse: rules + columnOverrides fields
-// ---------------------------------------------------------------------------
 
 #[test]
 fn parse_defaults_to_no_rules_key_for_old_payloads() {
@@ -449,9 +421,6 @@ fn parse_does_not_touch_overrides_for_unknown_versions() {
     assert_eq!(parsed.column_overrides, None);
 }
 
-// ---------------------------------------------------------------------------
-// snapshot: columnOverrides + rules
-// ---------------------------------------------------------------------------
 
 #[test]
 fn snapshot_fills_overrides_from_storage() {
@@ -552,27 +521,19 @@ fn snapshot_carries_no_rules_for_unknown_versions() {
     assert!(snapshot.rules.is_empty());
 }
 
-// ---------------------------------------------------------------------------
-// registerBundledValuePresentationContributions
-// ---------------------------------------------------------------------------
 
 #[test]
 fn bundled_registration_registers_once_and_is_idempotent() {
     let mut registry = ValuePresentationRegistry::new();
     register_bundled_value_presentation_contributions(&mut registry);
     assert!(registry.get(TIMESTAMP_CONTRIBUTION_ID).is_some());
-    // A second call neither fails nor duplicates.
     register_bundled_value_presentation_contributions(&mut registry);
     assert_eq!(registry.list().len(), 1);
-    // After an explicit unregister, registering again works.
     registry.unregister(TIMESTAMP_CONTRIBUTION_ID);
     register_bundled_value_presentation_contributions(&mut registry);
     assert!(registry.get(TIMESTAMP_CONTRIBUTION_ID).is_some());
 }
 
-// ---------------------------------------------------------------------------
-// Deferred integration blocks (from the columnOverrides / rules tests)
-// ---------------------------------------------------------------------------
 
 fn custom_ms() -> ColumnPresentationOverride {
     ColumnPresentationOverride::Custom {
@@ -660,8 +621,6 @@ fn isolation_matrix_connections_databases_schemas() {
         ),
         ColumnPresentationOverride::Raw
     );
-    // Different columns of the same table stay apart; an entryless column
-    // inherits.
     assert_eq!(
         column_override_from_snapshot(&snapshot, Some(source_base()), "updated_at"),
         custom_ms()
@@ -676,7 +635,6 @@ fn isolation_matrix_connections_databases_schemas() {
 fn isolation_matrix_case_and_missing_vs_empty() {
     let snapshot =
         build_value_presentation_snapshot(&matrix_stored(), &env_snapshot(), &registry_with_timestamp(), 1);
-    // Case differences are different sources.
     assert_eq!(
         column_override_from_snapshot(
             &snapshot,
@@ -693,7 +651,6 @@ fn isolation_matrix_case_and_missing_vs_empty() {
         ),
         custom_seconds()
     );
-    // Missing database/namespace never collide with empty strings.
     let no_database = ColumnSourceBase { database: None, ..source_base() };
     assert_eq!(
         column_override_from_snapshot(&snapshot, Some(no_database), "created_at"),
@@ -704,7 +661,6 @@ fn isolation_matrix_case_and_missing_vs_empty() {
         column_override_from_snapshot(&snapshot, Some(empty_database), "created_at"),
         ColumnPresentationOverride::Inherit
     );
-    // Different keys never collide.
     assert_ne!(key_for(no_database, "c"), key_for(empty_database, "c"));
 }
 
@@ -750,8 +706,6 @@ fn raw_override_blocks_a_matching_rule() {
 
 #[test]
 fn restart_restore_round_trip() {
-    // An actual persisted single-column shape → serialize → parse (restart)
-    // → snapshot → plan still hits. Storage merging is tested in Core/Host.
     let before = StoredValuePresentationSettings {
         column_overrides: Some([(key_for(source_base(), "epoch_ms"), custom_ms())].into()),
         ..stored(true, native_utc_iso())
@@ -769,8 +723,6 @@ fn restart_restore_round_trip() {
 
 #[test]
 fn restart_restore_raw_with_renderer_disabled() {
-    // raw overrides need no enabled switch and survive a restart even
-    // with the renderer off.
     let before = StoredValuePresentationSettings {
         column_overrides: Some(
             [(key_for(source_base(), "epoch_ms"), ColumnPresentationOverride::Raw)].into(),
@@ -803,10 +755,6 @@ fn restart_restore_raw_with_renderer_disabled() {
 
 #[test]
 fn rules_end_to_end_through_snapshot_and_plan() {
-    // The rules-through-plan end-to-end cases deferred from the T291
-    // audit: PRD example (created_at/updated_at → Unix ms → iso-tz →
-    // Shanghai), first-match freezing, override-beats-rule and the
-    // disabled-contribution fall-through.
     let parsed = parse_stored_value_presentation_settings(json!({
         "version": 1,
         "renderers": {
@@ -828,7 +776,6 @@ fn rules_end_to_end_through_snapshot_and_plan() {
         },
         &registry_with_timestamp(),
     );
-    // The matched column: ready with the rule's options.
     assert_eq!(plans[0].status, ColumnPresentationStatus::Ready);
     assert_eq!(plans[0].matched_rule_name.as_deref(), Some("unix-ms"));
     match plans[0].present(&json!(1705316400000i64)) {
@@ -838,14 +785,12 @@ fn rules_end_to_end_through_snapshot_and_plan() {
         }
         other => panic!("expected text, got {other:?}"),
     }
-    // The unmatched TEXT column: no default renderer.
     assert_eq!(plans[1].status, ColumnPresentationStatus::Default);
     assert!(plans[1].matched_rule_name.is_none());
 }
 
 #[test]
 fn rules_first_match_freezes_and_disabled_renderer_empties_rules() {
-    // First-match freeze (the second rule must not apply).
     let parsed = parse_stored_value_presentation_settings(json!({
         "version": 1,
         "renderers": {
@@ -891,9 +836,6 @@ fn rules_first_match_freezes_and_disabled_renderer_empties_rules() {
 
 #[test]
 fn preview_uses_the_runtime_path_for_query_result_columns() {
-    // A sourceless column's custom preview only interprets the candidate
-    // itself (no fabricated table source); inherited previews go through
-    // the plan builder.
     let snapshot =
         build_value_presentation_snapshot(&stored(true, native_utc_iso()), &env_snapshot(), &registry_with_timestamp(), 1);
     let preview = compute_column_presentation_preview(&ComputeColumnPresentationPreviewInput {

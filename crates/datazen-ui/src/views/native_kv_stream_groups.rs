@@ -1,4 +1,3 @@
-//! Groups are explicitly requested, never inferred from the Entries preview.
 use super::{control, AppState, KvRead, KvReadKind, KvReply, KvWorkbench};
 use crate::ui::layout::Flexible;
 use datazen_ui_api::native_kv::{KvCollectionPreview, KvStreamGroup};

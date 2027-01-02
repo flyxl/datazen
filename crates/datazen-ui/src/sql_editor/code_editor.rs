@@ -1,5 +1,3 @@
-//! Bind Rune's native query field to the SQL command model. Each tab owns its
-//! TextEdit and SQL undo stack, including changes delivered by the input method.
 use crate::ui::layout::Flexible;
 use rune::{col, Caret, El, Key, KeyEvent, TextEdit, TextStyle, Tx};
 use rune_kit::CodeEditor;
@@ -52,17 +50,12 @@ impl SqlEditor {
     }
 
     fn field_changed(&mut self) {
-        // The native event has already applied the edit. Transfer its undo
-        // step into the same history that formatting and SQL commands use.
         if self.document.has_history() {
             let mut before = self.document.clone();
             before.undo();
             self.document.clear_history();
             let after =
                 std::mem::replace(&mut self.document.text, std::mem::take(&mut before.text));
-            // Rune applies a committed phrase to every caret. SQL's IME contract
-            // replaces only the main range and maps the parked carets through it.
-            // Keyboard text, paste and command edits already use the SQL path.
             if let Some(phrase) = repeated_insert(self.doc(), &after, &self.selection) {
                 self.commit(phrase);
                 self.bound_document();
@@ -78,7 +71,6 @@ impl SqlEditor {
     }
 }
 
-/// Recover the single phrase from a native replacement at each selected range.
 fn repeated_insert<'a>(before: &str, after: &'a str, selection: &Selection) -> Option<&'a str> {
     if selection.len() < 2 {
         return None;
@@ -110,7 +102,6 @@ fn repeated_insert<'a>(before: &str, after: &'a str, selection: &Selection) -> O
     (after.get(new..)? == before.get(old..)?).then_some(phrase)
 }
 
-/// Keep SQL snippet stops and tracked bracket closers outside a native IME edit.
 fn changed_range(before: &str, after: &str) -> (usize, usize, usize) {
     let start = before
         .chars()
@@ -132,7 +123,6 @@ fn key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if state.sql.composition().is_some() {
         return ev.key == Key::Tab || matches!(&ev.key, Key::Text(s) if s == " ");
     }
-    // Rune computes the next visual row from the actual shaped layout.
     if matches!(ev.key, Key::Up | Key::Down)
         && !state.sql.has_completion()
         && state.native_editor_soft_wrap_policy() == Some(true)
@@ -160,8 +150,6 @@ pub(crate) fn query_panel(state: &AppState, ink: rune::Color, dark: bool) -> El 
         .lh(size * QUERY_EDITOR_LINE_HEIGHT_SCALE);
     let theme = preferences.syntax_theme;
     let palette = super::SyntaxPalette::live(theme, dark);
-    // CodeEditor owns its own copy. Only prepare a separate snapshot when
-    // the command selection has not reached Rune's edit field yet.
     let mut adjusted;
     let display = if editor.bound_selection.as_ref() == Some(&editor.selection) {
         &editor.document
@@ -321,7 +309,6 @@ fn query_editor_rows(rows: usize, style: TextStyle) -> usize {
     .max(QUERY_EDITOR_MIN_ROWS)
 }
 
-/// Anchor completion to the actual shaped caret, including soft wraps and scrolling.
 pub(crate) fn completion_overlay(
     state: &AppState,
     cx: &rune::Cx<AppState>,

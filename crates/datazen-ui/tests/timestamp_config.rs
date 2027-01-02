@@ -1,16 +1,3 @@
-//! Independent audit for T230 (the valuePresentation timestampConfig port).
-//!
-//! Every assertion comes from re-reading
-//! `packages/frontend/src/lib/valuePresentation/timestampConfig.ts` and its
-//! React test `__tests__/timestampConfig.test.ts` — the valid shapes, the
-//! pathed root/shape errors, the two-stage IANA name checks, the
-//! sourceTimeZone semantics (unix must not carry one) and full problem
-//! accumulation (no early stop).
-//!
-//! Elisions: `Object.freeze` has no Rust counterpart (immutability is
-//! ownership); its test becomes an exact-JSON-shape pin. React's
-//! `sourceTimeZone: undefined` is JSON's absent key; the present-`null`
-//! case still fails the shape check.
 
 use serde_json::json;
 
@@ -20,8 +7,6 @@ use datazen_ui::support::value_presentation::timestamp_config::{
 };
 use datazen_ui::support::value_presentation::timestamp_format::TimeZoneSpec;
 
-/// Assert the validation failed and the problems contain the given
-/// (path, message) pair.
 fn assert_problem(
     result: &TimestampOptionsValidation,
     path: &str,
@@ -60,9 +45,6 @@ fn minimal_native() -> serde_json::Value {
     })
 }
 
-// ---------------------------------------------------------------------------
-// Valid shapes
-// ---------------------------------------------------------------------------
 
 #[test]
 fn accepts_minimal_native_configuration() {
@@ -70,7 +52,6 @@ fn accepts_minimal_native_configuration() {
     assert_eq!(options.interpretation, TimestampInterpretation::Native);
     assert_eq!(options.format, FormatSerde::Iso);
     assert_eq!(options.display_time_zone, TimeZoneSpec::Utc);
-    // sourceTimeZone must not appear in the serialized shape when absent.
     let serialized = serde_json::to_value(&options).expect("serializable");
     assert!(
         serialized.get("sourceTimeZone").is_none(),
@@ -126,7 +107,6 @@ fn accepts_text_interpretation_with_source_time_zone() {
 
 #[test]
 fn accepts_source_time_zone_for_native_interpretation() {
-    // native local-datetime values may carry a source zone (design §5).
     assert!(matches!(
         validate_timestamp_options(&json!({
             "interpretation": { "kind": "native" },
@@ -140,7 +120,6 @@ fn accepts_source_time_zone_for_native_interpretation() {
 
 #[test]
 fn json_round_trips_canonical_options() {
-    // text (not unix) so the sourceTimeZone below is semantically legal.
     let legal = json!({
         "interpretation": { "kind": "text" },
         "format": "locale",
@@ -149,8 +128,6 @@ fn json_round_trips_canonical_options() {
     });
     let first = ok_options(validate_timestamp_options(&legal));
     let serialized = serde_json::to_value(&first).expect("serializable");
-    // The serialized shape is exactly React's stored JSON (freeze's
-    // protected contract, pinned as data instead of as immutability).
     assert_eq!(
         serialized,
         json!({
@@ -164,9 +141,6 @@ fn json_round_trips_canonical_options() {
     assert_eq!(second, first);
 }
 
-// ---------------------------------------------------------------------------
-// Root shape errors
-// ---------------------------------------------------------------------------
 
 #[test]
 fn rejects_non_object_roots_with_pathless_problem() {
@@ -217,7 +191,6 @@ fn rejects_unix_without_unit_and_with_bogus_unit() {
         }));
         assert_problem(&result, "interpretation.unit", "expected \"seconds\" or \"milliseconds\"");
     }
-    // Missing unit (absent key) is the same rejection.
     let result = validate_timestamp_options(&json!({
         "interpretation": { "kind": "unix" },
         "format": "iso",
@@ -252,7 +225,6 @@ fn rejects_invalid_format() {
         }));
         assert_problem(&result, "format", "expected \"iso\", \"iso-tz\" or \"locale\"");
     }
-    // Missing format is the same rejection.
     let result = validate_timestamp_options(&json!({
         "interpretation": { "kind": "native" },
         "displayTimeZone": { "kind": "utc" },
@@ -260,9 +232,6 @@ fn rejects_invalid_format() {
     assert_problem(&result, "format", "expected \"iso\", \"iso-tz\" or \"locale\"");
 }
 
-// ---------------------------------------------------------------------------
-// TimeZoneSpec errors
-// ---------------------------------------------------------------------------
 
 #[test]
 fn rejects_missing_or_malformed_display_time_zone() {
@@ -274,7 +243,6 @@ fn rejects_missing_or_malformed_display_time_zone() {
         }));
         assert_problem(&result, "displayTimeZone", "expected an object");
     }
-    // Missing spec is the same rejection.
     let result = validate_timestamp_options(&json!({
         "interpretation": { "kind": "native" },
         "format": "iso",
@@ -317,8 +285,6 @@ fn applies_iana_format_checks_to_iana_names() {
 
 #[test]
 fn accepts_well_formed_iana_names() {
-    // 'Mars/Olympus' passes the format check by design: full validation is
-    // delegated to the formatter (documented two-stage approach).
     for name in ["UTC", "Asia/Shanghai", "Etc/GMT+8", "Mars/Olympus", "asia/shanghai"] {
         let result = validate_timestamp_options(&json!({
             "interpretation": { "kind": "native" },
@@ -356,9 +322,6 @@ fn rejects_unknown_fields_inside_time_zone_spec() {
     assert_problem(&result, "displayTimeZone.autoDst", "unknown field");
 }
 
-// ---------------------------------------------------------------------------
-// sourceTimeZone semantics
-// ---------------------------------------------------------------------------
 
 #[test]
 fn rejects_source_time_zone_on_unix_interpretation() {
@@ -377,7 +340,6 @@ fn rejects_source_time_zone_on_unix_interpretation() {
 
 #[test]
 fn reports_shape_problems_for_malformed_source_time_zone() {
-    // A present null fails the shape check (JSON has no undefined).
     let result = validate_timestamp_options(&json!({
         "interpretation": { "kind": "text" },
         "format": "iso",
@@ -403,9 +365,6 @@ fn accumulates_shape_and_semantic_source_time_zone_problems() {
     );
 }
 
-// ---------------------------------------------------------------------------
-// Unknown fields and accumulation
-// ---------------------------------------------------------------------------
 
 #[test]
 fn rejects_unknown_root_fields() {
@@ -448,9 +407,6 @@ fn collects_every_problem_instead_of_stopping_at_first() {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Canonical result shape
-// ---------------------------------------------------------------------------
 
 #[test]
 fn produces_canonical_options_usable_as_timestamp_options() {

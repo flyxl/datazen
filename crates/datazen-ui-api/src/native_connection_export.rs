@@ -1,5 +1,3 @@
-//! Native save-picker export boundary. Credentials and the chosen path stay
-//! inside the request and never appear in the delivery or diagnostics.
 
 use std::path::PathBuf;
 

@@ -1,6 +1,3 @@
-//! The Query editor's CodeMirror Mod+/ command, not the separate right-click
-//! action (which replaces and reselects the main line range). All mapped
-//! CodeMirror SQL dialects supply `--`; the space also keeps MySQL syntax valid.
 
 use super::{model::boundary, Sel, Selection, SqlEditor};
 
@@ -40,7 +37,6 @@ impl SqlEditor {
         }
         let selection = map_selection(self.selection(), &edits, adding);
         self.push_history();
-        // One undo record and one original coordinate system for the batch.
         for edit in edits.iter().rev() {
             self.splice_doc(edit.from, edit.to, edit.insert);
         }
@@ -52,7 +48,6 @@ impl SqlEditor {
     }
 }
 
-/// Apply the same keyboard planner to Rune's bound single-selection editor.
 pub(crate) fn toggle_text_edit_line_comments(edit: &mut rune::TextEdit) -> bool {
     if edit.is_composing() {
         return false;
@@ -105,9 +100,6 @@ fn logical_lines(doc: &str) -> Vec<LogicalLine> {
     lines
 }
 
-// CodeMirror tests JavaScript's /\s/ for indentation (all matches are BMP).
-// Converting the measured character count back to a byte boundary avoids
-// slicing an ideographic space or other non-ASCII indentation in half.
 pub(super) fn indent_char(value: char) -> bool {
     matches!(value, '\u{9}'..='\u{d}' | ' ' | '\u{a0}' | '\u{1680}'
         | '\u{2000}'..='\u{200a}' | '\u{2028}' | '\u{2029}' | '\u{202f}'
@@ -236,9 +228,6 @@ fn map_selection(selection: &Selection, edits: &[Edit], adding: bool) -> Selecti
         .map(|(at, range)| {
             let from = map_position(range.from(), adding, edits);
             let to = map_position(range.to(), false, edits);
-            // Existing non-empty endpoints associate inward. For deletion the
-            // association does not change the location, so only carets need the
-            // +1 association of the comment-insert transaction.
             let mapped = if range.from() == range.to() {
                 Sel::caret(from)
             } else {

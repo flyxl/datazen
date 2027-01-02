@@ -1,5 +1,3 @@
-//! T030: `ExplainPlanTree` port — recursive rows, expansion state kept in `S`,
-//! React badge/detail formatting, bounded scroll container and window fit.
 
 use std::collections::HashSet;
 
@@ -38,8 +36,6 @@ fn leaf(id: &str, label: &str) -> ExplainPlanNode {
     }
 }
 
-/// root(0) -> c1(1) -> g1(2) -> g2(3), plus a leaf sibling c2(1).
-/// Default expansion is depth 0/1 open, depth 2 closed, so g2 starts unmounted.
 fn sample_tree() -> ExplainPlanNode {
     let g2 = leaf("g2", "Filter");
     let g1 = ExplainPlanNode {
@@ -71,8 +67,6 @@ fn sample_tree() -> ExplainPlanNode {
         label: "Seq Scan on users".into(),
         cost: Some(3.14159),
         rows: Some(42),
-        // Eight details, with colliding keys in the first two, to prove the
-        // six-line cap and the collision-safe index suffix.
         details: (0..8)
             .map(|i| {
                 ExplainPlanDetail {
@@ -85,7 +79,6 @@ fn sample_tree() -> ExplainPlanNode {
     }
 }
 
-/// A 20-child tree with 8 details per child; content far exceeds 280pt.
 fn wide_tree() -> ExplainPlanNode {
     let long = "x".repeat(240);
     let children = (0..20)
@@ -160,8 +153,6 @@ fn element<S>(rt: &Runtime<S>, key: &str) -> rune::ElementInfo {
 }
 
 fn has_key<S>(rt: &Runtime<S>, key: &str) -> bool {
-    // Exiting nodes stay listed while their exit transition plays; they are
-    // gone from key lookups (`rt.find` skips them), so mirror that here.
     rt.elements()
         .iter()
         .any(|e| e.key.as_deref() == Some(key) && !e.exiting)
@@ -189,8 +180,6 @@ fn assert_no_horizontal_overflow<S>(rt: &Runtime<S>, w: f32, h: f32, label: &str
         if !key.starts_with(PREFIX) {
             continue;
         }
-        // Only horizontal fit is in scope: rows inside the 280pt scroll box
-        // legitimately extend past the window's bottom and are clipped there.
         let [x, _y, ew, _eh] = e.rect;
         if x < -0.5 || x + ew > w + 0.5 {
             outside.push(format!("{key} {:?}", e.rect));
@@ -203,7 +192,6 @@ fn assert_no_horizontal_overflow<S>(rt: &Runtime<S>, w: f32, h: f32, label: &str
     );
 }
 
-// ---- helper semantics (lazy default lives in S, not in the component) ----
 
 #[test]
 fn expansion_helpers_use_depth_default_and_xor_overrides() {
@@ -228,7 +216,6 @@ fn expansion_helpers_use_depth_default_and_xor_overrides() {
     assert!(overrides.is_empty());
 }
 
-// ---- rendering ----
 
 #[test]
 fn no_plan_renders_nothing() {
@@ -280,7 +267,6 @@ fn default_expansion_matches_depth_and_children_render_at_depth_plus_one() {
         "a leaf is not an expandable node"
     );
 
-    // Each level shifts labels by 12pt (React paddingLeft = depth * 12).
     let label_x = |id: &str| element(&rt, &format!("{PREFIX}-node-{id}-label")).rect[0];
     let (x0, x1, x2) = (label_x("root"), label_x("c1"), label_x("g1"));
     assert!((x1 - x0 - 12.0).abs() < 0.5, "depth0 -> depth1: {x0} -> {x1}");
@@ -297,7 +283,6 @@ fn default_expansion_matches_depth_and_children_render_at_depth_plus_one() {
 fn a_click_toggles_only_nodes_with_children_and_leaves_are_inert() {
     let mut rt = probe(plan_view, (1440.0, 816.0));
 
-    // A branch click expands and mounts its child one level deeper.
     click(&mut rt, &format!("{PREFIX}-node-g1-row"));
     assert!(has_key(&rt, &format!("{PREFIX}-node-g2-row")), "depth-3 child mounted");
     assert_eq!(
@@ -307,7 +292,6 @@ fn a_click_toggles_only_nodes_with_children_and_leaves_are_inert() {
     assert_eq!(rt.state.toggles, 1);
     assert!(rt.state.overrides.contains("g1"));
 
-    // A leaf is not focusable and its click is not a toggle.
     let leaf_row = element(&rt, &format!("{PREFIX}-node-c2-row"));
     assert!(!leaf_row.focusable, "a leaf row is not a Tab stop");
     click(&mut rt, &format!("{PREFIX}-node-c2-row"));
@@ -315,7 +299,6 @@ fn a_click_toggles_only_nodes_with_children_and_leaves_are_inert() {
     assert!(!rt.state.overrides.contains("c2"));
     assert!(has_key(&rt, &format!("{PREFIX}-node-g2-row")), "nothing was hidden");
 
-    // Branch rows are focusable; collapsing c1 removes its whole subtree.
     assert!(element(&rt, &format!("{PREFIX}-node-c1-row")).focusable);
     click(&mut rt, &format!("{PREFIX}-node-c1-row"));
     assert_eq!(rt.state.toggles, 2);
@@ -348,7 +331,6 @@ fn chevron_glyph_key_and_expanded_type_flip_on_toggle() {
     assert!(has_key(&rt, &down));
     assert!(!has_key(&rt, &right));
 
-    // Leaves keep only the empty 12×12 placeholder lane, never a glyph.
     let placeholder = element(&rt, &format!("{PREFIX}-node-c2-chevron"));
     assert!(
         (placeholder.rect[2] - 12.0).abs() < 0.5 && (placeholder.rect[3] - 12.0).abs() < 0.5,
@@ -450,7 +432,6 @@ fn scroll_container_is_bounded_to_280pt() {
             scroll.rect
         );
         assert!(scroll.rect[1] + scroll.rect[3] <= h + 0.5, "scroll box inside window");
-        // Every wide-tree child is mounted; the scroll clips the overflow.
         assert!(
             has_key(&rt, &format!("{PREFIX}-node-w19-row")),
             "all children are built, not virtualised away"
@@ -485,8 +466,6 @@ fn a_focused_branch_row_toggles_from_the_keyboard() {
     );
     assert_eq!(rt.state.toggles, 1);
 
-    // Enter is handled on the row; Space reaches `on_press` natively. Both go
-    // through the same toggle callback in `S`.
     rt.key(KeyEvent {
         key: Key::Enter,
         mods: Mods::default(),

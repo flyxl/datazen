@@ -1,5 +1,3 @@
-//! Save one widget and, when its SQL changes, bind a new immutable recipe.
-//! Existing workspaces and retained artifacts keep their original ownership.
 use super::{
     host_scope, native_chart_config as chart,
     native_widget_edit::{self, TitleLease},
@@ -47,7 +45,6 @@ pub(crate) fn source(definition: &WorkflowDefinition) -> Option<SqlSource> {
 }
 
 pub(crate) struct RecipeEdit {
-    /// The workflow seal is checked before publishing the linked dashboard.
     pub definition: WorkflowDefinition,
     pub refresh_binding: String,
 }

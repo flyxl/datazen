@@ -1,11 +1,3 @@
-//! T285 audit: the InstallLanguagePackDialog port, verified against
-//! the React source re-read line by line and
-//! `InstallLanguagePackDialog.test.tsx` (all five cases mirrored).
-//! Element evidence comes from `Runtime::elements()`, presses go
-//! through real pointer events.
-//!
-//! Tester-written: every expectation below is re-derived from the React
-//! files.
 
 use std::rc::Rc;
 
@@ -39,11 +31,9 @@ struct AuditState {
     dialog: InstallLanguagePackDialogState,
     open: bool,
     dark: bool,
-    // The inspect/install seams' answers.
     pick_answer: Option<Option<LanguagePackPreview>>,
     pick_error: Option<String>,
     install_error: Option<String>,
-    // recording
     closes: usize,
     installs: usize,
     installs_with: Vec<String>,
@@ -91,7 +81,7 @@ fn view(s: &AuditState, _cx: &mut rune::Cx<AuditState>) -> El {
                 Some(error) => s.dialog.note_install_error(error),
                 None => {
                     s.dialog.note_install_ok();
-                    s.closes += 1; // the host closes on success
+                    s.closes += 1;
                 }
             }
         })
@@ -141,8 +131,6 @@ fn press(rt: &mut Runtime<AuditState>, key: &str) {
     settle(rt);
 }
 
-/// React test 1: cancelling the native picker stays on the select step
-/// (and never closes).
 #[test]
 fn a_cancelled_picker_stays_on_select() {
     let mut scene = AuditState::scene();
@@ -157,8 +145,6 @@ fn a_cancelled_picker_stays_on_select() {
     assert!(has(&rt, "language-pack-install-pick"));
 }
 
-/// React test 2: the review step shows the manifest, the per-domain
-/// counts and the file label.
 #[test]
 fn the_review_shows_manifest_domains_and_file() {
     let mut scene = AuditState::scene();
@@ -171,13 +157,10 @@ fn the_review_shows_manifest_domains_and_file() {
     assert!(has(&rt, "language-pack-review-domains"));
     assert!(text_of(&rt, "language-pack-domain-core").contains('7'));
     assert!(text_of(&rt, "language-pack-review-file").contains("lang-pack.zip"));
-    // The label and version render.
     assert!(text_of(&rt, "language-pack-review-code").contains("ja-JP"));
     assert!(text_of(&rt, "language-pack-review-version").contains("1.2.0"));
 }
 
-/// React test 3: the confirm installs with the pick token, refreshes
-/// (the host's half) and closes.
 #[test]
 fn the_confirm_installs_with_the_token_and_closes() {
     let mut scene = AuditState::scene();
@@ -192,8 +175,6 @@ fn the_confirm_installs_with_the_token_and_closes() {
     assert_eq!(state.dialog.step, InstallStep::Select, "back to select before closing");
 }
 
-/// React test 4: a rejected inspection shows the error inline (still on
-/// select).
 #[test]
 fn a_rejected_inspection_shows_the_error_inline() {
     let mut scene = AuditState::scene();
@@ -204,7 +185,6 @@ fn a_rejected_inspection_shows_the_error_inline() {
     assert_eq!(state.dialog.step, InstallStep::Select);
     assert!(state.dialog.error.as_deref().unwrap_or_default().contains("empty label"));
     assert!(has(&rt, "language-pack-install-pick"), "the pick button remains");
-    // The error element mounts with its copyable form.
     assert!(rt
         .elements()
         .into_iter()
@@ -212,8 +192,6 @@ fn a_rejected_inspection_shows_the_error_inline() {
             && e.key.as_deref() == Some("language-pack-install-error")));
 }
 
-/// React test 5: a rejected install returns to select and shows the
-/// error (the dialog stays open).
 #[test]
 fn a_rejected_install_returns_to_select_with_the_error() {
     let mut scene = AuditState::scene();
@@ -229,8 +207,6 @@ fn a_rejected_install_returns_to_select_with_the_error() {
     assert!(has(&rt, "language-pack-install-pick"));
 }
 
-/// The back press returns to select whole (the review never leaks into
-/// a fresh pick).
 #[test]
 fn the_back_press_resets_everything() {
     let mut scene = AuditState::scene();
@@ -246,7 +222,6 @@ fn the_back_press_resets_everything() {
     assert!(state.dialog.error.is_none());
 }
 
-/// A closed dialog mounts nothing.
 #[test]
 fn closed_mounts_nothing() {
     let mut scene = AuditState::scene();
@@ -254,5 +229,5 @@ fn closed_mounts_nothing() {
     let rt = rt(scene);
     assert!(!has(&rt, "language-pack-install-pick"));
     assert!(rt.elements().into_iter().all(|e| e.key != Some("install-language-pack-dialog".to_string().into())));
-    let _ = Rc::new(0); // keep Rc imported for the view signature
+    let _ = Rc::new(0);
 }

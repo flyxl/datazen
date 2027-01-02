@@ -1,29 +1,3 @@
-//! Document connection view, ported from
-//! `packages/frontend/src/windows/connection/DocumentConnectionView.tsx`.
-//!
-//! React is a MongoDB document browser with two tabs (documents / queries), a
-//! database+collection sidebar, a filter bar, a virtualized result table, an
-//! insert/edit drawer and an embedded query panel. The Rune port keeps that
-//! structure as a host-owned [`DocumentViewVm`] and emits [`DocAction`]s; the
-//! host executes every command and feeds [`DocEvent`]s back. No fake IPC.
-//!
-//! ## Honest adaptations (removal stages)
-//!
-//! * MongoDB command builders (`mongodbFind` UI module) have no Rune port; the
-//!   host builds the SQL in its action handler. Remove when that module lands.
-//! * `useVirtualizer` is replaced by `ui::table::DataTable` (static rows) — the
-//!   virtualized table base is a separate task.
-//! * `SqlEditor` / `useQueryExec` are represented by a text edit and a small
-//!   query VM; remove when those ports land.
-//! * Schema store, panel store and native context menu are host-owned.
-//!
-//! ## Keys
-//!
-//! `doc-view` root with `-header`, `-refresh`, `-tab-documents`, `-tab-queries`,
-//! `-connection-name`, `-sidebar`, `-db-<name>`, `-collection-search`,
-//! `-collection-<name>`, `-toolbar`, `-filter`, `-apply-filter`, `-insert`,
-//! `-doc-count`, `-filter-error`, `-docs-error`, `-result`, `-detail`,
-//! `-query-*`; all strings come from the locale pack.
 
 use std::rc::Rc;
 
@@ -35,7 +9,6 @@ mod body;
 pub use body::build_body;
 pub(crate) use body::build_body_with_filter;
 
-/// React `ActiveTab`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum DocTab {
     #[default]
@@ -43,16 +16,13 @@ pub enum DocTab {
     Queries,
 }
 
-/// One loaded statement result, reduced to what the table shows.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct DocResult {
     pub columns: Vec<String>,
     pub rows: Vec<Vec<String>>,
-    /// The `_id` of each row, when present; used to keep selection across reloads.
     pub ids: Vec<Option<String>>,
 }
 
-/// The embedded query panel's VM (React `useQueryExec`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct QueryVm {
     pub sql: String,
@@ -63,7 +33,6 @@ pub struct QueryVm {
     pub elapsed_ms: Option<i64>,
 }
 
-/// The full view snapshot the host fills each frame.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct DocumentViewVm {
     pub connection_name: String,
@@ -99,7 +68,6 @@ pub struct DocumentViewVm {
 }
 
 impl DocumentViewVm {
-    /// React `filteredCollections`: soft, case-insensitive substring filter.
     pub fn filtered_collections(&self) -> Vec<&String> {
         let needle = self.collection_filter.trim().to_ascii_lowercase();
         if needle.is_empty() {
@@ -111,22 +79,18 @@ impl DocumentViewVm {
             .collect()
     }
 
-    /// React `showEditor = selectedDoc !== null || insertMode`.
     pub fn show_editor(&self) -> bool {
         self.insert_mode || self.selected_row_idx.is_some()
     }
 
-    /// React `canSave = hasDocumentId && !insertMode`.
     pub fn has_document_id(&self) -> bool {
         document_id(&self.edit_text).is_some()
     }
 
-    /// React `docCount` display value.
     pub fn doc_count(&self) -> usize {
         self.result.as_ref().map_or(0, |result| result.rows.len())
     }
 
-    /// React `initialDatabase ?? databases[0]` when a database must be picked.
     pub fn initial_database_choice(&self) -> Option<&str> {
         self.initial_database
             .as_deref()
@@ -135,14 +99,12 @@ impl DocumentViewVm {
     }
 }
 
-/// Keep the JSON type of the document's identifier for the driver's filter.
 pub fn document_id(json: &str) -> Option<serde_json::Value> {
     let mut document: serde_json::Map<String, serde_json::Value> =
         serde_json::from_str(json).ok()?;
     document.remove("_id").filter(|id| !id.is_null())
 }
 
-/// Host calls the view emits. No SQL is built here.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum DocAction {
     Refresh,
@@ -161,7 +123,6 @@ pub enum DocAction {
     SetActiveResult(usize),
 }
 
-/// Host answers fed back into the VM.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum DocEvent {
     SchemaLoaded(Result<Vec<String>, String>),
@@ -172,7 +133,6 @@ pub enum DocEvent {
 }
 
 impl DocumentViewVm {
-    /// React `handleSelectDb` + `handleSelectCollection` reset rules.
     pub fn select_db(&mut self, db: String) {
         self.selected_db = Some(db);
         self.selected_collection = None;
@@ -205,7 +165,6 @@ impl DocumentViewVm {
         self.edit_error.clear();
     }
 
-    /// A load answer. React classifies filter-JSON failures separately.
     pub fn apply_documents(&mut self, answer: Result<Option<DocResult>, String>) {
         self.docs_loading = false;
         self.filter_error.clear();
@@ -229,7 +188,6 @@ impl DocumentViewVm {
         }
     }
 
-    /// Resolve any host event into the next VM state.
     pub fn apply_event(&mut self, event: DocEvent) {
         match event {
             DocEvent::SchemaLoaded(Ok(databases)) => {
@@ -268,7 +226,6 @@ impl DocumentViewVm {
     }
 }
 
-/// Render the composed document view into `layer`.
 pub fn build<S: 'static>(
     vm: &DocumentViewVm,
     on_action: Option<Rc<dyn Fn(&mut S, DocAction) + 'static>>,

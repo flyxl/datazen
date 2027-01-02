@@ -1,33 +1,9 @@
-//! Port of `packages/frontend/src/components/connection/useConnectionImport.ts`
-//! as an immediate-mode slice + effect machine.
-//!
-//! React's hook owns eight pieces of state and calls five async commands. Rune
-//! has no promises, so the state lives in [`ImportState`] and the commands
-//! become [`ImportEffect`]s the host executes, feeding answers back through
-//! [`ImportState::step`]. No timer, thread or fake IPC is invented.
-//!
-//! The two-step file flow is preserved literally: the first `Submit` only picks
-//! a file (and returns), the second one checks the password policy and imports.
-//! A stale detection result is ignored by comparing the generation stamped on
-//! the effect and its answer (React's `cancelled` closure flag).
-//!
-//! # Reuse / stand-ins
-//!
-//! `ImportSource`, `ImportResult`, `BrowseKind`, `PasswordPolicy`,
-//! `ipc_connection_share_error` and `ImportVm` come from the existing
-//! connection-share/import ports (T103/T137/T239) — nothing is duplicated.
-//! `ImportStrings` carries the three translated strings React gets from
-//! `t()`; removal stage: call `t()` at the view and pass resolved strings.
-//!
-//! No view consumer yet: every item carries a per-item `#[allow(dead_code)]`
-//! with the removal stage "drop when the import view wires this slice".
 
 use super::connection_import_fields::{ImportVm, PasswordPolicy};
 use super::connection_share_dialog::{
     ipc_connection_share_error, BrowseKind, ImportResult, ImportSource,
 };
 
-/// Translated strings the hook uses (React calls `t()` directly).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ImportStrings {
     pub path_required: String,
@@ -37,7 +13,6 @@ pub struct ImportStrings {
     pub import_action: String,
 }
 
-/// The eight React state variables plus a detection generation.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ImportState {
     source: ImportSource,
@@ -68,7 +43,6 @@ impl ImportState {
         }
     }
 
-    // --- derived values -----------------------------------------------------
 
     pub fn source(&self) -> ImportSource {
         self.source
@@ -98,13 +72,10 @@ impl ImportState {
         self.selected_file.as_deref()
     }
 
-    /// React `selectedFile ? importFilePasswordPolicy(selectedFile) : null`.
     pub fn import_password_policy(&self) -> Option<PasswordPolicy> {
         self.selected_file.as_deref().map(PasswordPolicy::from_path)
     }
 
-    /// React `primaryActionLabel`: choose a file until one is selected in the
-    /// file flow, then the import action.
     pub fn primary_action_label<'a>(&self, strings: &'a ImportStrings) -> &'a str {
         if !self.app_import() && self.selected_file.is_none() {
             &strings.choose_file
@@ -113,7 +84,6 @@ impl ImportState {
         }
     }
 
-    /// Project into the existing widget VM (no duplicate view model).
     pub fn to_vm(&self, inline: bool) -> ImportVm {
         ImportVm {
             password: rune::TextEdit::new(self.password.clone()),
@@ -129,7 +99,6 @@ impl ImportState {
         }
     }
 
-    // --- user edits ---------------------------------------------------------
 
     pub fn set_password(&mut self, password: impl Into<String>) {
         self.password = password.into();
@@ -147,7 +116,6 @@ impl ImportState {
         self.local_error = message.into();
     }
 
-    /// `replaceError` sets the local error and notifies the caller.
     fn replace_error(&mut self, message: String, events: &mut Vec<ImportEvent>) {
         self.local_error = message.clone();
         events.push(ImportEvent::Error(message));
@@ -157,9 +125,7 @@ impl ImportState {
         ipc_connection_share_error(raw, &strings.import_failed)
     }
 
-    // --- transitions --------------------------------------------------------
 
-    /// Drive the machine with one host answer or user intent.
     pub fn step(&mut self, input: ImportInput, strings: &ImportStrings) -> ImportStep {
         let mut effects = Vec::new();
         let mut events = Vec::new();
@@ -167,7 +133,6 @@ impl ImportState {
             ImportInput::Enabled(enabled) => {
                 self.generation += 1;
                 if !enabled {
-                    // React's disabled branch clears every piece of state.
                     self.password.clear();
                     self.data_path.clear();
                     self.path_found = false;
@@ -290,8 +255,6 @@ impl ImportState {
                 }
             }
             ImportInput::ImportOk(result) => {
-                // React only clears `submitting` in `finally`; the password and
-                // selected file survive until `enabled` goes false.
                 self.submitting = false;
                 events.push(ImportEvent::Success(result.clone()));
             }
@@ -311,7 +274,6 @@ impl ImportState {
     }
 }
 
-/// Work the host performs (the injected `connectionCommands` calls).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ImportEffect {
     DetectPath {
@@ -335,7 +297,6 @@ pub enum ImportEffect {
     },
 }
 
-/// Callbacks React wires via `onImportSuccess` / `onError`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ImportEvent {
     Success(ImportResult),

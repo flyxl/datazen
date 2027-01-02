@@ -1,4 +1,3 @@
-//! Key operations share the available width of the scrollable tools column.
 use super::super::DatabasePickerKind;
 use super::{
     control, current_delete_scope, delete_scope, event, tool_input, tool_output, zip_export_keys,
@@ -22,8 +21,6 @@ pub(super) fn view(root: El, state: &KvWorkbench, theme: Theme, dark: bool) -> E
             s.kv_show_tools(Some(Section::PubSub));
         }),
     );
-    // The section tabs are a sibling above this viewport. Scroll the
-    // entire legacy controls stack instead of only its last child.
     let controls = root
         .w_full()
         .child(value_search(state, theme, dark, available))
@@ -32,7 +29,6 @@ pub(super) fn view(root: El, state: &KvWorkbench, theme: Theme, dark: bool) -> E
         .child(files(state, theme, dark, available))
         .child(zip(state, theme, dark, available))
         .child(review(state, theme, dark, available))
-        // Reserve real output height independently of the controls stack.
         .child(
             layout::full_column("native-kv-all-output")
                 .h(180.0)
@@ -442,8 +438,6 @@ fn review(state: &KvWorkbench, theme: Theme, dark: bool, available: f32) -> El {
                                     if !vm.can_change_view() {
                                         return;
                                     }
-                                    // Exact ticket is consumed before dispatch, including a
-                                    // synchronous adapter rejection. Never retry implicitly.
                                     if let Some(tool) = vm.tools.take_delete_review(&submit_ticket)
                                     {
                                         s.kv_tool(tool);

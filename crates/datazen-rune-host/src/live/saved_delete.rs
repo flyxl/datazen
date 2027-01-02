@@ -1,4 +1,3 @@
-//! Exact owner and physical close for confirmed removal of a saved profile.
 use super::{saved_sql_close_owner, LiveSession};
 
 #[cfg(unix)]
@@ -15,7 +14,6 @@ pub(super) fn saved_delete_owner(
     let connection_id = live.connection.clone()?;
     let handle = live.handle.as_ref()?;
     let mut digest = Sha256::new();
-    // Keep the v1 token namespace stable for outstanding delete requests.
     digest.update(b"datazen-native-redis-delete-v1");
     digest.update(live.generation.to_be_bytes());
     digest.update(epoch.to_be_bytes());

@@ -14,16 +14,11 @@ fn on_key_with_functions(editor: &mut SqlEditor, ev: &KeyEvent, tx: &mut Tx, que
     if !editor.focused() || editor.composition().is_some() {
         return false;
     }
-    // Match the standard select-all shortcut in the custom editors, which
-    // do not receive the platform text field's built-in selection handling.
     if ev.is_command('a') {
         editor.set_main_selection(0, editor.doc().len());
         editor.completion_close();
         return true;
     }
-    // T1: the system clipboard vocabulary. Copy and cut answer the selection;
-    // paste asks the shell for the clipboard and the app root's on_paste
-    // lands it in the editor (no platform text field is focused here).
     if ev.is_command('c') {
         let text = editor.selected_text();
         if text.is_empty() {
@@ -110,9 +105,6 @@ fn on_key_with_functions(editor: &mut SqlEditor, ev: &KeyEvent, tx: &mut Tx, que
 
 fn navigation(ev: &KeyEvent, smart_home: bool) -> Option<Motion> {
     let mods = ev.mods;
-    // Mac Option / elsewhere Control moves by word horizontally; macOS
-    // Command moves to a line edge. Do not take Alt+vertical or combined
-    // modifiers reserved by line/multi-cursor commands.
     let line = mods.cmd && (!mods.ctrl || cfg!(target_os = "macos"));
     let word = mods.alt || (mods.ctrl && !cfg!(target_os = "macos"));
     if (mods.alt && (mods.cmd || mods.ctrl))

@@ -71,9 +71,6 @@ pub fn is_system_database_name(name: &str) -> bool {
 }
 
 fn glob_match(text: &str, pattern: &str, scope: NameWildcard) -> bool {
-    // React escapes every regex operator except "*", then translates "*" to
-    // ".*" without the dotAll flag. Explicit line terminators are literals,
-    // but a star cannot consume one.
     fn dot_matches(c: char) -> bool {
         !matches!(c, '\n' | '\r' | '\u{2028}' | '\u{2029}')
     }
@@ -108,8 +105,6 @@ fn glob_match(text: &str, pattern: &str, scope: NameWildcard) -> bool {
     pattern_index == pattern.len()
 }
 
-/// Hiding and filtering retain the matching rules of the two existing callers.
-/// Only the navigator tree allows '*' to span line breaks in an identifier.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum NameWildcard {
     SingleLine,

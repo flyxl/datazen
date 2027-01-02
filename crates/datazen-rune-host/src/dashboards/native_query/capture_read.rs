@@ -1,4 +1,3 @@
-//! Authorized current/captured result, chart and report-monitor reads.
 
 use super::*;
 use datazen::dashboard::domain::types::DashboardWidget;
@@ -126,8 +125,6 @@ impl FileDashboardStore {
             )
         })
     }
-    /// Projection only: after reading the captured payload, verify it remains
-    /// the exact selected run and sample that card's current display settings.
     pub(crate) fn query_run_current_chart_config(
         &self,
         scope: &Scope,

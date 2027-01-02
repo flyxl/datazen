@@ -1,10 +1,8 @@
-//! Native key-value workbench protocol. The provider validates console requests.
 
 pub(super) mod search;
 
 use serde::Deserialize;
 
-/// UI routing only. Native operations still require an admitted live handle.
 pub const WORKBENCH_ENGINE: &str = "redis";
 
 impl crate::ConnectionProfile {
@@ -30,7 +28,6 @@ pub enum KvReadKind {
         key_type: RedisKeyType,
         persistent: bool,
     },
-    /// One standalone, names-only SCAN MATCH round, scoped to an attached DB.
     ZipPatternPage {
         pattern: String,
         cursor: u64,
@@ -41,7 +38,6 @@ pub enum KvReadKind {
         cursor: u64,
         pattern: String,
     },
-    /// Read-only exact UTF-8 Hash field scan, tied to one owned detail.
     HashScan {
         key: String,
         cursor: u64,
@@ -55,13 +51,10 @@ pub enum KvReadKind {
     Detail {
         key: String,
     },
-    /// Explicit Overview key jump; returns the same Detail reply.
     OverviewDetail {
         key: String,
     },
-    /// Connection-scoped, never dispatched to Redis.
     OverviewRecent(KvOverviewRecentOp),
-    /// Browse a nonzero page of an already selected List.
     ListPage {
         key: String,
         offset: usize,
@@ -70,13 +63,10 @@ pub enum KvReadKind {
         key: String,
         change: KvChange,
     },
-    /// Read-only server slow log, requested by the owning DB pane.
     SlowLog,
-    /// Read-only XINFO GROUPS for the exact selected stream.
     StreamGroups {
         key: String,
     },
-    /// A host-owned group operation for one concrete database pane incarnation.
     PubSubGroups {
         pane: u64,
         action: KvPubSubAction,
@@ -120,8 +110,6 @@ pub enum KvOverviewRecentReply {
     Unavailable,
 }
 
-/// Shared by the in-memory overview and the private V1 history bucket.
-/// A key can contain sensitive data. Never include it in diagnostics.
 #[derive(Clone, PartialEq, Eq, serde::Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct KvOverviewRecentEntry {
@@ -231,7 +219,6 @@ pub enum KvOverviewBigKeysStatus {
     Unavailable,
 }
 
-/// Overview-only projection from the already-issued INFO reply.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct KvOverview {
     pub summary: String,
@@ -241,9 +228,7 @@ pub struct KvOverview {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct KvOverviewMemory {
-    /// Exact Redis used_memory bytes; absent or malformed values remain unknown.
     pub used_bytes: Option<u64>,
-    /// Exact Redis maxmemory bytes; Some(0) means no configured limit.
     pub max_bytes: Option<u64>,
 }
 
@@ -271,7 +256,6 @@ pub enum KvMemberKind {
 #[derive(Clone, PartialEq, Eq)]
 pub enum KvMemberRows {
     Set(Vec<String>),
-    /// Exact member and finite score text (None for an unknown/nonfinite score).
     ZSet(Vec<(String, Option<String>)>),
 }
 
@@ -281,14 +265,12 @@ impl std::fmt::Debug for KvMemberRows {
     }
 }
 
-/// A whole server batch. Cursor zero is completion, not a row count.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct KvMemberPage {
     pub cursor: u64,
     pub rows: KvMemberRows,
 }
 
-/// Bounded display projection of one accepted read-only Console command.
 #[derive(Clone, PartialEq, Eq)]
 pub enum KvConsoleResult {
     Success { text: String, truncated: bool },
@@ -319,7 +301,6 @@ pub enum KvPubSubAction {
 
 #[derive(Clone, PartialEq, Eq)]
 pub struct KvPubSubGroup {
-    /// Opaque, host-minted pane-local ID; never the driver's ID.
     pub id: u64,
     pub channels: Vec<String>,
     pub patterns: Vec<String>,
@@ -352,11 +333,9 @@ pub struct KvPubSubGroups {
     pub messages: KvPubSubSnapshot,
 }
 
-/// Oldest-first observations attributed only to the request's current subscription.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct KvPubSubSnapshot {
     pub rows: Vec<KvPubSubMessage>,
-    /// Monotonic host capture cursor at snapshot time, even if no owned rows remain.
     pub high_water: u64,
 }
 
@@ -377,11 +356,9 @@ impl std::fmt::Debug for KvPubSubMessage {
     }
 }
 
-/// Safe projection: no arguments, keys, values or client names cross the UI boundary.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct KvSlowLogEntry {
     pub id: u64,
-    /// Unix seconds, as reported by the server.
     pub timestamp: i64,
     pub duration_us: u64,
     pub command: String,
@@ -393,7 +370,6 @@ pub struct KvSlowLogEntry {
 pub struct KvZipPatternPage {
     pub next_cursor: u64,
     pub keys: Vec<String>,
-    /// The page exceeded a hard bound. A zero cursor is not completion in this state.
     pub overflow: bool,
 }
 
@@ -414,7 +390,6 @@ pub struct KvPage {
     pub truncated: bool,
     #[serde(skip)]
     pub writable: bool,
-    /// A host-confirmed writable standalone route for typed create-only.
     #[serde(skip)]
     pub create_typed_keys: bool,
     #[serde(skip)]
@@ -498,11 +473,9 @@ pub struct KvKey {
     pub ttl: i64,
 }
 
-/// Read-only prefix from the same raw String reply as the detail preview.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct KvStringHex {
     pub bytes: Vec<u8>,
-    /// Length of the complete decoded value, not a separate STRLEN observation.
     pub byte_len: usize,
 }
 
@@ -521,8 +494,6 @@ mod hex_prefix_tests;
 pub const KV_LIST_PAGE_SIZE: usize = 16;
 pub const KV_LIST_MAX_OFFSET: usize = KV_LIST_PAGE_SIZE * 4095;
 
-/// One browse-only snapshot. Absolute, zero-based indexes are not stable
-/// identities if another Redis client changes the list between reads.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct KvListPage {
     pub offset: usize,
@@ -530,7 +501,6 @@ pub struct KvListPage {
     pub has_next: bool,
 }
 
-/// Complete accepted HSCAN bucket, with exact UTF-8 field/value pairs.
 #[derive(Clone, PartialEq, Eq)]
 pub struct KvHashPage {
     pub cursor: u64,
@@ -545,19 +515,14 @@ impl std::fmt::Debug for KvHashPage {
     }
 }
 
-/// Bounded display-only rows from a single collection preview, not a total
-/// or a source of exact data for edits. Cell text may be clipped.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum KvCollectionPreview {
-    /// Bounded display only; partial means more rows than this preview.
     Hash {
         rows: Vec<(String, String)>,
         partial: bool,
     },
-    /// (zero-based index, value)
     List(Vec<(usize, String)>),
     Set(Vec<String>),
-    /// (member, score as returned by the driver)
     ZSet(Vec<(String, String)>),
     Stream(Vec<KvStreamPreviewRow>),
 }
@@ -581,7 +546,6 @@ pub struct KvDetail {
     pub collection_edits: Vec<(String, KvCollectionEdit, String)>,
 }
 
-/// Existing-value edits only. The worker checks profile permissions again.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum KvChange {
     String {
@@ -639,8 +603,6 @@ impl RedisValueCodec {
     }
 }
 
-/// Ordered pairs of command name and support for loaded-key suggestions.
-/// Suggestions are display hints only and never grant execution permission.
 pub type KvConsoleCommands = &'static [(&'static str, bool)];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -717,7 +679,6 @@ pub enum KvTool {
     },
 }
 
-/// Probe failures are closed values. Raw driver errors never reach the form.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum KvProbeError {
     DraftRejected,

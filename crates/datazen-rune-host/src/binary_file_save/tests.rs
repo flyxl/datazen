@@ -2,8 +2,6 @@ use super::*;
 use std::fs;
 use std::os::unix::fs::symlink;
 
-// Run only in a deliberately admitted synthetic temp filesystem with
-// O_TMPFILE support. Unsupported mounts fail closed in production.
 #[test]
 fn publishes_exact_bytes_without_clobber_and_refuses_aliased_parent() {
     let root = tempfile::tempdir().unwrap();

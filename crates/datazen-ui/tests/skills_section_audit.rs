@@ -1,8 +1,3 @@
-//! T408 audit: the SkillsSection panel, verified against the React
-//! source re-read line by line
-//! (`windows/settings/SkillsSection.tsx`). Element evidence comes
-//! from `Runtime::elements()`, presses go through real pointer
-//! events.
 
 use datazen_ui_api::{AiSkillSource, AiSkillSummary};
 use rune::{col, El, Env, Runtime, TextEdit};
@@ -13,7 +8,6 @@ use datazen_ui::views::skills_section::{SkillsSection, SkillsSectionState};
 struct AuditState {
     panel: SkillsSectionState,
     dark: bool,
-    // the host's records
     enabled_sets: Vec<bool>,
     auto_use_sets: Vec<bool>,
     skill_toggles: Vec<String>,
@@ -48,8 +42,6 @@ impl AuditState {
     }
 }
 
-/// The host's shared refresh body (`refresh()`): count the run,
-/// arm the read, answer instantly in the audit.
 fn do_refresh(s: &mut AuditState) {
     s.refreshes += 1;
     if s.panel.begin_refresh() {
@@ -71,8 +63,6 @@ fn view(s: &AuditState, _cx: &mut rune::Cx<AuditState>) -> El {
         let mut next = s.panel.skills.clone();
         next.enabled = enabled;
         s.panel.persist(next);
-        // The refresh effect refires when the enabled identity
-        // changes (the useCallback [skills.enabled] rule).
         if s.panel.refresh_due() {
             do_refresh(s);
         }
@@ -93,7 +83,6 @@ fn view(s: &AuditState, _cx: &mut rune::Cx<AuditState>) -> El {
         s.directory_saves += 1;
         let next = s.panel.directory_settings();
         s.panel.persist(next);
-        // `await refresh()` after the save.
         do_refresh(s);
     })
     .on_refresh(|s: &mut AuditState| do_refresh(s))
@@ -139,8 +128,6 @@ fn press(rt: &mut Runtime<AuditState>, key: &str) {
     settle(rt);
 }
 
-/// The disabled face: the switches and the disabled hint; no
-/// listing, no selection hint.
 #[test]
 fn the_disabled_face_mounts() {
     let rt = rt(AuditState::empty());
@@ -163,8 +150,6 @@ fn the_disabled_face_mounts() {
     assert!(!has(&rt, "ai-skills-selection-hint"));
 }
 
-/// The enabled, loaded face: the selection hint (manual mode), the
-/// list, one row per skill with its checkbox.
 #[test]
 fn the_enabled_face_lists_the_skills() {
     let mut scene = AuditState::empty();
@@ -188,7 +173,6 @@ fn the_enabled_face_lists_the_skills() {
     assert!(!has(&rt, "ai-skills-empty"));
 }
 
-/// The empty face: enabled, loaded, nothing found.
 #[test]
 fn the_empty_face_answers_nothing_found() {
     let mut scene = AuditState::empty();
@@ -199,19 +183,14 @@ fn the_empty_face_answers_nothing_found() {
     assert!(!has(&rt, "ai-skills-list"));
 }
 
-/// The enabled toggle writes through and the disabled hint swaps for
-/// the empty listing face.
 #[test]
 fn the_enabled_toggle_swaps_the_faces() {
     let mut rt = rt(AuditState::empty());
     press(&mut rt, "ai-skills-enabled-switch");
     assert_eq!(rt.state.enabled_sets, vec![true]);
     assert!(rt.state.panel.skills.enabled, "optimistic");
-    // The audit's on_refresh answered with the two-skill listing.
     assert!(has(&rt, "ai-skills-list"));
     assert!(!has(&rt, "ai-skills-disabled"));
-    // Off again: the listing clears, the disabled hint returns
-    // (the effect refires on the disabled identity too).
     press(&mut rt, "ai-skills-enabled-switch");
     assert_eq!(rt.state.enabled_sets, vec![true, false]);
     assert!(!rt.state.panel.skills.enabled);
@@ -221,7 +200,6 @@ fn the_enabled_toggle_swaps_the_faces() {
     assert!(!has(&rt, "ai-skills-list"));
 }
 
-/// A skill checkbox toggles its selection (the set semantics).
 #[test]
 fn a_skill_checkbox_toggles_selection() {
     let mut scene = AuditState::empty();
@@ -243,8 +221,6 @@ fn a_skill_checkbox_toggles_selection() {
     assert!(rt.state.panel.skills.selected.is_empty(), "off on the second");
 }
 
-/// Auto-use checks every skill and disables the checkboxes (React's
-/// `disabled={skills.autoUse}` + the `checked` short-circuit).
 #[test]
 fn auto_use_forces_every_skill_checked() {
     let mut scene = AuditState::empty();
@@ -257,12 +233,9 @@ fn auto_use_forces_every_skill_checked() {
     )]);
     let rt = rt(scene);
     assert!(has(&rt, "ai-skills-select-alpha"));
-    // The selection hint is gone in auto-use mode.
     assert!(!has(&rt, "ai-skills-selection-hint"));
 }
 
-/// The save-directory button persists the trimmed draft and
-/// refreshes; the browse routes to the host.
 #[test]
 fn the_save_directory_button_persists_and_refreshes() {
     let mut rt = rt(AuditState::empty());
@@ -282,7 +255,6 @@ fn the_save_directory_button_persists_and_refreshes() {
     assert_eq!(rt.state.browse_presses, 1);
 }
 
-/// The refresh failure renders the error line.
 #[test]
 fn a_failed_refresh_renders_the_error() {
     let mut scene = AuditState::empty();

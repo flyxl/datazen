@@ -1,5 +1,3 @@
-//! Native Linux authority for the dedicated, app-owned startup diagnostics
-//! consent record. Ordinary settings are not a source of consent.
 use rustix::{
     fs::{
         fchmod, flock, linkat, open, openat, renameat, unlinkat, AtFlags, FlockOperation, Mode,
@@ -35,14 +33,12 @@ const MODE_FILE: Mode = Mode::RUSR.union(Mode::WUSR);
 
 pub struct DefaultProfile<'a> {
     pub connections: &'a Path,
-    /// True whenever the override variable exists, even if empty.
     pub override_present: bool,
     pub xdg_data_home: Option<&'a OsStr>,
     pub home: Option<&'a OsStr>,
 }
 
 impl DefaultProfile<'_> {
-    /// Lexical eligibility only. Capture must still verify the live root.
     pub fn app_root_matches(&self, data_dir: &Path) -> bool {
         self.expected_root().as_deref() == Some(data_dir)
     }
@@ -65,8 +61,6 @@ impl DefaultProfile<'_> {
     }
 }
 
-/// In-memory proof of the displayed state, tied to the verified profile and
-/// exact optional consent inode. Do not serialize this proof into settings.
 #[derive(Clone, Eq, PartialEq)]
 pub struct ConsentRevision {
     root: (u64, u64),
@@ -120,12 +114,6 @@ fn private_regular_metadata(m: &Metadata) -> bool {
         && m.nlink() == 1
 }
 
-// A different local uid must not be able to rename any component we traverse.
-// A sticky directory such as /tmp is acceptable only when its owner and the
-// next directory's owner are trusted (the latter is checked on the next step,
-// or by owned_profile_dir for the profile itself). Same-uid/root changes are not a
-// security boundary; the publication uses retained descriptors, never a
-// reopened destination path.
 fn trusted_ancestor(dir: &File, euid: u32) -> bool {
     dir.metadata().ok().is_some_and(|meta| {
         meta.is_dir()
@@ -182,10 +170,6 @@ impl FileSnapshot {
     }
 }
 
-// Bracket the app's existing repository open with the same anchored store.
-// The repository's normal path-based parser is unchanged. A different uid
-// cannot replace a component in verified ancestry; there is no cross-process
-// lock against deliberate concurrent changes by the owner/root.
 pub struct ProfileAnchor {
     path: PathBuf,
     root: File,
@@ -203,9 +187,6 @@ impl ProfileAnchor {
         self.path == data_dir
     }
 
-    /// Clone only the already verified profile directory, not the connection
-    /// store descriptor. The Time Display port is responsible for limiting
-    /// operations to its one reserved settings leaf.
     pub(crate) fn try_clone_current_root(&self) -> Option<File> {
         if !self.is_current() {
             return None;
@@ -214,8 +195,6 @@ impl ProfileAnchor {
         self.is_current().then_some(root)
     }
 
-    /// Bind saved projection receipts to the exact private connection-store
-    /// revision without reading or serializing credentials.
     #[cfg(any(
         feature = "native-workflow-widget-run",
         feature = "native-legacy-dashboard-report"
@@ -237,8 +216,6 @@ impl ProfileAnchor {
         self.is_current().then(|| hash.finalize().into())
     }
 
-    /// Duplicate the existing verified descriptors for initial startup
-    /// handoff. Never admit a newly resolved connection store here.
     pub fn try_clone_current(&self) -> Option<Self> {
         if !self.is_current() {
             return None;
@@ -252,8 +229,6 @@ impl ProfileAnchor {
         (self.is_current() && cloned.is_current()).then_some(cloned)
     }
 
-    /// Re-pin an ordinary changed connection store without adopting a
-    /// replacement profile root. Intended for a long-lived host adapter.
     pub fn renew_existing(&self) -> Option<Self> {
         let root = open_verified_root(&self.path)?;
         if inode(&root)? != inode(&self.root)? {
@@ -263,7 +238,6 @@ impl ProfileAnchor {
     }
 
     fn from_root(path: PathBuf, root: File) -> Option<Self> {
-        // Inspect connection-store metadata only, not its credential bytes.
         let store = Self::store(&root)?;
         let store_identity = Self::store_identity(&store)?;
         let proof = Self {
@@ -300,8 +274,6 @@ impl ProfileAnchor {
         if !self.is_current() {
             return Err(LockFailure::Unavailable);
         }
-        // openat(".") gives an independent open-file description. Reusing
-        // or dup'ing the root could convert our own shared lock to exclusive.
         let fd = File::from(
             openat(&self.root, ".", DIR_FLAGS, Mode::empty())
                 .map_err(|_| LockFailure::Unavailable)?,
@@ -338,8 +310,6 @@ impl ProfileAnchor {
         }
     }
 
-    /// Save after an explicit user-initiated change against the displayed
-    /// revision; never normalize invalid existing input or migrate Legacy.
     pub fn persist_consent(&self, expected: &ConsentRevision, enabled: bool) -> ConsentPersistence {
         let _lock = match self.lock(true) {
             Ok(lock) => lock,
@@ -393,9 +363,6 @@ impl ProfileAnchor {
                 }
             }
             ConsentEntry::Present(_) => {
-                // An unnamed inode cannot be renamed. Claim a fixed staging
-                // entry without clobbering anything and never adopt a stale
-                // namesake. Cooperation here is serialized by the root flock.
                 if linkat(
                     CWD,
                     fd_path(&stage),
@@ -443,8 +410,6 @@ fn inode(file: &File) -> Option<(u64, u64)> {
     Some((m.dev(), m.ino()))
 }
 
-// O_PATH | O_NOFOLLOW opens metadata only, including on symlinks, FIFOs,
-// and devices. The caller validates regular type before reopening for I/O.
 fn open_entry(root: &File, name: &str) -> Result<Option<File>, ()> {
     match openat(root, name, NOFOLLOW_PATH, Mode::empty()) {
         Ok(fd) => Ok(Some(File::from(fd))),
@@ -533,8 +498,6 @@ struct SavedConsent {
 
 impl SavedConsent {
     fn is_current(&self, root: &File) -> bool {
-        // Advisory locking only serializes cooperating callers. Revalidate
-        // through the retained descriptors at the point of publication.
         inode(root) == Some(self.root_identity)
             && checked_metadata(&self.pinned, MAX_CONSENT_BYTES, &private_regular_metadata).as_ref()
                 == Some(&self.identity)
@@ -596,7 +559,6 @@ impl ConsentEntry {
 }
 
 fn stage_bytes(root: &File, bytes: &[u8]) -> Option<File> {
-    // No named fallback. Sync file before any directory entry is published.
     let mut stage = File::from(
         openat(
             root,
@@ -649,8 +611,6 @@ impl LinkedStage<'_> {
 
 impl Drop for LinkedStage<'_> {
     fn drop(&mut self) {
-        // Only clean our exact staged inode when still named. Never delete
-        // another entry (or any consent record or diagnostics).
         if self.still_names_staged_inode() {
             let _ = unlinkat(self.root, CONSENT_STAGE, AtFlags::empty());
         }

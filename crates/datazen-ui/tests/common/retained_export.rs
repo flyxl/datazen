@@ -1,7 +1,6 @@
 use datazen_ui::platform::export_format::ProvidedColumn;
 use std::io::Read;
 
-/// Read one file out of the emitted XLSX zip container.
 pub(super) fn xlsx_entry(bytes: &[u8], name: &str) -> String {
     let mut archive =
         zip::ZipArchive::new(std::io::Cursor::new(bytes)).expect("emitted xlsx is a zip");

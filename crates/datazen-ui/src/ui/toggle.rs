@@ -1,18 +1,8 @@
-//! Shared DataZen checkbox, switch and radio group controls.
-//!
-//! Checkboxes match the compact native checkbox in the React views.
-//! Switch and radio controls use kit components with stable DataZen keys.
-//!
-//! The radio group is assembled from kit `RadioItem`s rather than kit `RadioGroup`: the kit
-//! group names its rows `item0`, `item1`, … which collides as soon as a view shows two groups.
-//! The container mirrors `RadioGroup::build` (label, description, `items` column, spacing) and
-//! names each row `{group}-item-{index}` instead.
 
 use crate::ui::typography::styled_text;
 use rune::{col, el, icon, El};
 use rune_kit::{headless, Acts, ControlSize, Kit, RadioItem as KitRadioItem, Switch as KitSwitch};
 
-/// A row that toggles one boolean: a compact box and its label.
 pub struct Checkbox {
     key: String,
     checked: bool,
@@ -40,26 +30,19 @@ impl Checkbox {
         }
     }
 
-    /// Set the square control dimensions. React-sized mapping rows use 14pt;
-    /// existing consumers keep the shared 13pt default.
     pub fn box_size(mut self, size: f32) -> Checkbox {
         self.box_size = size.max(0.0);
         self
     }
 
     crate::ui::setters! {
-        /// Partly on: the box draws a dash and the control reports `aria-checked="mixed"`
-        /// (the "some rows are selected" header box in the React data table).
         pub indeterminate: bool;
         pub disabled: bool;
         pub label: impl Into<String> => Into::into => Some;
-        /// Name the checkbox from an adjacent visible label.
         pub labelled_by: impl Into<String> => Into::into => Some;
-        /// A second line under the label.
         pub description: impl Into<String> => Into::into => Some;
     }
 
-    /// A press anywhere on the row (the box or the label) toggles it.
     pub fn on_toggle<S: 'static>(mut self, f: impl Fn(&mut S) + 'static) -> Checkbox {
         self.acts.press(f);
         self
@@ -136,7 +119,6 @@ impl Checkbox {
     }
 }
 
-/// A row that toggles one boolean: a sliding control and its label.
 pub struct Switch {
     key: String,
     inner: KitSwitch,
@@ -154,15 +136,12 @@ impl Switch {
 
     crate::ui::kit_methods! {
         pub label: impl Into<String>;
-        /// A second line under the label.
         pub description: impl Into<String>;
-        /// The control's size; compact by default (a 36 × 16 track).
         pub control_size: ControlSize;
     }
 
     crate::ui::setters! { pub disabled: bool; }
 
-    /// Keep the label for accessibility when the row already shows it.
     pub fn hide_label(mut self) -> Switch {
         self.inner = self.inner.hide_label();
         self
@@ -188,7 +167,6 @@ impl Switch {
     }
 }
 
-/// One row of a [`RadioGroup`]: a circular control, its label and an optional description.
 pub struct RadioItem {
     inner: KitRadioItem,
     disabled: bool,
@@ -205,7 +183,6 @@ impl RadioItem {
     crate::ui::kit_methods! { pub description: impl Into<String>; }
     crate::ui::setters! { pub disabled: bool; }
 
-    /// A press anywhere on the row (the control or the label) selects it.
     pub fn on_select<S: 'static>(mut self, f: impl Fn(&mut S) + 'static) -> RadioItem {
         self.inner = self.inner.on_select(f);
         self
@@ -216,7 +193,6 @@ impl RadioItem {
     }
 }
 
-/// A labelled set of [`RadioItem`]s; exactly one is checked.
 pub struct RadioGroup {
     key: String,
     label: Option<String>,

@@ -1,12 +1,3 @@
-//! T210 audit: the useColumnStats lifecycle, verified against the React
-//! source re-read line by line and
-//! `hooks/__tests__/useColumnStats.test.ts` (every case mirrored, with
-//! the carried lib/columnStats.ts pure functions' own pins — the SQL
-//! builder's dialect quoting, the averagable table, the row parser's
-//! null honesty).
-//!
-//! Tester-written: every expectation below is re-derived from the React
-//! files.
 
 use serde_json::json;
 
@@ -33,11 +24,9 @@ fn row(cells: &[serde_json::Value]) -> Vec<serde_json::Value> {
     cells.to_vec()
 }
 
-// ---- the carried pure functions (lib/columnStats.ts) -------------------------
 
 #[test]
 fn the_sql_is_dialect_quoted_schema_qualified_and_positional() {
-    // The PG aggregate uses the same projection as React with qualified columns.
     let table = ColumnStatsTable {
         database_type: "postgresql",
         schema: Some("public"),
@@ -50,11 +39,9 @@ fn the_sql_is_dialect_quoted_schema_qualified_and_positional() {
          COUNT(DISTINCT \"orders\".\"price\") AS distinct_count, MIN(\"orders\".\"price\") AS min_value, \
          MAX(\"orders\".\"price\") AS max_value, AVG(\"orders\".\"price\") AS avg_value FROM \"public\".\"orders\""
     );
-    // Text column: no AVG projection at all.
     let sql = build_column_stats_sql(&table, "note", false);
     assert!(!sql.contains("AVG"));
     assert!(sql.contains("COUNT(DISTINCT \"orders\".\"note\")"));
-    // Quoting styles: backtick doubling, bracket doubling, none.
     let mysql = ColumnStatsTable {
         database_type: "mysql",
         schema: None,
@@ -81,14 +68,12 @@ fn the_sql_is_dialect_quoted_schema_qualified_and_positional() {
 
 #[test]
 fn averagable_types_decide_by_base_and_first_word() {
-    // Numeric families, with width suffixes cut.
     assert!(is_averagable_type(Some("numeric(10,2)")));
     assert!(is_averagable_type(Some("INTEGER")));
     assert!(is_averagable_type(Some("bigint")));
     assert!(is_averagable_type(Some("double precision")));
     assert!(is_averagable_type(Some("int unsigned")));
     assert!(is_averagable_type(Some("  float8  ")));
-    // Non-averagable and absent: five honest values, not six.
     assert!(!is_averagable_type(Some("text")));
     assert!(!is_averagable_type(Some("timestamp with time zone")));
     assert!(!is_averagable_type(Some("boolean")));
@@ -116,12 +101,10 @@ fn the_row_parser_is_positional_and_null_honest() {
     assert_eq!(stats.avg, StatsValue::Number(19.5));
     assert!(stats.supports_avg);
 
-    // Without AVG: the sixth cell is ignored, avg reads null.
     let stats = parse_column_stats_row(Some(&cells), false);
     assert_eq!(stats.avg, StatsValue::Null);
     assert!(!stats.supports_avg);
 
-    // Counts may arrive as decimal strings; unusable reads as None.
     let stringy = row(&[json!("1000"), json!(" 994 "), json!("n/a"), json!(null), json!(null)]);
     let stats = parse_column_stats_row(Some(&stringy), false);
     assert_eq!(stats.row_count, Some(1000));
@@ -130,23 +113,18 @@ fn the_row_parser_is_positional_and_null_honest() {
     assert_eq!(stats.distinct_count, None, "'n/a' is not a count");
     assert_eq!(stats.min, StatsValue::Null);
 
-    // A missing cell (a driver that skipped a value) reads as None.
     let short = row(&[json!(10), json!(10)]);
     let stats = parse_column_stats_row(Some(&short), false);
     assert_eq!(stats.row_count, Some(10));
     assert_eq!(stats.distinct_count, None);
     assert_eq!(stats.min, StatsValue::Null);
 
-    // No row at all: everything absent, never zeros.
     let stats = parse_column_stats_row(None, false);
     assert_eq!(stats.row_count, None);
     assert_eq!(stats.null_count, None);
 }
 
-// ---- the lifecycle (React tests 1-6) ----------------------------------------
 
-/// React test 1: the quoted aggregate streams without recording history,
-/// then reports ready with the six values.
 #[test]
 fn open_streams_the_aggregate_then_reports_ready() {
     let mut hook = ColumnStatsHook::new();
@@ -155,7 +133,6 @@ fn open_streams_the_aggregate_then_reports_ready() {
     let stream = hook.open(&request(), "price", Some("numeric(10,2)"));
     assert_eq!(hook.state().status, ColumnStatsStatus::Loading);
     assert_eq!(hook.state().column.as_deref(), Some("price"));
-    // One round trip: the exact stream call.
     assert_eq!(
         stream.sql,
         "SELECT COUNT(*) AS row_count, COUNT(\"orders\".\"price\") AS non_null_count, \
@@ -169,7 +146,6 @@ fn open_streams_the_aggregate_then_reports_ready() {
     assert_eq!(stream.schema.as_deref(), Some("public"));
     assert!(stream.include_avg);
 
-    // The server answers one row.
     hook.on_rows(
         1,
         &[vec![
@@ -186,12 +162,10 @@ fn open_streams_the_aggregate_then_reports_ready() {
     assert_eq!(stats.row_count, Some(1_000_000));
     assert_eq!(stats.null_count, Some(6));
     assert_eq!(stats.avg, StatsValue::Number(19.5));
-    // The stream's completion after a ready row changes nothing.
     hook.on_stream_done(1);
     assert_eq!(hook.state().status, ColumnStatsStatus::Ready);
 }
 
-/// React test 2: a text column omits the AVG projection.
 #[test]
 fn text_columns_omit_avg() {
     let mut hook = ColumnStatsHook::new();
@@ -201,7 +175,6 @@ fn text_columns_omit_avg() {
     assert!(!stream.include_avg);
 }
 
-/// React test 3: a rejected stream reports the error and keeps the column.
 #[test]
 fn a_rejected_stream_reports_the_error() {
     let mut hook = ColumnStatsHook::new();
@@ -213,19 +186,16 @@ fn a_rejected_stream_reports_the_error() {
     assert!(hook.state().stats.is_none());
 }
 
-/// React test 4: a late answer for a superseded request lands nowhere.
 #[test]
 fn a_superseded_request_lands_nowhere() {
     let mut hook = ColumnStatsHook::new();
-    hook.open(&request(), "price", Some("integer")); // revision 1, gated
-    let second = hook.open(&request(), "note", Some("text")); // revision 2
+    hook.open(&request(), "price", Some("integer"));
+    let second = hook.open(&request(), "note", Some("text"));
 
-    // The second column answers first.
     hook.on_rows(2, &[vec![json!(5), json!(5), json!(1), json!("x"), json!("x")]]);
     assert_eq!(hook.state().status, ColumnStatsStatus::Ready);
     assert_eq!(hook.state().column.as_deref(), Some("note"));
 
-    // The first column finally answers — over a replaced request.
     hook.on_rows(1, &[vec![json!(5), json!(5), json!(1), json!("x"), json!("x")]]);
     hook.on_stream_done(1);
     assert_eq!(hook.state().column.as_deref(), Some("note"));
@@ -233,7 +203,6 @@ fn a_superseded_request_lands_nowhere() {
     let _ = second;
 }
 
-/// React test 5: dismiss returns to idle and a late answer reopens nothing.
 #[test]
 fn dismiss_forgets_and_late_answers_reopen_nothing() {
     let mut hook = ColumnStatsHook::new();
@@ -242,23 +211,18 @@ fn dismiss_forgets_and_late_answers_reopen_nothing() {
     assert_eq!(hook.state().status, ColumnStatsStatus::Idle);
     assert!(hook.state().column.is_none());
 
-    // The gated stream finally answers.
     hook.on_rows(1, &[vec![json!(5), json!(5), json!(1), json!("x"), json!("x")]]);
     assert_eq!(hook.state().status, ColumnStatsStatus::Idle);
     hook.on_stream_done(1);
     assert_eq!(hook.state().status, ColumnStatsStatus::Idle);
 }
 
-/// React test 6: a stream that ends without a row is an error, never
-/// zeros (the server's own contract says an aggregate always answers one).
 #[test]
 fn an_empty_stream_is_an_error_never_zeros() {
     let mut hook = ColumnStatsHook::new();
     hook.open(&request(), "price", Some("integer"));
-    // The rows event carries no row: nothing changes yet.
     hook.on_rows(1, &[]);
     assert_eq!(hook.state().status, ColumnStatsStatus::Loading);
-    // The stream completes without a ready row.
     hook.on_stream_done(1);
     assert_eq!(hook.state().status, ColumnStatsStatus::Error);
     assert!(hook.state().error.as_deref().unwrap_or_default().contains("empty"));

@@ -1,4 +1,3 @@
-//! Project the existing HTTP catalog and table-data contracts into the shared grid.
 use std::collections::{BTreeMap, BTreeSet};
 
 use datazen_ui_api::{
@@ -69,8 +68,6 @@ struct RelationReply {
     kind: TableType,
 }
 
-/// Accept at most one request-local receipt. A retired generation never
-/// invokes the decoder, so stale JS callbacks do not copy or install a catalog.
 pub(super) fn accept_opening<T>(
     is_current: impl Fn() -> bool,
     receipt: &mut Option<Result<T, String>>,
@@ -88,7 +85,6 @@ pub(super) fn accept_opening<T>(
     accepted
 }
 
-/// Only retain exact routing identities, not a second catalog/view-model copy.
 pub(super) struct TableSession {
     connection: String,
     generation: u32,
@@ -324,9 +320,6 @@ fn decode_catalog(source: DatabaseReply) -> Result<(DatabaseNode, Vec<RelationRe
             nodes.push(empty_schema(label.into()));
             (relation.schema.clone(), index)
         });
-        // An engine can label its schema-less namespace with the DB's
-        // name. If a concrete schema of that name has relations too,
-        // do not silently merge or route against the wrong namespace.
         let node = &mut nodes[*index];
         if *schema != relation.schema {
             if !node.tables.is_empty() || !node.views.is_empty() {
@@ -357,8 +350,6 @@ fn empty_schema(name: String) -> SchemaNode {
     }
 }
 
-// The stable HTTP body, composed once at the endpoint boundary. No private
-// Desktop/Core crate dependency and no JS number roundtrip for filter values.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct ReadBody<'a> {
@@ -422,8 +413,6 @@ impl Read {
                         let kind = match cell.as_ref() {
                             Some(Value::String(_)) => NativeCellCopyKind::Text,
                             Some(Value::Number(_) | Value::Bool(_)) => NativeCellCopyKind::Scalar,
-                            // The old HTTP wire cannot prove SQL NULL versus JSON null
-                            // or distinguish a byte array from JSON.
                             _ => NativeCellCopyKind::Unsupported,
                         };
                         (display_cell(cell.unwrap_or(Value::Null)), kind)
@@ -505,8 +494,6 @@ mod tests {
         assert!(unloaded.is_empty());
         let mut query = lease.query_target().expect("session database");
         assert_eq!(lease.query_binding(&query), Some("session-42"));
-        // The Web transport independently authorizes the selected database
-        // within this workspace vertex; only the UI Catalog owns choices.
         query.database = "other".into();
         assert_eq!(lease.query_binding(&query), Some("session-42"));
         query.connection_id = "different-connection".into();
@@ -734,8 +721,6 @@ mod tests {
         );
         assert!(page.page.read_only.is_some() && page.bounded_offset);
         assert!(!page.primitive_identity_proven);
-        // An untrusted wire claim cannot upgrade a read-only Web page into
-        // the Native driver's retained typed edit authority.
         let claimed = payload.replace("\"columns\":", "\"primitiveIdentityProven\":true,\"columns\":");
         let unproven = read(1).decode(claimed.as_bytes()).expect("otherwise valid wire page");
         assert!(unproven.page.read_only.is_some() && !unproven.primitive_identity_proven);

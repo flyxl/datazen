@@ -1,16 +1,3 @@
-//! Independent tester audit for T173 (ContentToolbar / ContentStatusBar ports).
-//!
-//! The port's own tests check the obvious flags but miss three observable
-//! contracts that React and the WDIO specs pin:
-//!
-//! 1. `content-toolbar-er-diagram-button` (React's inner button testid, used by
-//!    `e2e/helpers.ts:2599`) must survive the port;
-//! 2. `DetailPanelToggle` uses `detail.hide` / `detail.show` as its title, not
-//!    the generic `detail.title` (`e2e/specs/detail-panel.ts:76,97,116`);
-//! 3. a keyed KV panel's AI button carries `redis.ai.context.tooltip` as its
-//!    title (`ContentToolbar.test.tsx:216`).
-//!
-//! Plus rect/key probes for the two slot branches the port leaves untested.
 
 use rune::{col, tok, Cx, El, Env, Runtime};
 
@@ -81,8 +68,6 @@ fn element<S>(rt: &Runtime<S>, key: &str) -> rune::ElementInfo {
         .unwrap_or_else(|| panic!("{key} is laid out"))
 }
 
-/// REPRO D1 — React wraps the ER button in a testid'd span and also tags the
-/// button itself; `e2e/helpers.ts:2599` queries the inner key.
 #[test]
 fn er_diagram_inner_button_testid_is_preserved() {
     let mut probe = AuditProbe::default();
@@ -95,7 +80,6 @@ fn er_diagram_inner_button_testid_is_preserved() {
     );
 }
 
-/// REPRO D2 — React `DetailPanelToggle` swaps its title with the open state.
 #[test]
 fn detail_toggle_title_tracks_open_state_with_the_react_keys() {
     let mut probe = AuditProbe::default();
@@ -119,7 +103,6 @@ fn detail_toggle_title_tracks_open_state_with_the_react_keys() {
     );
 }
 
-/// REPRO D3 — React sets `title={kvPanelState ? t('redis.ai.context.tooltip') : undefined}`.
 #[test]
 fn keyed_kv_ai_button_carries_the_context_tooltip_title() {
     let mut probe = AuditProbe::default();

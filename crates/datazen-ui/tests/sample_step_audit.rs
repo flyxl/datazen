@@ -1,26 +1,3 @@
-//! Independent audit for T226 (the SampleStep Rune port).
-//!
-//! Tester-written: the coder's module is treated as a black box and every
-//! assertion below comes from re-reading
-//! `packages/frontend/src/windows/onboarding/steps/SampleStep.tsx` (plus
-//! the wizard's `{isStepOne && state.entry === 'sample' && <SampleStep …
-//! />}` mount): the `w-full max-w-[640px]` column, the step tag / heading
-//! / subtitle rhythm, the one status card and its `ready` chrome branch
-//! (`border-green/25 bg-green/8` with the check-circle glyph once ready —
-//! via the local status OR the `readyConnectionName` prop — versus the
-//! accent chrome with the database glyph on failure and the pulsing flask
-//! while preparing), the status label following the LOCAL status alone
-//! (the prop's ready-but-still-preparing branch), the path line behind
-//! its `title`, the fixed connection line with the `{name}` placeholder,
-//! the error line on failure, and the seeding journey itself: the
-//! once-per-entry guard and the two promise arms feeding the wizard's
-//! sample directive. Runtime evidence comes from `Runtime::elements()`
-//! with the step mounted exactly as production mounts it — as the
-//! wizard's S1-sample seat inside the T072 window — never from a value
-//! the component reports about itself. The glyph bodies themselves are
-//! paint-only in the probe (no icon identity in `ElementInfo`); the
-//! audits pin the observable halves — one icon child at 18px at 1×,
-//! its ink, and the pulse loop's `loop_phase`.
 
 use rune::{Cx, El, Env, Runtime};
 
@@ -35,7 +12,6 @@ use datazen_ui::views::onboarding::steps::sample_step::{
     STEP_MAX_W,
 };
 
-/// The default onboarding window (960×720 — the T021/T072 audits' default).
 const W: f32 = 960.0;
 const H: f32 = 720.0;
 
@@ -44,10 +20,7 @@ struct Scene {
     step: Step,
     entry: Entry,
     dark: bool,
-    /// The step-local half of React's state (the seeding journey's VM).
     vm: SampleStepVm,
-    /// `readyConnectionName` — the prop the wizard passes only when
-    /// `state.samplePath` is already set (step 1 completed once).
     ready_connection_name: Option<String>,
 }
 
@@ -56,21 +29,15 @@ fn base() -> Scene {
         step: Step::S1,
         entry: Entry::Sample,
         dark: true,
-        // React's mount: `status: 'preparing'`, `samplePath: ''`,
-        // `error: null`.
         vm: SampleStepVm::default(),
         ready_connection_name: None,
     }
 }
 
 fn view(s: &Scene, _cx: &mut Cx<Scene>) -> El {
-    // The step the wizard hands its seeding VM, built per frame.
     let step = SampleStep::new(s.vm.clone())
         .ready_connection_name(s.ready_connection_name.clone())
         .build(s.dark);
-    // The production mounting: the wizard's S1-sample seat inside the
-    // T072 window (the seat itself gates on step+entry, exactly as
-    // React's conditional).
     let wizard = OnboardingWizard::<Scene>::new()
         .step(s.step)
         .entry(s.entry)
@@ -107,8 +74,6 @@ fn text_of(rt: &Runtime<Scene>, key: &str) -> String {
     maybe(rt, key).and_then(|e| e.text).unwrap_or_default()
 }
 
-/// The first text element under the element keyed `key` (the pill's
-/// unkeyed label — the `ai_provider_step_audit` helper).
 fn label_under(rt: &Runtime<Scene>, key: &str) -> String {
     let Some(el) = maybe(rt, key) else {
         return String::new();
@@ -121,7 +86,6 @@ fn label_under(rt: &Runtime<Scene>, key: &str) -> String {
         .unwrap_or_default()
 }
 
-/// The icon element under the element keyed `key` (the well's glyph).
 fn icon_under(rt: &Runtime<Scene>, key: &str) -> Option<rune::ElementInfo> {
     let el = maybe(rt, key)?;
     let prefix = el.path;
@@ -130,16 +94,12 @@ fn icon_under(rt: &Runtime<Scene>, key: &str) -> Option<rune::ElementInfo> {
         .find(|e| !e.exiting && e.role == "icon" && e.path.starts_with(&prefix))
 }
 
-/// Advance the clock past the kit's enter/hover motion (~0.4s) so freshly
-/// mounted parts read their full geometry (the sibling audits' helper).
 fn settle(rt: &mut Runtime<Scene>) {
     for _ in 0..60 {
         rt.frame(1.0 / 60.0);
     }
 }
 
-/// Channel-wise colour equality with a small tolerance (any solving the
-/// paint pipeline performs stays inside it).
 fn same_color(a: rune::Color, b: rune::Color) -> bool {
     (a.r - b.r).abs() < 0.01
         && (a.g - b.g).abs() < 0.01
@@ -147,11 +107,7 @@ fn same_color(a: rune::Color, b: rune::Color) -> bool {
         && (a.a - b.a).abs() < 0.01
 }
 
-// ---- the wizard's S1-sample mount ---------------------------------------------
 
-/// React: `{isStepOne && state.entry === 'sample' && <SampleStep … />}` —
-/// the step exists only on S1 of the sample entry, inside the wizard's
-/// sample seat.
 #[test]
 fn the_step_renders_only_on_s1_sample() {
     for (step, entry) in [
@@ -182,10 +138,7 @@ fn the_step_renders_only_on_s1_sample() {
     }
 }
 
-// ---- the step column -----------------------------------------------------------
 
-/// React root: `w-full max-w-[640px]` — full width up to the 640px (480pt)
-/// cap; the status card fills the capped column.
 #[test]
 fn the_step_column_caps_at_640px() {
     for dark in [true, false] {
@@ -202,23 +155,18 @@ fn the_step_column_caps_at_640px() {
         let card = maybe(&rt, "onboarding-sample-status").expect("the status card");
         assert_eq!(card.rect[0], root.rect[0], "dark={dark}: the card is left-aligned");
         assert!((card.rect[2] - STEP_MAX_W).abs() < 0.5, "dark={dark}: the card fills the column");
-        // The column starts at the seat's left edge (React's content row
-        // left-aligns its single child).
         let seat = maybe(&rt, "onboarding-wizard-step-s1-sample").expect("the sample seat");
         assert_eq!(root.rect[0], seat.rect[0], "dark={dark}: left-aligned in the seat");
     }
 }
 
-/// Nothing renders outside the window horizontally, in either theme, in
-/// every state of the journey (the ready state carries the path line, the
-/// failed one the error line — each state's tallest content).
 #[test]
 fn every_part_stays_inside_the_window_horizontally() {
     for dark in [true, false] {
         for state in 0..3 {
             let mut scene = Scene { dark, ..base() };
             match state {
-                0 => {} // preparing
+                0 => {}
                 1 => scene.vm.seed_succeeded("/home/tester/.local/share/datazen/sample.db"),
                 _ => scene.vm.seed_failed("no space left on device"),
             }
@@ -240,20 +188,13 @@ fn every_part_stays_inside_the_window_horizontally() {
     }
 }
 
-// ---- the header ----------------------------------------------------------------
 
-/// The step's own texts are the `onboarding.s1.*` pack entries, in React's
-/// rhythm: the tag label, the heading (`mb-2.5` to the subtitle), the
-/// subtitle (`mb-7` to the card, capped at 56ch — narrower than the
-/// column).
 #[test]
 fn the_header_reads_the_s1_sample_pack() {
     for dark in [true, false] {
         let mut rt = rt(Scene { dark, ..base() });
         settle(&mut rt);
         let k = kit(dark);
-        // `uppercase` renders the label through `str::to_uppercase` (a
-        // no-op for the zh-CN value — the column_mapping_editor ruling).
         assert_eq!(
             label_under(&rt, "onboarding-step-tag-pill"),
             t("onboarding.s1.stepLabel").to_uppercase()
@@ -293,14 +234,9 @@ fn the_header_reads_the_s1_sample_pack() {
     }
 }
 
-// ---- the seeding journey's three states ------------------------------------------
 
-/// The status label follows the LOCAL status alone — preparing, then ready
-/// with the path line behind its `title`, or failed with the error line —
-/// while the description and connection lines ride every state.
 #[test]
 fn the_status_label_tracks_the_seeding_journey() {
-    // Preparing: React's fresh mount.
     {
         let rt = rt(Scene { ..base() });
         assert_eq!(
@@ -319,8 +255,6 @@ fn the_status_label_tracks_the_seeding_journey() {
             "the {{name}} placeholder takes the fixed connection identity"
         );
     }
-    // The .then arm: the path line appears, carrying the full path in its
-    // title (React `title={samplePath}`).
     {
         let mut rt = rt(Scene { ..base() });
         rt.update(|s, _| s.vm.seed_succeeded("/home/tester/.local/share/datazen/sample.db"));
@@ -338,7 +272,6 @@ fn the_status_label_tracks_the_seeding_journey() {
         );
         assert_eq!(path.text_color, Some(kit(true).c.text_muted), "text-fg-muted");
     }
-    // The .catch arm: the error line appears in the danger ink.
     {
         let mut rt = rt(Scene { ..base() });
         rt.update(|s, _| s.vm.seed_failed("no space left on device"));
@@ -354,14 +287,8 @@ fn the_status_label_tracks_the_seeding_journey() {
     }
 }
 
-/// The chrome branch: `ready = status === 'ready' ||
-/// Boolean(readyConnectionName)` — the card and the well go green on
-/// EITHER, and the label keeps following the local status alone (the
-/// prop's ready-but-still-preparing branch: green chrome, preparing
-/// label, no path line).
 #[test]
 fn the_ready_chrome_gates_on_the_local_status_or_the_prop() {
-    // Preparing, no prop: the plain edge/surface chrome.
     {
         let mut rt = rt(Scene { ..base() });
         settle(&mut rt);
@@ -384,8 +311,6 @@ fn the_ready_chrome_gates_on_the_local_status_or_the_prop() {
             "the preparing well is the accent tint, not the green one"
         );
     }
-    // Ready via the local status: `border-green/25 bg-green/8` on the
-    // card, `bg-green/12` in the well.
     {
         let mut rt = rt(Scene { ..base() });
         rt.update(|s, _| s.vm.seed_succeeded("/home/tester/.local/share/datazen/sample.db"));
@@ -406,9 +331,6 @@ fn the_ready_chrome_gates_on_the_local_status_or_the_prop() {
             k.c.success.fg.alpha(0.12)
         );
     }
-    // Ready via the prop ALONE (re-entering step 1 after a completed
-    // seeding): the green chrome shows, but the label still reads the
-    // preparing entry and no path line exists — React's exact split.
     {
         let mut rt = rt(Scene {
             ready_connection_name: Some(SAMPLE_CONNECTION_NAME.to_owned()),
@@ -431,13 +353,9 @@ fn the_ready_chrome_gates_on_the_local_status_or_the_prop() {
     }
 }
 
-/// The icon well: the 36px at 1× `rounded-lg` square leading the text
-/// column, with exactly one 18px at 1× glyph whose pulse loop runs
-/// only while preparing (`animate-pulse` rides the flask alone).
 #[test]
 fn the_well_swaps_its_glyph_and_pulses_only_while_preparing() {
     for dark in [true, false] {
-        // Preparing: the flask pulses.
         {
             let mut rt = rt(Scene { dark, ..base() });
             settle(&mut rt);
@@ -465,7 +383,6 @@ fn the_well_swaps_its_glyph_and_pulses_only_while_preparing() {
             assert!(glyph.loop_phase.is_some(), "dark={dark}: the preparing flask pulses");
         }
 
-        // Ready: the static check-circle (no loop, green ink).
         {
             let mut rt = rt(Scene { dark, ..base() });
             rt.update(|s, _| s.vm.seed_succeeded("/home/tester/.local/share/datazen/sample.db"));
@@ -475,7 +392,6 @@ fn the_well_swaps_its_glyph_and_pulses_only_while_preparing() {
             assert_eq!(glyph.text_color, Some(kit(dark).c.success.fg), "dark={dark}: text-green");
         }
 
-        // Failed: the static database glyph in the accent ink.
         {
             let mut rt = rt(Scene { dark, ..base() });
             rt.update(|s, _| s.vm.seed_failed("no space left on device"));
@@ -487,11 +403,7 @@ fn the_well_swaps_its_glyph_and_pulses_only_while_preparing() {
     }
 }
 
-// ---- the seeding journey's guard and the wizard link ------------------------------
 
-/// React's `seedingRef` guard: the seeding work runs exactly once per
-/// entry into the step — a re-built step re-observes the one run instead
-/// of re-running it (the StrictMode remount rule).
 #[test]
 fn the_seeding_runs_once_per_entry() {
     let mut vm = SampleStepVm::default();
@@ -499,7 +411,6 @@ fn the_seeding_runs_once_per_entry() {
     assert!(vm.begin_seeding(), "the first call starts the seeding");
     assert!(!vm.begin_seeding(), "a re-mount does not re-run it");
     assert!(!vm.begin_seeding(), "nor does any later frame");
-    // The two arms set exactly their own halves.
     vm.seed_failed("locked");
     assert_eq!(vm.status, SampleStatus::Failed);
     assert_eq!(vm.error.as_deref(), Some("locked"));
@@ -512,11 +423,6 @@ fn the_seeding_runs_once_per_entry() {
     assert_eq!(fresh.error, None, "a success leaves no error");
 }
 
-/// The seeded connection's fixed identity (the constants the host reads
-/// for its SAMPLE_READY dispatch and the connection it must reuse rather
-/// than duplicate), and the journey link: a succeeded seeding feeds the
-/// wizard's sample directive — the `SAMPLE_PRESET_SQL` T114 already owns
-/// — while a non-sample entry stashes nothing.
 #[test]
 fn the_fixed_identity_feeds_the_wizards_sample_directive() {
     assert_eq!(SAMPLE_CONNECTION_NAME, "Sample Playground");

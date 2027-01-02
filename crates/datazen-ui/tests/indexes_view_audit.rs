@@ -1,7 +1,3 @@
-//! Independent audit for T448: `IndexesView` port.
-//!
-//! Pin exact driver capability-driven method choices, true disabled review
-//! and the pure name helpers/error behavior. SQL comes from the live driver.
 
 use datazen_sql::schema::StructureCapabilities;
 use datazen_ui::views::indexes_view::{
@@ -86,8 +82,6 @@ fn unsupported_or_fixed_drivers_cannot_invent_a_method_or_review() {
     assert_eq!(state.index_type, "btree");
     state.selected_cols.push("id".into());
     assert!(state.ready_draft("users").is_some());
-    // Real driver planning and exact quoting are verified in Host / database
-    // integration, not reconstructed as a second dialect implementation here.
     assert!(state.current_review("users").is_none());
 }
 

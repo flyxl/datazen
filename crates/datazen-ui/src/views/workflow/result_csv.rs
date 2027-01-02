@@ -1,4 +1,3 @@
-//! Workflow retained-result export: explicit save, no query/session lookup.
 use crate::ui::prelude::*;
 use datazen_ui_api::{AdapterJob, WorkflowCsvTable};
 use rune::FileDialogOptions;
@@ -11,8 +10,6 @@ use crate::{
 
 const INPUT_LIMIT: usize = 16 * 1024 * 1024;
 
-// File-picker callbacks and worker deliveries run outside the active view's
-// language scope. Keep semantic status here and translate when it is rendered.
 enum Feedback {
     Saving,
     Saved,
@@ -70,7 +67,6 @@ fn validate_rows(step: &StepExecutionResult) -> Result<(), Feedback> {
         return Err(Feedback::TooLarge);
     }
     if rows.named() {
-        // Duplicate column names may replicate a large value in the export.
         let mut budget = Budget(INPUT_LIMIT);
         for value in (0..rows.len()).flat_map(|index| rows.row(index)).flatten() {
             serde_json::to_writer(&mut budget, value).map_err(|_| Feedback::TooLarge)?;
@@ -163,7 +159,6 @@ fn begin(state: &mut AppState, tx: &mut Tx, owner: &WorkflowStepSource) {
                     table: materialize(rows),
                     destination,
                 }) {
-                    // The user-confirmed picker answer is the commit point.
                     state.workflow_csv.saving = Some((id, owner));
                     state.workflow_csv.feedback = Some(Feedback::Saving);
                 } else {

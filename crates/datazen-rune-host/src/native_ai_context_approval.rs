@@ -1,6 +1,3 @@
-//! Explicit Native-only approval; not a portal grant or a same-user sandbox.
-//! A consumer must acquire a fresh descriptor for each operation and must
-//! confine descendants to it. No absolute path is returned to the consumer.
 use std::{
     fs::File,
     io::{Read, Write},
@@ -44,12 +41,10 @@ impl ApprovedContextDirectory {
 pub(crate) struct ContextApproval<'a>(pub(crate) &'a ProfileAnchor);
 
 impl ContextApproval<'_> {
-    /// Call only on the explicit approval action, not on a chooser callback.
     pub(crate) fn approve(&self, selection: &SelectedDirectory) -> Result<()> {
         approve_at(&self.root()?, selection, supported_witness)
     }
 
-    /// No default fallback when consent exists but no longer matches.
     pub(crate) fn acquire(&self) -> Result<Option<ApprovedContextDirectory>> {
         acquire_at(&self.root()?, supported_witness)
             .map(|value| value.map(ApprovedContextDirectory))
@@ -80,9 +75,6 @@ fn metadata_witness(directory: &File) -> Option<Witness> {
 }
 
 fn supported_witness(directory: &File) -> Option<Witness> {
-    // ext-family signature; old ext configurations with no creation stamp
-    // are excluded. No overlay, network, removable FAT, FUSE, or bind
-    // remapping guarantee. Device renumbering causes safe reselection.
     supports_filesystem(fstatfs(directory).ok()?.f_type as i64).then_some(())?;
     metadata_witness(directory)
 }
@@ -132,7 +124,6 @@ fn approve_at(
     }
     bytes.extend_from_slice(path.as_os_str().as_bytes());
     let dir = store(root, true)?.ok_or(ApprovalError::StoreUnavailable)?;
-    // All app writers hold this directory lock. Never open an existing stage.
     let _ = unlinkat(&dir, STAGE, AtFlags::empty());
     let mut file = File::from(
         openat(

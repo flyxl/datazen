@@ -1,54 +1,3 @@
-//! The query error panel, ported from
-//! `packages/frontend/src/components/query/QueryErrorPanel.tsx` (128 lines,
-//! T100 with `QueryContextSelectors`).
-//!
-//! A failed query's error message stays readable: the header ("execution
-//! failed" + copy), the message as monospace wrapping text, and an optional
-//! action row (explain / fix SQL / retry / ask in chat).
-//!
-//! ## Key convention
-//!
-//! React's `data-testid`s become the element keys:
-//!
-//! | part | key |
-//! |---|---|
-//! | root | `query-error-panel` (new; React gives the root none) |
-//! | header | `query-error-header` (new) |
-//! | copy control | `query-copy-error` |
-//! | message | `query-error-message` |
-//! | action row | `query-error-actions` (new) |
-//! | explain / diagnose | `query-explain-error` |
-//! | fix SQL | `query-fix-sql` |
-//! | retry | `query-retry` |
-//! | ask in chat | `query-ask-in-chat` |
-//!
-//! ## Deliberate boundaries
-//!
-//! * **The copy control is the `CopyButton` base** (`ui/copyable.rs`, the
-//!   `packages/ui` `CopyableError` port): a press copies the message,
-//!   schedules the 1500ms feedback wake, and invokes
-//!   [`QueryErrorPanel::on_copy_tx`]. The caller owns `copied` state
-//!   (`copied_until`), exactly like every other copyable port.
-//! * **`explain` is `onExplain ?? onDiagnose`** (React's fallback): with
-//!   only `onDiagnose` the row shows the stethoscope and
-//!   `diagnosis.diagnose`; with `onExplain` the lightbulb and
-//!   `query.explainError`.
-//! * **Icons** come from the registry: `Check`/`Copy` (the CopyButton),
-//!   `Lightbulb`/`Stethoscope`, `Wand2` (the registry's `wand-sparkles`,
-//!   which `lucide-react@0.487.0` re-exports as `Wand2`), `RotateCcw`,
-//!   `MessageSquare` — three new registry entries in this task.
-//! * **Action buttons** are small ghost rows (React's `text-[11px]`
-//!   `text-accent` `px-2 py-1`): the kit has no 11pt button, so the rows
-//!   follow the CopyButton construction (ghost ink over accent, 11pt
-//!   `k.ty.small`), with the accent colour React paints them in.
-//! * **No `selectable` / `whitespace-pre-wrap` port surface.** Rune text
-//!   wraps by default; selection is the runtime's text model, not a style.
-//! * **`title` tooltips** become the row `label` (the a11y name) plus
-//!   `help` where the kit carries it; there is no hover tooltip engine in
-//!   the test surface.
-//!
-//! The query workspace mounts it on a failed execution. Unsupported AI
-//! actions remain absent until the host provides a real implementation.
 
 use std::rc::Rc;
 
@@ -59,12 +8,8 @@ use crate::icons::{
 };
 use crate::ui::copyable::CopyButton;
 
-/// How long the "copied" label stays before reverting — React's
-/// `COPIED_FEEDBACK_MS` (`QueryErrorPanel.tsx:7`).
 pub const COPIED_FEEDBACK_MS: u64 = 1500;
 
-/// The panel. Build it with the message and the caller's copy-feedback
-/// state, then attach the optional actions.
 pub struct QueryErrorPanel<'a, S: 'static> {
     message: &'a str,
     copied: bool,
@@ -75,9 +20,7 @@ pub struct QueryErrorPanel<'a, S: 'static> {
 
 crate::ui::callback_group! {
     Callbacks<S> for QueryErrorPanel<'_, S> {
-        /// React's `onDiagnose` — the explain fallback.
         on_diagnose(&mut S);
-        /// React's `onExplain`.
         on_explain(&mut S);
         on_fix_sql(&mut S);
         on_retry(&mut S);
@@ -97,28 +40,19 @@ impl<'a, S: 'static> QueryErrorPanel<'a, S> {
     }
 
     crate::ui::setters! {
-        /// Show `common.copied` + the check glyph instead of `common.copy`:
-        /// the caller's `copied_until > now` evaluation.
         pub copied: bool;
-        /// A host may retain a stable local key for a retry entry point while
-        /// the default remains React's `query-retry` test id.
         pub retry_key: &'static str;
     }
 
-    /// React's `onCopy`, invoked after the clipboard write and the wake.
     pub fn on_copy_tx(mut self, f: impl Fn(&mut S, &mut Tx) + 'static) -> Self {
         self.on_copy = Some(Rc::new(f));
         self
     }
 
-    /// The panel. React: `rounded-md border border-danger/20 bg-danger/10
-    /// px-4 py-3`.
     pub fn build(self, dark: bool) -> El {
         let k = kit(dark);
         let c = &k.c;
 
-        // The header: the uppercase danger label grows, the copy control
-        // sits at the right (`flex items-center gap-2`).
         let header = crate::ui::layout::aligned_row("query-error-header", 8.0)
             .child(
                 text(t("common.executionFailed"))
@@ -129,14 +63,10 @@ impl<'a, S: 'static> QueryErrorPanel<'a, S> {
             )
             .child(self.copy_control(dark));
 
-        // React's `<pre>`: `font-mono text-sm leading-relaxed`, wrapping;
-        // the 10px gap aligns the message after Native's 20px copy button.
         let message = col().w_full().mt(10.0).pr(4.0).child(
             text(self.message)
                 .key("query-error-message")
                 .w_full()
-                // Rune's platform mono is a little narrower than WebKit's
-                // `font-mono`; this keeps the same words on each line.
                 .font(k.ty.body.mono().lh(22.0).tracking(0.15))
                 .color(c.danger.fg)
                 .wrap(),
@@ -155,8 +85,6 @@ impl<'a, S: 'static> QueryErrorPanel<'a, S> {
         panel
     }
 
-    /// The header's copy control: the `CopyButton` base with the panel's
-    /// message and copy callback (React's `handleCopyError`).
     fn copy_control(&self, dark: bool) -> El {
         let mut button = CopyButton::new("query-copy-error", self.message)
             .control_size(ControlSize::Mini)
@@ -172,10 +100,7 @@ impl<'a, S: 'static> QueryErrorPanel<'a, S> {
         button.build::<S>(dark)
     }
 
-    /// The action row: `mt-3 flex flex-wrap items-center gap-1`, one small
-    /// accent row per provided action. Absent when no action is provided.
     fn action_row(&self, dark: bool) -> Option<El> {
-        // React's `explain = onExplain ?? onDiagnose`.
         let explain = match (&self.callbacks.on_explain, &self.callbacks.on_diagnose) {
             (Some(f), _) => Some((Rc::clone(f), true)),
             (None, Some(f)) => Some((Rc::clone(f), false)),
@@ -239,10 +164,6 @@ impl<'a, S: 'static> QueryErrorPanel<'a, S> {
     }
 }
 
-/// One action button: React's `inline-flex items-center gap-1 rounded
-/// px-2 py-1 text-[11px] text-accent hover:bg-accent/10` around a 12pt
-/// glyph. The kit has no 11pt button, so the row follows the
-/// CopyButton's construction: ghost ink, small type, the accent colour.
 fn action_button<S: 'static>(
     key: &'static str,
     (glyph, label): (&'static rune::Icon, String),

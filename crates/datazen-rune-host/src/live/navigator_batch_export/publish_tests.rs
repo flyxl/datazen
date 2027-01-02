@@ -1,4 +1,3 @@
-//! Atomic final publication for the shared Native navigator single/batch route.
 
 use super::{publish, ExportError};
 use std::io::{ErrorKind, Write};

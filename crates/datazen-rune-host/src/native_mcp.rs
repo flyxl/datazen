@@ -1,4 +1,3 @@
-//! Rune's opt-in Streamable HTTP MCP endpoint and its local approval lifecycle.
 
 mod writes;
 
@@ -67,7 +66,6 @@ impl Settings {
     }
 }
 
-/// The server/thread lifetime follows the application lifetime.
 pub struct Listener {
     cancel: CancellationToken,
     thread: Option<JoinHandle<()>>,
@@ -140,7 +138,6 @@ pub(crate) fn start(
 
 const TOKEN_FILE: &str = "mcp-http-token.json";
 
-/// Rotate and save the bearer hash, returning the new plaintext once to the CLI.
 pub fn generate_token(data_dir: &Path) -> Result<String, &'static str> {
     use rand::RngCore as _;
     use std::io::Write as _;
@@ -242,8 +239,6 @@ fn router(
     port: u16,
     cancel: CancellationToken,
 ) -> Router {
-    // The tool has no client-side database session. Stateless mode avoids
-    // retaining abandoned MCP sessions and uses the MCP JSON response mode.
     let mut config = StreamableHttpServerConfig::default();
     config.stateful_mode = false;
     config.json_response = true;
@@ -279,7 +274,6 @@ async fn authenticate(State(gate): State<TransportGate>, request: Request, next:
         )
             .into_response();
     }
-    // Native clients carry no Origin. Refuse browser-initiated traffic.
     if request.headers().contains_key(header::ORIGIN) {
         return StatusCode::FORBIDDEN.into_response();
     }
@@ -302,9 +296,6 @@ async fn authenticate(State(gate): State<TransportGate>, request: Request, next:
     next.run(Request::from_parts(parts, Body::from(body))).await
 }
 
-/// Report an explicit saved MCP allowlist reference, including when HTTP is
-/// disabled today: enabling it later must not silently retarget that grant.
-/// Runtime approvals and authorization in other stores are not covered.
 #[cfg(target_os = "linux")]
 pub(crate) fn collect_connection_impact(
     data_dir: &Path,
@@ -333,8 +324,6 @@ pub(crate) fn collect_connection_impact(
         if bytes.len() as u64 > MAX_SETTINGS {
             return None;
         }
-        // Direct typed parsing rejects duplicate recognized properties,
-        // unlike deserializing into a generic JSON object first.
         Some(
             serde_json::from_slice::<Settings>(&bytes)
                 .ok()?

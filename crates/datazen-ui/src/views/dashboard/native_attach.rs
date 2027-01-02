@@ -1,6 +1,3 @@
-//! Live Workflow → Dashboard dialog/controller. Confirm binds identity, not
-//! SQL or a draft. Bind the exact successful run already retained by the
-//! Workflow history store; no reruns and no copied row payload.
 use crate::ui::prelude::*;
 
 use datazen_ui_api::{

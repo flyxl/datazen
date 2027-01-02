@@ -1,5 +1,3 @@
-//! Local allocation witness for the actual quick-filter parse/apply pipeline.
-//! The counter measures allocations requested by this test thread only.
 use super::*;
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;

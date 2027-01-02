@@ -1,11 +1,3 @@
-//! T348 audit: the McpSettingsSection port, verified against the React
-//! source re-read line by line
-//! (`windows/settings/McpSettingsSection.tsx` — the React
-//! `__tests__/McpSettingsSection.test.tsx` and `.copyFeedback.test.tsx`
-//! cover the React side; the expectations below are re-derived from
-//! its JSX and handlers). Element evidence comes from
-//! `Runtime::elements()`, presses go through real pointer events (the
-//! `ai_settings_section_audit` harness pattern).
 
 use std::rc::Rc;
 
@@ -58,7 +50,6 @@ struct AuditState {
     section: McpSettingsSectionState,
     dark: bool,
     now: f64,
-    // the host's records
     stdio_toggles: Vec<bool>,
     http_toggles: Vec<bool>,
     ports_applied: usize,
@@ -153,9 +144,6 @@ fn view(s: &AuditState, _cx: &mut rune::Cx<AuditState>) -> El {
     })
     .on_toggle_tool(|s, tool| {
         s.tools_toggled.push(tool.clone());
-        // The host's store write is IN FLIGHT (the React dirty state is
-        // exactly this lag): the local list moves, the settings land
-        // with the save below.
         let next = s.section.toggle_tool(&tool).to_vec();
         s.pending_disabled_tools = next;
     })
@@ -200,8 +188,6 @@ fn view(s: &AuditState, _cx: &mut rune::Cx<AuditState>) -> El {
 }
 
 fn rt(scene: AuditState) -> Runtime<AuditState> {
-    // The section is tall (every block stacked); a tall viewport keeps
-    // the lower blocks (tools, audit) on-screen for pointer presses.
     let mut rt = Runtime::new(
         scene,
         view,
@@ -246,9 +232,7 @@ fn press(rt: &mut Runtime<AuditState>, key: &str) {
     settle(rt);
 }
 
-// ---- the pure rules ----------------------------------------------------------
 
-/// `parseScope`: trim, drop empties, dedup keeping first-seen order.
 #[test]
 fn parse_scope_splits_trims_and_dedups() {
     let state = McpSettingsSectionState::new();
@@ -264,8 +248,6 @@ fn parse_scope_splits_trims_and_dedups() {
     assert_eq!(McpSettingsSectionState::parse_scope("single"), ["single"]);
 }
 
-/// `parseHttpPort`: the integer 0..=65535 rule (empty = 0, the random
-/// port sentinel; garbage/range = -1).
 #[test]
 fn parse_http_port_follows_the_number_rule() {
     let mut state = McpSettingsSectionState::new();
@@ -289,7 +271,6 @@ fn parse_http_port_follows_the_number_rule() {
     assert_eq!(state.parse_http_port(), 65535, "the top of the range");
 }
 
-/// The stdio toggle's walk and its FAILED-ENABLE revert.
 #[test]
 fn the_stdio_toggle_reverts_a_failed_enable() {
     let mut state = McpSettingsSectionState::new();
@@ -298,16 +279,13 @@ fn the_stdio_toggle_reverts_a_failed_enable() {
         panic!("the first toggle applies");
     };
     assert!(state.toggling);
-    // The start throws: the message surfaces AND the setting reverts.
     state.note_toggle_error(true, "spawn failed".to_owned());
     assert_eq!(state.toggle_error.as_deref(), Some("spawn failed"));
     assert!(!state.toggling);
     assert_eq!(state.stdio_enabled, false, "the revert write");
-    // A disable failure does NOT flip the setting on.
     let _ = state.begin_toggle_enabled(false);
     state.note_toggle_error(false, "stop failed".to_owned());
     assert_eq!(state.stdio_enabled, false);
-    // The in-flight guard.
     state.toggling = true;
     assert!(matches!(
         state.begin_toggle_enabled(true),
@@ -315,8 +293,6 @@ fn the_stdio_toggle_reverts_a_failed_enable() {
     ));
 }
 
-/// The HTTP flows: the invalid-port refusal, the enable/regenerate/
-/// disable answers, and the apply-port's requested-port write.
 #[test]
 fn the_http_flows_walk_the_react_paths() {
     let mut state = McpSettingsSectionState::new();
@@ -332,8 +308,6 @@ fn the_http_flows_walk_the_react_paths() {
         panic!("a valid port enables");
     };
     assert_eq!(port, 8423);
-    // The enable answer: the setting persists the CONFIGURED port and
-    // the once-only token shows.
     state.note_http_enabled(status(true, true, 8424), Some("tok".to_owned()));
     assert_eq!(state.settings.http_enabled, true);
     assert_eq!(
@@ -343,17 +317,13 @@ fn the_http_flows_walk_the_react_paths() {
     assert_eq!(state.http_token.as_deref(), Some("tok"));
     assert!(!state.http_toggling);
 
-    // The regenerate answer: NO settings write, the new token shows.
     state.note_http_regenerated(status(true, true, 8424), Some("tok2".to_owned()));
     assert_eq!(state.http_token.as_deref(), Some("tok2"));
 
-    // The disable answer: the token clears, the setting turns off.
     state.note_http_disabled(status(false, false, 0));
     assert_eq!(state.http_token, None);
     assert_eq!(state.settings.http_enabled, false);
 
-    // The apply-port: invalid refused; valid writes the REQUESTED port
-    // (the answer's lands only through the re-enable).
     state.http_port = TextEdit::new("nope".to_owned());
     assert!(matches!(
         state.begin_apply_http_port(),
@@ -377,7 +347,6 @@ fn the_http_flows_walk_the_react_paths() {
     );
 }
 
-/// `reloadMcpIfRunning` and the two dirty rules.
 #[test]
 fn the_reload_predicate_and_the_dirty_rules() {
     let mut state = McpSettingsSectionState::new();
@@ -388,7 +357,6 @@ fn the_reload_predicate_and_the_dirty_rules() {
     state.http_status = Some(status(true, true, 1));
     assert_eq!(state.reload_if_running(), ReloadIfRunning::Reload);
 
-    // scopeDirty: order-insensitive, whitespace/newline-tolerant.
     state.settings.allowed_databases = vec!["app".to_owned(), "ops".to_owned()];
     state.database_scope = TextEdit::new("ops, app".to_owned());
     assert!(
@@ -401,7 +369,6 @@ fn the_reload_predicate_and_the_dirty_rules() {
     state.namespace_scope = TextEdit::new("public".to_owned());
     assert!(state.scope_dirty(), "the namespace side counts too");
 
-    // toolsDirty.
     let mut state = McpSettingsSectionState::new();
     assert!(!state.tools_dirty());
     state.disabled_tools = vec!["t1".to_owned()];
@@ -412,7 +379,6 @@ fn the_reload_predicate_and_the_dirty_rules() {
     assert!(state.tools_dirty(), "the allowed side counts too");
 }
 
-/// The carried `mcpAgentConfig` rules (T557's, 1:1).
 #[test]
 fn the_carried_agent_config_rules() {
     let cursor = build_mcp_agent_snippet(McpAgentTarget::Cursor, "/opt/datazen app");
@@ -425,7 +391,6 @@ fn the_carried_agent_config_rules() {
     assert!(cursor.json.contains("\"datazen\""));
     assert!(cursor.json.contains("\"--mcp\""));
     assert!(cursor.json.contains("\"/opt/datazen app\""));
-    // Two-space pretty print.
     assert!(
         cursor.json.contains("\n  \"mcpServers\""),
         "JSON.stringify(…, null, 2)"
@@ -436,7 +401,6 @@ fn the_carried_agent_config_rules() {
         "claude_desktop_config.json (Claude Desktop app support directory)"
     );
 
-    // formatMcpCliCommand.
     assert_eq!(format_mcp_cli_command("datazen"), "datazen --mcp");
     assert_eq!(
         format_mcp_cli_command(""),
@@ -457,7 +421,6 @@ fn the_carried_agent_config_rules() {
     assert_eq!(format_mcp_cli_command("'/x/y'"), "'/x/y' --mcp");
 }
 
-/// The three windows and the constants.
 #[test]
 fn the_windows_and_constants() {
     assert_eq!(MCP_COPIED_WINDOW, 2.0);
@@ -477,7 +440,6 @@ fn the_windows_and_constants() {
     assert!(!state.scope_saved(102.0));
 }
 
-/// The resync effect seeds the drafts from the settings.
 #[test]
 fn resync_seeds_the_drafts() {
     let mut state = McpSettingsSectionState::new();
@@ -499,7 +461,6 @@ fn resync_seeds_the_drafts() {
     assert_eq!(state.http_port.text, "8423");
 }
 
-/// The tools/allowlist membership flips (last-write, immediate write).
 #[test]
 fn the_membership_flips() {
     let mut state = McpSettingsSectionState::new();
@@ -530,9 +491,6 @@ fn the_membership_flips() {
 
 #[test]
 fn borrowed_dirty_comparison_matches_original_sorted_multiset_and_scope_order() {
-    // The old code deep-cloned both lists and sorted each. Compare the actual
-    // new dirty method against that oracle even for duplicated and case-
-    // sensitive Unicode entries, not just the common unique sorted list.
     let words = ["query", "Ω", "Query"];
     let mut lists = vec![Vec::<String>::new()];
     for length in 1..=3u32 {
@@ -573,10 +531,7 @@ fn borrowed_dirty_comparison_matches_original_sorted_multiset_and_scope_order() 
     );
 }
 
-// ---- the element evidence ------------------------------------------------------
 
-/// The mount shape: the rows and headings, no tools list without
-/// tools, the permission trio.
 #[test]
 fn mount_renders_the_rows_and_headings() {
     let rt = rt(AuditState::empty());
@@ -604,11 +559,9 @@ fn mount_renders_the_rows_and_headings() {
         !has(&rt, "mcp-http-token"),
         "no token display before a token"
     );
-    // The scope save button renders but disabled (nothing dirty).
     assert!(has(&rt, "mcp-scope-save"));
 }
 
-/// The status lines follow the poll answers.
 #[test]
 fn the_status_lines_follow_the_polls() {
     let mut scene = AuditState::empty();
@@ -627,8 +580,6 @@ fn the_status_lines_follow_the_polls() {
     );
 }
 
-/// The permission cards fire and the HTTP toggle walks the enable
-/// flow (the token display appears with its once line).
 #[test]
 fn the_permission_and_http_flows_render() {
     let mut scene = AuditState::empty();
@@ -640,24 +591,19 @@ fn the_permission_and_http_flows_render() {
         rt.state.section.settings.permission_mode,
         McpPermissionMode::ReadOnly
     );
-    // The HTTP enable: the flow lands the token + the once line.
     press(&mut rt, "mcp-http-toggle");
     assert_eq!(rt.state.http_toggles, [true]);
     assert!(has(&rt, "mcp-http-token"));
     assert!(has(&rt, "mcp-http-token-once"));
     assert!(has(&rt, "mcp-http-copy"));
-    // The apply port button fires the requested-port write.
     press(&mut rt, "mcp-http-apply-port");
     assert_eq!(rt.state.ports_applied, 1);
     assert_eq!(rt.state.section.settings.http_port, 8423);
-    // The regenerate replaces the token.
     press(&mut rt, "mcp-http-regenerate");
     assert_eq!(rt.state.regenerated, 1);
     assert_eq!(rt.state.section.http_token.as_deref(), Some("tok-456"));
 }
 
-/// The tools block: switches fire, the save follows the dirty rule,
-/// enable/disable-all fire.
 #[test]
 fn the_tools_block_renders_and_fires() {
     let mut scene = AuditState::empty();
@@ -669,23 +615,19 @@ fn the_tools_block_renders_and_fires() {
     assert!(has(&rt, "mcp-tool-fetch"));
     assert!(has(&rt, "mcp-tools-save"));
     assert!(has(&rt, "mcp-tools-enable-all"));
-    // A tool switch flips membership and dirties the block.
     press(&mut rt, "mcp-tool-query");
     assert_eq!(rt.state.tools_toggled, ["query".to_owned()]);
     assert_eq!(rt.state.section.disabled_tools, ["query"]);
     assert!(rt.state.section.tools_dirty());
-    // The save fires and arms the 2s line.
     press(&mut rt, "mcp-tools-save");
     assert_eq!(rt.state.tools_saved, 1);
     assert!(has(&rt, "mcp-tools-saved"));
-    // Disable-all flips every tool off; enable-all clears.
     press(&mut rt, "mcp-tools-disable-all");
     assert_eq!(rt.state.section.disabled_tools.len(), 2);
     press(&mut rt, "mcp-tools-enable-all");
     assert!(rt.state.section.disabled_tools.is_empty());
 }
 
-/// The allowlist rows render and fire.
 #[test]
 fn the_allowlist_renders_and_fires() {
     let mut scene = AuditState::empty();
@@ -707,7 +649,6 @@ fn the_allowlist_renders_and_fires() {
     assert_eq!(rt.state.section.allowed_ids, ["conn-123456789"]);
 }
 
-/// The audit table renders the rows (the DataTable atom's cells).
 #[test]
 fn the_audit_table_renders_rows() {
     let mut scene = AuditState::empty();
@@ -719,13 +660,11 @@ fn the_audit_table_renders_rows() {
     assert!(has(&table, "mcp-audit-table"));
     assert!(has(&table, "mcp-audit-table-row-0"));
     assert!(has(&table, "mcp-audit-table-row-1"));
-    // The refresh link fires the loading walk.
     let mut refresh = rt(scene);
     press(&mut refresh, "mcp-audit-refresh");
     assert_eq!(refresh.state.audit_refreshes, 1);
 }
 
-/// The snippet tabs switch the target and the copy feedback flips.
 #[test]
 fn the_snippet_tabs_and_copy() {
     let mut rt = rt(AuditState::empty());
@@ -737,7 +676,6 @@ fn the_snippet_tabs_and_copy() {
         cursor_json, claude_json,
         "same command, same JSON — only the path hint differs"
     );
-    // The copy feedback flips the label for the window.
     press(&mut rt, "mcp-agent-copy");
     assert_eq!(rt.state.snippet_copies, 1);
     assert!(rt.state.section.copied(rt.state.now));

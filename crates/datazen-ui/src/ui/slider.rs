@@ -1,15 +1,3 @@
-//! Slider control over Rune primitives and kit tokens.
-//!
-//! Owns the track/thumb geometry, pointer press-and-drag value picking, and
-//! keyboard stepping. Value state and the `on_change` callback are owned by the
-//! caller, matching React's controlled `Slider`.
-//!
-//! ## Keys
-//!
-//! | part  | key           |
-//! |-------|---------------|
-//! | track | `{key}`       |
-//! | thumb | `{key}-thumb` |
 
 use std::rc::Rc;
 
@@ -66,7 +54,6 @@ impl<S: 'static> Slider<S> {
         }
     }
 
-    /// Create a slider with value 0.0.
     pub fn from_key(key: impl Into<String>) -> Self {
         Self::new(key, 0.0)
     }
@@ -85,13 +72,9 @@ impl<S: 'static> Slider<S> {
 
     crate::ui::setters! {
         pub label: impl Into<String> => Into::into => Some;
-        /// Fixed track width in points. When set, thumb/fill are positioned so the
-        /// thumb center sits at `ratio * width` from the track's left edge.
         pub width: f32 => Some;
     }
 
-    /// Use the stock desktop Settings surface and elevation for the thumb,
-    /// without changing the track or its hit targets.
     pub(crate) fn surface_thumb(mut self) -> Self {
         self.surface_thumb = true;
         self
@@ -137,7 +120,6 @@ impl<S: 'static> Slider<S> {
                 })
                 .border(1.0, c.border_strong);
             if self.surface_thumb {
-                // Stock Chromium slider: Tailwind's two-layer `shadow`.
                 let ink = Color::BLACK.alpha(26.0 / 255.0);
                 thumb.shadow(1.0, 3.0, ink).box_shadow(Shadow {
                     y: 1.0,
@@ -161,7 +143,6 @@ impl<S: 'static> Slider<S> {
                     .radius(track_radius)
                     .fill(c.bg_accent),
             );
-            // Visual thumb moves with ratio; keyed probe reports the same rect.
             let thumb = el().absolute(0.0, 0.0).w(w).h(hit_h).child(
                 style_thumb(el().absolute(thumb_left, thumb_y))
                     .child(el().key(format!("{}-thumb", self.key)).w_full().h_full()),
@@ -232,7 +213,6 @@ impl<S: 'static> Slider<S> {
 
         if self.disabled {
             track = track.opacity(0.5);
-            // neither drags nor focuses
             return track;
         }
 

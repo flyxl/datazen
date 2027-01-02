@@ -1,4 +1,3 @@
-//! Saved profile mutation and connected-delete proofs on the live FIFO.
 use super::*;
 
 pub(super) fn delete(
@@ -27,8 +26,6 @@ pub(super) fn delete(
     let outcome = saved_delete
         .as_mut()
         .map_or(Outcome::Unavailable, |controller| {
-            // The main live attachment is owned by this FIFO; no
-            // open/close/worker job can overtake this check and commit.
             use datazen_ui_api::native_saved_delete::Request;
             match request {
                 Request::PrepareConnected {

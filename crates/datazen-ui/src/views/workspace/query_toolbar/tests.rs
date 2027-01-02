@@ -95,9 +95,6 @@ fn actual_toolbar_reads_picker_once_and_refresh_keeps_its_existing_request_owner
         requests: requests.clone(),
     });
 
-    // One real toolbar tree build: the actual database picker needs its
-    // choices, not the sibling completion-refresh button. Previously the
-    // sibling asked this port again and discarded the selected database.
     let _toolbar = view(&state, tok::theme(false), false, &mut Vec::new());
     assert_eq!(
         reads.get(),

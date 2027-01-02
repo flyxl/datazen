@@ -1,4 +1,3 @@
-//! Independent audit for the refresh state and the real shared control.
 
 #[path = "common/refresh_completion.rs"]
 mod fixture;

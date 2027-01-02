@@ -1,4 +1,3 @@
-//! Mounted stock Navigator object filter, scoped to the saved profile and current window session.
 use std::rc::Rc;
 
 use datazen_ui_api::{
@@ -139,7 +138,6 @@ pub(super) fn start(state: &mut AppState, shown: Target, inventory: Rc<()>, focu
     {
         return;
     }
-    // Same registered primary Navigator inventory as saved Delete.
     let Some(owner) = Owner::next(1) else {
         return;
     };
@@ -203,16 +201,12 @@ fn dismiss(state: &mut AppState, owner: Owner, tx: &mut Tx) {
 }
 
 fn restore_focus(state: &AppState, origin: &FocusOrigin, tx: &mut Tx) {
-    // The active modal trap scopes "input" to this dialog's fields. A
-    // non-dialog focus already acquired elsewhere must not be overridden.
     if state.navigator_connection_menu.is_none()
         && state.navigator_table_structure_menu.is_none()
         && tx
             .focused()
             .is_none_or(|key| key == "input" || key.starts_with("object-filter-"))
     {
-        // Rune applies this only after remount and only to a shown focusable
-        // node. A collapsed/filtered-away origin is not replaced by another row.
         tx.focus(
             origin.row.clone(),
             origin.ring || tx.by_keys() || tx.focus_visible(),
@@ -296,8 +290,6 @@ pub(crate) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
         changed = true;
     }
 
-    // Always drain even while another page/modal is showing. Delivery never
-    // belongs to a newer UI owner, even on the same saved profile.
     if let Some(delivery) = state.desktop.poll_native_saved_object_filter() {
         changed = true;
         if let Some(matching) = state
@@ -363,9 +355,6 @@ pub(crate) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
         }
     }
 
-    // An accepted Save is not retractable; never enqueue a cancellation
-    // ahead of its terminal. A failed cancel submission cannot enqueue a
-    // write and a newer same-window Load can recover the harmless draft.
     let cancel = state
         .navigator_saved_object_filter
         .pending
@@ -384,8 +373,6 @@ pub(crate) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
         }
     }
 
-    // The host publishes saved preferences for the live session. A busy
-    // mailbox must not briefly expose objects already filtered out.
     let slot = &state.navigator_saved_object_filter;
     let current = session(state);
     let next = state

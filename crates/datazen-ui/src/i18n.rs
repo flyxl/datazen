@@ -1,12 +1,3 @@
-//! Built-in strings, generated from the React locale packs at build time.
-//!
-//! The packs stay the source of truth (see `build.rs`), with a few native-only
-//! status strings that the React UI does not use. Native Rune initially
-//! uses Simplified Chinese, matching prior releases; an unknown key falls back
-//! to the key itself rather than rendering nothing.
-//!
-//! Placeholders such as `{count}` stay in the returned text: the caller formats
-//! them, exactly as the React `t('…', { count })` call does.
 
 mod dashboard;
 mod hub;
@@ -23,8 +14,6 @@ thread_local! {
         const { Cell::new(BuiltinLanguage::SimplifiedChinese) };
 }
 
-/// Bind translations to one app's view build rather than mutating global
-/// state that would survive into another window, app instance, or test.
 pub(crate) fn with_language<R>(locale: BuiltinLanguage, render: impl FnOnce() -> R) -> R {
     struct Restore(BuiltinLanguage);
     impl Drop for Restore {
@@ -37,11 +26,6 @@ pub(crate) fn with_language<R>(locale: BuiltinLanguage, render: impl FnOnce() ->
     render()
 }
 
-/// The rendered locale's text, the original Chinese text if missing in
-/// English, or the key when neither table contains it.
-///
-/// A few React packs intentionally map a key to the empty string (a status line
-/// with nothing to say yet); those come back empty, matching `t()` there.
 pub fn t(key: &str) -> &str {
     let locale = RENDER_LANGUAGE.get();
     lookup(locale, key)
@@ -49,9 +33,6 @@ pub fn t(key: &str) -> &str {
         .unwrap_or(key)
 }
 
-/// Opt-in translation against a view-owned, host-validated snapshot. No
-/// thread-local references or leaked strings. Only generated application
-/// messages may be overlaid; native-only warnings retain their builtin text.
 pub fn translate_for_view<'a>(
     snapshot: Option<&'a datazen_ui_api::LanguagePackMessages>,
     fallback: BuiltinLanguage,
@@ -77,12 +58,10 @@ pub fn translate_for_view<'a>(
         .unwrap_or(key)
 }
 
-/// Whether `key` has a translation; useful for a parity test over used keys.
 pub fn has(key: &str) -> bool {
     lookup(BuiltinLanguage::SimplifiedChinese, key).is_some()
 }
 
-/// How many entries the generated table holds.
 pub fn len() -> usize {
     ZH_CN.len()
 }
@@ -416,9 +395,6 @@ fn local_labels(key: &str) -> Option<Labels> {
 mod tests {
     #[test]
     fn the_zh_cn_table_has_no_undocumented_empty_values() {
-        // `valueSearch.status.idle` is empty on purpose: it is a status line with
-        // nothing to report yet (see `i18n.rs`). Everything else must carry text —
-        // an empty value renders as a blank label or tooltip.
         let empties: Vec<&str> = ZH_CN
             .iter()
             .filter(|(_, value)| value.is_empty())
@@ -498,8 +474,6 @@ mod tests {
         assert!(!has("datazen.no.such.key"));
     }
 
-    /// Every `t("key")` written in the crate must resolve to a pack entry, so a
-    /// typo shows up in the test run instead of in the UI as a raw key.
     #[test]
     fn every_key_the_ui_asks_for_exists() {
         let mut checked = 0;
@@ -524,7 +498,6 @@ mod tests {
         assert!(checked > 0, "no t(\"…\") call found in the crate");
     }
 
-    /// Every `.rs` file under `src/`, with its text.
     fn rust_sources() -> Vec<(std::path::PathBuf, String)> {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
         let mut sources = Vec::new();
@@ -548,10 +521,6 @@ mod tests {
         }
     }
 
-    /// The keys in every `t("…")` call in `source`'s code lines. A `//` line —
-    /// `//!` and `///` doc comments included — is prose: a quoted example like
-    /// `t("...")` in a doc comment describes the call sites the guard checks,
-    /// and is not a key the packs must define.
     fn translation_keys(source: &str) -> Vec<&str> {
         let mut keys = Vec::new();
         for line in source.lines() {
@@ -563,7 +532,6 @@ mod tests {
         keys
     }
 
-    /// The `t("…")` keys in one code line.
     fn translation_keys_in_line<'a>(line: &'a str, keys: &mut Vec<&'a str>) {
         let bytes = line.as_bytes();
         let mut i = 0;

@@ -85,9 +85,6 @@ impl datazen_ui_api::ports::LocalizationPort for LiveAdapter {
 
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     fn select_native_custom_language(&mut self, code: Option<&str>) -> Result<(), String> {
-        // Match removal: cache -> checked catalog (Linux, Some only) ->
-        // strict settings writer. Never acquire the catalog from inside the
-        // settings edit: removal calls that writer while holding the catalog.
         let repository = crate::settings::FileSettingsRepository::open(
             &crate::settings::settings_path(&self.data_dir),
         );

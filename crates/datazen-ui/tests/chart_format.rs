@@ -1,4 +1,3 @@
-//! T078: `lib/chart/format.ts`.
 
 use chrono::{Local, TimeZone};
 

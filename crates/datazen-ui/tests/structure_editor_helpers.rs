@@ -1,6 +1,3 @@
-//! T036: real assertions for the three ported `lib/structureEditor` `.ts`
-//! helpers. Every branch and edge case from the React source and its vitest
-//! suites is covered here (no rendering, pure value logic).
 
 use datazen_ui::structure_editor::{
     build_structure_change_request::{
@@ -13,7 +10,6 @@ use datazen_ui::structure_editor::{
     StructureChangeMode, StructureColumnDraft, StructureIndexDraft,
 };
 
-// --- fixtures -------------------------------------------------------------
 
 fn column(id: &str, name: &str) -> StructureColumnDraft {
     StructureColumnDraft {
@@ -75,8 +71,6 @@ const ALL_FLAGS: [StructureCapabilityFlag; 17] = [
     StructureCapabilityFlag::IndexComment,
 ];
 
-/// Independent wiring: set only `flag` to true. Mirrors the React field names
-/// without reusing the production match, so a swapped mapping is detectable.
 fn caps_with_only(flag: StructureCapabilityFlag) -> StructureCapabilities {
     let mut caps = StructureCapabilities::default();
     match flag {
@@ -101,7 +95,6 @@ fn caps_with_only(flag: StructureCapabilityFlag) -> StructureCapabilities {
     caps
 }
 
-// --- buildStructureChangeRequest -----------------------------------------
 
 #[test]
 fn build_omits_whitespace_only_column_names_but_keeps_original_text() {
@@ -120,7 +113,6 @@ fn build_keeps_a_draft_whose_name_has_surrounding_whitespace_untrimmed() {
     p.current_columns = vec![column("c1", "  id  ")];
     let request = build_structure_change_request(p);
 
-    // `.filter((c) => c.name.trim())` tests truthiness; it does not rewrite.
     assert_eq!(request.current_columns.len(), 1);
     assert_eq!(request.current_columns[0].name, "  id  ");
 }
@@ -212,7 +204,6 @@ fn build_of_empty_inputs_yields_empty_arrays_and_trimmed_empty_table() {
     assert!(request.original_indexes.is_empty());
 }
 
-// --- controlHints / isControlEnabled --------------------------------------
 
 #[test]
 fn disabled_key_is_the_same_literal_for_every_flag() {
@@ -255,8 +246,6 @@ fn each_flag_reads_its_own_field_and_no_other() {
 
 #[test]
 fn non_boolean_capability_fields_are_not_control_flags() {
-    // AlterStrategy/dialectId/indexMethods exist on the VM but cannot be
-    // selected by StructureCapabilityFlag, so they can never enable a control.
     let mut caps = StructureCapabilities::default();
     caps.dialect_id = "pg".into();
     caps.index_methods = vec!["btree".into()];

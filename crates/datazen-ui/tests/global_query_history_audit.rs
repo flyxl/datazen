@@ -1,11 +1,3 @@
-//! Independent audit coverage for T005 (the GlobalQueryHistoryDialog Rune port).
-//!
-//! Focus: behaviour the coder's own test file does not pin — focus return via a
-//! real trigger, the status-filter predicate, pagination bounds and real page
-//! swaps, warm-reload/empty-error precedence, callback cardinality, source-level
-//! reuse/no-raw-colour checks, and a denser geometry stress at both window sizes
-//! in both themes. Rect evidence comes from `Runtime::elements()` (runtime
-//! layout), never from a value the component reports about itself.
 
 use rune::{col, Cx, El, Env, Key, KeyEvent, Mods, Runtime, TextEdit, Tx};
 use rune_kit::{Button, ButtonVariant, ControlSize};
@@ -93,8 +85,6 @@ fn single(id: &str, connection: &str, success: bool) -> HistoryPageVm {
     }
 }
 
-/// A page whose ids encode the page number, so a host reload can be observed by
-/// watching which cards mount after a page-change callback.
 fn mk_page(page: usize, total: usize, page_size: usize) -> HistoryPageVm {
     let entries = (0..page_size)
         .map(|i| entry(&format!("p{page}e{i}"), "c1", true))
@@ -125,7 +115,6 @@ fn base_scene() -> AuditState {
     AuditState::default()
 }
 
-/// The dialog probe: callbacks mutate the held VM exactly as a host would.
 fn dialog_view(scene: &AuditState, _cx: &mut Cx<AuditState>) -> El {
     let mut layer = Vec::new();
     GlobalQueryHistoryDialog::<AuditState>::new(KEY, &scene.vm, &scene.search)
@@ -152,7 +141,6 @@ fn dialog_view(scene: &AuditState, _cx: &mut Cx<AuditState>) -> El {
         .on_dismiss_notice(|_s: &mut AuditState| {})
         .on_page_change(|s: &mut AuditState, page| {
             s.pages.push(page);
-            // Simulate the host loading the requested page.
             let total = s.vm.page.total;
             let size = s.vm.page.page_size;
             s.vm.page = mk_page(page, total, size);
@@ -162,8 +150,6 @@ fn dialog_view(scene: &AuditState, _cx: &mut Cx<AuditState>) -> El {
     col().key("history-page").w_full().h_full().children(layer)
 }
 
-/// A focus probe: a real trigger opens the modal, so Rune's modal-focus stack
-/// has something to restore to on Escape.
 fn focus_view(scene: &AuditState, _cx: &mut Cx<AuditState>) -> El {
     let k = kit(scene.dark);
     let mut layer = Vec::new();
@@ -262,11 +248,6 @@ fn tab_to(rt: &mut Runtime<AuditState>, key: &str) {
 }
 
 fn assert_in_window(rt: &Runtime<AuditState>, w: f32, h: f32, label: &str) {
-    // `rect` is the unscrolled layout box: rows past a scroll viewport keep a
-    // rect outside the window even though they are clipped and never drawn.
-    // `visible` is runtime-computed as rect ∩ every ancestor clip (including
-    // the scroll viewport), so only a positive-area `visible` box that escapes
-    // the window is a genuine, observable overflow.
     let outside: Vec<String> = rt
         .elements()
         .iter()
@@ -296,12 +277,9 @@ fn assert_in_window(rt: &Runtime<AuditState>, w: f32, h: f32, label: &str) {
     );
 }
 
-// ---- window shell / focus return ---------------------------------------------
 
 #[test]
 fn escape_returns_focus_to_the_trigger_that_opened_the_dialog() {
-    // The trigger starts closed so only it is focusable; open it from the
-    // keyboard, confirm focus enters the modal, then Escape must restore it.
     let mut scene = base_scene();
     scene.vm.open = false;
     scene.vm.page = single("h0", "c1", true);
@@ -336,7 +314,6 @@ fn escape_returns_focus_to_the_trigger_that_opened_the_dialog() {
     );
 }
 
-// ---- status filter (component-side predicate) --------------------------------
 
 #[test]
 fn the_status_filter_shows_only_matching_rows() {
@@ -371,16 +348,14 @@ fn the_status_filter_shows_only_matching_rows() {
     );
 }
 
-// ---- pagination footer (Rune extension) --------------------------------------
 
 #[test]
 fn pagination_bounds_are_respected_and_page_changes_swap_entries() {
     let mut scene = base_scene();
-    scene.vm.page = mk_page(0, 12, 5); // 3 pages
+    scene.vm.page = mk_page(0, 12, 5);
     let mut rt = dialog_rt(scene, (1440.0, 816.0));
 
     assert!(has(&rt, "history-entry-card-p0e0"), "page 0 cards mounted");
-    // Prev is inert on the first page.
     press(&mut rt, &format!("{KEY}-page-prev"));
     assert!(
         rt.state.pages.is_empty(),
@@ -392,7 +367,6 @@ fn pagination_bounds_are_respected_and_page_changes_swap_entries() {
         t("pagination.pageOnly").replace("{page}", "1")
     );
 
-    // Next loads page 1 and the cards actually change.
     press(&mut rt, &format!("{KEY}-page-next"));
     assert_eq!(rt.state.pages, vec![1], "next requests page index 1");
     assert!(
@@ -405,7 +379,6 @@ fn pagination_bounds_are_respected_and_page_changes_swap_entries() {
         t("pagination.pageOnly").replace("{page}", "2")
     );
 
-    // Next to the last page (index 2) then inert at the bound.
     press(&mut rt, &format!("{KEY}-page-next"));
     assert_eq!(rt.state.pages, vec![1, 2]);
     assert!(has(&rt, "history-entry-card-p2e0"));
@@ -420,7 +393,6 @@ fn pagination_bounds_are_respected_and_page_changes_swap_entries() {
         t("pagination.pageOnly").replace("{page}", "3")
     );
 
-    // Prev walks back.
     press(&mut rt, &format!("{KEY}-page-prev"));
     assert_eq!(rt.state.pages, vec![1, 2, 1]);
     assert!(has(&rt, "history-entry-card-p1e0"));
@@ -440,7 +412,6 @@ fn a_zero_total_dialog_has_no_movement_but_still_mounts_the_footer() {
     );
 }
 
-// ---- state precedence / honesty ----------------------------------------------
 
 #[test]
 fn a_warm_reload_keeps_cards_visible_instead_of_spinning() {
@@ -481,7 +452,7 @@ fn an_empty_error_falls_back_to_common_error_and_outranks_loading() {
 #[test]
 fn truncation_is_hidden_when_every_match_is_loaded() {
     let mut scene = base_scene();
-    scene.vm.page = mk_page(0, 5, 5); // total == entries.len()
+    scene.vm.page = mk_page(0, 5, 5);
     let rt = dialog_rt(scene, (1440.0, 816.0));
     assert!(
         !has(&rt, &format!("{KEY}-truncation")),
@@ -501,7 +472,6 @@ fn an_unknown_connection_id_is_used_as_the_display_name() {
     );
 }
 
-// ---- callback cardinality ----------------------------------------------------
 
 #[test]
 fn row_and_bar_callbacks_fire_exactly_once() {
@@ -530,7 +500,6 @@ fn row_and_bar_callbacks_fire_exactly_once() {
     assert_eq!(rt.state.toggle_all, 1, "select-all fires once");
 }
 
-// ---- source-level invariants --------------------------------------------------
 
 #[test]
 fn the_port_reuses_the_shared_ports_and_uses_no_raw_colour_literals() {
@@ -555,7 +524,6 @@ fn the_port_reuses_the_shared_ports_and_uses_no_raw_colour_literals() {
     );
 }
 
-// ---- geometry under load ------------------------------------------------------
 
 #[test]
 fn a_busy_dialog_fits_both_windows_in_both_themes() {
@@ -564,8 +532,8 @@ fn a_busy_dialog_fits_both_windows_in_both_themes() {
             let mut scene = base_scene();
             scene.dark = dark;
             scene.vm.notice = Some(t("query.historyFavoriteSaved").to_string());
-            scene.vm.page = mk_page(0, 42, 5); // truncation notice + pagination footer
-            scene.vm.confirm_clear = true; // extra confirm row in the action bar
+            scene.vm.page = mk_page(0, 42, 5);
+            scene.vm.confirm_clear = true;
             scene.vm.page.entries[0].record.sql =
                 "select a_very_long_column_name from some_schema.some_table where id in (1,2,3); "
                     .repeat(8);

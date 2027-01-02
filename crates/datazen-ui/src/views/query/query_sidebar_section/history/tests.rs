@@ -52,8 +52,6 @@ fn grouping_buckets_blank_databases_and_lookup_uses_trimmed_exact_identity() {
 
 #[test]
 fn legacy_scope_groups_fallback_and_search_keep_original_rows_and_order() {
-    // Same real grouping obligations as the old T508 scene, now applied to
-    // the typed records consumed by the mounted legacy adapter.
     let rows = [
         entry(
             "a1",
@@ -194,8 +192,6 @@ fn unicode_matching_preserves_original_statement_and_scope() {
 fn typed_worker_sections_keep_exact_host_order_membership_and_pointer_identity() {
     let page = ToolbarQueryHistorySearchPage {
         effective_scope: ToolbarQueryHistoryEffectiveScope::AllBecauseCurrentAbsent,
-        // Worker scope is authoritative; newest-first group order need not be
-        // inferred from the returned (possibly truncated) matching row dates.
         groups: vec![
             ToolbarQueryHistoryGroup {
                 database: Some("a".into()),

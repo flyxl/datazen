@@ -1,6 +1,3 @@
-//! Independent T091 retest. Section ids are the `SETTINGS_SECTIONS` array
-//! in `windows/settings/settingsSections.ts`, in source order. Web is the
-//! five-id set written in `platform/capabilities.ts`.
 
 use datazen_ui::platform::capabilities::{
     desktop_sections_match_settings, DESKTOP_CAPABILITIES, WEB_CAPABILITIES, VersionSource,

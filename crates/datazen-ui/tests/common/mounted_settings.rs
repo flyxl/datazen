@@ -1,5 +1,3 @@
-//! Mount the application with an in-memory host and observe the requests sent
-//! by Settings. UI state, event routing and asynchronous delivery use the app.
 use std::{cell::RefCell, rc::Rc};
 
 use datazen_ui::{start_shared_app_state, AppState};

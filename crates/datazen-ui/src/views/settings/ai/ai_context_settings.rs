@@ -1,73 +1,3 @@
-//! Port of `packages/frontend/src/windows/settings/ai/AiContextSettings.tsx`.
-//!
-//! The AI context settings section: a global-instructions textarea with a byte
-//! budget, a prompt-template list with per-template and total byte budgets,
-//! and an inline template editor (name, comma-separated database types,
-//! content, a default checkbox) with React's three rejections.
-//!
-//! ## What maps where
-//!
-//! - `useAiStore` (`saveSettingsConfig`, `saving`) is a host concern, not
-//!   Rune's: this component takes an [`AiContextState`] projection plus
-//!   callbacks that mutate the owning state `S`, the pattern of
-//!   `components/history/GlobalQueryHistoryDialog`. The host's save callback
-//!   checks [`AiContextState::save_payload`], persists, records
-//!   `saved_until = tx.clock() + 2.0` and calls `tx.wake_after(2s)` — the same
-//!   deadline mechanism `ui/copyable.rs` uses for its 1.5s "copied" feedback.
-//!   The view reads `saved` as a bool the caller computes from the deadline,
-//!   so it never needs the clock.
-//! - React's `crypto.randomUUID()` for a new template's id is host-side too:
-//!   the `on_begin_create` callback generates the id and applies
-//!   [`AiContextState::begin_create`].
-//! - `useState`/`useEffect` become [`AiContextState`]: `from_config` mounts
-//!   and `resync_from_config` is the effect that resets the two drafts when
-//!   the config prop changes. React's effect does not close an open editor;
-//!   neither does the resync.
-//! - `byteLength` (`new TextEncoder().encode(value).length`) is a Rust
-//!   `str`'s UTF-8 `len` ([`byte_len`]). `parseTypes` splits on commas, trims
-//!   and drops empties — at apply time, where React re-parses on every
-//!   keystroke; the visible text keeps what was typed until the editor
-//!   confirms (React normalises the separator spacing live, Rune at confirm).
-//! - React's `setTimeout(() => setSaved(false), 2000)` is the `saved_until`
-//!   deadline; `cancel_editor` also keeps a stale `editor_error` exactly as
-//!   React's `setEditing(null)` does (it is invisible once the editor closes
-//!   and the next `begin_*` clears it).
-//! - `SectionTitle`/`SettingHint` (settingsUi.tsx / SettingHint.tsx) are later
-//!   tasks (T397/T379); until they land the titles render here in React's
-//!   SectionTitle style (13/600 muted) and the hint rides the existing
-//!   `ui/tooltip.rs` "?" trigger.
-//!
-//! Known deltas (documented, not silent): kit button sizes stand in for
-//! Tailwind's pixel classes (h-6 → `Regular` 24pt icon buttons, h-7 → `Large`
-//! 28pt, the h-8 save button → `Large` 28pt); the delete button renders plain
-//! ghost rather than React's red-tinted ghost (`IconButtonVariant` has no
-//! danger variant); the textareas' border does not tint on focus (the caret
-//! marks focus); `resize-y` has no Rune counterpart; `uppercase
-//! tracking-wider` renders without case or tracking transforms (the zh-CN
-//! strings carry no case).
-//!
-//! ## Keys
-//!
-//! React `data-testid` values stay verbatim; unlabeled parts derive from the
-//! component key (`key`, default `"ai-context-settings"`):
-//!
-//! | part | key |
-//! |------|-----|
-//! | root | `<key>` |
-//! | instructions title / hint | `<key>-instructions-title`, `<key>-instructions-hint` |
-//! | instructions textarea / counter | `ai-global-instructions`, `ai-global-instructions-count` |
-//! | templates title / hint / add | `<key>-templates-title`, `<key>-templates-hint`, `<key>-add-template` |
-//! | empty line | `ai-templates-empty` |
-//! | template row / badge / sub-line | `ai-template-row-{id}`, `ai-template-row-{id}-default`, `ai-template-row-{id}-sub` |
-//! | row edit / delete | `ai-template-row-{id}-edit`, `ai-template-row-{id}-delete` |
-//! | total counter | `ai-templates-total-count` |
-//! | editor box / name / types / content / counter | `ai-template-editor`, `ai-template-name`, `ai-template-database-types`, `ai-template-content`, `ai-template-content-count` |
-//! | default checkbox / error / cancel / confirm | `<key>-default`, `<key>-editor-error`, `<key>-cancel`, `<key>-confirm` |
-//! | save button / over-limit hint | `ai-context-save`, `<key>-over-limit` |
-//!
-//! All colours come from the kit palette; there are no raw colour literals
-//! here. Icons come from `icons.rs` (`ICON_PENCIL` is this port's registry
-//! addition, the lucide 0.487.0 pencil).
 
 use crate::ui::prelude::*;
 use std::rc::Rc;
@@ -80,32 +10,20 @@ use crate::icons::{ICON_PENCIL, ICON_PLUS, ICON_TRASH};
 use crate::ui::toggle::Checkbox;
 use crate::ui::tooltip::Tooltip;
 
-/// React `MAX_GLOBAL_BYTES`: 4 * 1024.
 pub const MAX_GLOBAL_BYTES: usize = 4 * 1024;
-/// React `MAX_TEMPLATE_BYTES`: 8 * 1024.
 pub const MAX_TEMPLATE_BYTES: usize = 8 * 1024;
-/// React `MAX_TOTAL_TEMPLATE_BYTES`: 16 * 1024.
 pub const MAX_TOTAL_TEMPLATE_BYTES: usize = 16 * 1024;
-/// React's saved-feedback timeout (`setTimeout(..., 2000)`), for the host's
-/// `tx.wake_after` and `saved_until` deadline.
 pub const SAVED_FEEDBACK: Duration = Duration::from_millis(2000);
 
-/// React `text-[9px]` (the default badge).
 const TEXT_9: TextStyle = TextStyle::new(9.0, 400.0);
-/// React `text-[10px]` (a template row's sub-line).
 const TEXT_10: TextStyle = TextStyle::new(10.0, 400.0);
-/// React `text-[11px]` (counters, the error line, the over-limit hint).
 const TEXT_11: TextStyle = TextStyle::new(11.0, 400.0).lh(16.0);
-/// React `text-xs` at default weight (the editor's content textarea).
 const TEXT_12: TextStyle = crate::ui::typography::SMALL;
 
-/// React `byteLength`: `new TextEncoder().encode(value).length`. A Rust
-/// `str` is UTF-8, so its byte length is that count.
 pub fn byte_len(value: &str) -> usize {
     value.len()
 }
 
-/// React `parseTypes`: comma-separated input → trimmed, non-empty segments.
 pub fn parse_types(value: &str) -> Vec<String> {
     value
         .split(',')
@@ -117,15 +35,10 @@ pub fn parse_types(value: &str) -> Vec<String> {
 
 pub use datazen_ui_api::PromptTemplate as PromptTemplateVm;
 
-/// The editor's three rejections, translated at render exactly where React
-/// calls `setEditorError(t(...))`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EditorError {
-    /// `templateNameRequired`
     NameRequired,
-    /// `templateContentRequired`
     ContentRequired,
-    /// `templateTooLarge`, with `{max}` = `MAX_TEMPLATE_BYTES`
     ContentTooLarge,
 }
 
@@ -141,8 +54,6 @@ impl EditorError {
     }
 }
 
-/// The open editor's draft: the template being edited (identity and flags)
-/// plus its three fields as `TextEdit`s the shell can focus.
 #[derive(Clone, Debug)]
 pub struct TemplateEditor {
     pub template: PromptTemplateVm,
@@ -152,8 +63,6 @@ pub struct TemplateEditor {
 }
 
 impl TemplateEditor {
-    /// React `newTemplate()`: blank fields, a fresh id (the caller supplies
-    /// it; `crypto.randomUUID()` is a host concern), nothing default.
     fn blank(id: impl Into<String>) -> Self {
         Self {
             template: PromptTemplateVm {
@@ -166,8 +75,6 @@ impl TemplateEditor {
         }
     }
 
-    /// React `beginEdit`: the row's template cloned into the editor, its
-    /// types joined back into editable text.
     fn from_template(template: PromptTemplateVm) -> Self {
         let types = template.database_types.join(", ");
         Self {
@@ -180,7 +87,6 @@ impl TemplateEditor {
 }
 
 crate::state_macros::state_with_defaults! {
-    /// Every `useState` of the React component, kept in the owning state `S`.
     #[derive(Clone, Debug)]
     pub struct AiContextState {
         pub instructions: TextEdit = TextEdit::new(String::new()),
@@ -188,14 +94,11 @@ crate::state_macros::state_with_defaults! {
         pub editing: Option<TemplateEditor>,
         pub editing_is_new: bool,
         pub editor_error: Option<EditorError>,
-        /// When the "saved" label expires (`tx.clock() + 2.0`); `None` means no
-        /// save has landed. Read via [`Self::saved`].
         pub saved_until: Option<f64>,
     }
 }
 
 impl AiContextState {
-    /// Mount: the drafts start from the config prop's two fields.
     pub fn from_config(instructions: &str, templates: &[PromptTemplateVm]) -> Self {
         Self {
             instructions: TextEdit::new(instructions.to_owned()),
@@ -204,8 +107,6 @@ impl AiContextState {
         }
     }
 
-    /// The `useEffect` on `[config.globalInstructions, config.promptTemplates]`:
-    /// reset the two drafts. An open editor stays open, as in React.
     pub fn resync_from_config(&mut self, instructions: &str, templates: &[PromptTemplateVm]) {
         self.instructions = TextEdit::new(instructions.to_owned());
         self.templates = templates.to_vec();
@@ -223,7 +124,6 @@ impl AiContextState {
         self.templates.iter().map(|t| byte_len(&t.content)).sum()
     }
 
-    /// React `overLimit`: any of the three byte budgets exceeded.
     pub fn over_limit(&self) -> bool {
         self.instruction_bytes() > MAX_GLOBAL_BYTES
             || self.total_template_bytes() > MAX_TOTAL_TEMPLATE_BYTES
@@ -233,20 +133,16 @@ impl AiContextState {
                 .any(|t| byte_len(&t.content) > MAX_TEMPLATE_BYTES)
     }
 
-    /// The saved label shows while the deadline has not passed.
     pub fn saved(&self, now: f64) -> bool {
         self.saved_until.is_some_and(|until| until > now)
     }
 
-    /// React `beginCreate`: a blank template under the given id, fresh editor.
     pub fn begin_create(&mut self, id: impl Into<String>) {
         self.editing = Some(TemplateEditor::blank(id));
         self.editing_is_new = true;
         self.editor_error = None;
     }
 
-    /// React `beginEdit`: clone the row's template into the editor. An
-    /// unknown id is a no-op (React cannot click a row that is not there).
     pub fn begin_edit(&mut self, id: &str) {
         if let Some(template) = self.templates.iter().find(|t| t.id == id).cloned() {
             self.editing = Some(TemplateEditor::from_template(template));
@@ -255,17 +151,10 @@ impl AiContextState {
         }
     }
 
-    /// The cancel press: `setEditing(null)` — React leaves a stale
-    /// `editorError` in state (invisible with the editor closed; the next
-    /// `begin_*` clears it), and so does this.
     pub fn cancel_editor(&mut self) {
         self.editing = None;
     }
 
-    /// React `applyEditor`: validate the draft, then push it into the list
-    /// (or replace the row with the same id) and close. `false` keeps the
-    /// editor open with `editor_error` naming the rejection. A closed editor
-    /// (React's `if (!editing) return`) is also `false`, changing nothing.
     pub fn apply_editor(&mut self) -> bool {
         let Some(editor) = self.editing.as_ref() else {
             return false;
@@ -297,21 +186,16 @@ impl AiContextState {
         true
     }
 
-    /// React `removeTemplate`: drop the row with the id.
     pub fn remove_template(&mut self, id: &str) {
         self.templates.retain(|t| t.id != id);
     }
 
-    /// The default-checkbox press: flip the draft's `isDefault`.
     pub fn toggle_default(&mut self) {
         if let Some(editor) = self.editing.as_mut() {
             editor.template.is_default = !editor.template.is_default;
         }
     }
 
-    /// React `handleSave`'s guard: the press is a no-op while `overLimit`.
-    /// The payload is what `saveSettingsConfig` receives for this
-    /// component's slice of the config (the spread keeps the rest).
     pub fn save_payload(&self) -> Option<(&str, &[PromptTemplateVm])> {
         if self.over_limit() {
             return None;
@@ -323,14 +207,10 @@ impl AiContextState {
 type IdAct<S> = Rc<dyn Fn(&mut S, String) + 'static>;
 type Field<S> = Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut TextEdit + 'static>;
 
-/// Builder for the AI context settings section, generic over the owning
-/// state `S` so every callback writes the state that holds the
-/// [`AiContextState`].
 pub struct AiContextSettings<'a, S: 'static> {
     key: &'a str,
     state: &'a AiContextState,
     saving: bool,
-    /// Caller-computed from `state.saved(now)`; the view never reads a clock.
     saved: bool,
     instructions_edit: Option<Field<S>>,
     editor_name: Option<Field<S>>,
@@ -341,16 +221,12 @@ pub struct AiContextSettings<'a, S: 'static> {
 
 crate::ui::callback_group! {
     Callbacks<S> for AiContextSettings<'_, S> {
-        /// "Add template": the host generates the new id (`crypto.randomUUID()`)
-        /// and applies `begin_create(id)`.
         on_begin_create(&mut S);
         on_begin_edit(&mut S, String);
         on_remove_template(&mut S, String);
         on_apply_editor(&mut S);
         on_cancel_editor(&mut S);
         on_toggle_default(&mut S);
-        /// The save press: check `save_payload`, persist, then record
-        /// `saved_until = tx.clock() + 2.0` and `tx.wake_after(SAVED_FEEDBACK)`.
         on_save(&mut S, &mut Tx);
     }
 }
@@ -371,13 +247,10 @@ impl<'a, S: 'static> AiContextSettings<'a, S> {
     }
 
     crate::ui::setters! {
-        /// The store's `saving` flag (disables the save button).
         pub saving: bool;
-        /// Whether the 2s saved deadline is still ahead (the save button's label).
         pub saved: bool;
     }
 
-    /// The instructions textarea's `TextEdit` in `S`.
     pub fn instructions_edit(
         mut self,
         f: impl for<'b> Fn(&'b mut S) -> &'b mut TextEdit + Clone + 'static,
@@ -386,7 +259,6 @@ impl<'a, S: 'static> AiContextSettings<'a, S> {
         self
     }
 
-    /// The editor's name field in `S`.
     pub fn editor_name(
         mut self,
         f: impl for<'b> Fn(&'b mut S) -> &'b mut TextEdit + Clone + 'static,
@@ -395,7 +267,6 @@ impl<'a, S: 'static> AiContextSettings<'a, S> {
         self
     }
 
-    /// The editor's database-types field in `S`.
     pub fn editor_types(
         mut self,
         f: impl for<'b> Fn(&'b mut S) -> &'b mut TextEdit + Clone + 'static,
@@ -404,7 +275,6 @@ impl<'a, S: 'static> AiContextSettings<'a, S> {
         self
     }
 
-    /// The editor's content field in `S`.
     pub fn editor_content(
         mut self,
         f: impl for<'b> Fn(&'b mut S) -> &'b mut TextEdit + Clone + 'static,
@@ -413,15 +283,11 @@ impl<'a, S: 'static> AiContextSettings<'a, S> {
         self
     }
 
-    /// Build the section. The two section hints are tooltips, which live in
-    /// the floating `layer` the caller composes into its overlay (the modal
-    /// layer pattern).
     pub fn build(self, dark: bool, layer: &mut Vec<El>) -> El {
         let k = crate::ui::kit::kit(dark);
         let state = self.state;
         let over_limit = state.over_limit();
 
-        // --- Global instructions (React: space-y-2) ---
         let instructions = crate::ui::layout::stack("ai-context-instructions", 8.0)
             .child(section_title(
                 &k,
@@ -450,7 +316,6 @@ impl<'a, S: 'static> AiContextSettings<'a, S> {
                 .mt(6.0),
             );
 
-        // --- Prompt templates (React: space-y-2) ---
         let add = button::large(t("settings.ai.addTemplate"), ButtonVariant::Neutral)
             .icon(&ICON_PLUS)
             .on_optional_press(&self.callbacks.on_begin_create);
@@ -490,13 +355,11 @@ impl<'a, S: 'static> AiContextSettings<'a, S> {
             &k,
         ));
 
-        // --- The inline editor, only while a draft is open ---
         let editor = state
             .editing
             .as_ref()
             .map(|editor| editor_box(self.key, state, editor, &self, &k));
 
-        // --- The save row ---
         let save_label = if self.saving {
             t("settings.ai.saving")
         } else if self.saved {

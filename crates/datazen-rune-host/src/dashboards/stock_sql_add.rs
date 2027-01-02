@@ -1,6 +1,3 @@
-//! Stock Add uses the same hidden-workflow creator as other hosts. Only its
-//! final repository operation differs: append precisely its newly minted row,
-//! rather than replacing every sibling's persistence record.
 use super::*;
 
 pub(crate) struct BoardLease {
@@ -55,7 +52,6 @@ impl FileDashboardStore {
     }
 
     pub(crate) fn report_add_lease(&self, board: &str) -> Result<BoardLease, String> {
-        // Preserve the singleton writer discipline when this is the only board.
         if board == DEFAULT_DASHBOARD_ID && self.native_board().is_ok_and(|board| board.is_some()) {
             return self.stock_add_lease(board);
         }
@@ -146,8 +142,6 @@ impl FileDashboardStore {
     }
 
     pub(crate) fn stock_add_hold_writer(&self, lease: &mut BoardLease) -> Result<(), String> {
-        // Use the existing nonblocking gate: legacy publishers already hold
-        // the state mutex when attempting it, but cannot wait for this lease.
         let writer = writer_gate::Gate::acquire(&self.path).map_err(|e| e.to_string())?;
         self.stock_add_board(lease)?;
         lease.preflight_writer = Some(writer);
@@ -224,8 +218,6 @@ impl FileDashboardStore {
     }
 }
 
-/// Only the existing generated hidden recipe participates. This is a
-/// persistent presentation projection, not an execution or history grant.
 pub(super) fn is_generated_sql_recipe(
     row: &WidgetRecord,
     record: &WorkflowDefinitionRecord,
@@ -246,7 +238,6 @@ pub(super) fn is_generated_sql_recipe(
     let Ok(definition) = decode_definition(&record.definition_yaml) else {
         return false;
     };
-    // Unknown YAML fields and added actions must not qualify as a generated report.
     is_generated_sql_definition(&definition)
         && encode_definition(&definition).is_ok_and(|yaml| yaml == record.definition_yaml)
 }

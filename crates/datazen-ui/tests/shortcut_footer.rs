@@ -1,5 +1,3 @@
-//! T435: `ShortcutFooter` port — keys, keymap resolution/display, soft
-//! degradation and rect geometry at 960×640 / 1440×816 in both palettes.
 
 use std::collections::BTreeMap;
 
@@ -160,7 +158,6 @@ fn footer_wraps_and_fits_both_windows_in_both_palettes() {
                     "{key} keycap text and shortcut label should share a center",
                 );
             }
-            // Wrapping is soft: items may share a row or stack, never overlap.
             for (i, a) in items.iter().enumerate() {
                 for b in items.iter().skip(i + 1) {
                     let overlap = a.rect[0] < b.rect[0] + b.rect[2]

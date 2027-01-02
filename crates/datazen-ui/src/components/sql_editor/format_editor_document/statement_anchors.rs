@@ -1,5 +1,3 @@
-//! The statement ranges/cursor lookup from the React extension point,
-//! shared by formatting anchors and the read-only context preview. Not an execution splitter.
 use std::ops::Range;
 
 const LF: u16 = 10;
@@ -19,9 +17,6 @@ const RIGHT_PAREN: u16 = b')' as u16;
 const COMMA: u16 = b',' as u16;
 
 pub(super) fn map_cursor_by_statement(original: &str, formatted: &str, cursor: usize) -> usize {
-    // The real editor exposes UTF-8 byte offsets, while CodeMirror and its
-    // scanner use UTF-16 units. Keep the React ordinal and fallback in that
-    // coordinate space, then land on a valid Native scalar boundary.
     let cursor = original.floor_char_boundary(cursor.min(original.len()));
     let cursor = original[..cursor].encode_utf16().count();
     let source: Vec<_> = original.encode_utf16().collect();
@@ -29,8 +24,6 @@ pub(super) fn map_cursor_by_statement(original: &str, formatted: &str, cursor: u
     let anchor = index.and_then(|index| {
         let target: Vec<_> = formatted.encode_utf16().collect();
         let scan = scan_boundaries(&target, None);
-        // Delimiter-only slots still count on the destination side, exactly
-        // as buildStatementRanges().find(r => r.index === before.index).
         statement_ranges(&target, &scan.ends)
             .get(index)
             .map(|statement| statement.content.start)
@@ -38,9 +31,6 @@ pub(super) fn map_cursor_by_statement(original: &str, formatted: &str, cursor: u
     byte_at_utf16_floor(formatted, anchor.unwrap_or(cursor))
 }
 
-/// The same physical statement used by the React context menu, retaining
-/// its delimiter and remarks. If the existing scanner cannot frame it
-/// unambiguously, do not fall back to saving a different or whole draft.
 pub(crate) fn context_statement_text(text: &str, byte: usize) -> Option<&str> {
     let cursor = text.get(..byte)?.encode_utf16().count();
     if text.as_bytes().contains(&0) {
@@ -86,7 +76,6 @@ fn layout_whitespace(unit: u16) -> bool {
 }
 
 fn regex_whitespace(unit: u16) -> bool {
-    // ECMAScript /\s/ is broader than scanner/layout whitespace.
     matches!(unit, 9..=13 | 32 | 0x00a0 | 0x1680 | 0x2000..=0x200a | 0x2028 | 0x2029
         | 0x202f | 0x205f | 0x3000 | 0xfeff)
 }
@@ -116,8 +105,6 @@ fn space_after(source: &[u16], start: usize) -> Option<usize> {
 }
 
 fn degraded(source: &[u16]) -> bool {
-    // Raw /\bDELIMITER\b|\bCREATE\s+(?:OR\s+REPLACE\s+)?(?:PROCEDURE|FUNCTION|TRIGGER)\b/i.
-    // As in React, occurrences in comments or quoted text still trigger it.
     source.iter().enumerate().any(|(i, &unit)| {
         if !matches!(unit, 67 | 68 | 99 | 100) || (i > 0 && ascii_word(source[i - 1])) {
             return false;
@@ -209,8 +196,6 @@ fn statement_ordinal(
         }
         if cursor <= statement.physical.end {
             if cursor < statement.content.start {
-                // Only the prior physical ordinal qualifies. Do not skip over
-                // an intervening separator-only/empty-content statement.
                 return left.filter(|&prev| prev + 1 == index).or(Some(index));
             }
             return (!scan.on_comment || has_executable_code(&source[statement.physical.clone()]))
@@ -283,8 +268,6 @@ fn comment_end(source: &[u16], i: usize, keep_lexical_tail: bool) -> Option<usiz
         DASH if next == Some(DASH) => Some(next_line(source, i + 2)),
         SLASH if next == Some(STAR) => {
             let body = i + 2;
-            // scanner.ts's unterminated block token excludes the last UTF-16
-            // unit (if any). Its separate executable-content probe does not.
             let unclosed = if keep_lexical_tail {
                 body.max(source.len() - 1)
             } else {
@@ -310,8 +293,6 @@ fn other_break(source: &[u16], i: usize) -> bool {
 struct Scan {
     ends: Vec<usize>,
     on_comment: bool,
-    // The context preview may decline partial/ambiguous framing. Formatting
-    // keeps its existing permissive anchor behavior and ignores this flag.
     uncertain: bool,
 }
 
@@ -367,8 +348,6 @@ fn scan_boundaries(source: &[u16], cursor: Option<usize>) -> Scan {
                         scan.uncertain = true;
                     }
                 }
-                // '$' does not break an ordinary run in scanner.ts, and an
-                // unclosed dollar tag itself is likewise an ordinary run.
                 i += 1;
                 while i < source.len() && !other_break(source, i) {
                     i += 1;
@@ -390,8 +369,6 @@ fn has_executable_code(source: &[u16]) -> bool {
         match source[i] {
             quote @ (SINGLE | DOUBLE) => i = end_quote(source, i + 1, quote, Some(quote)),
             BACKTICK => i = end_quote(source, i + 1, BACKTICK, None),
-            // Deliberately mirrors this separate TS fallback, *not* the
-            // boundary scanner's ']' rule. This is used only inside comments.
             LEFT_BRACKET => i = end_quote(source, i + 1, LEFT_BRACKET, Some(RIGHT_BRACKET)),
             unit if layout_whitespace(unit) => i += 1,
             _ => return true,

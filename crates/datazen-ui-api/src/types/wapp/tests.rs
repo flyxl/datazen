@@ -8,15 +8,11 @@ fn encode<T: serde::Serialize>(value: &T) -> serde_json::Value {
     serde_json::to_value(value).unwrap_or_else(|error| panic!("wire encode failed: {error}"))
 }
 
-/// The handshake literal: the frontend constant must equal the kernel's
-/// own `WAPP_API_VERSION` (the whole point of the twin).
 #[test]
 fn the_api_version_handshake_is_two() {
     assert_eq!(WAPP_API_VERSION, 2);
 }
 
-/// The five permission strings — the kernel enum's serde renames, the
-/// only spellings a TS union accepts.
 #[test]
 fn the_permission_literals_match_the_kernel_renames() {
     let pairs = [
@@ -34,10 +30,6 @@ fn the_permission_literals_match_the_kernel_renames() {
     }
 }
 
-/// The manifest wire: camelCase legs, optional legs absent, the AI
-/// block's command union, and a decode that keeps unknown fields out of
-/// the TS view (a present `backend` leg rides — the kernel's rule, not
-/// the mirror's, rejects it).
 #[test]
 fn a_manifest_round_trips_the_kernel_wire_shape() {
     let manifest = WappManifest {
@@ -83,7 +75,6 @@ fn a_manifest_round_trips_the_kernel_wire_shape() {
         }),
     };
     let wire = encode(&manifest);
-    // camelCase law spot pins.
     assert_eq!(wire["apiVersion"], serde_json::json!(2));
     assert_eq!(wire["contributes"]["pages"][0]["showIn"], "workspace");
     assert_eq!(wire["ai"]["tools"][0]["inputSchema"]["type"], "object");
@@ -95,8 +86,6 @@ fn a_manifest_round_trips_the_kernel_wire_shape() {
     assert_eq!(back, manifest);
 }
 
-/// The `WappSummary` payload: the enabled row with its three summary
-/// lists (pages, themes, ai tools).
 #[test]
 fn a_summary_round_trips_with_the_enabled_flag() {
     let summary = WappSummary {
@@ -133,8 +122,6 @@ fn a_summary_round_trips_with_the_enabled_flag() {
     assert_eq!(back, summary);
 }
 
-/// A summary without AI tools omits the leg (the `Present only when…`
-/// law — not an explicit null).
 #[test]
 fn a_summary_without_ai_tools_omits_the_leg() {
     let summary = WappSummary {

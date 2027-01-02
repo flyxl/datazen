@@ -1,5 +1,3 @@
-//! Exact paint/geometry comparison against the previous fresh-editor route.
-//! Both variants use the production renderer, no SQL is executed.
 
 use datazen_ui::components::sql_code_block::{
     read_only_sql_code_block, SqlCodeBlock, SqlCodeBlockState,
@@ -218,8 +216,6 @@ fn borrowed_block_does_not_clone_the_read_only_document_or_build_selection_edges
         .collect::<Vec<_>>()
         .join("\n");
     let theme = Some(SqlSyntaxTheme::DEFAULT);
-    // Warm the exact production paths before counting. This measures tree
-    // construction only, not Runtime layout, database I/O or GPU rendering.
     drop(previous_read_only_block(&doc, theme, false));
     drop(read_only_sql_code_block(&doc, theme, false));
     let before = measured(|| previous_read_only_block(black_box(&doc), theme, false));

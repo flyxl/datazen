@@ -1,4 +1,3 @@
-//! Native parsing with bounded source dimensions and workbook expansion.
 use std::{
     collections::{BTreeMap, HashSet},
     fmt,
@@ -161,7 +160,6 @@ pub(super) fn xlsx(bytes: &[u8], sheet: Option<&str>) -> Result<Source, String> 
     let mut reader = excel
         .worksheet_cells_reader(&chosen)
         .map_err(|_| XLSX_ERROR)?;
-    // Sparse input avoids allocating a rectangular range from worksheet metadata.
     let mut sparse: BTreeMap<u32, BTreeMap<u32, Value>> = BTreeMap::new();
     let (mut left, mut right) = (u32::MAX, 0);
     while let Some(cell) = reader.next_cell().map_err(|_| XLSX_ERROR)? {

@@ -1,5 +1,3 @@
-//! Object-safe host capabilities grouped by the feature that consumes them.
-//! The application owns the job loop. Smaller clients can depend on one port.
 
 use super::*;
 
@@ -48,8 +46,6 @@ pub use transfer::TransferPort;
 pub use tunnel::TunnelPort;
 pub use workflow::WorkflowPort;
 
-/// Aggregate supplied to the application at startup. Each domain owns its
-/// own capability checks, requests, replies and unsupported behavior.
 pub trait DesktopAdapter:
     AiPort
     + ApplicationPort
@@ -72,11 +68,6 @@ pub trait DesktopAdapter:
     + TunnelPort
     + WorkflowPort
 {
-    /// Offer real work to the host. `true` = the host took the job and its
-    /// answer arrives later through [`poll_jobs`](DesktopAdapter::poll_jobs);
-    /// `false` = this adapter serves the synchronous methods only and the
-    /// caller falls back to them. The default declines, so every existing
-    /// adapter keeps its synchronous behavior unchanged.
     fn begin_job(&mut self, _job: AdapterJob) -> bool {
         false
     }
@@ -85,22 +76,15 @@ pub trait DesktopAdapter:
         Vec::new()
     }
 
-    /// One host job's progress snapshot (N11), if the job exists.
     fn host_job_progress(&self, _job: u64) -> Option<ProgressSnapshot> {
         None
     }
 
-    /// Ask the owning host job to stop (N11). A finished job answers Ok;
-    /// an adapter without this capability refuses rather than faking a job.
     fn stop_host_job(&self, _job: u64) -> Result<(), String> {
         Err(DESKTOP_NOT_IMPLEMENTED.into())
     }
 }
 
-/// Use the default behavior for optional capabilities on restricted adapters.
-/// List only optional ports implemented explicitly. Provide the ConnectionPort
-/// and TablePort implementations separately; the default table methods decline
-/// legacy synchronous operations rather than reporting a successful read or write.
 #[macro_export]
 macro_rules! default_desktop_ports {
     ($adapter:ty $(, except $($provided:ident),+ $(,)?)?) => {

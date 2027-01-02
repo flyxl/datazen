@@ -1,4 +1,3 @@
-//! Independent audit for JsonViewer/BinaryViewer bases (T0-11 batch 3).
 
 use rune::{Cx, El, Env, Runtime};
 
@@ -45,7 +44,6 @@ fn assert_in_window<S>(rt: &Runtime<S>, w: f32, h: f32, label: &str) {
 #[derive(Default)]
 struct P;
 
-// ---- JsonViewer boundaries ---------------------------------------------------------------
 
 fn empty_view(_s: &P, _cx: &mut Cx<P>) -> El {
     JsonViewer::new("jv", "").mode(JsonDisplayMode::Tree).build(true)
@@ -91,7 +89,6 @@ fn empty_input_is_unparseable_shows_parse_error_raw_only_and_original_text() {
     assert!(!has_key(&rt, "jv-mode-minify"), "minify unavailable");
     assert!(has_key(&rt, "jv-text"), "original text body present");
     let found_empty = texts(&rt).iter().any(|t| t.is_empty() || t == "");
-    // original is empty string; body text element exists and contains it
     assert!(found_empty || element(&rt, "jv-text").text.as_deref() == Some(""), "empty original visible");
 }
 
@@ -112,7 +109,6 @@ fn whitespace_only_input_is_unparseable_shows_parse_error_raw_only_and_original_
 
 #[test]
 fn nested_six_levels_respects_default_depth() {
-    // default_open = depth < 2: root(0) open, l1 node at depth 1 open, l2 node at depth 2 closed.
     let mut rt = Runtime::new(P, six_view, (960.0, 640.0), env());
     rt.frame(0.0);
     assert!(has_key(&rt, "jv-node-root"), "root present");
@@ -133,7 +129,6 @@ fn large_integer_and_float_render_without_panic_and_preserve_text_in_raw() {
     rp.frame(0.0);
     assert!(has_key(&rp, "jv-text"), "pretty text body present");
     let pretty_joined = texts(&rp).join("\n");
-    // serde_json may render large ints as number; observe representation (no panic required).
     assert!(
         pretty_joined.contains("9007199254740993")
             || pretty_joined.contains("9007199254740992")
@@ -154,7 +149,6 @@ fn long_single_line_json_200_chars_stays_in_window() {
     }
 }
 
-// ---- BinaryViewer boundaries -------------------------------------------------------------
 
 static EMPTY: [u8; 0] = [];
 static B32: [u8; 32] = [0x41; 32];
@@ -196,7 +190,6 @@ fn binary_all_nonprintable_row_shows_dots_in_ascii() {
     let mut rt = Runtime::new(P, nonprint_view, (960.0, 640.0), env());
     rt.frame(0.0);
     let ascii = element(&rt, "bv-ascii-0").text.unwrap_or_default();
-    // printable only 0x21..0x7e, so 0x20(space),0x7f, controls, 0x80,0xff all become '.'
     assert_eq!(ascii, "................", "all non-printable -> dots (no pipes): {ascii:?}");
 }
 
@@ -205,7 +198,6 @@ fn binary_4kb_is_clamped_scrollable_not_truncated_and_stays_in_window_at_two_siz
     for (w, h) in [(960.0, 640.0), (1440.0, 816.0)] {
         let mut rt = Runtime::new(P, b4k_view, (w, h), env());
         rt.frame(0.0);
-        // 4096/16 = 256 rows, below MAX_HEX_ROWS => not truncated.
         assert!(has_key(&rt, "bv-line-0"));
         assert!(has_key(&rt, "bv-line-255"), "last row of 4KB present");
         assert!(!has_key(&rt, "bv-line-256"), "no extra row");
@@ -239,14 +231,8 @@ fn binary_4kb_is_clamped_scrollable_not_truncated_and_stays_in_window_at_two_siz
     }
 }
 
-// ---- Invalid UTF-8 note (API boundary) ---------------------------------------------------
-// JsonViewer::new takes &str (Rust UTF-8 string), so "非法 UTF-8" JSON source text cannot be
-// represented through this API; binary arbitrary bytes are covered by BinaryViewer (&[u8]).
-// This test documents parse failure behavior for obviously invalid JSON text: parse error,
-// raw-only modes, and original text visible.
 #[test]
 fn invalid_utf8_not_representable_as_str_but_invalid_text_shows_parse_error_and_original() {
-    // U+FFFD replacement-like text is valid UTF-8 string content but not valid JSON.
     fn v(_s: &P, _cx: &mut Cx<P>) -> El {
         JsonViewer::new("jv", "\u{FFFD}\u{FFFD}").build(true)
     }

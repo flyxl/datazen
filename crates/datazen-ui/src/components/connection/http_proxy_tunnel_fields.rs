@@ -1,22 +1,3 @@
-//! HTTP proxy tunnel fields, ported 1:1 from
-//! `packages/frontend/src/components/connection/HttpProxyTunnelFields.tsx`.
-//!
-//! React renders six controlled inputs (host, port, scheme, timeout, username,
-//! password) plus a localized hint. There is no local validation in that source:
-//! the form owns validation errors, so no error key is invented here.
-//!
-//! ## Contract
-//!
-//! [`HttpProxyValue`] is `HttpProxyTunnelFieldsValue` re-exported from
-//! `tunnel_field_contracts`, the single definition site. Existing callers keep
-//! the old local name; remove the re-export when they import the contract
-//! directly.
-//!
-//! ## Keys
-//!
-//! Root `new-conn-http-proxy-fields`; fields `new-conn-http-proxy-{host,port,
-//! scheme,timeout,username,password}` (the React `data-testid`s) and a
-//! `new-conn-http-proxy-hint` text node.
 
 use crate::ui::prelude::*;
 use std::rc::Rc;
@@ -33,8 +14,6 @@ pub use super::tunnel_field_contracts::{
 
 type SchemeFn<S> = Rc<dyn Fn(&mut S, HttpProxyScheme) + 'static>;
 
-/// Builder for the field group. `S` owns the five text edits and handles the
-/// scheme change; no IPC or network call happens here.
 pub struct HttpProxyTunnelFields<'a, S: 'static> {
     value: &'a HttpProxyValue,
     host: EditFn<S>,

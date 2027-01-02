@@ -1,19 +1,3 @@
-//! Independent audit for T272 (the valuePresentation timestampFormat port).
-//!
-//! Every assertion comes from re-reading
-//! `packages/frontend/src/lib/valuePresentation/timestampFormat.ts` and its
-//! React test `__tests__/timestampFormat.test.ts` — the three output
-//! formats, source-precision preservation, extended years, DST-day
-//! offsets, historical LMT, the BUG-003 remainder regression, the locale
-//! structural substrings, and the zone-name validation layers.
-//!
-//! Type-level elisions (module header documents them): non-string locales,
-//! `null`/`{kind:'mars'}` zone specs and unrecognized format values are
-//! unrepresentable against `&str` / `TimeZoneSpec` / `TimestampOutputFormat`.
-//! The React `process.env.TZ` pinning for `{kind:'local'}` becomes an
-//! equivalence check against `iana_time_zone::get_timezone()` (the same
-//! answer source the port uses); the machine zone itself stays whatever
-//! the runner's environment says.
 
 use datazen_ui::support::value_presentation::temporal_math::{
     InstantParts, TemporalFormatError, UnixUnit, UnixValue, parse_unix_value,
@@ -24,9 +8,6 @@ use datazen_ui::support::value_presentation::timestamp_format::{
     is_valid_iana_time_zone_name, resolve_time_zone_name,
 };
 
-// ---------------------------------------------------------------------------
-// Helpers (mirroring the React test file)
-// ---------------------------------------------------------------------------
 
 fn instant_of(text: &str) -> InstantParts {
     match parse_zoned_timestamp(text) {
@@ -83,14 +64,10 @@ fn kathmandu() -> TimeZoneSpec {
 
 const UTC_SPEC: TimeZoneSpec = TimeZoneSpec::Utc;
 
-// ---------------------------------------------------------------------------
-// iso — UTC output with source precision
-// ---------------------------------------------------------------------------
 
 #[test]
 fn iso_emits_utc_with_z_and_no_invented_fraction() {
     let anchor = instant_of("2026-01-15T14:30:00Z");
-    // The display time zone must not influence iso output.
     assert_eq!(text_of(fmt(&anchor, TimestampOutputFormat::Iso, &shanghai())), "2026-01-15T14:30:00Z");
     assert_eq!(text_of(fmt(&anchor, TimestampOutputFormat::Iso, &new_york())), "2026-01-15T14:30:00Z");
     assert_eq!(
@@ -118,7 +95,6 @@ fn iso_preserves_source_fraction_digit_count() {
 
 #[test]
 fn iso_derives_minimal_exact_digits_when_fraction_digits_absent() {
-    // 123000 ns of a second → six digits (…000123); 1 ns → nine.
     let micro = InstantParts {
         epoch_ms: 1_768_487_400_000,
         sub_second_nanos: 123_000,
@@ -137,9 +113,6 @@ fn iso_derives_minimal_exact_digits_when_fraction_digits_absent() {
         text_of(fmt(&nano, TimestampOutputFormat::Iso, &UTC_SPEC)),
         "2026-01-15T14:30:00.000000001Z"
     );
-    // Zero nanos with absent digits → no fraction at all (the derivation's
-    // zero branch; the React suite reaches it only through parser-supplied
-    // explicit zeros, so it is pinned directly here).
     let whole = InstantParts {
         epoch_ms: 1_768_487_400_000,
         sub_second_nanos: 0,
@@ -180,9 +153,6 @@ fn iso_formats_unix_seconds_and_milliseconds_as_utc() {
     );
 }
 
-// ---------------------------------------------------------------------------
-// iso-tz — target-zone wall time with the actual offset
-// ---------------------------------------------------------------------------
 
 #[test]
 fn iso_tz_converts_prd_anchor_to_utc8() {
@@ -194,7 +164,6 @@ fn iso_tz_converts_prd_anchor_to_utc8() {
 
 #[test]
 fn iso_tz_renders_unix_anchor_in_shanghai() {
-    // String and number inputs agree.
     assert_eq!(
         text_of(fmt(&unix_of(UnixValue::Text("1705316400000"), UnixUnit::Milliseconds), TimestampOutputFormat::IsoTz, &shanghai())),
         "2024-01-15T19:00:00+08:00"
@@ -239,7 +208,6 @@ fn iso_tz_preserves_nanosecond_precision_through_conversion() {
 
 #[test]
 fn iso_tz_uses_the_offset_in_effect_on_dst_switch_day() {
-    // 2026-03-08: New York springs forward at 07:00Z (02:00→03:00 local).
     assert_eq!(
         text_of(fmt(&instant_of("2026-03-08T06:30:00Z"), TimestampOutputFormat::IsoTz, &new_york())),
         "2026-03-08T01:30:00-05:00"
@@ -252,7 +220,6 @@ fn iso_tz_uses_the_offset_in_effect_on_dst_switch_day() {
 
 #[test]
 fn iso_tz_emits_hhmmss_for_historical_sub_minute_offsets() {
-    // 1850 Asia/Shanghai LMT +08:05:43; -0050 New York LMT -04:56:02.
     assert_eq!(
         text_of(fmt(&instant_of("1850-01-15T12:00:00Z"), TimestampOutputFormat::IsoTz, &shanghai())),
         "1850-01-15T20:05:43+08:05:43"
@@ -265,11 +232,6 @@ fn iso_tz_emits_hhmmss_for_historical_sub_minute_offsets() {
 
 #[test]
 fn iso_tz_resolves_local_spec_against_machine_zone() {
-    // React pins process.env.TZ and derives the expectation from Date's
-    // local accessors; the Rust `local` spec resolves through
-    // iana-time-zone, so the equivalence under test is: formatting with
-    // {kind:'local'} equals formatting with {kind:'iana', name =
-    // iana_time_zone's answer}. Holds on any machine zone.
     let anchor = instant_of("2026-01-15T14:30:00Z");
     let local_name = iana_time_zone::get_timezone().expect("zone name available");
     let via_local = text_of(fmt(&anchor, TimestampOutputFormat::IsoTz, &TimeZoneSpec::Local));
@@ -281,9 +243,6 @@ fn iso_tz_resolves_local_spec_against_machine_zone() {
     assert_eq!(via_local, via_iana, "local spec must resolve to {local_name}");
 }
 
-// ---------------------------------------------------------------------------
-// BUG-003 — the millisecond remainder survives all three formats
-// ---------------------------------------------------------------------------
 
 #[test]
 fn bug003_keeps_123_in_all_three_formats() {
@@ -296,7 +255,6 @@ fn bug003_keeps_123_in_all_three_formats() {
         text_of(fmt(&instant, TimestampOutputFormat::IsoTz, &shanghai())),
         "2024-01-15T19:00:00.123+08:00"
     );
-    // 19:00 wall in 12-hour en-US is "07:00:00 PM" (2-digit hour).
     let locale = text_of(fmt_locale(&instant, TimestampOutputFormat::Locale, &shanghai(), "en-US"));
     assert!(
         locale.contains("07:00:00.123 "),
@@ -317,9 +275,6 @@ fn bug003_keeps_999_for_negative_millisecond_value() {
     );
 }
 
-// ---------------------------------------------------------------------------
-// locale — explicit locale + time zone (structural substrings, as React)
-// ---------------------------------------------------------------------------
 
 #[test]
 fn locale_honors_explicit_locale_and_time_zone() {
@@ -366,8 +321,6 @@ fn locale_appends_no_fraction_when_source_has_none() {
 
 #[test]
 fn locale_renders_zero_millisecond_part_for_sub_milli_nanos_only() {
-    // epochMs on a whole second + 500000 ns: the fraction option is on but
-    // the millisecond part is zero → .000 (truncation toward the past).
     let instant = InstantParts {
         epoch_ms: 1_768_487_400_000,
         sub_second_nanos: 500_000,
@@ -403,14 +356,10 @@ fn locale_rejects_empty_locales() {
 
 #[test]
 fn locale_falls_back_to_default_language_for_data_less_tags() {
-    // 'zzz' is structurally valid → ICU falls back rather than failing.
     let anchor = instant_of("2026-01-15T14:30:00Z");
     assert!(fmt_locale(&anchor, TimestampOutputFormat::Locale, &shanghai(), "zzz").is_ok());
 }
 
-// ---------------------------------------------------------------------------
-// Error paths
-// ---------------------------------------------------------------------------
 
 #[test]
 fn errors_fail_every_format_for_invalid_iana_zone() {
@@ -461,9 +410,6 @@ fn errors_validate_the_instant_before_formatting() {
     );
 }
 
-// ---------------------------------------------------------------------------
-// resolveTimeZoneName
-// ---------------------------------------------------------------------------
 
 #[test]
 fn resolve_maps_utc_to_fixed_name() {
@@ -472,8 +418,6 @@ fn resolve_maps_utc_to_fixed_name() {
 
 #[test]
 fn resolve_maps_local_to_machine_zone() {
-    // React pins TZ and asserts Intl's resolved name; the port's answer
-    // source is iana-time-zone, so the two must agree by construction.
     let expected = iana_time_zone::get_timezone().expect("zone name available");
     assert_eq!(resolve_time_zone_name(&TimeZoneSpec::Local), Ok(expected));
 }
@@ -484,8 +428,6 @@ fn resolve_passes_syntactically_valid_iana_names_through() {
         resolve_time_zone_name(&TimeZoneSpec::Iana { name: "Asia/Shanghai".to_string() }),
         Ok("Asia/Shanghai".to_string())
     );
-    // Format-only stage: a syntactically valid but non-existent zone still
-    // resolves here; full validation happens at format time.
     assert_eq!(
         resolve_time_zone_name(&TimeZoneSpec::Iana { name: "Mars/Olympus".to_string() }),
         Ok("Mars/Olympus".to_string())
@@ -504,9 +446,6 @@ fn resolve_rejects_malformed_iana_names() {
     );
 }
 
-// ---------------------------------------------------------------------------
-// IANA name format validation
-// ---------------------------------------------------------------------------
 
 #[test]
 fn iana_name_accepts_documented_charset_and_length() {
@@ -530,6 +469,5 @@ fn iana_name_rejects_empty_whitespace_non_ascii_oversized() {
     assert!(!is_valid_iana_time_zone_name("Asia/上海"));
     assert!(!is_valid_iana_time_zone_name("Asia\nShanghai"));
     assert!(!is_valid_iana_time_zone_name(&"A".repeat(101)));
-    // Lowercase passes the format layer (full validity is delegated).
     assert!(is_valid_iana_time_zone_name("asia/shanghai"));
 }

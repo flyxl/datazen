@@ -1,25 +1,19 @@
-//! Workflow drafts, connection choices and command schema conversion.
 use crate::i18n::t;
 use rune::TextEdit;
 use serde_json::{Map, Value};
 use std::collections::{BTreeMap, BTreeSet};
 
 crate::state_macros::named_enum! {
-    /// The step kinds the form's type select offers (React's `WorkflowStepType`
-    /// has seven; the form creates and edits these three — the rest round-trip
-    /// through the YAML editor, T202).
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub enum WorkflowStepKind {
         Query => "query",
         Command => "command",
         Ai => "ai",
     }
-    /// React's select value.
     pub fn as_str;
 }
 
 impl WorkflowStepKind {
-    /// React's select label.
     pub fn label(self) -> &'static str {
         match self {
             WorkflowStepKind::Query => t("hub.queryLegacy"),
@@ -29,18 +23,15 @@ impl WorkflowStepKind {
     }
 }
 
-/// React's variable row `{ name, varType, description, required }`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct WorkflowVariableDraft {
     pub name: TextEdit,
-    /// `'string' | 'number' | 'connection'`.
     pub var_type: String,
     pub description: TextEdit,
     pub required: bool,
 }
 
 impl WorkflowVariableDraft {
-    /// React's add-variable row.
     pub fn empty() -> Self {
         Self {
             name: TextEdit::new(String::new()),
@@ -51,8 +42,6 @@ impl WorkflowVariableDraft {
     }
 }
 
-/// In-process identity for a workflow edit or step. Deliberately ignored
-/// by draft value equality; dispatch uses same_opening, never PartialEq.
 #[doc(hidden)]
 #[derive(Clone, Debug, Default)]
 pub struct WorkflowEditLease(std::rc::Rc<()>);
@@ -69,29 +58,22 @@ impl WorkflowEditLease {
     }
 }
 
-/// React's `WorkflowStepDraft`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct WorkflowStepDraft {
     #[doc(hidden)]
     pub edit_lease: WorkflowEditLease,
     pub kind: WorkflowStepKind,
     pub id: TextEdit,
-    /// The query step's SQL document — the data path the SQL engine (T243)
-    /// binds its editor to.
     pub sql: TextEdit,
-    /// The AI step's prompt (React's textarea).
     pub prompt: TextEdit,
     pub connection: Option<String>,
     pub database: Option<String>,
     pub(crate) create_database_text: TextEdit,
-    /// The command step's chosen command id.
     pub command: Option<String>,
-    /// The command step's input object (React's `Record<string, unknown>`).
     pub input: Map<String, Value>,
 }
 
 impl WorkflowStepDraft {
-    /// React's `emptyDraft` seeds `{ type: 'query', id: 'step1', sql: '' }`.
     pub fn query(id: &str) -> Self {
         Self {
             edit_lease: WorkflowEditLease::default(),
@@ -106,7 +88,6 @@ impl WorkflowStepDraft {
             input: Map::new(),
         }
     }
-    /// React's add-step button pushes `{ type: 'command', id, command: '', input: {} }`.
     pub fn command(id: &str) -> Self {
         Self {
             kind: WorkflowStepKind::Command,
@@ -115,10 +96,6 @@ impl WorkflowStepDraft {
     }
 }
 
-/// React's `WorkflowDraft`. The text fields are `TextEdit`s (the immediate
-/// mode editing model, the same idiom as `AppState::widget_title`); the
-/// interval keeps its typed text and [`WorkflowDraft::interval_secs`]
-/// applies React's `Number(value) || 3600`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct WorkflowDraft {
     pub(crate) visual_mount: WorkflowEditLease,
@@ -126,18 +103,15 @@ pub struct WorkflowDraft {
     pub name: TextEdit,
     pub description: TextEdit,
     pub connection: Option<String>,
-    /// The default database multi-db data steps inherit.
     pub database: Option<String>,
     pub(crate) create_database_text: TextEdit,
     pub variables: Vec<WorkflowVariableDraft>,
     pub steps: Vec<WorkflowStepDraft>,
     pub schedule_enabled: bool,
-    /// React's `scheduleIntervalSecs ?? 3600`, held as the field's text.
     pub schedule_interval: TextEdit,
 }
 
 impl WorkflowDraft {
-    /// React's `emptyDraft()`.
     pub fn empty() -> Self {
         Self {
             visual_mount: WorkflowEditLease::default(),
@@ -158,7 +132,6 @@ impl WorkflowDraft {
         self.visual_mount = WorkflowEditLease::default();
     }
 
-    /// React's `Number(e.target.value) || 3600` on the interval field.
     pub fn interval_secs(&self) -> u64 {
         self.schedule_interval
             .text
@@ -167,26 +140,20 @@ impl WorkflowDraft {
             .unwrap_or(3600)
     }
 
-    /// `draft.id.trim()` — the compact Save's disabled rule reads it trimmed.
     pub fn id_trimmed(&self) -> &str {
         self.id.text.trim()
     }
 
-    /// `draft.name.trim()`.
     pub fn name_trimmed(&self) -> &str {
         self.name.text.trim()
     }
 }
 
-/// React's compact Save gate; the page adds its own SQL and database checks.
 pub fn compact_save_disabled(draft: &WorkflowDraft) -> bool {
     draft.id_trimmed().is_empty() || draft.name_trimmed().is_empty() || draft.steps.is_empty()
 }
 
-// ── the form's inputs ─────────────────────────────────────────────────────
 
-/// One row of the `connections` prop: React's
-/// `{ id, name, databaseType, database? }`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WorkflowConnectionOption {
     pub id: String,
@@ -200,15 +167,9 @@ pub use datazen_ui_api::{
     DriverCommandMetadata as WorkflowCommandMetadata,
 };
 
-// ── pure helpers (React's exported/derived rules) ──────────────────────────
 
 pub use crate::database_types::db_registry_meta;
 
-/// React's exported `connectionAllowsMultiDb`: a connection offers a
-/// database picker when its driver has multi-db capability and is not locked
-/// to a single real database — a configured `database` is only that lock
-/// for non-domain drivers (domain-type drivers store an instance domain
-/// separately and always stay multi-db).
 pub fn connection_allows_multi_db(conn: Option<&WorkflowConnectionOption>) -> bool {
     let Some(conn) = conn else { return false };
     let Some((multi, domain)) = db_registry_meta(&conn.database_type) else {
@@ -220,8 +181,6 @@ pub fn connection_allows_multi_db(conn: Option<&WorkflowConnectionOption>) -> bo
     conn.database.is_none() || domain
 }
 
-/// `step.connection || draft.connection || ''` — the connection a step acts
-/// through (React's `effectiveConnection`).
 pub fn effective_connection<'a>(draft: &'a WorkflowDraft, step: &'a WorkflowStepDraft) -> &'a str {
     step.connection
         .as_deref()
@@ -229,9 +188,6 @@ pub fn effective_connection<'a>(draft: &'a WorkflowDraft, step: &'a WorkflowStep
         .unwrap_or_default()
 }
 
-/// React's `multiDbConnections` memo: the distinct multi-db connections used
-/// at workflow level or by query/command steps (the ones whose database list
-/// the form asks for).
 pub fn multi_db_connections(
     draft: &WorkflowDraft,
     connections: &[WorkflowConnectionOption],
@@ -258,11 +214,6 @@ pub fn multi_db_connections(
     out
 }
 
-/// React's auto-fill effect (the rule half): when a multi-db connection
-/// offers exactly one database, that database fills the workflow default and
-/// every query/command step's `database` unless the step overrides its own.
-/// Returns whether anything changed. The *caller* is the host's database
-/// loader resolution (the async half, T467-seam).
 pub fn auto_fill_single_databases(
     draft: &mut WorkflowDraft,
     databases: &BTreeMap<String, Vec<String>>,
@@ -297,7 +248,6 @@ pub fn auto_fill_single_databases(
     changed
 }
 
-/// React's `commandOptionLabel`: `name` + ` · category` + ` (deprecated)`.
 pub fn command_option_label(def: &WorkflowCommandDefinition) -> String {
     let category = def.metadata.category.as_str();
     let deprecated = if def.metadata.deprecated {
@@ -308,7 +258,6 @@ pub fn command_option_label(def: &WorkflowCommandDefinition) -> String {
     format!("{} · {category}{deprecated}", def.name)
 }
 
-/// One borrowed property of the driver's command schema, in map order.
 pub(super) struct CommandSchemaField<'a> {
     pub(super) name: &'a str,
     pub(super) schema: &'a Value,
@@ -340,7 +289,6 @@ pub(super) fn schema_properties(
         })
 }
 
-/// React's `defaultInput`: only the Draft owns newly materialized values.
 pub fn default_input(def: Option<&WorkflowCommandDefinition>) -> Map<String, Value> {
     def.and_then(|def| properties(&def.input_schema))
         .into_iter()
@@ -357,8 +305,6 @@ pub fn default_input(def: Option<&WorkflowCommandDefinition>) -> Map<String, Val
         .collect()
 }
 
-/// React's `getDefinitions` filter: workflow-capable, and a deprecated
-/// command stays only while it is the chosen one.
 pub fn workflow_definitions<'a>(
     defs: &'a [WorkflowCommandDefinition],
     chosen: Option<&'a str>,
@@ -368,9 +314,6 @@ pub fn workflow_definitions<'a>(
     })
 }
 
-/// The command-input value a JSON text area seeds from: a string passes
-/// through, anything else pretty-prints at two spaces (React's
-/// `JSON.stringify(value, null, 2)`).
 pub fn seed_json_text(value: Option<&Value>) -> String {
     match value {
         Some(Value::String(text)) => text.clone(),

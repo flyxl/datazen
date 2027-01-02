@@ -1,7 +1,3 @@
-//! T217: `HttpProxyTunnelFields` ported to Rune.
-//!
-//! Probes mount the field group and observe keys, labels and values
-//! through the runtime element tree.
 
 use datazen_ui::components::connection::tunnel_field_contracts::TunnelFieldChoice;
 use rune::{col, Cx, El, Env, Runtime, TextEdit};
@@ -97,7 +93,6 @@ fn assert_inside<S>(rt: &Runtime<S>, size: (f32, f32), label: &str) {
     assert!(outside.is_empty(), "{label}: {} node(s) outside {:?}: {outside:?}", outside.len(), size);
 }
 
-// --- 1. HTTP proxy fields ----------------------------------------------------
 
 #[test]
 fn http_proxy_fields_pin_all_testids_labels_and_values() {
@@ -140,7 +135,6 @@ fn scheme_select_offers_http_and_https_and_reports_the_choice() {
     assert_eq!(HttpProxyScheme::from_value("bogus"), HttpProxyScheme::Http);
 }
 
-// --- 3. geometry -------------------------------------------------------------
 
 #[test]
 fn both_field_groups_fit_both_window_sizes_and_both_palettes() {

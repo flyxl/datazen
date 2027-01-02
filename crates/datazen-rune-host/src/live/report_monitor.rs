@@ -1,4 +1,3 @@
-//! Rune ports for core's MonitorEngine, delegated Runtime policy and delivery.
 pub(super) mod execution;
 mod store;
 

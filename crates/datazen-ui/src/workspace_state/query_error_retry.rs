@@ -1,4 +1,3 @@
-//! Retry a failed Native query only while its editor and database context stay current.
 use datazen_ui_api::NativeQueryDatabase;
 
 use super::query_error_diagnosis::FailedQueryOwner;
@@ -55,9 +54,6 @@ impl AppState {
         let Some(owner) = self.query_error_retry_available(result_id) else {
             return;
         };
-        // Capture the exact original owner/statement only on opening the
-        // confirmation, rather than constructing a hypothetical session ID
-        // and a JSON fingerprint on every render.
         self.query_error_retry.pending = Some(Pending {
             result_id,
             editor_tab: owner.editor_tab,
@@ -256,8 +252,6 @@ mod tests {
         replacement.database = "other_database".into();
         tab.owner_target = Some(replacement.clone());
         state.query_database_targets.insert(editor, replacement);
-        // The owner is current again, and the statement is unchanged, but
-        // the previous confirmation was not granted for this database.
         assert!(state.can_retry_query_error(result));
         assert!(state.sync_query_error_retry());
         assert!(!state.query_error_retry_confirmation_open());

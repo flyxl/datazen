@@ -1,12 +1,9 @@
-//! Native connection-store dependency evidence for a saved tunnel.
-//! This is a read-only snapshot, never a deletion authorization.
 
 use std::collections::HashSet;
 
 use super::{disk::open_delete_store_file, FileConnectionRepository, StoreFile};
 use std::{fs::File, os::unix::fs::MetadataExt, path::Path};
 
-/// Inspect only a pre-existing stable lock; never create or wait on one.
 pub(crate) fn existing_reference_read_lock(path: &Path) -> Option<File> {
     let lock = open_delete_store_file(&path.with_added_extension("lock")).ok()??;
     lock.try_lock_shared().ok()?;
@@ -33,9 +30,6 @@ pub(super) fn same_profile_snapshot(left: &std::fs::Metadata, right: &std::fs::M
     )
 }
 
-/// Strict local inspection parser only. A bounded buffer and serde_json's
-/// default nesting limit bound work. A duplicate field anywhere invalidates
-/// the inspection, even if a normal Value parse would erase the first value.
 pub(crate) fn read_unique_inspection_json(reader: impl std::io::Read) -> Option<serde_json::Value> {
     use std::io::Read as _;
     const MAX_INSPECTION_BYTES: u64 = 4 * 1024 * 1024;
@@ -52,7 +46,6 @@ pub(crate) fn read_unique_inspection_json(reader: impl std::io::Read) -> Option<
         .map(|parsed| parsed.0)
 }
 
-/// Deliberately no connection IDs, names, endpoints or credentials in evidence.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum TunnelDependencies {
     Referenced,
@@ -88,8 +81,6 @@ fn evaluate(store: &StoreFile, tunnel: &str) -> TunnelDependencies {
 }
 
 impl FileConnectionRepository {
-    /// Uses only the exact retained stored profile (no key recovery). Unavailable,
-    /// contended, missing or replaced input is not an empty catalog.
     pub(crate) fn native_tunnel_dependencies(&self, tunnel: &str) -> TunnelDependencies {
         fn snapshot(repo: &FileConnectionRepository, tunnel: &str) -> Option<TunnelDependencies> {
             if !canonical_id(tunnel) {
@@ -99,8 +90,6 @@ impl FileConnectionRepository {
             let file = open_delete_store_file(&repo.path).ok()??;
             let stamp = file.metadata().ok()?;
             let value = read_unique_inspection_json(&file)?;
-            // Missing arrays or a legacy/ambiguous alternate reference field
-            // cannot prove that the authenticated Native profile scope is empty.
             if value
                 .get("connections")?
                 .as_array()?

@@ -1,8 +1,3 @@
-//! Sandboxed Workspace App pages for the macOS Rune host.
-//!
-//! Each Rune workspace tab owns a separate child `WKWebView`. The WebView
-//! contains only a trusted wrapper document; contributed content is loaded
-//! into an iframe with `sandbox="allow-scripts"`, matching the React shell.
 
 use crate::wapp_bridge_runtime::{
     NativeWappBridgeContext, NativeWappBridgeDependencies, NativeWappBridgeOutput,
@@ -56,9 +51,6 @@ struct PendingFocus {
     not_before: Instant,
 }
 
-/// Native child WebView host. Its window handle is Rune's owned handle, never
-/// a retained AppKit pointer; Wry borrows a raw handle only while building a
-/// child view on the Rune UI thread.
 pub struct NativeWappPageHost {
     manager: Arc<WappManager>,
     window: Rc<RefCell<Option<WindowHandle>>>,
@@ -105,8 +97,6 @@ impl NativeWappPageHost {
         }
     }
 
-    /// Bind child views to the live main window. Dropping children before the
-    /// parent closes keeps WKWebView teardown on the AppKit thread.
     pub fn attach_window(&self, window: WindowHandle) {
         *self.window.borrow_mut() = Some(window);
     }
@@ -282,8 +272,6 @@ impl WappPageSurfaceHost for NativeWappPageHost {
     }
 
     fn resolve_entry(&self, wapp_id: &str) -> Option<(String, String)> {
-        // Wapp install, enable and remove operations use the same on-disk
-        // registry but may have completed since this host was constructed.
         self.manager.load_from_disk();
         let loaded = self.manager.get(wapp_id)?;
         if !loaded.enabled || loaded.manifest.contributes.pages.is_empty() {
@@ -548,10 +536,6 @@ impl NativeWappPageHost {
     }
 }
 
-/// This wrapper exists only for one synchronous `build_as_child` call made
-/// inside `WindowHandle::with_raw_handle`. Rune guarantees that handle is live
-/// for the callback; no raw pointer or borrowed wrapper is retained by this
-/// module after Wry creates the child view.
 struct BorrowedWindowHandle(RawWindowHandle);
 
 impl HasWindowHandle for BorrowedWindowHandle {

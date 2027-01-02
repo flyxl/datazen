@@ -41,8 +41,6 @@ fn key(runtime: &mut Runtime<AppState>, key: Key) {
 
 #[test]
 fn the_apps_font_pool_shapes_chinese_without_tofu() {
-    // Check the same family slots used by native and web windows.
-    // A shaped Han character must be a real glyph, not .notdef.
     let mut system = rune::text::TextSystem::new(APP_FONTS, APP_FONT_FAMILIES);
     let han = glyph_ids(&mut system, "中文数据");
     assert_eq!(han.len(), 4, "one glyph per Han character");
@@ -77,7 +75,6 @@ fn page_home_and_end_move_the_focus_and_it_stays_in_the_model() {
     runtime.frame(0.0);
     assert_eq!(runtime.state.grid.focus(), (0, 0));
 
-    // PageDown jumps a loaded page of rows, clamped to the boundary.
     key(&mut runtime, Key::PageDown);
     assert_eq!(
         runtime.state.grid.focus(),
@@ -91,11 +88,9 @@ fn page_home_and_end_move_the_focus_and_it_stays_in_the_model() {
         "the clamp keeps the focus inside the model"
     );
 
-    // PageUp goes back a page.
     key(&mut runtime, Key::PageUp);
     assert_eq!(runtime.state.grid.focus(), (0, 0));
 
-    // End is the row's last column; Home is the first again.
     key(&mut runtime, Key::End);
     let (_, cols) = {
         let grid = &runtime.state.grid;
@@ -113,7 +108,6 @@ fn page_home_and_end_move_the_focus_and_it_stays_in_the_model() {
         "Home is the first column"
     );
 
-    // After every move the focus is still inside the grid's model.
     let (rows, cols) = {
         let grid = &runtime.state.grid;
         (grid.rows, grid.cols)
@@ -128,7 +122,6 @@ fn the_grid_reads_its_shape_and_current_cell_to_the_accessibility_tree() {
     runtime.on_key = Some(app_key);
     runtime.frame(0.0);
 
-    // The grid reads its page's shape and where the focus is.
     let tree = runtime.accessibility_json();
     let grid = find(&tree, "data-grid-scroll").expect("the grid is in the tree");
     assert_eq!(grid["role"], "grid");
@@ -139,7 +132,6 @@ fn the_grid_reads_its_shape_and_current_cell_to_the_accessibility_tree() {
     assert_eq!(cell["role"], "grid-cell");
     assert_eq!(cell["name"], "0");
 
-    // Moving the focus moves what the tree reads.
     key(&mut runtime, Key::Down);
     key(&mut runtime, Key::Down);
     key(&mut runtime, Key::Right);
@@ -152,9 +144,6 @@ fn the_grid_reads_its_shape_and_current_cell_to_the_accessibility_tree() {
     );
     assert_eq!(find(&tree, "cell-2-1").unwrap()["name"], "customer-2");
 
-    // The next page reads its own shape: 40 rows over a page size of 25 leaves 15.
-    // `update` marks the state dirty; a bare mutation would leave the committed
-    // view, and so the a11y tree, reading the old page.
     runtime.update(|state, _| state.next_table_page());
     runtime.frame(0.0);
     let tree = runtime.accessibility_json();
@@ -169,11 +158,6 @@ fn twenty_thousand_rows_mount_a_window_and_two_hundred_columns_build_one_window_
 
     let mut runtime = customers_runtime();
     runtime.on_key = Some(app_key);
-    // The POC's scale as a loaded page: 20,000 rows × 200 columns. The
-    // records carry no values — the grid's fallback reads r{r}c{c} — so
-    // the page costs 20,000 empty records, not four million cells. The
-    // surface stays the product table tab's; the sheet virtualizes the
-    // 20,000-row list at the table page's size.
     let columns: Vec<String> = (0..200).map(|c| format!("c{c}")).collect();
     let records: Vec<Vec<String>> = (0..20_000).map(|_| Vec::new()).collect();
     let page = datazen_ui_api::TablePage {
@@ -199,7 +183,6 @@ fn twenty_thousand_rows_mount_a_window_and_two_hundred_columns_build_one_window_
     assert_eq!(scroll["value"], "20000 rows × 200 columns");
     assert_eq!(scroll["name"], "customers");
 
-    // One row node per mounted row; one cell node per built cell.
     let mut rows: Vec<u32> = Vec::new();
     let mut cells: Vec<(u32, u32)> = Vec::new();
     let mut headers: Vec<u32> = Vec::new();
@@ -239,8 +222,6 @@ fn twenty_thousand_rows_mount_a_window_and_two_hundred_columns_build_one_window_
     assert_eq!(row_height, ROW_H);
     let visible_rows = ((top + height - first_row_top) / row_height).ceil() as usize;
     let viewport_rows = (height / row_height).ceil() as usize;
-    // At the top of the grid Rune can mount at most two extra viewports
-    // after the visible rows. The table pane follows the measured window.
     assert!(visible_rows > 0);
     assert_eq!(
         rows,
@@ -253,8 +234,6 @@ fn twenty_thousand_rows_mount_a_window_and_two_hundred_columns_build_one_window_
         rows.len()
     );
 
-    // A 200-column page builds one column window per row: 12 cells at rest —
-    // COL_WINDOW with the frozen first column inside it — and 12 headers.
     assert_eq!(
         headers,
         (0..12).collect::<Vec<u32>>(),
@@ -277,21 +256,13 @@ fn twenty_thousand_rows_mount_a_window_and_two_hundred_columns_build_one_window_
 
 #[test]
 fn the_migrated_wapps_area_shows_real_content_with_no_pending_notice() {
-    // C4's "Not yet migrated" notice was a stand-in for areas the Rune
-    // shell did not serve yet. Wapps (T072) now has a real management
-    // page, so the notice is retired: the same rail entry leads to the
-    // ported page and must carry its real controls, not a placeholder.
-    // This guard makes a future regression that swaps the real page back
-    // for a notice fail here.
     use datazen_ui::i18n::t;
 
     let mut runtime = runtime();
     runtime.on_key = Some(app_key);
-    // The area is one of the sidebar's; pick it like the nav does.
     runtime.state.select(Section::Wapps);
     runtime.frame(0.0);
 
-    // The default host has no registry. Only a verified list can establish emptiness.
     let unavailable = runtime.accessibility_json();
     assert!(find(&unavailable, "extension-page-error").is_some());
     assert!(find(&unavailable, "extension-page-empty").is_none());
@@ -303,8 +274,6 @@ fn the_migrated_wapps_area_shows_real_content_with_no_pending_notice() {
     assert_eq!(nav["role"], "tab");
     assert_eq!(nav["name"], t("nav.extensions"));
 
-    // Every Section in the shell now has a real page, so C4's pending
-    // placeholders — and their wording — must be gone from the tree.
     assert!(
         find(&tree, "wapps-pending").is_none(),
         "the WAPPS pending notice is retired"
@@ -314,7 +283,6 @@ fn the_migrated_wapps_area_shows_real_content_with_no_pending_notice() {
         "the onboarding pending notice is retired"
     );
 
-    // The rail press lands on the ported WappManagementPage, not a notice.
     let page = find(&tree, "extension-management-page").expect("the real wapps page is mounted");
     assert!(find(page, "extension-page-error").is_none());
     assert!(
@@ -374,8 +342,6 @@ fn the_migrated_wapps_area_shows_real_content_with_no_pending_notice() {
 
 #[test]
 fn a_chinese_grid_cell_is_not_a_box_under_the_apps_fonts() {
-    // The grid runs under the app's font pool; a Chinese cell value
-    // renders with the glyphs the pool shaped above, not fallback boxes.
     let env = Env {
         system_dark: true,
         scale: 1.0,
@@ -424,8 +390,6 @@ fn shell_renders_the_datazen_navigation() {
 
 #[test]
 fn connections_home_shows_hero_cards_and_recent_queries_section() {
-    // A1: the connections page renders a hero summary, connection cards,
-    // and a recent-queries section (empty state when no history source).
     let mut rt = runtime();
     rt.frame(0.0);
     let elements = rt.elements();
@@ -459,8 +423,6 @@ fn connections_home_shows_hero_cards_and_recent_queries_section() {
 
 #[test]
 fn connections_home_without_connections_centers_the_empty_state() {
-    // A1: zero connections renders the centered empty state with the
-    // import and create-first actions (React State 1).
     let mut rt = runtime();
     rt.frame(0.0);
     rt.state.desktop_connections = Some(Vec::new());
@@ -505,10 +467,6 @@ fn connections_home_without_connections_centers_the_empty_state() {
 
 #[test]
 fn the_home_filter_takes_a_caret_from_a_click() {
-    // Rune focuses a text box only when it can reach the edit it binds
-    // (`can_focus` asks for the input's accessor, which only `on_edit`
-    // sets). The header filter shipped without that binding, so a click
-    // left no caret and typing went nowhere; bind it and the click types.
     let mut rt = runtime();
     rt.frame(0.0);
     let (x, y) = rt
@@ -537,8 +495,6 @@ fn the_home_filter_takes_a_caret_from_a_click() {
 
 #[test]
 fn connections_home_filters_and_pages_the_card_list() {
-    // A1: the header filter narrows the cards, a miss renders the
-    // no-match state, and more than six connections page behind show all.
     let mut rt = runtime();
     rt.frame(0.0);
 
@@ -860,8 +816,6 @@ fn data_grid_edits_a_cell_and_copies_the_selection() {
 
     key(&mut runtime, Key::Enter);
     assert!(runtime.state.grid.is_editing());
-    // The second Enter is the production commit: the focused input's on_submit
-    // commits the cell and blurs, so later Command keys still reach the grid.
     key(&mut runtime, Key::Enter);
     assert!(!runtime.state.grid.is_editing());
 
@@ -974,7 +928,6 @@ fn clicking_a_header_cycles_none_ascending_descending() {
     let mut runtime = customers_runtime();
     runtime.frame(0.0);
 
-    // Page to the second page first: a sort must return to the first page.
     runtime.state.next_table_page();
     runtime.frame(0.0);
     assert_eq!(runtime.state.grid.page(), 1);

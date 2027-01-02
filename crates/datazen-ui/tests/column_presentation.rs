@@ -1,13 +1,3 @@
-//! Independent audit for T085 (the columnPresentation port).
-//!
-//! Every assertion comes from re-reading
-//! `packages/frontend/src/lib/valuePresentation/columnPresentation.ts`
-//! and its React test `__tests__/columnPresentation.test.ts` — override
-//! validation (unknown modes/renderers/fields, whitespace rulings,
-//! normalized options), snapshot reads, the PRD sample anchors, sample
-//! formatting, and the preview road (Unix seconds vs milliseconds as
-//! explicit choices, raw blocking a matching rule, the T09-BUG-001
-//! strip-a-copy inherit preview, invalid and unavailable previews).
 
 use std::collections::BTreeMap;
 
@@ -111,9 +101,6 @@ fn rule(input: serde_json::Value) -> ValuePresentationRule {
     }
 }
 
-// ---------------------------------------------------------------------------
-// validateColumnPresentationOverride
-// ---------------------------------------------------------------------------
 
 #[test]
 fn validation_accepts_inherit_and_raw_without_extras() {
@@ -139,7 +126,6 @@ fn validation_accepts_timestamp_custom_and_normalizes_options() {
             ColumnPresentationOverride::Custom { renderer_id, options },
         ) => {
             assert_eq!(renderer_id, "datazen.timestamp");
-            // Canonical (normalized) stored shape.
             assert_eq!(options, unix_ms_options());
         }
         other => panic!("expected ok custom, got {other:?}"),
@@ -182,16 +168,12 @@ fn validation_rejects_unknown_renderers() {
 
 #[test]
 fn validation_applies_the_spacing_ruling() {
-    // Leading/trailing space trims to the known id: accepted.
     let trimmed = validate_column_presentation_override(&json!({
         "mode": "custom",
         "rendererId": " datazen.timestamp ",
         "options": unix_ms_options(),
     }));
     assert!(matches!(trimmed, ColumnPresentationOverrideValidation::Ok(_)));
-    // Inner whitespace is rejected (T07 ruling) — and the rejection is the
-    // spacing problem specifically, not the unknown-renderer fallback the
-    // same string would also trip (the whitespace check runs first).
     let inner = validate_column_presentation_override(&json!({
         "mode": "custom",
         "rendererId": "datazen.time stamp",
@@ -213,7 +195,6 @@ fn validation_applies_the_spacing_ruling() {
 
 #[test]
 fn validation_rejects_illegal_options_instead_of_storing() {
-    // Unix interpretation must not carry a source time zone (design §5).
     let validated = validate_column_presentation_override(&json!({
         "mode": "custom",
         "rendererId": "datazen.timestamp",
@@ -233,7 +214,6 @@ fn validation_rejects_illegal_options_instead_of_storing() {
         }
         other => panic!("expected err, got {other:?}"),
     }
-    // Unix without an explicit unit is illegal: no digit-count inference.
     let no_unit = validate_column_presentation_override(&json!({
         "mode": "custom",
         "rendererId": "datazen.timestamp",
@@ -246,9 +226,6 @@ fn validation_rejects_illegal_options_instead_of_storing() {
     assert!(matches!(no_unit, ColumnPresentationOverrideValidation::Err(_)));
 }
 
-// ---------------------------------------------------------------------------
-// columnOverrideFromSnapshot
-// ---------------------------------------------------------------------------
 
 fn override_key_for(column: &str) -> String {
     datazen_ui::support::value_presentation::presentation_plan::column_override_key(
@@ -282,9 +259,6 @@ fn snapshot_read_returns_inherit_for_sourceless_columns() {
     );
 }
 
-// ---------------------------------------------------------------------------
-// Samples
-// ---------------------------------------------------------------------------
 
 #[test]
 fn fallback_samples_follow_the_prd_anchors() {
@@ -324,9 +298,6 @@ fn sample_formatting_null_objects_json() {
     );
 }
 
-// ---------------------------------------------------------------------------
-// computeColumnPresentationPreview
-// ---------------------------------------------------------------------------
 
 fn preview<'a>(
     candidate: &'a ColumnPresentationOverride,
@@ -401,7 +372,6 @@ fn preview_treats_seconds_and_milliseconds_as_explicit_choices() {
     else {
         panic!("both previews must be text");
     };
-    // Same digits, explicit unit only: the ms anchor vs a far-future instant.
     assert_eq!(ms_text, "2024-01-15T19:00:00+08:00");
     assert_ne!(seconds_text, ms_text);
     assert_eq!(seconds_text, "+56009-04-29T16:00:00+08:00");
@@ -419,7 +389,6 @@ fn preview_raw_blocks_a_matching_rule() {
         }))],
     );
     let registry = registry_with_timestamp();
-    // Sanity: inherit follows the rule.
     let inherited = preview(
         &ColumnPresentationOverride::Inherit,
         col("epoch_ms", Some("bigint")),
@@ -435,7 +404,6 @@ fn preview_raw_blocks_a_matching_rule() {
             sample: json!(1705316400000i64),
         }
     );
-    // Raw blocks it: the column keeps its raw value.
     let raw = preview(
         &ColumnPresentationOverride::Raw,
         col("epoch_ms", Some("bigint")),
@@ -482,7 +450,6 @@ fn preview_inherit_strips_the_pending_override_t09_bug001() {
         &registry_with_timestamp(),
         json!(1705316400000i64),
     );
-    // The rule's iso/UTC output, not the stored override's iso-tz output.
     assert_eq!(
         result,
         ColumnPresentationPreview::Text {
@@ -491,7 +458,6 @@ fn preview_inherit_strips_the_pending_override_t09_bug001() {
             sample: json!(1705316400000i64),
         }
     );
-    // The strip works on a copy: the input snapshot still holds the override.
     assert!(rule_snapshot
         .overrides
         .contains_key(&override_key_for("epoch_ms")));

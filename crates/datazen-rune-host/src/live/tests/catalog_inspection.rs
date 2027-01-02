@@ -222,8 +222,6 @@ fn structure_jobs_answer_the_four_segments_from_sqlite() {
     }));
     let structure = poll_structure(&mut adapter, "orders").expect("the structure reads");
     assert_eq!(adapter.schemas.lock().unwrap()["orders"].columns.len(), 3);
-    // The four segments, one job: the columns, the unique index, the
-    // foreign key, and the driver's own DDL render.
     let names: Vec<&str> = structure
         .columns
         .iter()
@@ -307,8 +305,6 @@ fn sqlite_er_bundle_is_complete_owner_scoped_and_does_not_warm_structure_cache()
         rows[1].foreign_keys[0].target_columns,
         [Some("id".to_owned())]
     );
-    // A batch preserves the exact request order and refuses only the invalid
-    // identities. The old single-row API is still the same checked operation.
     let wrong_db = datazen_ui_api::native_er_catalog::Identity {
         database: "not-main".into(),
         ..rows[1].relation.clone()
@@ -440,7 +436,6 @@ fn structure_reads_answer_the_real_catalog() {
 
     assert!(adapter.schemas.lock().unwrap().is_empty());
 
-    // Warm the cache through a read (the page the grid would load).
     assert!(adapter.begin_job(AdapterJob::ReadTable {
         generation: 2,
         table: "orders".into(),
@@ -460,7 +455,6 @@ fn structure_reads_answer_the_real_catalog() {
     let structure = poll_structure(&mut adapter, "orders").expect("the structure answers");
     assert_eq!(adapter.schemas.lock().unwrap().get("orders"), Some(&warm));
 
-    // The columns page: the driver's names, types, nullability.
     let columns = &structure.columns;
     assert_eq!(columns.len(), 3);
     assert_eq!(columns[0].name, "id");
@@ -468,8 +462,6 @@ fn structure_reads_answer_the_real_catalog() {
     assert!(!columns[1].nullable, "user_id is NOT NULL");
     assert!(columns[2].nullable, "note is nullable");
 
-    // The index list keeps the compound-free but real index, with its
-    // uniqueness.
     let indexes = &structure.indexes;
     let unique = indexes
         .iter()
@@ -478,7 +470,6 @@ fn structure_reads_answer_the_real_catalog() {
     assert!(unique.unique, "the index was created UNIQUE");
     assert_eq!(unique.columns, vec!["note".to_string()]);
 
-    // The foreign key list keeps the reference whole.
     let keys = &structure.foreign_keys;
     let fk = keys
         .iter()
@@ -487,7 +478,6 @@ fn structure_reads_answer_the_real_catalog() {
     assert_eq!(fk.target_table, "users");
     assert_eq!(fk.target_columns, vec!["id".to_string()]);
 
-    // The exact table DDL travels with the other three segments.
     let ddl = &structure.ddl;
     assert!(
         ddl.to_lowercase().contains("create table"),
@@ -501,7 +491,6 @@ fn inbound_references_answer_the_scan_over_the_live_session() {
     let dir = temp_dir("inbound");
     let mut adapter = opened_adapter(&dir);
 
-    // The fixture: orders.user_id REFERENCES users(id).
     assert!(adapter.begin_job(AdapterJob::InboundRefs {
         generation: 2,
         table: "users".into(),
@@ -512,7 +501,6 @@ fn inbound_references_answer_the_scan_over_the_live_session() {
     assert_eq!(refs[0].column, "user_id");
     assert_eq!(refs[0].referenced_column, "id");
 
-    // A table nothing references: the honest empty list.
     assert!(adapter.begin_job(AdapterJob::InboundRefs {
         generation: 3,
         table: "events".into(),
@@ -520,8 +508,6 @@ fn inbound_references_answer_the_scan_over_the_live_session() {
     let refs = poll_inbound(&mut adapter, "events").expect("the scan answers");
     assert!(refs.is_empty(), "no table references events: {refs:?}");
 
-    // E3: the synchronous scan path stays closed — the catalog walk is
-    // unbounded IO and never the frame loop's to wait for.
     let refused = adapter
         .table_inbound_references("users")
         .expect_err("the sync path refuses");
@@ -536,8 +522,6 @@ fn a_value_search_finds_the_columns_that_match() {
     let dir = temp_dir("value-search");
     let mut adapter = opened_adapter(&dir);
 
-    // contains "user-4": the users.name column has ten matching rows
-    // (user-40..user-49); events.label has none.
     assert!(adapter.begin_job(AdapterJob::ValueSearch {
         generation: 1,
         value: "user-4".into(),
@@ -559,7 +543,6 @@ fn a_value_search_finds_the_columns_that_match() {
         hits
     );
 
-    // suffix "2": the names ending in 2 — user-02, 12, …, 52.
     assert!(adapter.begin_job(AdapterJob::ValueSearch {
         generation: 2,
         value: "2".into(),
@@ -572,7 +555,6 @@ fn a_value_search_finds_the_columns_that_match() {
         .expect("users.name is a hit");
     assert_eq!(users_name.matches, 6, "six names end in 2: {:?}", hits);
 
-    // exact: one row.
     assert!(adapter.begin_job(AdapterJob::ValueSearch {
         generation: 3,
         value: "user-42".into(),
@@ -582,7 +564,6 @@ fn a_value_search_finds_the_columns_that_match() {
     assert_eq!(hits.len(), 1, "one column matches exactly: {:?}", hits);
     assert_eq!(hits[0].matches, 1);
 
-    // A value nothing holds: the honest empty list.
     assert!(adapter.begin_job(AdapterJob::ValueSearch {
         generation: 4,
         value: "no such value".into(),
@@ -631,7 +612,6 @@ fn scoped_navigator_search_accepts_current_sqlite_and_denies_old_session() {
     poll_open(&mut adapter).expect("the same profile opens a new session");
     assert!(adapter.begin_native_navigator_objects(request()).is_err());
 
-    // A queued action is checked again against the actual worker session.
     let (reply, pending) = std::sync::mpsc::channel();
     adapter
         .jobs

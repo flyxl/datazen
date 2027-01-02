@@ -1,4 +1,3 @@
-//! Real Settings row over a disposable Native profile, no renderer doubles.
 #[path = "support/viewport.rs"]
 mod viewport;
 
@@ -45,8 +44,6 @@ fn settings(data: &Path) -> Runtime<AppState> {
     rt
 }
 
-// This is an explicit gate for the renderer-enabled package. It must fail,
-// not skip by discovering that a supposedly enabled build hid its switch.
 #[test]
 fn mounted_soft_wrap_switch_defaults_on_saves_off_and_restarts() {
     let profile = tempfile::tempdir().unwrap();

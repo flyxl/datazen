@@ -1,4 +1,3 @@
-//! Saved Query table/chart preference and its exact binding controls.
 use super::*;
 
 impl AppState {

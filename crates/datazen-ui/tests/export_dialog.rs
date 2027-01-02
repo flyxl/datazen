@@ -1,5 +1,3 @@
-//! T391: ExportDialog port — pinned option tables, scope correction, column
-//! selection, result states, slot composition and two-size/two-palette geometry.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -122,7 +120,6 @@ fn assert_inside<S>(rt: &Runtime<S>, size: (f32, f32), label: &str) {
     assert!(outside.is_empty(), "{label}: {} node(s) outside {size:?}: {outside:?}", outside.len());
 }
 
-// --- 1. options and capability ----------------------------------------------
 
 #[test]
 fn format_options_keep_their_order_and_web_reasons() {
@@ -243,7 +240,6 @@ fn entire_table_scope_requires_a_session_and_capability() {
     assert!(vm.export_locked() && vm.export_disabled());
 }
 
-// --- 2. row count and columns -----------------------------------------------
 
 #[test]
 fn row_count_follows_the_scope_and_selected_rows() {
@@ -272,7 +268,6 @@ fn column_selection_toggles_and_reset_rules() {
     assert_eq!(vm.selected_cols, vec!["id", "name"]);
 }
 
-// --- 3. result states --------------------------------------------------------
 
 #[test]
 fn export_results_drive_the_four_states() {
@@ -366,7 +361,6 @@ fn real_shared_picker_keeps_selected_keys_and_column_order() {
     ]);
 }
 
-// --- 4. real form composition + geometry -------------------------------------
 
 #[test]
 fn real_export_dialog_requests_work_without_faking_a_completion() {
@@ -435,7 +429,7 @@ fn selects_open_their_option_lists_and_write_back_a_choice() {
     assert!(has_key(&rt, "option0"), "the format select must open its option list");
     assert!(rt.state.vm.format_select_open);
 
-    click(&mut rt, "option1"); // JSON
+    click(&mut rt, "option1");
     assert!(
         rt.state.actions.borrow().contains(&ExportAction::SetFormat(DataFormat::Json)),
         "choosing an option emits the wire-value format back to the host"
@@ -445,7 +439,7 @@ fn selects_open_their_option_lists_and_write_back_a_choice() {
     click(&mut rt, &format!("{ROOT}-scope-trigger"));
     assert!(has_key(&rt, "option0"), "the scope select must open its option list");
     assert!(rt.state.vm.scope_select_open);
-    click(&mut rt, "option2"); // entire_table (session present)
+    click(&mut rt, "option2");
     assert!(
         rt.state.actions.borrow().contains(&ExportAction::SetScope(ExportScope::EntireTable))
     );

@@ -1,5 +1,3 @@
-//! Export the selected result through the shared grid export dialog. The selected result, not editor text or live session,
-//! owns both the published data reference and all asynchronous feedback.
 use crate::components::{
     connection::batch_export_dialog::DataExportCapability,
     data_table::{
@@ -83,8 +81,6 @@ fn result_columns(
     for name in names {
         *counts.entry(name.as_str()).or_insert(0usize) += 1;
     }
-    // Keep existing unique-name control keys, but reserve a namespace for
-    // duplicate slots that cannot equal any literal SQL alias on this result.
     names
         .iter()
         .enumerate()

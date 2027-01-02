@@ -1,21 +1,3 @@
-//! Port of `windows/connection/query/ExecutionStrategyAskModal.tsx`.
-//!
-//! When a script holds several statements React asks which range to run: an
-//! optional "current statement" card and an "entire script" card, each showing
-//! a short SQL preview, plus a cancel button. Both cards are `role="button"`
-//! with Enter/Space activation in React. This port keeps the same two choices
-//! and routes `ExecuteCurrent` / `ExecuteEntire` / `Cancel` through an injected
-//! host port — no fake IPC, script execution, timer or thread.
-//!
-//! ## Keys
-//!
-//! The dialog panel is `execution-strategy-ask-modal`; the description, the two
-//! option cards and their label/preview rows, and the cancel button carry Rune
-//! observation keys named after the React elements. The dialog base adds its
-//! own `-title` / `-body` / `-footer` keys.
-//!
-//! The owner supplies borrowed SQL slices of the captured draft and the
-//! display line range. The modal never owns another copy of the document.
 
 use crate::ui::prelude::*;
 use std::rc::Rc;
@@ -30,7 +12,6 @@ pub const CURRENT_KEY: &str = "execution-strategy-run-current";
 pub const ENTIRE_KEY: &str = "execution-strategy-run-entire";
 pub const CANCEL_KEY: &str = "execution-strategy-cancel";
 
-/// A display range borrowed from the exact captured execution draft.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct StatementTarget<'a> {
     pub sql: &'a str,
@@ -38,8 +19,6 @@ pub struct StatementTarget<'a> {
     pub to_line: u32,
 }
 
-/// Preserve Rune's existing 120-scalar truncation semantics, without scanning
-/// or copying the rest of a potentially very long document.
 pub fn preview(sql: &str) -> String {
     let Some((end, _)) = sql.char_indices().nth(120) else {
         return sql.to_owned();
@@ -50,7 +29,6 @@ pub fn preview(sql: &str) -> String {
     text
 }
 
-/// React `t('query.executionStrategy.runCurrent', { from, to })`.
 pub fn current_label(current: Option<&StatementTarget<'_>>) -> String {
     match current {
         Some(current) => t("query.executionStrategy.runCurrent")
@@ -60,12 +38,10 @@ pub fn current_label(current: Option<&StatementTarget<'_>>) -> String {
     }
 }
 
-/// React `t('query.executionStrategy.runEntire', { count })`.
 pub fn entire_label(statement_count: u32) -> String {
     t("query.executionStrategy.runEntire").replace("{count}", &statement_count.to_string())
 }
 
-/// The three React callbacks, forwarded to the host.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ExecutionStrategyAction {
     ExecuteCurrent,
@@ -84,7 +60,6 @@ fn emit<S: 'static>(
     move |s: &mut S, tx: &mut Tx| callback(s, tx, action)
 }
 
-/// A keyed, focusable option card with React's click and Enter/Space handlers.
 fn option_card<S: 'static>(
     key: &str,
     label: String,
@@ -131,7 +106,6 @@ fn option_card<S: 'static>(
         })
 }
 
-/// Render only the owner-authorized, open modal.
 pub fn build<S: 'static>(
     current: Option<StatementTarget<'_>>,
     statement_count: u32,

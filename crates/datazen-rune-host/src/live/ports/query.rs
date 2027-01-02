@@ -100,7 +100,6 @@ impl datazen_ui_api::ports::QueryPort for LiveAdapter {
         &mut self,
         request: datazen_ui_api::native_query_regex::MarkRequest,
     ) -> Result<(), datazen_ui_api::native_query_regex::Error> {
-        // Lazy separate lane: passive work never consumes the command slot.
         if self.regex_marks.is_none() {
             self.regex_marks = live_regex::Supervisor::new("query-marks-supervisor");
         }
@@ -413,8 +412,6 @@ impl datazen_ui_api::ports::QueryPort for LiveAdapter {
                 && live.connection.as_deref() == Some(target.connection_id.as_str())
                 && live.database.as_deref() == Some(target.database.as_str())
             {
-                // No picker scope: use exactly the original attached handle;
-                // never reroute to another database or construct a default.
                 None
             } else {
                 return false;

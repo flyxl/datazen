@@ -1,26 +1,3 @@
-//! T195 independent audit: the `components/MenuBar.tsx` port
-//! (`components/menu_bar.rs`), written against the React source, not
-//! against the coder's tests.
-//!
-//! What is pinned here, from the React behaviour:
-//!
-//! * the menu table: the four menus in order (File / View / Tools /
-//!   Help), the File items with their two shortcuts and the five-source
-//!   import-connections submenu, the View theme radios checked against
-//!   the theme, the Tools items with the three product-gated tools and
-//!   their separators, and the Help pair.
-//! * the gated Tools shape with the gates flipped off (the three tools
-//!   and their separators drop).
-//! * the product feature table: exactly the three keys, all enabled, an
-//!   unknown key disabled.
-//! * the action router: the three theme ids, the six migration openers,
-//!   fullscreen / help pair, and the default emit (a menu event id).
-//! * the wrap-around arithmetic of Left/Right over the bar.
-//! * the bar component: the menubar role and app label, the four trigger
-//!   buttons, the open trigger's raised fill, the closed bar rendering
-//!   no dropdown, the open one rendering its items into the layer, the
-//!   hover switch firing only while some menu is open, and the
-//!   open/close press pair.
 
 use rune::{col, Cx, El, Env, Runtime};
 use rune_kit::root;
@@ -31,7 +8,6 @@ use datazen_ui::components::menu_bar::{
 };
 use datazen_ui::i18n::t;
 
-// ---- the pure table ----------------------------------------------------------
 
 #[test]
 fn the_four_menus_in_order_with_their_ids_and_labels() {
@@ -62,10 +38,8 @@ fn the_file_menu_items_with_their_shortcuts_and_submenu() {
             "open-settings"
         ]
     );
-    // The two shortcuts React writes.
     assert_eq!(file.items[0].shortcut.as_deref(), Some("Ctrl+N"));
     assert_eq!(file.items[7].shortcut.as_deref(), Some("Ctrl+,"));
-    // The import-connections submenu: five sources + separator + file.
     let import = &file.items[5];
     let child_ids: Vec<&str> = import.children.iter().map(|c| c.id.as_str()).collect();
     assert_eq!(
@@ -99,10 +73,8 @@ fn the_view_theme_radios_check_against_the_theme() {
             _ => unreachable!(),
         };
         assert_eq!(&checked[..3], &expected[..], "{theme:?}");
-        // The separator and fullscreen carry no check slot at all.
         assert_eq!(view.items[3].checked, None);
         assert_eq!(view.items[4].checked, None);
-        // The composed labels: `主题: 浅色`.
         assert_eq!(
             view.items[0].label,
             format!("{}: {}", t("menu.theme"), t("menu.themeLight"))
@@ -116,7 +88,6 @@ fn the_tools_menu_keeps_the_gated_order() {
     let menus = build_menus(MenuBarTheme::System);
     let tools = &menus[2];
     let ids: Vec<&str> = tools.items.iter().map(|i| i.id.as_str()).collect();
-    // React's gated pushes land in this order with all three gates on.
     assert_eq!(
         ids,
         vec![
@@ -161,7 +132,6 @@ fn product_features_are_the_three_static_keys() {
 
 #[test]
 fn the_action_router_covers_the_react_table() {
-    // The three theme ids.
     assert_eq!(
         route_menu_action("theme-light"),
         MenuBarAction::SetTheme(MenuBarTheme::Light)
@@ -174,7 +144,6 @@ fn the_action_router_covers_the_react_table() {
         route_menu_action("theme-system"),
         MenuBarAction::SetTheme(MenuBarTheme::System)
     );
-    // The migration openers.
     assert_eq!(route_menu_action("schema-diff"), MenuBarAction::OpenSchemaDiff);
     assert_eq!(route_menu_action("data-sync"), MenuBarAction::OpenDataSync);
     assert_eq!(
@@ -190,11 +159,9 @@ fn the_action_router_covers_the_react_table() {
         MenuBarAction::OpenBackup { restore: true }
     );
     assert_eq!(route_menu_action("view-logs"), MenuBarAction::OpenLogDir);
-    // The named switch members.
     assert_eq!(route_menu_action("fullscreen"), MenuBarAction::ToggleFullscreen);
     assert_eq!(route_menu_action("help-docs"), MenuBarAction::OpenDocs);
     assert_eq!(route_menu_action("help-report"), MenuBarAction::OpenReportIssue);
-    // The default: emit as a menu event.
     assert_eq!(
         route_menu_action("new-connection"),
         MenuBarAction::EmitMenuAction("new-connection".to_owned())
@@ -208,7 +175,6 @@ fn the_action_router_covers_the_react_table() {
 #[test]
 fn the_bar_navigation_wraps_around() {
     let menus = build_menus(MenuBarTheme::System);
-    // Right from File is View; Left from File wraps to Help.
     assert_eq!(
         next_menu_id(&menus, "file", true).as_deref(),
         Some("view")
@@ -217,16 +183,13 @@ fn the_bar_navigation_wraps_around() {
         next_menu_id(&menus, "file", false).as_deref(),
         Some("help")
     );
-    // Right from Help wraps to File.
     assert_eq!(
         next_menu_id(&menus, "help", true).as_deref(),
         Some("file")
     );
-    // An unknown id navigates nowhere.
     assert_eq!(next_menu_id(&menus, "nope", true), None);
 }
 
-// ---- the bar component --------------------------------------------------------
 
 #[derive(Default, Clone)]
 struct Probe {
@@ -308,7 +271,6 @@ fn the_bar_renders_its_role_label_and_four_triggers() {
     for id in ["file", "view", "tools", "help"] {
         assert!(has_key(&rt, &format!("menu-bar-{id}-trigger")), "{id} trigger");
     }
-    // No menu is open: no dropdown in the layer.
     assert!(!has_key(&rt, "menu-bar-file-menu"));
 }
 
@@ -318,14 +280,9 @@ fn an_open_menu_mounts_its_dropdown_with_the_items() {
     probe.open_menu = Some("file".to_owned());
     let rt = runtime(probe);
     assert!(has_key(&rt, "menu-bar-file-menu"), "the file dropdown mounts");
-    // The dropdown carries its items; the first is the new-connection row
-    // (the kit derives `-item0` for the first entry).
     assert!(has_key(&rt, "menu-bar-file-item0"));
-    // The open trigger paints the raised surface (the fill React gives
-    // `bg-surface-raised`).
     let trigger = element(&rt, "menu-bar-file-trigger");
     let _ = trigger;
-    // The other three menus stay closed.
     assert!(!has_key(&rt, "menu-bar-view-menu"));
     assert!(!has_key(&rt, "menu-bar-tools-menu"));
     assert!(!has_key(&rt, "menu-bar-help-menu"));
@@ -338,7 +295,6 @@ fn a_closed_trigger_press_opens_and_an_open_one_closes() {
     assert_eq!(rt.state.opened, vec!["file".to_owned()]);
     assert_eq!(rt.state.open_menu.as_deref(), Some("file"));
 
-    // A press on the now-open trigger closes it (React's toggle).
     click(&mut rt, "menu-bar-file-trigger");
     assert_eq!(rt.state.closed.len(), 1);
     assert_eq!(rt.state.open_menu, None);
@@ -346,16 +302,13 @@ fn a_closed_trigger_press_opens_and_an_open_one_closes() {
 
 #[test]
 fn the_hover_switch_only_fires_while_a_menu_is_open() {
-    /// The pie-chart probes' settle: hover state settles over a few frames.
     fn settle(rt: &mut Runtime<Probe>) {
         for _ in 0..4 {
             rt.frame(1.0 / 60.0);
         }
     }
 
-    // No menu open: hovering the tools trigger reports nothing.
     let mut rt = runtime(Probe::default());
-    // Park the pointer away from the bar first.
     rt.pointer_move(400.0, 300.0);
     settle(&mut rt);
     let (x, y) = rt.find("menu-bar-tools-trigger").unwrap();
@@ -363,12 +316,6 @@ fn the_hover_switch_only_fires_while_a_menu_is_open() {
     settle(&mut rt);
     assert!(rt.state.hovered.is_empty(), "no menu open -> no switch");
 
-    // A menu open: hovering the tools trigger switches to it (the enter
-    // edge of the same target re-fires after the pointer left it).
-    // With a dropdown open, the kit's dismiss scrim is the window-wide
-    // blocker that takes the pointer over the bar — the hover switch
-    // cannot fire under it (the module docs' documented gap). Pin the
-    // blocker honestly: the scrim covers the bar too.
     rt.state.open_menu = Some("file".to_owned());
     rt.invalidate();
     settle(&mut rt);
@@ -379,15 +326,11 @@ fn the_hover_switch_only_fires_while_a_menu_is_open() {
         scrim[2] >= trigger[0] + trigger[2],
         "the scrim spans the window, over the bar buttons too"
     );
-    // The working switches are the click toggle (above) and the
-    // Left/Right keyboard channel (below).
 }
 
 #[test]
 fn right_over_the_focused_trigger_navigates_forward() {
     let mut rt = runtime(Probe::default());
-    // Tab reaches the bar's first keyed control (the File trigger, the
-    // on_key_tests' own route), then Right navigates from it.
     rt.key(rune::KeyEvent {
         key: rune::Key::Tab,
         mods: rune::Mods::default(),

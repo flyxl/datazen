@@ -1,11 +1,3 @@
-//! T009-S1: AiChatPanel leaf subcomponents (`formatMcpToolDisplayName`,
-//! `hasSnapshotContent`, `AutoContextChip`, `QuestionBlock`).
-//!
-//! Pure-logic tests call the state machine directly; runtime tests render
-//! the components in a probe `Runtime` and read back the laid-out element
-//! tree and the accessibility dump — never the component's own report of
-//! itself. Geometry is asserted on `rt.elements()` rects, which come from
-//! the layout engine, not from the code under test.
 
 use std::collections::HashMap;
 
@@ -165,7 +157,6 @@ fn chip_view(_state: &Probe, _cx: &mut Cx<Probe>) -> El {
         )
 }
 
-// ---- formatMcpToolDisplayName ----------------------------------------------
 
 #[test]
 fn mcp_tool_names_show_from_the_third_segment_on() {
@@ -185,7 +176,6 @@ fn mcp_tool_names_shorter_than_three_segments_show_as_is() {
     assert_eq!(format_mcp_tool_display_name("a/b/"), "");
 }
 
-// ---- hasSnapshotContent -----------------------------------------------------
 
 fn snapshot() -> AiChatContextSnapshot {
     AiChatContextSnapshot::default()
@@ -248,7 +238,6 @@ fn any_non_empty_snapshot_field_counts() {
     assert!(has_snapshot_content(Some(&rows)));
 }
 
-// ---- QuestionBlockState: initial answers ------------------------------------
 
 #[test]
 fn initial_answers_are_empty_list_for_multi_and_empty_string_otherwise() {
@@ -268,7 +257,6 @@ fn initial_answers_are_empty_list_for_multi_and_empty_string_otherwise() {
     assert_eq!(state.payload(), None);
 }
 
-// ---- QuestionBlockState: toggling -------------------------------------------
 
 #[test]
 fn single_toggle_selects_then_clears_on_a_second_press() {
@@ -316,7 +304,6 @@ fn toggling_an_option_clears_the_custom_draft() {
     assert_eq!(state.answer("q1"), Some(&Answer::Single("o1".to_string())));
 }
 
-// ---- QuestionBlockState::format_submission -----------------------------------
 
 fn answers(pairs: &[(&str, Answer)]) -> HashMap<String, Answer> {
     pairs
@@ -396,7 +383,6 @@ fn submission_joins_answered_questions_with_a_blank_line() {
     );
 }
 
-// ---- QuestionBlockState::submit ----------------------------------------------
 
 #[test]
 fn submit_marks_the_block_submitted_and_keeps_the_payload() {
@@ -458,7 +444,6 @@ fn typing_then_erasing_clears_the_answer() {
     assert_eq!(state.submit(&sample_questions()), None);
 }
 
-// ---- i18n --------------------------------------------------------------------
 
 #[test]
 fn the_question_keys_exist_and_resolve_to_chinese() {
@@ -468,7 +453,6 @@ fn the_question_keys_exist_and_resolve_to_chinese() {
     assert_eq!(t("chat.questions.customAnswer"), "输入自定义回答…");
 }
 
-// ---- AutoContextChip runtime -------------------------------------------------
 
 #[test]
 fn chip_renders_its_label_and_a_remove_button_named_after_it() {
@@ -512,7 +496,6 @@ fn chip_remove_click_reports_only_the_pressed_chip() {
     );
 }
 
-// ---- QuestionBlock runtime ---------------------------------------------------
 
 #[test]
 fn question_block_renders_every_react_testid() {
@@ -565,10 +548,6 @@ fn option_click_selects_and_the_element_tree_reports_it_selected() {
         rt.state.block.answer("q1"),
         Some(&Answer::Single("o1".to_string()))
     );
-    // `focus_selected` surfaces as `item_selected` on the laid-out element
-    // (a Button is not an a11y `selectable_item`, so the a11y tree carries
-    // no `selected` state for it); the accent wash fill is the paint-level
-    // proof that the selected styling actually landed.
     let selected = element(&rt, "question-option-q1-o1");
     assert!(
         selected.item_selected,
@@ -776,7 +755,6 @@ fn submit_activates_on_enter() {
     assert!(rt.state.block.submitted(), "Enter submits the block");
 }
 
-// ---- geometry ----------------------------------------------------------------
 
 #[test]
 fn block_and_chip_stay_inside_both_window_sizes() {

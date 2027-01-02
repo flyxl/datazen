@@ -1,4 +1,3 @@
-//! Render a rule draft. Every text field uses the same projection for reading and editing.
 use super::*;
 use crate::ui::prelude::*;
 use crate::ui::toggle::Checkbox;
@@ -44,20 +43,12 @@ struct Pattern {
 fn group(k: &Kit, key: &str, title: &str) -> El {
     layout::stack(key, 8.0).child(k.base_text(t(title).to_owned(), TEXT_SM_MEDIUM))
 }
-/// `ValuePresentationRuleEditor({ initialRule, otherNames,
-/// contribution, environment, onSave, onCancel })`: the form over
-/// the state, the state lens and the host's action slots.
 pub struct ValuePresentationRuleEditor<'a, S: 'static> {
     state: &'a ValuePresentationRuleEditorState,
     dark: bool,
     editor_edit: Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut ValuePresentationRuleEditorState>,
-    /// The contribution the sample preview prepares through
-    /// (React's `contribution` prop).
     contribution: Option<Rc<dyn ValuePresentationContribution>>,
-    /// The environment snapshot (React's `environment` prop).
     environment: PresentationEnvironment<'a>,
-    /// The other rules' names (React's `otherNames` prop — the
-    /// duplicate check).
     other_names: Vec<String>,
     on_save: Option<Rc<dyn Fn(&mut S, ValuePresentationRule)>>,
     on_cancel: Option<Rc<dyn Fn(&mut S)>>,
@@ -83,16 +74,13 @@ impl<'a, S: 'static> ValuePresentationRuleEditor<'a, S> {
         }
     }
 
-    /// `otherNames` — the duplicate-name check's vocabulary.
     pub fn with_other_names(mut self, names: Vec<String>) -> Self {
         self.other_names = names;
         self
     }
 
     crate::ui::callbacks! {
-        /// `onSave(rule)` — the validated rule back to the panel.
         on_save(&mut S, ValuePresentationRule);
-        /// `onCancel`.
         on_cancel(&mut S);
     }
 
@@ -344,18 +332,14 @@ impl<'a, S: 'static> ValuePresentationRuleEditor<'a, S> {
         )
     }
 
-    /// The form card.
     pub fn build(self, k: &Kit, layer: &mut Vec<El>) -> El {
         let state = self.state;
         let form = &state.form;
 
-        // `mt-2 space-y-3 rounded-md border border-edge bg-surface
-        // p-3`.
-        let mut card = layout::stack("value-presentation-rule-editor", 12.0) // space-y-3
+        let mut card = layout::stack("value-presentation-rule-editor", 12.0)
             .padding(12.0)
             .framed(k, 6.0, k.c.surface_base);
 
-        // The title.
         card = card.child(k.base_text(
             if state.is_new() {
                 t("settings.valuePresentation.rules.editor.newTitle").to_owned()
@@ -384,13 +368,11 @@ impl<'a, S: 'static> ValuePresentationRuleEditor<'a, S> {
             .child(self.conditions(k, layer))
             .child(self.options(k, layer))
             .child(self.sample(k));
-        // The error.
         card.push_some(state.error.as_ref(), |error| {
             k.error_text(error.clone(), TEXT_SM)
                 .key("value-presentation-rule-error")
         });
 
-        // The footer.
         let edit = self.editor_edit;
         let names = self.other_names;
         let save = save_button(
@@ -407,7 +389,7 @@ impl<'a, S: 'static> ValuePresentationRuleEditor<'a, S> {
         )
         .on_optional_press(&self.on_cancel);
         let footer = layout::full_row("value-presentation-rule-footer")
-            .gap(8.0) // gap-2
+            .gap(8.0)
             .center_y()
             .child(save)
             .child(cancel.build_keyed(k, "value-presentation-rule-cancel"));

@@ -1,4 +1,3 @@
-//! The query-result shell that switches between the live table and chart.
 
 use crate::ui::prelude::*;
 
@@ -76,7 +75,6 @@ fn view_button(
     )
 }
 
-/// Mount the controlled shell around the real table or chart.
 pub(crate) fn mount(
     view: ResultView,
     chart_available: bool,

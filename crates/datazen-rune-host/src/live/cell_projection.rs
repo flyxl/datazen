@@ -1,4 +1,3 @@
-//! Shared live cell-to-text and typed binary presentation projection.
 use super::*;
 
 pub(super) fn native_cell_presentation(
@@ -22,7 +21,6 @@ pub(super) fn native_cell_presentation(
                     Some(Cell::Float(value)) if value.is_finite() => Scalar,
                     Some(Cell::Json(json)) if json.is_string() => Text,
                     Some(Cell::Json(json)) if json.is_boolean() || json.is_number() => Scalar,
-                    // Only actual bytes qualify, never an array-shaped document.
                     Some(Cell::Bytes(bytes))
                         if allow_binary
                             && cells_left > 0
@@ -40,8 +38,6 @@ pub(super) fn native_cell_presentation(
         .collect()
 }
 
-/// One driver cell as the grid's text: null is the empty string, bytes land
-/// as their lossy text, everything else its own display form.
 pub(super) fn cell_to_text(cell: Option<Cell>) -> String {
     match cell {
         Some(Cell::String(text) | Cell::Timestamp(text)) => text,
@@ -49,8 +45,6 @@ pub(super) fn cell_to_text(cell: Option<Cell>) -> String {
     }
 }
 
-/// Preserve the ordinary grid's scalar display without treating a JSON
-/// document as bytes. The SQL editor's own projection remains unchanged.
 pub(super) fn table_cell_text(cell: Option<&Cell>) -> String {
     use serde_json::Value as Json;
     match cell {

@@ -18,7 +18,6 @@ fn mixed_line_endings_and_astral_boundaries_round_trip() {
             Ok(original..original)
         );
     }
-    // Either newline can be matched, including the pair at EOF.
     assert_eq!(projection.to_original(3..4), Ok(3..5));
     assert_eq!(projection.to_original(8..9), Ok(9..10));
     assert_eq!(projection.to_original(10..11), Ok(11..13));
@@ -112,17 +111,13 @@ fn byte_equality_is_not_a_revision_lease() {
     let original = "a\r\nfoo";
     let lease = Projection::new(original).unwrap();
     let at = |revision_matches: bool, current: &str| {
-        // This is the caller's revision guard, before the byte check.
         if !revision_matches {
             return Ok(None);
         }
         lease.checked_outcome(current, Operation::Next, 0..0, Outcome::Select(vec![2..5]))
     };
 
-    // Different bytes are stale even if a caller reports the same revision.
     assert!(matches!(at(true, "a\r\nbar"), Ok(None)));
-    // Restoring identical bytes after an intervening edit (ABA) is stale
-    // by revision, but cannot be detected by the projection byte check.
     let identical_new_value = original.to_owned();
     assert!(matches!(at(false, &identical_new_value), Ok(None)));
     let Some(Outcome::Select(hits)) = at(true, &identical_new_value).unwrap() else {

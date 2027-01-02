@@ -1,5 +1,3 @@
-//! Dashboard authority for assigning a Workflow table run to a specific widget
-//! incarnation. Snapshot equality is not a cross-store lock.
 use super::{native_chart_config, FileDashboardStore};
 use sha2::{Digest, Sha256};
 
@@ -18,8 +16,6 @@ impl FileDashboardStore {
         widget_id: &str,
         workflow_id: &str,
     ) -> Option<Lifetime> {
-        // Formal binding generates a fresh v4 widget ID, not a reusable
-        // user-entered identifier. Exclude old/imported noncanonical IDs.
         let uuid = uuid::Uuid::parse_str(widget_id).ok()?;
         if uuid.get_version_num() != 4 || uuid.to_string() != widget_id {
             return None;
@@ -28,8 +24,6 @@ impl FileDashboardStore {
         if !self.known_board_shape || !Self::catalog_is_valid(&live) {
             return None;
         }
-        // An invalid pending SQL binding can never fall back to an unrelated
-        // registered Workflow sharing a synthesized or hostile matching ID.
         if live
             .pending_query_reports
             .iter()

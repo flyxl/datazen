@@ -1,5 +1,5 @@
-//! Settings' classic overflow scrollbar. It follows the real viewport and delegates
-//! all movement to Rune; the desktop system's page-versus-jump preference is retained.
+
+
 use std::{cell::Cell, rc::Rc, time::Duration};
 
 use rune::{el, Drag, El, Live, Phase, ScrollPos, Tx};
@@ -47,8 +47,8 @@ pub(super) fn attach(viewport: El, k: &Kit) -> El {
     )
 }
 
-/// Keep an intrinsic-height preview in flow: short text has no blank well,
-/// while longer text retains its own viewport independently of the page.
+
+
 pub(in crate::views::settings) fn with_preview_scrollbar(viewport: El, key: &str, k: &Kit) -> El {
     let area = format!("{key}-scroll-area");
     attach_to(
@@ -83,7 +83,7 @@ fn attach_to(outer: El, viewport: El, target: String, track_key: &str, k: &Kit) 
                     thumb.len - 2.0 * INSET,
                 ]);
             } else {
-                // No visible strip, and zero hit area when the real body fits.
+
                 watch_track.snap([0.0; 4]);
                 watch_thumb.snap([0.0; 4]);
             }
@@ -92,7 +92,7 @@ fn attach_to(outer: El, viewport: El, target: String, track_key: &str, k: &Kit) 
             el().key(track_key.to_owned())
                 .absolute(0.0, 0.0)
                 .live_rect(&track)
-                // The underlying scroll viewport remains the accessible scroll control.
+
                 .a11y_hidden()
                 .on_drag_any(move |drag, tx| drag_bar(&target, at.get(), jumps, drag, tx))
                 .child(
@@ -115,7 +115,7 @@ fn drag_bar(key: &str, at: ScrollPos, jumps: bool, drag: &mut Drag, tx: &mut Tx)
         Phase::Down => {
             if (thumb.top..=thumb.top + thumb.len).contains(&drag.y) {
                 drag.data = drag.y - thumb.top;
-                // Grabbing at rest must not move the viewport.
+
                 return;
             }
             if jumps == tx.mods().alt {

@@ -1,4 +1,3 @@
-// React-style local filtering over the active, retained statement.
 use std::rc::Rc;
 
 use rune::{icon, El, Key, KeyEvent, Tx};

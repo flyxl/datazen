@@ -1,4 +1,3 @@
-//! Contracts shared by native export dialogs and the provided-row formatter.
 use std::io::{Cursor, Read};
 
 use base64::{engine::general_purpose::STANDARD, Engine as _};
@@ -44,7 +43,6 @@ fn native_and_blob_exports_preserve_the_same_workbook_content() {
     let native = format_rows_as_xlsx_bytes(&columns, &rows).unwrap();
     let blob = format_rows_as_xlsx(&columns, &rows).unwrap();
     let decoded = STANDARD.decode(blob.data_base64).unwrap();
-    // Creation times can differ. Compare the parts that hold cell values.
     for name in ["xl/sharedStrings.xml", "xl/worksheets/sheet1.xml"] {
         let extract = |bytes: &[u8]| {
             let mut zip = zip::ZipArchive::new(Cursor::new(bytes)).unwrap();

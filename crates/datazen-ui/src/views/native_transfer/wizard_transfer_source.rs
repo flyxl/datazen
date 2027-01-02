@@ -62,7 +62,6 @@ pub(super) fn view(
         .child(filter)
 }
 
-/// Bind the shared filter component to the caller's existing source draft owner.
 pub(super) fn source_filter_editor(
     columns: Vec<String>,
     draft: &SourceDraft,

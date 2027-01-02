@@ -1,4 +1,3 @@
-//! Key-value reads and recent-overview state for an admitted activation.
 use super::*;
 
 pub(super) fn read_delivery(

@@ -1,4 +1,3 @@
-//! Identity carried through each phase of a scoped table or structure read.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NativeStructureTarget {
     pub connection: String,
@@ -8,8 +7,6 @@ pub struct NativeStructureTarget {
     pub table: String,
 }
 
-/// The exact catalog kind of a relation that the Navigator may delete.
-/// Materialized views share the view menu label, but need their own SQL form.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NativeRelationKind {
     Table,
@@ -17,8 +14,6 @@ pub enum NativeRelationKind {
     MaterializedView,
 }
 
-/// Reserved schema names that destructive navigator actions must always reject.
-/// The confirmation UI and live adapter both enforce this minimum protection.
 pub fn protected_schema(schema: &str) -> bool {
     schema.starts_with("pg_") || schema == "information_schema"
 }

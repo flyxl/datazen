@@ -32,7 +32,6 @@ fn config() -> ChartConfig {
     }
 }
 
-// The old transform path receives all columns and an owned StatementResult.
 fn baseline(run: &WidgetRun, config: &ChartConfig) -> TransformResult {
     transform_data(
         &StatementResult {
@@ -188,7 +187,6 @@ fn mounted_recorded_chart_uses_the_saved_binding_without_altering_the_capture() 
     rt.frame(0.0);
     assert!(rt.find("dashboard-recorded-chart").is_some());
     assert!(rt.find("chart-empty-state").is_none());
-    // A host delivery changes state through Runtime::update, dirtying the view.
     rt.update(|state, _| state.1 = None);
     rt.frame(0.0);
     rt.settle_all();

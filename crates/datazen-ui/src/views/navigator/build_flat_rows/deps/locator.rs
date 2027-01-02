@@ -1,14 +1,3 @@
-//! `lib/connectionLocator.ts` — the search half, ported verbatim for T570.
-//! Removal stage: shard 2's T403 ports this file formally (it also owns the
-//! grouping helpers the navigator host uses); when it lands, this copy moves
-//! out and the builder re-points.
-//!
-//! What the builder needs: the section keys, the scoped expand key, and
-//! [`rank_connections`] — the one deterministic ordering contract behind the
-//! navigator's search. A candidate's rank is `field_offset + 0|1|2` (exact /
-//! prefix / substring), so a connection named for the query outranks one that
-//! merely hosts a matching table. The tiebreak ladder after rank: pinned
-//! first, most recently connected first, then group, name, id.
 
 use std::collections::HashMap;
 
@@ -18,19 +7,14 @@ use super::super::inputs::{
     ConnectionSnapshot, DatabaseObject, TableInfo, TableType, UsageStateSnapshot,
 };
 
-/// React `PINNED_GROUP_KEY`.
 pub const PINNED_GROUP_KEY: &str = "__pinned__";
-/// React `RECENT_GROUP_KEY`.
 pub const RECENT_GROUP_KEY: &str = "__recent__";
 
-/// React `connectionExpandKey` — scoped so the same connection expands
-/// independently per navigator section.
 pub fn connection_expand_key(section_group: &str, connection_id: &str) -> String {
     format!("{section_group}::{connection_id}")
 }
 
 crate::state_macros::named_enum! {
-    /// React `ConnectionMatchReason` (order matters only for the tiebreak sort).
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub enum MatchReason {
         Name => "name",
@@ -47,7 +31,6 @@ crate::state_macros::named_enum! {
     fn as_str;
 }
 
-/// React `ConnectionMatch` — lower rank is stronger and sorts first.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ConnectionMatch {
     pub rank: i64,
@@ -55,7 +38,6 @@ pub struct ConnectionMatch {
     pub context: String,
 }
 
-/// React `ConnectionLocatorResult`.
 #[derive(Clone, Debug)]
 pub struct ConnectionLocatorResult {
     pub connection: ConnectionSnapshot,
@@ -219,8 +201,6 @@ fn connection_candidates(
                 push(Some(schema), MatchReason::Schema, Some(schema), 40);
             }
         }
-        // Collected into the outer vec (the `push` closure holds `candidates`
-        // for the rest of the function); merged after the closure is done.
         collect_namespace_candidates(
             &schema_data.namespace_tree,
             query,
@@ -263,8 +243,6 @@ fn connection_candidates(
         if !key.starts_with(&object_prefix) {
             continue;
         }
-        // React strips one trailing `::<kind>` via regex — exactly one, so a
-        // kind name repeated in the key itself is left standing.
         let mut context_prefix = key[object_prefix.len()..].to_string();
         for kind in [
             "tables",
@@ -295,8 +273,6 @@ fn connection_candidates(
         }
     }
 
-    // Namespace candidates were collected beside the closure-held `push`, so
-    // they merge here; `best_candidate` takes the min, order is not observable.
     let mut namespace = std::mem::take(&mut namespace_candidates);
     candidates.append(&mut namespace);
 
@@ -319,7 +295,6 @@ fn best_candidate(candidates: Vec<Candidate>) -> Option<ConnectionMatch> {
         })
 }
 
-/// React `timestamp` — `Date.parse` of an ISO string; unparseable is absent.
 fn timestamp(value: Option<&str>) -> Option<i64> {
     let value = value?;
     DateTime::parse_from_rfc3339(value)
@@ -327,9 +302,6 @@ fn timestamp(value: Option<&str>) -> Option<i64> {
         .map(|parsed| parsed.with_timezone(&Utc).timestamp_millis())
 }
 
-/// React `compareStrings` with `{ sensitivity: 'base' }` — case-insensitive;
-/// ASCII names (everything the tree shows) order the same as byte order on
-/// the lowercased strings.
 fn compare_strings_lower(a: Option<&str>, b: Option<&str>) -> std::cmp::Ordering {
     a.unwrap_or_default()
         .to_lowercase()
@@ -345,12 +317,11 @@ fn compare_results(a: &ConnectionLocatorResult, b: &ConnectionLocatorResult) -> 
     let a_pinned = a.connection.pinned == Some(true);
     let b_pinned = b.connection.pinned == Some(true);
     if a_pinned != b_pinned {
-        return b_pinned.cmp(&a_pinned); // pinned first
+        return b_pinned.cmp(&a_pinned);
     }
     let a_time = timestamp(a.connection.last_connected_at.as_deref());
     let b_time = timestamp(b.connection.last_connected_at.as_deref());
     if a_time != b_time {
-        // Most recent first; never-connected sorts last.
         return match (a_time, b_time) {
             (None, _) => std::cmp::Ordering::Greater,
             (_, None) => std::cmp::Ordering::Less,
@@ -369,10 +340,6 @@ fn compare_results(a: &ConnectionLocatorResult, b: &ConnectionLocatorResult) -> 
     a.connection.id.cmp(&b.connection.id)
 }
 
-/// React `rankConnections`: search and rank connection configs with one
-/// deterministic ordering. A non-empty query returns only matching
-/// connections; an empty query returns every connection, deduplicated by id
-/// in first-seen order, each with a null match.
 pub fn rank_connections(
     connections: &[ConnectionSnapshot],
     query: &str,

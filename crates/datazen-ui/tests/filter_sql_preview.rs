@@ -1,11 +1,3 @@
-//! T135: `components/filter/FilterSqlPreviewDialog.tsx` ported to Rune.
-//!
-//! Probes mount the dialog exactly as the filter panel will, and observe it
-//! through the runtime tree (keys, text, rects) and the memory clipboard — never
-//! through a value the component writes for the test to read. Coverage: all
-//! three statement blocks and their labels, the no-count boundary, the exact
-//! copy-all payload, the real 1500ms wake/deadline, error/loading exclusivity,
-//! disabled copy, Escape/Close, and two-size two-theme bounds.
 
 use rune::{col, clipboard, Cx, El, Env, Key, KeyEvent, Mods, Runtime, Tx};
 
@@ -32,8 +24,6 @@ fn preview(count: Option<&str>, kind: CountStrategy) -> TableReadPreviewSql {
     }
 }
 
-/// Host state: the filter panel owns the copied deadline, exactly like React's
-/// local `copied` plus its `setTimeout`.
 #[derive(Default)]
 struct Probe {
     preview: Option<TableReadPreviewSql>,
@@ -118,7 +108,6 @@ fn composed(p: &TableReadPreviewSql) -> String {
     blocks.join("\n\n")
 }
 
-// --- 1. statements, labels and keys -----------------------------------------
 
 #[test]
 fn shows_data_count_and_exact_count_with_their_exact_labels_and_keys() {
@@ -185,7 +174,6 @@ fn an_empty_count_sql_is_falsy_like_react_and_is_not_copied() {
     assert_eq!(composed(&p), expected, "the expectation mirrors React's falsy count check");
 }
 
-// --- 2. copy-all payload and 1500ms feedback --------------------------------
 
 #[test]
 fn copy_all_writes_the_exact_labelled_blocks_in_one_clipboard_write() {
@@ -224,9 +212,6 @@ fn copied_feedback_reverts_at_the_1500ms_boundary_and_retimes_on_repeat() {
     let until = rt.state.copied_until.expect("first copied deadline");
     assert!((until - press - 1.5).abs() <= 1e-9, "deadline is press + 1.5s");
 
-    // Render each side of the boundary from the recorded deadline: the label is
-    // computed from host state, so a fresh frame is a clean observation (and a
-    // mutation of the deadline cannot hide behind a stale cached label).
     let before = runtime(
         Probe { preview: Some(p.clone()), copied_until: Some(until), now: until - 0.001, ..Probe::default() },
         DESIGN,
@@ -252,7 +237,6 @@ fn copied_feedback_reverts_at_the_1500ms_boundary_and_retimes_on_repeat() {
     assert!(second_until > until, "re-timing extends the deadline instead of accumulating");
 }
 
-// --- 3. error / loading exclusivity and disabled copy -----------------------
 
 #[test]
 fn error_shows_only_the_banner_and_loading_only_the_placeholder() {
@@ -272,8 +256,6 @@ fn error_shows_only_the_banner_and_loading_only_the_placeholder() {
     assert!(!mounted(&rt, "filter-sql-preview-error"));
     assert!(!mounted(&rt, "filter-sql-preview-data"));
 
-    // React renders the banner independently of the statements: a stale preview
-    // stays visible with a fresh error, and neither case shows loading.
     let rt = runtime(
         Probe {
             preview: Some(preview(None, CountStrategy::Unsupported)),
@@ -304,7 +286,6 @@ fn copy_button_is_disabled_and_inert_without_a_preview() {
     assert!(rt.wake_deadline().is_none(), "no feedback wake without a copy");
 }
 
-// --- 4. dismissal ------------------------------------------------------------
 
 #[test]
 fn the_footer_close_and_escape_both_dismiss_the_dialog() {
@@ -317,7 +298,6 @@ fn the_footer_close_and_escape_both_dismiss_the_dialog() {
     assert_eq!(rt.state.closed, 3, "the header X shares it too");
 }
 
-// --- 5. i18n and geometry ----------------------------------------------------
 
 #[test]
 fn every_i18n_key_the_dialog_asks_for_exists_in_the_locale_pack() {

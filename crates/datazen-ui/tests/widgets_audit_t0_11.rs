@@ -4,7 +4,7 @@ use rune::{Cx, El, Env, Key, KeyEvent, Mods, Runtime, col};
 fn env() -> Env {
     Env {
         system_dark: true,
-        scale: 2.0, // 2x as requested
+        scale: 2.0,
     }
 }
 
@@ -41,9 +41,6 @@ fn element<S>(rt: &Runtime<S>, key: &str) -> rune::ElementInfo {
         .unwrap_or_else(|| panic!("{key} is laid out"))
 }
 
-/// A headless GPU, or `None` on a machine with no adapter (a CI container):
-/// the pixel probe is skipped there instead of failing, and still runs in
-/// full wherever a GPU exists.
 fn headless_gpu_or_skip() -> Option<Gpu> {
     match Gpu::try_new(Gpu::instance(), None) {
         Ok(gpu) => Some(gpu),
@@ -73,12 +70,10 @@ fn px(rgba: &[u8], w: u32, x: u32, y: u32) -> [u8; 4] {
 
 fn luminance(p: [u8; 4]) -> f32 {
     let a = p[3] as f32 / 255.0;
-    // premul-aware-ish brightness proxy
     (p[0] as f32 + p[1] as f32 + p[2] as f32) / 3.0 * a + p[3] as f32 * 0.01
 }
 
 fn analyze_knob_center_x(rgba: &[u8], w: u32, h: u32, track: [f32; 4], expected_pt: f32) -> Option<f32> {
-    // Target a window around expected knob center to avoid conflating accent fill/track.
     let scale = 2.0f32;
     let y_center_pt = track[1] + track[3] / 2.0;
     let y0 = ((y_center_pt - 14.0) * scale).max(0.0) as u32;
@@ -94,7 +89,6 @@ fn analyze_knob_center_x(rgba: &[u8], w: u32, h: u32, track: [f32; 4], expected_
             if l > max_lum { max_lum = l; }
         }
     }
-    // Also do a wider scan to report where bright mass actually is (diagnostic).
     let wy0 = ((y_center_pt - 20.0) * scale).max(0.0) as u32;
     let wy1 = ((y_center_pt + 20.0) * scale).min(h as f32 - 1.0) as u32;
     let wx0 = ((track[0] - 20.0) * scale).max(0.0) as u32;
@@ -156,8 +150,6 @@ fn slider_visual_knob_pixel_center_matches_ratio_2x() {
         let thumb_center = thumb.rect[0] + thumb.rect[2] / 2.0;
         let probe_diff = (thumb_center - expected).abs();
 
-        // Without a GPU (a CI container) the pixel half is skipped; the
-        // layout probe below still asserts the geometry.
         let visual_center = render_pixels(&mut rt, size_px).and_then(|pixels| {
             let path = format!("{tmp}/slider-audit-t0-11-r{label}.png");
             let _ = write_png(std::path::Path::new(&path), size_px.0, size_px.1, &pixels);
@@ -210,7 +202,6 @@ fn element_s(rt: &Runtime<SProbe>, key: &str) -> rune::ElementInfo {
 }
 
 fn focus_slider_s(rt: &mut Runtime<SProbe>) {
-    // Tab until focused without clicking track (click would change value).
     for _ in 0..8 {
         if element_s(rt, "s").focused { return; }
         press_key_s(rt, Key::Tab);
@@ -219,7 +210,6 @@ fn focus_slider_s(rt: &mut Runtime<SProbe>) {
 }
 
 fn view_step10_non_aligned(state: &SProbe, _cx: &mut Cx<SProbe>) -> El {
-    // same config as 53@step10 test
     col().w_full().h_full().padding(20.0).child(
         datazen_ui::ui::slider::Slider::new("s", state.value)
             .min(0.0).max(100.0).step(10.0).width(200.0)
@@ -266,7 +256,6 @@ fn view_disabled(state: &SProbe, _cx: &mut Cx<SProbe>) -> El {
 
 #[test]
 fn keyboard_up_down_match_right_left_and_non_aligned_value_steps_by_step() {
-    // Start at non-step-aligned 53 with step 10: keyboard should add/subtract step from current (no resnap).
     let mut rt = Runtime::new(SProbe { value: 53.0, changes: Vec::new() }, view_step10_non_aligned, (400.0, 200.0), env_geom());
     rt.frame(0.0);
     focus_slider_s(&mut rt);
@@ -282,7 +271,6 @@ fn keyboard_up_down_match_right_left_and_non_aligned_value_steps_by_step() {
 
 #[test]
 fn keyboard_boundaries_and_step_defense() {
-    // at min, Left/Down stay at min; at max, Right/Up stay at max
     let mut rt = Runtime::new(SProbe { value: 0.0, changes: Vec::new() }, view_min_step10, (400.0, 200.0), env_geom());
     rt.frame(0.0);
     focus_slider_s(&mut rt);
@@ -297,7 +285,6 @@ fn keyboard_boundaries_and_step_defense() {
     press_key_s(&mut rt, Key::Up);
     assert_eq!(rt.state.value, 100.0, "Up at max clamps to max");
 
-    // step <= 0 should be defended (treated as 1.0 by builder)
     let mut rt = Runtime::new(SProbe { value: 50.0, changes: Vec::new() }, view_step0_defense, (400.0, 200.0), env_geom());
     rt.frame(0.0);
     focus_slider_s(&mut rt);
@@ -307,7 +294,6 @@ fn keyboard_boundaries_and_step_defense() {
 
 #[test]
 fn drag_outside_track_reports_clamped_extrema_independent() {
-    // Independent recheck of drag leaving track
     let mut rt = Runtime::new(SProbe { value: 50.0, changes: Vec::new() }, view_step1, (400.0, 200.0), env_geom());
     rt.frame(0.0);
     let t = element_s(&rt, "s");

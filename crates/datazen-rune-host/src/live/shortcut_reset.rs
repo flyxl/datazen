@@ -1,5 +1,3 @@
-//! The formal native Editor may reset a complete supported default keymap.
-//! Never clear unsupported or imported bindings just to imitate the button.
 
 use serde_json::{Map, Value};
 

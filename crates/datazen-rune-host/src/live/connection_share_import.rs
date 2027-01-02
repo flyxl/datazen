@@ -1,4 +1,3 @@
-//! Apply a connection-share import off the render thread.
 
 use std::sync::{mpsc, Arc};
 

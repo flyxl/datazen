@@ -1,4 +1,3 @@
-//! Column metadata for AI suggestions and editable transfer predicates.
 
 use serde_json::Value;
 
@@ -6,7 +5,6 @@ pub use datazen_ui_api::{types::CountStrategy, FilterConnector as FilterLogic};
 
 pub use crate::relation_metadata::ColumnSchema;
 
-/// Transfer drafts keep the operator ID as typed until the source is validated.
 #[derive(Clone, Debug, PartialEq)]
 pub struct FilterCondition {
     pub column: String,

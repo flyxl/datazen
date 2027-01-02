@@ -1,4 +1,3 @@
-//! Native saved tunnel editors, probes and reference review.
 use crate::ui::prelude::*;
 use datazen_ui_api::{
     BuiltinLanguage, HttpProxyTunnelConfig, NativeHttpProxyDefinition,
@@ -15,7 +14,6 @@ use crate::{
     AppState,
 };
 
-/// The kind label's i18n key.
 fn tunnel_kind_label_key(kind: SavedTunnelKind) -> &'static str {
     match kind {
         SavedTunnelKind::Ssh => "settings.tunnels.kind.ssh",
@@ -167,7 +165,6 @@ impl AppState {
     }
 
     pub(crate) fn retire_native_tunnel_editor(&mut self) {
-        // Drop in-memory authentication input on dismiss/change of route.
         self.native_tunnels.inspection = None;
         self.native_tunnels
             .form
@@ -187,7 +184,6 @@ fn is_current(state: &AppState) -> bool {
     state.in_settings_section("tunnels") && state.desktop.supports_native_saved_tunnels()
 }
 
-// Re-resolve the ticket on activation: a refresh may have retired the row.
 fn available_row<'a>(state: &'a AppState, ticket: &str) -> Option<&'a NativeTunnelInspectionRow> {
     let info = &state.native_tunnels;
     if !is_current(state) || !info.loaded || info.modal_open() {
@@ -266,7 +262,6 @@ fn open(state: &mut AppState, kind: SavedTunnelKind, id: Option<&str>) {
     state.native_tunnels.editor = Some(kind);
 }
 
-// Every opening gets a new epoch, including transitions between editor kinds.
 fn owns_draft(state: &AppState, epoch: u64) -> bool {
     let info = &state.native_tunnels;
     is_current(state) && info.editor.is_some() && info.epoch == epoch
@@ -363,8 +358,6 @@ fn dialog(state: &AppState, dark: bool, k: &Kit, layer: &mut Vec<El>) {
                 }))
                 .build(dark),
         );
-    // Only HTTP proxy definitions are editable here. Show the fixed value
-    // as text, never an unavailable kind picker or a faux form control.
     let kind = col()
         .key("tunnel-edit-kind-block")
         .gap(4.0)
@@ -379,9 +372,6 @@ fn dialog(state: &AppState, dark: bool, k: &Kit, layer: &mut Vec<El>) {
             ),
         );
 
-    // The original grid uses the viewport's md (768px) breakpoint. Track
-    // just that threshold on the full-window dialog layer; its settled
-    // width is independent of the form height or scroll position.
     let wide = rune::memo::layout_with("tunnel-edit-dialog-layer", |rect| rect[2] >= 768.0)
         .unwrap_or(false);
     let identity = if wide {
@@ -699,8 +689,6 @@ pub(super) fn view(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
         }
         panel = panel.child(list).child(scope);
     }
-    // Settings content scrolls; the bounded dialog and its dropdowns belong
-    // to the shared window overlay, not to this short section panel.
     match info.editor {
         Some(SavedTunnelKind::Ssh) => ssh_editor::dialog(state, dark, k, layer),
         Some(SavedTunnelKind::WebSocket) => websocket_editor::dialog(state, dark, k, layer),

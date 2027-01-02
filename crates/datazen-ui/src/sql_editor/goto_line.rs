@@ -1,6 +1,3 @@
-//! CodeMirror search 6.6.0's Go to Line grammar, staged without a UI.
-//! Columns are zero-based UTF-16 offsets, not display cells. Native floors
-//! non-representable targets to the preceding extended grapheme boundary.
 use super::navigation::grapheme_edge;
 
 fn take_number(input: &mut &str) -> Option<f64> {
@@ -14,8 +11,6 @@ fn take_number(input: &mut &str) -> Option<f64> {
     }
 }
 
-/// Resolve against the opening snapshot and main selection head. Reject a
-/// stale snapshot at the caller. Native renders LF/CRLF, not bare CR.
 pub(super) fn target(doc: &str, head: usize, mut input: &str) -> Option<usize> {
     let before = doc.get(..head)?;
     if doc
@@ -50,8 +45,6 @@ pub(super) fn target(doc: &str, head: usize, mut input: &str) -> Option<usize> {
     let count = doc.bytes().filter(|&b| b == b'\n').count() + 1;
     let line = match line {
         Some(n) if percent => {
-            // Keep JavaScript Number's operation order (including rounding
-            // toward +infinity at ties) before clamping.
             let mut ratio = n / 100.0;
             if sign != 0.0 {
                 ratio = ratio * sign + current as f64 / count as f64;
@@ -133,16 +126,16 @@ fn code_mirror_dialog_grammar() {
 fn native_graphemes_and_original_line_endings() {
     let doc = "A💖B\r\ne\u{301}x\r\n";
     assert_eq!(target(doc, 0, "1:1"), Some(1));
-    assert_eq!(target(doc, 0, "1:2"), Some(1)); // surrogate midpoint
+    assert_eq!(target(doc, 0, "1:2"), Some(1));
     assert_eq!(target(doc, 0, "1:3"), Some(5));
     assert_eq!(target(doc, 0, "1:4"), Some(6));
     assert_eq!(target(doc, 0, "2:0"), Some(8));
-    assert_eq!(target(doc, 0, "2:1"), Some(8)); // before combining mark
+    assert_eq!(target(doc, 0, "2:1"), Some(8));
     assert_eq!(target(doc, 0, "2:2"), Some(11));
     assert_eq!(target(doc, 0, "3:99"), Some(14));
     assert_eq!(target(doc, 0, "4:0"), Some(14));
     assert_eq!(target(doc, 2, "1"), None);
-    assert_eq!(target("a\rb\rc", 0, "2"), None); // explicit native limitation
+    assert_eq!(target("a\rb\rc", 0, "2"), None);
 }
 
 use super::{editor_font, SqlEditor};

@@ -1,11 +1,7 @@
 use super::super::from_table_schema::{DeclaredForeignKey, PredictionColumn, PredictionTable};
 use super::*;
 
-// The React suite (`relationPrediction/__tests__/relatedTables.test.ts`)
-// is carried it() by it(): the seven under `describe('relatedTableHints')`
-// and the two under `describe('relatedTableBoostMap')`.
 
-/// React's `col` helper: `integer`, not nullable, not indexed.
 fn col(name: &str) -> PredictionColumn {
     PredictionColumn {
         name: name.to_string(),
@@ -15,7 +11,6 @@ fn col(name: &str) -> PredictionColumn {
     }
 }
 
-/// React's `declaredForeignKeys` entry shape.
 fn declared_fk(
     columns: &[&str],
     referenced_table: &str,
@@ -31,12 +26,6 @@ fn declared_fk(
     }
 }
 
-/// React's `table(over)` base: id/name `orders`, schema `public`, an
-/// `id` primary key and the `id` + `user_id` columns, nothing else.
-/// Overrides ride on struct-update (React's `...over` spread), so the
-/// helper is named `base_orders` — the React tests' locals are all
-/// called `orders`, and a helper of that name would shadow itself in
-/// `let orders = PredictionTable { ..orders() }`.
 fn base_orders() -> PredictionTable {
     PredictionTable {
         id: "orders".to_string(),
@@ -49,7 +38,6 @@ fn base_orders() -> PredictionTable {
     }
 }
 
-/// React's `users` fixture: one `id` column, itself the primary key.
 fn users() -> PredictionTable {
     PredictionTable {
         id: "users".to_string(),
@@ -101,7 +89,6 @@ fn never_suggests_a_table_as_related_to_itself() {
 
 #[test]
 fn nudges_towards_a_predicted_target() {
-    // No constraint anywhere — only the naming convention links the two.
     assert_eq!(
         related_table_hints(&[base_orders(), users()]),
         vec![hint(
@@ -126,7 +113,6 @@ fn prefers_the_declared_reason_when_both_apply() {
 
 #[test]
 fn drops_an_ambiguous_prediction_instead_of_ranking_a_coin_flip_first() {
-    // A legacy `person` and a newer `people` both answer to `person_id`.
     let legacy = PredictionTable {
         id: "person".to_string(),
         name: "person".to_string(),
@@ -160,7 +146,6 @@ fn orders_the_strongest_hint_first() {
         ..base_orders()
     };
     let hints = related_table_hints(&[orders, users(), invoices]);
-    // `users` is declared and must outrank anything inferred.
     assert_eq!(
         hints[0],
         hint(
@@ -170,9 +155,6 @@ fn orders_the_strongest_hint_first() {
             "orders"
         )
     );
-    // `invoices.order_id` names `orders`, so the inference points back
-    // at the already-loaded `orders` — the caller decides whether that
-    // is worth showing.
     assert!(hints.contains(&hint(
         "orders",
         RelatedTableOrigin::Predicted,
@@ -183,10 +165,6 @@ fn orders_the_strongest_hint_first() {
 
 #[test]
 fn sorts_equal_boost_hints_by_name_ascending() {
-    // [tester] The comparator's name tiebreak was unpinned: every React
-    // it() that sorts has distinct boosts. Two declared targets at the
-    // same boost, with the alphabetically-later one loaded (and pushed)
-    // first — only `name asc` can produce this order.
     let w = PredictionTable {
         id: "w".to_string(),
         name: "w".to_string(),
@@ -234,11 +212,6 @@ fn sorts_equal_boost_hints_by_name_ascending() {
 
 #[test]
 fn keeps_the_first_hint_when_an_equal_boost_hint_arrives_second() {
-    // [tester] `push`'s `>=` was unpinned: within `related_table_hints`
-    // declared (20) always precedes predicted (12), so no React it()
-    // exercises an equal-boost collision. Two loaded tables declare the
-    // same target at the same boost — React's `existing.boost >=
-    // hint.boost` keeps the first `via` (`w`), not the last.
     let w = PredictionTable {
         id: "w".to_string(),
         name: "w".to_string(),
@@ -272,7 +245,6 @@ fn keeps_the_first_hint_when_an_equal_boost_hint_arrives_second() {
 
 #[test]
 fn folds_names_so_quoting_differences_resolve_to_one_entry() {
-    // React's fold argument: `(name) => name.toLowerCase()`.
     let map = related_table_boost_map(
         &[hint("Users", RelatedTableOrigin::Declared, 20, "orders")],
         |name| name.to_lowercase(),
@@ -285,7 +257,6 @@ fn folds_names_so_quoting_differences_resolve_to_one_entry() {
 
 #[test]
 fn keeps_the_strongest_hint_per_table() {
-    // React's fold argument: `(name) => name` (identity).
     let map = related_table_boost_map(
         &[
             hint("users", RelatedTableOrigin::Predicted, 12, "a"),
@@ -303,23 +274,12 @@ fn keeps_the_strongest_hint_per_table() {
 
 #[test]
 fn origin_as_str_pins_the_react_literals() {
-    // [tester] The `origin: 'declared' | 'predicted'` union crosses to
-    // consumers as these literals (`RelatedTableOrigin::as_str`); no
-    // other test in the crate exercises them, so the mirror table was
-    // unpinned.
     assert_eq!(RelatedTableOrigin::Declared.as_str(), "declared");
     assert_eq!(RelatedTableOrigin::Predicted.as_str(), "predicted");
 }
 
 #[test]
 fn the_boost_constants_are_the_react_literals() {
-    // [tester] Supplementary: React's own suite asserts the constants
-    // symbolically (`boost: DECLARED_RELATION_BOOST`) or through
-    // hand-built literal hints, so swapping the two constants — or
-    // drifting either literal — escapes its net; only the ordering
-    // tests would notice. The literals are the public scoring contract
-    // (query completions rank by them), so they are pinned at their
-    // source, then once more end-to-end through the declared path.
     assert_eq!(DECLARED_RELATION_BOOST, 20);
     assert_eq!(PREDICTED_RELATION_BOOST, 12);
 

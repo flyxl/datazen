@@ -1,6 +1,3 @@
-//! T532: `StructurePlanPreview` — statement count/warnings/risk rendering,
-//! empty/loading states, close action and rect geometry at both sizes in both
-//! palettes. The close callback is recorded; no fake IPC.
 
 use std::cell::RefCell;
 use std::rc::Rc;

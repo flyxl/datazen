@@ -5,7 +5,6 @@ use datazen_ui_api::{
 use std::cell::RefCell;
 use std::rc::Rc;
 
-/// A host adapter that owns snippet storage (T3).
 #[derive(Default)]
 pub(crate) struct SnippetHostAdapter {
     pub snippets: Vec<datazen_ui_api::Snippet>,
@@ -72,7 +71,6 @@ impl datazen_ui_api::ports::TablePort for SnippetHostAdapter {
 
 impl DesktopAdapter for SnippetHostAdapter {}
 
-/// A host adapter that records export requests (T2) and owns their job snapshots.
 pub(crate) struct PathAskingAdapter {
     pub exports: Rc<RefCell<Vec<(String, String, String, Option<String>)>>>,
 }
@@ -151,7 +149,6 @@ impl DesktopAdapter for PathAskingAdapter {
     }
 }
 
-/// A host adapter that answers the inbound references (T5).
 pub(crate) struct InboundAdapter;
 
 datazen_ui_api::default_desktop_ports!(InboundAdapter, except SchemaPort);
@@ -199,7 +196,6 @@ impl datazen_ui_api::ports::TablePort for InboundAdapter {
 
 impl DesktopAdapter for InboundAdapter {}
 
-/// A host adapter that owns the favorites store (T6).
 pub(crate) struct FavoritesHostAdapter {
     pub favorites: Vec<datazen_ui_api::FavoriteSpec>,
 }
@@ -268,7 +264,6 @@ impl datazen_ui_api::ports::TablePort for FavoritesHostAdapter {
 
 impl DesktopAdapter for FavoritesHostAdapter {}
 
-/// An adapter recording submissions from the mounted share dialog.
 pub(crate) struct ImportHostAdapter {
     pub paths: Rc<RefCell<Vec<std::path::PathBuf>>>,
     pub reply: Option<datazen_ui_api::native_connection_import::Delivery>,
@@ -337,7 +332,6 @@ impl datazen_ui_api::ports::TablePort for ImportHostAdapter {
 
 impl DesktopAdapter for ImportHostAdapter {}
 
-/// N13: an adapter whose registry and dashboard answer.
 #[derive(Default)]
 pub(crate) struct AdapterServingWorkflows {
     pub saved_widget: Rc<RefCell<Option<(String, String)>>>,
@@ -429,7 +423,6 @@ impl datazen_ui_api::ports::WorkflowPort for AdapterServingWorkflows {
 
 impl DesktopAdapter for AdapterServingWorkflows {}
 
-/// An adapter whose read use case serves one distinctive row.
 pub(crate) struct AdapterServingOneRow;
 
 datazen_ui_api::default_desktop_ports!(AdapterServingOneRow);
@@ -474,7 +467,6 @@ impl datazen_ui_api::ports::TablePort for AdapterServingOneRow {
 
 impl DesktopAdapter for AdapterServingOneRow {}
 
-/// An adapter that serves a writable page but rejects every commit.
 pub(crate) struct AdapterFailingCommits;
 
 datazen_ui_api::default_desktop_ports!(AdapterFailingCommits);
@@ -522,7 +514,6 @@ impl datazen_ui_api::ports::TablePort for AdapterFailingCommits {
 
 impl DesktopAdapter for AdapterFailingCommits {}
 
-/// Relational test host that delivers its supported jobs on every second poll.
 pub(crate) struct JobAdapter {
     pub catalog: Option<Catalog>,
     pending: Vec<AdapterDelivery>,
@@ -585,8 +576,6 @@ impl datazen_ui_api::ports::TablePort for JobAdapter {
 impl DesktopAdapter for JobAdapter {
     fn begin_job(&mut self, job: AdapterJob) -> bool {
         let delivery = match job {
-            // This fixture serves database panels and their shared host jobs.
-            // Decline jobs owned by other ports without queuing a delivery.
             AdapterJob::NativeMcpClient { .. }
             | AdapterJob::ReadNativeDataSyncJobs
             | AdapterJob::RefreshQueryCompletion { .. }
@@ -800,7 +789,6 @@ impl DesktopAdapter for JobAdapter {
     }
 }
 
-/// E1: host that panics on synchronous structure reads.
 pub(crate) struct StructureStrictHost {
     pub accepted: Vec<AdapterJob>,
 }
@@ -912,7 +900,6 @@ impl DesktopAdapter for StructureStrictHost {
     }
 }
 
-/// E2: host with one widget that takes bars jobs.
 pub(crate) struct DashboardsJobHost {
     pub accepted: Vec<AdapterJob>,
     pub polls: u32,

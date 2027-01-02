@@ -45,7 +45,6 @@ fn genuine_cell_menu_copies_clicked_raw_column_not_focused_cell_or_visible_posit
     assert_eq!(rt.state.grid.dirty_cells(), 0);
     assert_eq!(rt.state.grid.copy_tsv(), "Ana");
     assert!(!blocks_grid_keys(&rt.state));
-    // A late release from the old submenu cannot copy or dismiss a replacement.
     secondary(&mut rt, "cell-0-1");
     click(&mut rt, "table-cell-context-item0");
     let (x, y) = rt.find("table-cell-context-item0-sub-item0").unwrap();
@@ -62,7 +61,6 @@ fn genuine_cell_menu_copies_clicked_raw_column_not_focused_cell_or_visible_posit
         Some("分数")
     );
 
-    // Changed projection retires the menu even if another name now occupies its screen position.
     rt.state
         .grid
         .set_displayed_columns(Some(&["id".into(), "分数".into()]));
@@ -102,7 +100,6 @@ fn binary_detail_keeps_exact_bytes_and_retires_on_real_poll_projection() {
         page: TablePage {
             table: "customers".into(),
             columns: vec!["id".into(), "payload".into(), "memo".into()],
-            // A deliberately nonauthoritative display surrogate cannot power the modal.
             rows: vec![vec!["1".into(), "[0,128,255]".into(), "sibling".into()]],
             page: 0,
             page_size: 25,

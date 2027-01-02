@@ -1,4 +1,3 @@
-//! Recheck the exact Workflow or pending report before executing and publishing.
 use super::{list_exact, publish_checked, read_record, Key, RunSummary, Terminal, TerminalSeries};
 use datazen_driver_bundle::file as local_db;
 use uuid::Uuid;
@@ -12,7 +11,6 @@ use datazen::workflow::domain::model::{WorkflowDefinition, WorkflowStep, Workflo
 use datazen_driver_api::{ConnectionHandle, DatabaseDriver};
 use std::{path::Path, sync::Arc};
 
-/// Opaque to IPC. Only the native adapter can queue it with an exact session owner.
 pub(crate) struct RunIntent {
     anchor: ProfileAnchor,
     board: String,
@@ -115,8 +113,6 @@ impl RunIntent {
         ))
     }
 
-    /// Read only by exact run ID and current widget/recipe, never execute a
-    /// recipe or fall back to creation captures or shared Workflow history.
     pub(crate) fn read(
         &self,
         data: &Path,
@@ -279,8 +275,6 @@ impl RunIntent {
         }
         let terminal = Terminal::from_projection(execution, self.key.clone(), keys, series).ok()?;
         publish_checked(&root, terminal, || recheck().is_some()).ok()?;
-        // Even a genuinely archived result cannot become current if the
-        // workflow or widget changed between revalidation and publication.
         recheck()?;
         Some(execution)
     }

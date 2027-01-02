@@ -17,7 +17,6 @@ pub struct TrendSeriesDef {
     pub field: Option<&'static str>,
 }
 
-// Counter changes are sampled as rates. A gauge is read directly by its own key.
 const fn rate(key: &'static str, counter: &'static str) -> (&'static str, TrendSeriesDef) {
     (
         key,

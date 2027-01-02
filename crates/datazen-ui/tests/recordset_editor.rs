@@ -1,14 +1,3 @@
-//! T023-S3: `RecordsetEditor` — the enable switch, the single-bound
-//! editor (order column + start/end bounds + limit), and the
-//! multi-primary-key tuple editor (`ColumnMappingEditor.tsx:195-440`).
-//!
-//! Probes the rendered element tree (keys, single `kit-root` mount,
-//! geometry), drives the real kit controls through pointer/keyboard
-//! journeys (enable toggle, order select, bound/limit inputs via paste
-//! + Enter, inclusive checkboxes), checks the pure update logic
-//! against the React source. The production wizard owner is tested in
-//! wizard_transfer_source/tests.rs. Every assertion observes the runtime tree or the probe's
-//! recorded patches, not the component's own report.
 
 use rune::{Cx, El, Env, Key, KeyEvent, Mods, Runtime};
 
@@ -51,9 +40,6 @@ fn single_recordset(order_by: Option<&str>) -> TransferRecordset {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Standalone probe
-// ---------------------------------------------------------------------------
 
 #[derive(Clone)]
 struct Probe {
@@ -212,9 +198,6 @@ fn assert_in_window<S>(rt: &Runtime<S>, w: f32, h: f32, label: &str) {
     );
 }
 
-// ---------------------------------------------------------------------------
-// Pure logic
-// ---------------------------------------------------------------------------
 
 #[test]
 fn the_i18n_keys_the_editor_asks_for_resolve() {
@@ -238,7 +221,6 @@ fn the_i18n_keys_the_editor_asks_for_resolve() {
 
 #[test]
 fn enabling_picks_tuple_mode_for_multi_key_tables() {
-    // No primary key: no automatic order.
     assert_eq!(
         enable_recordset(&[]),
         TransferRecordset {
@@ -246,7 +228,6 @@ fn enabling_picks_tuple_mode_for_multi_key_tables() {
             ..TransferRecordset::default()
         }
     );
-    // One key: the single-key default order.
     assert_eq!(
         enable_recordset(&["id".to_owned()]),
         TransferRecordset {
@@ -254,7 +235,6 @@ fn enabling_picks_tuple_mode_for_multi_key_tables() {
             ..TransferRecordset::default()
         }
     );
-    // Two keys: tuple mode, columns in declared order, no bounds.
     assert_eq!(
         enable_recordset(&["id".to_owned(), "ts".to_owned()]),
         TransferRecordset {
@@ -306,7 +286,6 @@ fn order_options_label_columns_with_their_types() {
 #[test]
 fn a_bound_update_sets_and_clears() {
     let rs = single_recordset(Some("id"));
-    // Setting a value creates the bound, inclusive by default.
     let next = apply_bound_update(
         &rs,
         BoundName::Start,
@@ -319,7 +298,6 @@ fn a_bound_update_sets_and_clears() {
     assert_eq!(next.end, None, "the other bound is untouched");
     assert_eq!(next.order_by.as_deref(), Some("id"));
 
-    // A blank value drops the bound.
     let next = apply_bound_update(
         &next,
         BoundName::Start,
@@ -330,7 +308,6 @@ fn a_bound_update_sets_and_clears() {
     );
     assert_eq!(next.start, None);
 
-    // Toggling inclusive keeps the value.
     let mut rs = single_recordset(Some("id"));
     rs.start = Some(bound("100"));
     let next = apply_bound_update(
@@ -356,7 +333,6 @@ fn a_tuple_bound_update_switches_to_tuple_mode() {
     let mut rs = enable_recordset(&pks);
     rs.order_by = Some("id".to_owned());
     rs.start = Some(bound("9"));
-    // A non-blank value clears the scalar order and bounds.
     let next = apply_tuple_bound_update(
         &rs,
         &pks,
@@ -378,8 +354,6 @@ fn a_tuple_bound_update_switches_to_tuple_mode() {
         Some(tuple_bound(&["7", ""]))
     );
 
-    // All-blank values drop the edited bound and keep the other one,
-    // without touching the scalar fields.
     let mut rs = next.clone();
     rs.tuple_range.as_mut().unwrap().end = Some(tuple_bound(&["8", "z"]));
     let next = apply_tuple_bound_update(
@@ -401,7 +375,6 @@ fn a_tuple_bound_update_switches_to_tuple_mode() {
         "the other bound survives the blank-out"
     );
 
-    // Toggling inclusive keeps the values.
     let next = apply_tuple_bound_update(
         &rs,
         &pks,
@@ -454,9 +427,6 @@ fn limit_parsing_mirrors_number_conversion() {
     assert_eq!(format_limit(Some(f64::NAN)), "NaN");
 }
 
-// ---------------------------------------------------------------------------
-// Standalone rendering
-// ---------------------------------------------------------------------------
 
 #[test]
 fn the_disabled_editor_shows_the_empty_state() {
@@ -495,8 +465,6 @@ fn the_single_editor_renders_the_react_keys() {
     ] {
         assert!(has_key(&rt, key), "{key} is laid out");
     }
-    // The order is set, so there is no order error and no inclusive
-    // checkbox yet — both bounds are still unbounded.
     assert!(!has_key(&rt, "data-transfer-recordset-order-error"));
     assert!(!has_key(&rt, "data-transfer-recordset-start-inclusive"));
     assert!(!has_key(&rt, "data-transfer-recordset-end-inclusive"));
@@ -536,8 +504,6 @@ fn the_tuple_editor_renders_one_input_per_key() {
     ] {
         assert!(has_key(&rt, key), "{key} is laid out");
     }
-    // Tuple mode has no order select and no order error: the kit
-    // select only exposes its trigger key, so assert on that.
     assert!(!has_key(&rt, "data-transfer-recordset-order-trigger"));
     assert!(!has_key(&rt, "data-transfer-recordset-order-error"));
     assert_eq!(
@@ -549,13 +515,9 @@ fn the_tuple_editor_renders_one_input_per_key() {
     assert_eq!(kit_roots(&rt), 1);
 }
 
-// ---------------------------------------------------------------------------
-// Standalone journeys
-// ---------------------------------------------------------------------------
 
 #[test]
 fn the_enable_toggle_commits_the_react_default_and_clears() {
-    // Single key: enabling commits { orderBy: <the key> }.
     let mut probe = seeded();
     probe.recordset = None;
     probe.host.resync(&probe.recordset, &probe.pks);
@@ -568,7 +530,6 @@ fn the_enable_toggle_commits_the_react_default_and_clears() {
     );
     assert!(has_key(&rt, "data-transfer-recordset-editor"));
 
-    // Disabling clears the whole recordset.
     click(&mut rt, "data-transfer-recordset-enable");
     assert_eq!(rt.state.patches.len(), 2);
     assert_eq!(rt.state.patches[1], None);
@@ -600,7 +561,6 @@ fn choosing_an_order_commits_and_closes_the_listbox() {
     click(&mut rt, "data-transfer-recordset-order-trigger");
     assert!(rt.state.host.order_open, "the trigger opens the listbox");
     assert!(has_key(&rt, "option2"), "the listbox opened");
-    // Options: 0 = required, 1 = id, 2 = name, 3 = email.
     click(&mut rt, "option2");
     assert_eq!(rt.state.patches.len(), 1);
     let next = rt.state.patches[0].clone().expect("choosing commits Some");
@@ -614,9 +574,6 @@ fn choosing_an_order_commits_and_closes_the_listbox() {
 
 #[test]
 fn choosing_the_empty_order_option_clears_the_order() {
-    // No primary key: there is no single-key default for the cleared
-    // order to fall back to, so the order error appears (React's
-    // `orderBy = recordset?.orderBy ?? defaultOrder ?? ''`).
     let mut probe = seeded();
     probe.pks = Vec::new();
     probe.recordset = Some(single_recordset(Some("name")));
@@ -653,7 +610,6 @@ fn typing_a_bound_and_pressing_enter_commits_it() {
         "100",
         "the committed model re-seeds the buffer"
     );
-    // The bound now exists, so its inclusive checkbox appears.
     assert!(has_key(&rt, "data-transfer-recordset-start-inclusive"));
 }
 
@@ -718,14 +674,12 @@ fn typing_a_limit_commits_it_and_blank_clears_it() {
         "the committed model re-seeds the buffer"
     );
 
-    // A non-numeric limit stores NaN, exactly as React's Number().
     type_into(&mut rt, "data-transfer-recordset-limit", "abc");
     press(&mut rt, Key::Enter);
     assert_eq!(rt.state.patches.len(), 2);
     let next = rt.state.patches[1].clone().expect("submit commits Some");
     assert!(next.limit.map(|v| v.is_nan()).unwrap_or(false));
 
-    // Blank clears it again.
     click(&mut rt, "data-transfer-recordset-limit");
     press(&mut rt, Key::End);
     for _ in 0..6 {
@@ -760,7 +714,6 @@ fn typing_a_tuple_cell_commits_only_that_cell() {
         Some(vec![String::new(), "2026-01-01".to_owned()]),
         "only the edited cell is filled; the other stays blank"
     );
-    // The bound now exists, so its inclusive checkbox appears.
     assert!(has_key(
         &rt,
         "data-transfer-recordset-tuple-start-inclusive"
@@ -777,7 +730,6 @@ fn blanking_every_tuple_cell_drops_the_bound() {
     probe.recordset = Some(rs);
     probe.host.resync(&probe.recordset, &probe.pks);
     let mut rt = runtime(probe, DESIGN);
-    // Blank the first start cell; the second still holds "x".
     click(&mut rt, "data-transfer-recordset-tuple-start-0");
     press(&mut rt, Key::End);
     press(&mut rt, Key::Backspace);
@@ -792,7 +744,6 @@ fn blanking_every_tuple_cell_drops_the_bound() {
         Some(vec![String::new(), "x".to_owned()]),
         "one blank cell does not drop the bound"
     );
-    // Blank the second start cell too: the bound drops, the end stays.
     click(&mut rt, "data-transfer-recordset-tuple-start-1");
     press(&mut rt, Key::End);
     press(&mut rt, Key::Backspace);
@@ -874,7 +825,6 @@ fn a_disabled_editor_commits_nothing() {
 #[test]
 fn the_unwired_editor_renders_read_only() {
     let rt = runtime_unwired(seeded(), DESIGN);
-    // The model values are there as plain text under the inputs' keys.
     assert!(has_key(&rt, "data-transfer-recordset"));
     assert!(has_key(&rt, "data-transfer-recordset-order-trigger"));
     assert!(has_key(&rt, "data-transfer-recordset-start"));
@@ -890,12 +840,10 @@ fn the_editor_stays_inside_both_window_sizes_in_both_themes() {
             probe.dark = dark;
             let rt = runtime(probe, size);
             assert_in_window(&rt, size.0, size.1, "recordset editor");
-            // Header above the editor body, no overlap.
             let header = element(&rt, "data-transfer-recordset-header");
             let body = element(&rt, "data-transfer-recordset-editor");
             assert!(header.rect[1] + header.rect[3] <= body.rect[1] + 0.5);
 
-            // The taller tuple editor fits too.
             let mut probe = seeded();
             probe.dark = dark;
             probe.pks = vec!["id".to_owned(), "created_at".to_owned()];
@@ -906,7 +854,3 @@ fn the_editor_stays_inside_both_window_sizes_in_both_themes() {
         }
     }
 }
-
-// The real mounted integration is now the wizard's per-table SourceDraft
-// (wizard_transfer_source/tests.rs and wizard_transfer_tests.rs), not a
-// second recordset model inside the column editor.

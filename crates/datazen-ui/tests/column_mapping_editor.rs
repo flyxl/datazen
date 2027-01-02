@@ -1,6 +1,3 @@
-//! The actual shared column mapping component: ordering, geometry, type
-//! columns, Auto Match/Clear, row controls and one root/overlay.
-//! Target-table and recordset behavior is tested in the real wizard owners.
 
 use rune::{Cx, El, Env, Key, KeyEvent, Mods, Runtime};
 
@@ -86,7 +83,6 @@ fn view(s: &Probe, _cx: &mut Cx<Probe>) -> El {
     rune_kit::root(el, layer)
 }
 
-/// The shell without wiring: the read-only shape, for the unwired test.
 fn unwired_view(s: &Probe, _cx: &mut Cx<Probe>) -> El {
     let mut layer = Vec::new();
     let el = ColumnMappingEditor::<Probe>::new(&s.editor).build(s.dark, &mut layer);
@@ -185,7 +181,6 @@ fn the_i18n_keys_the_shell_asks_for_resolve() {
 #[test]
 fn normalize_follows_the_react_rules() {
     let t = table();
-    // Stored rows pass through; the synthesized row is empty + skipped.
     assert_eq!(
         normalize_column_mappings(&t),
         vec![
@@ -195,7 +190,6 @@ fn normalize_follows_the_react_rules() {
         ]
     );
 
-    // A source column with no stored mapping is synthesised.
     let mut t = table();
     t.source_columns = Some(vec!["id".to_owned(), "phone".to_owned()]);
     assert_eq!(
@@ -203,8 +197,6 @@ fn normalize_follows_the_react_rules() {
         vec![mapping("id", "id", false), mapping("phone", "", true)]
     );
 
-    // Absent sourceColumns falls back to the distinct stored sources,
-    // in first-seen order (duplicates collapse).
     let mut t = table();
     t.source_columns = None;
     t.column_mappings = vec![
@@ -234,8 +226,6 @@ fn auto_match_matches_by_name_and_keeps_native_types() {
     assert!(next[1].skip);
     assert_eq!(next[1].target_native_type, None);
 
-    // The pool decides, not the stored value: a stored target outside
-    // the pool does not rescue the row.
     let next = auto_match_column_mappings(&["id".to_owned()], &[], &[mapping("id", "id", false)]);
     assert_eq!(next[0].target_column, "");
     assert!(next[0].skip);
@@ -263,19 +253,15 @@ fn clear_unmapped_only_touches_rows_without_a_target() {
 
 #[test]
 fn unmapped_target_columns_follows_the_react_rules() {
-    // Seeded: "name" (its mapping is skipped, so it counts as unused)
-    // and "extra" are the targets no live mapping references.
     assert_eq!(
         unmapped_target_columns(&table()),
         vec!["name".to_owned(), "extra".to_owned()]
     );
 
-    // Creating a new table has no unmapped targets.
     let mut t = table();
     t.create_new = true;
     assert!(unmapped_target_columns(&t).is_empty());
 
-    // No target columns at all: none unmapped.
     let mut t = table();
     t.target_columns = None;
     assert!(unmapped_target_columns(&t).is_empty());
@@ -283,7 +269,6 @@ fn unmapped_target_columns_follows_the_react_rules() {
     t.target_columns = Some(Vec::new());
     assert!(unmapped_target_columns(&t).is_empty());
 
-    // A skipped mapping does not count as using its target.
     let mut t = table();
     t.column_mappings = vec![mapping("id", "extra", true)];
     assert_eq!(
@@ -321,7 +306,6 @@ fn the_shell_renders_the_react_keys_and_mounts_once() {
     ] {
         assert!(has_key(&rt, key), "{key} is laid out");
     }
-    // The parent, not this column editor, owns destination and source scope.
     for key in [
         "data-transfer-create-new-toggle",
         "data-transfer-target-table-input",
@@ -330,7 +314,6 @@ fn the_shell_renders_the_react_keys_and_mounts_once() {
     ] {
         assert!(!has_key(&rt, key), "no duplicate {key}");
     }
-    // The unmapped warning names the one unreferenced target.
     assert!(has_key(&rt, "data-transfer-unmapped-target-warning"));
     let warning = element(&rt, "data-transfer-unmapped-target-warning");
     let expected = t("transfer.mapping.unmappedTargetWarning").replace("{columns}", "name, extra");
@@ -339,7 +322,6 @@ fn the_shell_renders_the_react_keys_and_mounts_once() {
         Some(expected.as_str()),
         "warning interpolates the unmapped columns"
     );
-    // The mounting decision, observed: three rows, exactly one kit-root.
     assert_eq!(kit_roots(&rt), 1, "one root for the whole editor");
     assert!(
         !has_key(&rt, "data-transfer-column-row"),
@@ -357,7 +339,6 @@ fn the_rows_stack_in_order_under_the_header() {
             let header = element(&rt, "data-transfer-column-header");
             let rows = ["id", "name", "email"]
                 .map(|s| element(&rt, &format!("data-transfer-column-row-{s}")));
-            // Header above the first row, rows in source order, no overlap.
             assert!(header.rect[1] + header.rect[3] <= rows[0].rect[1] + 0.5);
             for pair in rows.windows(2) {
                 assert!(
@@ -367,7 +348,6 @@ fn the_rows_stack_in_order_under_the_header() {
                     pair[1].rect
                 );
             }
-            // Every row fills the table width (the build_inner w_full).
             let table_el = element(&rt, "data-transfer-column-table");
             for row in &rows {
                 assert!(
@@ -389,8 +369,6 @@ fn the_header_shows_the_type_columns_only_in_structure_create_new() {
     probe.editor.table.create_new = true;
     probe.editor.resync_rows();
     let rt = runtime(probe, DESIGN);
-    // The rows carry the type cells — assert through them, where the
-    // widths are pinned by the row geometry tests.
     assert!(has_key(&rt, "data-transfer-column-row-id-source-type"));
     assert!(has_key(&rt, "data-transfer-column-row-id-target-type"));
     assert!(!has_key(&rt, "data-transfer-create-new-toggle"));
@@ -408,13 +386,11 @@ fn auto_match_fills_names_and_clear_skips_the_blank_row() {
     assert_eq!(next[0], mapping("id", "id", false));
     assert_eq!(next[1], mapping("name", "name", false));
     assert_eq!(next[2], mapping("email", "email", false));
-    // "extra" still has no source column to match, so the warning stays.
     assert!(
         has_key(&rt, "data-transfer-unmapped-target-warning"),
         "auto-match cannot map a target with no source column"
     );
 
-    // Clear-unmapped: seed a live row with a blank target first.
     let mut probe = seeded();
     probe.editor.table.column_mappings[1] = mapping("name", "", false);
     probe.editor.resync_rows();
@@ -581,7 +557,6 @@ fn large_create_new_editor_shares_one_snapshot_without_stale_actions() {
             .collect(),
         ..Default::default()
     };
-    // Preserve the React last-wins duplicate and the live blank target.
     table.column_mappings[17] = mapping(&columns[17], "", false);
     table.column_mappings.push(TransferColumnMapping {
         target_native_type: Some("VARCHAR(42)".into()),
@@ -589,8 +564,6 @@ fn large_create_new_editor_shares_one_snapshot_without_stale_actions() {
     });
     let mut probe = seeded();
     probe.editor = ColumnMappingEditorState::new(table, true, false);
-    // The existing public projection remains compatible even though this
-    // actual create-new frame needs text inputs, not a target-select menu.
     let public = probe.editor.row_vm(0).expect("first normalized column");
     assert_eq!(public.row.target_column, "legacy");
     assert!(public

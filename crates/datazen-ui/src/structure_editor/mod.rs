@@ -1,19 +1,13 @@
-//! Drafts, capabilities and change plans for the structure editor.
-//! The native create-table path supplies the resolved database and schema.
 
 pub mod build_structure_change_request;
 pub mod control_hints;
-// T085: the remaining pure `.ts` helpers (draft IDs/defaults + DDL warnings).
 pub mod draft_defaults;
 pub mod draft_ids;
-// T124: the capability/schema helpers from `lib/structureEditor`.
 pub mod is_control_enabled;
-// T156: contract verification + gap-fill for React lib/structureEditor/types.ts.
 pub mod types;
 
 pub use datazen_sql::schema::{StructureChangeMode, StructureColumnDraft};
 
-/// Mirror of `StructureIndexDraft`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StructureIndexDraft {
     pub id: String,
@@ -27,9 +21,6 @@ pub struct StructureIndexDraft {
     pub comment: Option<String>,
 }
 
-/// Mirror of the value returned by `buildStructureChangeRequest`. Both
-/// `original*` arrays are always present — create mode stores empty vectors,
-/// which is what the React object literal does.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StructureChangeRequest {
     pub mode: StructureChangeMode,
@@ -41,7 +32,6 @@ pub struct StructureChangeRequest {
     pub current_indexes: Vec<StructureIndexDraft>,
 }
 
-/// The three possible values of `DatabaseTypeMeta.connectionView`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ConnectionView {
     Sql,
@@ -49,10 +39,6 @@ pub enum ConnectionView {
     Document,
 }
 
-/// The subset of `StructureEditorUiConfig` the ported helpers inspect.
-/// `enabled` is optional in React (`enabled?: boolean`); absent stays `None`.
-/// `default_column_type` is required in React (`defaultColumnType: string`) and
-/// is what `draftDefaults.defaultCreateColumns` seeds both drafts with.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct StructureEditorUiConfig {
     pub enabled: Option<bool>,
@@ -61,7 +47,6 @@ pub struct StructureEditorUiConfig {
 
 pub use datazen_sql::schema::{PlanStatement, StatementRisk, StructureChangePlan};
 
-/// The subset of `DatabaseTypeMeta` read by `canOpenStructureEditor`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DatabaseTypeMeta {
     pub is_key_value: bool,

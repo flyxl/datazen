@@ -1,5 +1,3 @@
-//! Native chart renderers. The Cartesian engines share frame layout,
-//! interaction and state while retaining their own geometry and overlays.
 
 pub mod area_chart_renderer;
 pub mod bar_chart_renderer;
@@ -15,8 +13,6 @@ use std::rc::Rc;
 
 use super::chart_canvas::{ChartRenderer, ChartType};
 
-/// Optional render-only override. Missing/unknown schemes leave the original Kit
-/// plan intact. A nonempty set is constructed only from the configurator catalog.
 #[derive(Clone)]
 struct NamedPalette(Rc<[rune::Color]>);
 
@@ -37,7 +33,6 @@ impl NamedPalette {
     }
 }
 
-/// Keep each engine's interaction state across immediate-mode view rebuilds.
 #[derive(Clone, Default)]
 pub(crate) struct NativeChartRenderers {
     area: area_chart_renderer::AreaChartRenderer,
@@ -50,7 +45,6 @@ pub(crate) struct NativeChartRenderers {
 pub(crate) type RendererCache<K> = std::cell::RefCell<Option<(K, NativeChartRenderers)>>;
 
 impl NativeChartRenderers {
-    /// Renderer interactions belong to one result or workflow step at a time.
     pub(crate) fn retained<K: Eq>(
         cache: &RendererCache<K>,
         key: K,

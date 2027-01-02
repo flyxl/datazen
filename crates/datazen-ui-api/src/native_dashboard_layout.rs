@@ -11,9 +11,7 @@ pub struct Placement {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Request {
     pub board_id: String,
-    /// Full board snapshot used for compare-and-set persistence.
     pub expected: Vec<Placement>,
-    /// Complete new board layout. Partial writes are rejected.
     pub placements: Vec<Placement>,
 }
 

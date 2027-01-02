@@ -1,46 +1,3 @@
-//! Independent audit of T009-S1 (the `AiChatPanel` leaf subcomponents ported
-//! in `d6250f440`).
-//!
-//! Every assertion below re-derives its expectation from the React source
-//! (`packages/frontend/src/components/ai/AiChatPanel.tsx`,
-//! `packages/frontend/src/types/ai.ts`, `packages/frontend/src/locales/zh-CN/ai.ts`)
-//! with fresh vectors — different question ids, labels and chip fields from
-//! the coder's tests — so a value copied from the implementation under test
-//! cannot pass by construction. Runtime facts are read off the laid-out
-//! element tree (`rt.elements()` rects / `item_selected` / `fill`) and the
-//! accessibility dump, never off the component's own report of itself.
-//!
-//! Known gaps pinned here (both recorded honestly in the port's module docs):
-//!
-//! * `aria-pressed` has no Rune hook: `vendor/rune/crates/rune/src/el/a11y.rs`
-//!   exposes `label` / `checked` but no `pressed()`, and `Button` is not in
-//!   `a11y::roles::selectable_item` (`ListBoxOption | ListItem | Tab |
-//!   TreeItem | GridCell | Row | MenuListOption`), so a selected option
-//!   button reports nothing in the accessibility tree. The audit pins the
-//!   two channels that do carry the state — `ElementInfo::item_selected`
-//!   (from `focus_selected`, `runtime/elements.rs`) and the accent wash
-//!   `fill` — and pins the a11y absence, so a future Rune `pressed()`
-//!   hook would flip that one assertion instead of silently changing
-//!   behaviour.
-//! * After submit React returns `null`; Rune keeps an empty keyed
-//!   `question-block` shell. Measured, the shell does NOT become zero-size
-//!   on the submit frame: its height animates down from 288.5pt (274.5pt
-//!   on the submit frame, ~x0.74 per frame, 1.58pt after 20 frames, under
-//!   0.5pt after ~30 frames) while its width stays full (928pt). The
-//!   port's module docs call the shell "zero-size", which is only true in
-//!   the limit — a doc inaccuracy, recorded as finding D1 (non-blocking:
-//!   the collapse is transient, frees the space, and never leaves the
-//!   window). The audit pins the measured collapse instead of the claim.
-//!
-//! Deliberate divergence found (not a defect): typing free text into a
-//! **multi-select** question and then pressing an option. React's
-//! `toggleOption` treats the string answer as an array — `[...current,
-//! optionId]` spreads the typed text into characters (and
-//! `current.filter(...)` throws when the text happens to contain the option
-//! id as a substring). Rune replaces the draft with the single pick
-//! (`Multiple([option])`) and clears the draft. The audit pins the Rune
-//! behaviour; the React path is broken in that corner, so parity there
-//! would be a bug, not a feature.
 
 use datazen_ui::test_support::*;
 
@@ -108,8 +65,6 @@ fn find_json<'a>(
         .find_map(|child| find_json(child, key))
 }
 
-/// The `states` array of the a11y node for `key`, if the node exists at all.
-/// Empty when the node is absent or carries no states.
 fn a11y_states<S>(rt: &Runtime<S>, key: &str) -> Vec<String> {
     let json = rt.accessibility_json();
     let Some(node) = find_json(&json, key) else {
@@ -150,9 +105,6 @@ fn assert_in_window<S>(rt: &Runtime<S>, w: f32, h: f32, label: &str) {
     );
 }
 
-/// Fresh fixture: different ids, prompts and labels from the coder's, so the
-/// key assertions prove derivation (`question-option-{q}-{opt}`) rather than
-/// a hardcoded list.
 fn audit_questions() -> Vec<AiQuestion> {
     vec![
         AiQuestion::new("d1", "Pick a dialect?")
@@ -234,11 +186,9 @@ fn long_chip_view(_state: &AuditProbe, _cx: &mut Cx<AuditProbe>) -> El {
         .child(AutoContextChip::<AuditProbe>::new("x".repeat(200), "audit-long-chip").build(true))
 }
 
-// ---- formatMcpToolDisplayName: fresh vectors -------------------------------
 
 #[test]
 fn audit_format_shows_from_the_third_segment_on() {
-    // React: `parts.length >= 3 ? parts.slice(2).join('/') : qualifiedName`.
     assert_eq!(format_mcp_tool_display_name("server/tool/name"), "name");
     assert_eq!(format_mcp_tool_display_name("a/b/c/d/e"), "c/d/e");
     assert_eq!(format_mcp_tool_display_name("a//c"), "c");
@@ -247,7 +197,6 @@ fn audit_format_shows_from_the_third_segment_on() {
     assert_eq!(format_mcp_tool_display_name(""), "");
 }
 
-// ---- hasSnapshotContent: fresh vectors --------------------------------------
 
 fn snapshot() -> AiChatContextSnapshot {
     AiChatContextSnapshot::default()
@@ -255,7 +204,6 @@ fn snapshot() -> AiChatContextSnapshot {
 
 #[test]
 fn audit_snapshot_content_counts_trimmed_fields_and_preview_lengths() {
-    // React trims each string field; a preview counts on columns OR rows.
     assert!(!has_snapshot_content(None));
     assert!(!has_snapshot_content(Some(&snapshot())));
 
@@ -295,8 +243,6 @@ fn audit_snapshot_content_counts_trimmed_fields_and_preview_lengths() {
     });
     assert!(has_snapshot_content(Some(&rows)));
 
-    // Micro-divergence, recorded not failed: JS `trim()` also strips U+FEFF,
-    // Rust `str::trim` does not. No test pins FEFF either way.
     let mut feff = snapshot();
     feff.editor_sql = Some("\u{feff}".to_string());
     assert!(
@@ -305,7 +251,6 @@ fn audit_snapshot_content_counts_trimmed_fields_and_preview_lengths() {
     );
 }
 
-// ---- keys: React data-testid values, derived from unseen ids ---------------
 
 #[test]
 fn audit_question_keys_match_react_testids_for_unseen_ids() {
@@ -344,18 +289,15 @@ fn audit_question_keys_match_react_testids_for_unseen_ids() {
     );
 }
 
-// ---- i18n: keys exist in zh-CN/ai.ts with these exact values ---------------
 
 #[test]
 fn audit_question_i18n_keys_resolve_to_the_locale_values() {
-    // Values read from packages/frontend/src/locales/zh-CN/ai.ts:168-169.
     assert!(has("chat.questions.submit"));
     assert!(has("chat.questions.customAnswer"));
     assert_eq!(t("chat.questions.submit"), "提交回答");
     assert_eq!(t("chat.questions.customAnswer"), "输入自定义回答…");
 }
 
-// ---- AutoContextChip: template is generic, not hardcoded -------------------
 
 #[test]
 fn audit_chip_remove_label_uses_the_react_template_for_other_fields() {
@@ -381,7 +323,6 @@ fn audit_chip_remove_label_uses_the_react_template_for_other_fields() {
     );
 }
 
-// ---- selection observability: layout + paint carry it, a11y does not ------
 
 #[test]
 fn audit_selected_option_is_visible_through_layout_state_and_paint() {
@@ -400,8 +341,6 @@ fn audit_selected_option_is_visible_through_layout_state_and_paint() {
         Color::TRANSPARENT,
         "the picked option paints its accent wash"
     );
-    // Known Rune gap, pinned: no `aria-pressed` hook and Button is not a
-    // `selectable_item`, so the a11y tree carries no selected state.
     assert!(
         !a11y_states(&rt, "question-option-d1-pg").contains(&"selected".to_string()),
         "a11y tree reports no selected state for the option button"
@@ -411,7 +350,6 @@ fn audit_selected_option_is_visible_through_layout_state_and_paint() {
     assert_eq!(sibling.fill, Color::TRANSPARENT);
 }
 
-// ---- state machine: toggle semantics ---------------------------------------
 
 #[test]
 fn audit_single_toggle_switches_and_clears_multi_toggle_keeps_order() {
@@ -435,7 +373,6 @@ fn audit_single_toggle_switches_and_clears_multi_toggle_keeps_order() {
     );
 }
 
-// ---- submission format: React handleSubmit, line by line -------------------
 
 #[test]
 fn audit_submission_format_matches_react_line_by_line() {
@@ -466,7 +403,6 @@ fn audit_submission_format_matches_react_line_by_line() {
     );
 }
 
-// ---- submit: draft sync + empty shell --------------------------------------
 
 #[test]
 fn audit_submit_syncs_the_draft_and_empties_to_a_zero_height_shell() {
@@ -482,7 +418,6 @@ fn audit_submit_syncs_the_draft_and_empties_to_a_zero_height_shell() {
         vec!["[d3] Notes?\nhello".to_string()]
     );
     assert!(rt.state.block.submitted());
-    // React returns null; Rune keeps the keyed shell with no children.
     assert!(has_key(&rt, "question-block"), "shell keeps its key");
     for key in [
         "question-block-item-d1",
@@ -494,10 +429,6 @@ fn audit_submit_syncs_the_draft_and_empties_to_a_zero_height_shell() {
     ] {
         assert!(!has_key(&rt, key), "{key} is gone after submit");
     }
-    // The shell does NOT vanish instantly: Rune animates the keyed element's
-    // collapse (288.5pt before submit -> 274.5pt on the submit frame, then
-    // ~x0.74 per frame). It settles toward zero height but its width stays
-    // full the whole time, so the port's "zero-size" wording is imprecise.
     let shell_now = element(&rt, "question-block");
     assert!(
         shell_now.rect[3] < 288.5,
@@ -520,7 +451,6 @@ fn audit_submit_syncs_the_draft_and_empties_to_a_zero_height_shell() {
     );
 }
 
-// ---- deliberate divergence: option press after free text in multi ----------
 
 #[test]
 fn audit_option_press_after_free_text_in_multi_replaces_the_draft() {
@@ -539,7 +469,6 @@ fn audit_option_press_after_free_text_in_multi_replaces_the_draft() {
     );
 }
 
-// ---- keyboard: Enter/Space toggle exactly once each ------------------------
 
 #[test]
 fn audit_tab_enter_and_space_toggle_exactly_once_each() {
@@ -569,7 +498,6 @@ fn audit_tab_enter_and_space_toggle_exactly_once_each() {
     );
 }
 
-// ---- ICON_SEND: registry entry is the lucide send glyph --------------------
 
 #[test]
 fn audit_icon_send_is_the_lucide_send_glyph() {
@@ -587,12 +515,10 @@ fn audit_icon_send_is_the_lucide_send_glyph() {
     );
 }
 
-// ---- discipline: no bare unwrap/expect, no oklch in the new product code ---
 
 #[test]
 fn audit_product_source_has_no_bare_unwrap_expect_or_oklch() {
     let src = include_str!("../src/components/ai/ai_chat_panel.rs");
-    // Doc comments explain the port; only code matters here.
     let code: String = src
         .lines()
         .filter(|l| !l.trim_start().starts_with("//"))
@@ -606,7 +532,6 @@ fn audit_product_source_has_no_bare_unwrap_expect_or_oklch() {
     }
 }
 
-// ---- geometry: both sizes x both themes, plus a long-label chip -----------
 
 #[test]
 fn audit_block_and_chips_stay_inside_both_windows_in_both_themes() {

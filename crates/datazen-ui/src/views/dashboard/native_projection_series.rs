@@ -1,4 +1,3 @@
-//! Named integer projection presentation. No run/lease/selection controls.
 use crate::ui::prelude::*;
 use datazen_ui_api::{
     dashboard_types::{NativeWorkflowDashboardColumn, NativeWorkflowDashboardTable},
@@ -31,8 +30,6 @@ pub(super) fn output(table: &ProjectionTable, key: String, label: Option<&str>, 
     let names = std::iter::once(table.column.as_str())
         .chain(table.series.iter().map(|series| series.column.as_str()))
         .collect::<Vec<_>>();
-    // A single value column flexes inside the scroll viewport. Named series
-    // share surplus width equally after reserving their individual minima.
     let mut widths = names
         .iter()
         .map(|name| (name.len() as f32 * 8.0 + 24.0).max(112.0))
@@ -201,8 +198,6 @@ fn configured_model(
                 .and_then(|s| s.values[row])
         }
     };
-    // Use an internal abscissa key so X and Y may both use the primary
-    // key (or any other selected field) without overwriting actual values.
     let mut x_key = String::from("__projection_x");
     while fields.contains(&x_key) {
         x_key.push('_');

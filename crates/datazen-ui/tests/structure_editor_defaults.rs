@@ -1,8 +1,3 @@
-//! T085: real assertions for the remaining `lib/structureEditor` `.ts`
-//! ports — `draftIds` and `draftDefaults`. Pure value logic:
-//! no Rune tree, no `AppState`, no IPC. Every field/branch comes from the React
-//! sources and their vitest suite; assertions carry failure text so a revert is
-//! diagnosable without re-reading the port.
 
 use std::collections::HashSet;
 
@@ -12,7 +7,6 @@ use datazen_ui::structure_editor::{
     StructureEditorUiConfig,
 };
 
-// --- fixtures -------------------------------------------------------------
 
 fn ui_config(default_type: &str) -> StructureEditorUiConfig {
     StructureEditorUiConfig {
@@ -21,11 +15,9 @@ fn ui_config(default_type: &str) -> StructureEditorUiConfig {
     }
 }
 
-// --- draftIds -------------------------------------------------------------
 
 #[test]
 fn ids_keep_the_react_prefix_and_six_character_base36_suffix() {
-    // React: `col_${Math.random().toString(36).slice(2, 8)}` — prefix + 6 chars.
     for id in [new_column_id(), new_column_id(), new_index_id(), new_index_id()] {
         let is_column = id.starts_with("col_");
         let is_index = id.starts_with("idx_");
@@ -57,7 +49,6 @@ fn ids_are_unique_across_both_generators() {
     );
 }
 
-// --- draftDefaults --------------------------------------------------------
 
 #[test]
 fn empty_column_draft_pins_every_react_field() {

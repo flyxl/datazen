@@ -1,7 +1,3 @@
-//! Shared responsive endpoint frame for the mounted native migration tools.
-//!
-//! The frame arranges the existing live Source/Target controls. Eligibility,
-//! catalog requests and tool-specific actions still belong to their callers.
 use super::endpoint;
 use crate::ui::layout::Flexible;
 use crate::{native_transfer_state::NativeTool, state_def::AppState};

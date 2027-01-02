@@ -1,6 +1,5 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-/// React collapses a single schema level when its name is the database name.
 pub(super) fn collapse_single_database_schema<T>(
     groups: Option<BTreeMap<String, T>>,
     database_name: &str,
@@ -15,12 +14,6 @@ pub(super) fn collapse_single_database_schema<T>(
     }
 }
 
-/// React `isDatabaseOpen` — open means the user expanded it in the tree, or
-/// the driver still holds a per-database resource a "close database
-/// connection" could release (PostgreSQL caches one pool per foreign
-/// database). Deliberately does NOT consult the effective expand state: a
-/// global object search force-expands matching databases, which must not
-/// read as "open".
 pub(super) fn is_database_open(
     expanded_dbs: &HashSet<String>,
     open_dbs: &HashMap<String, HashSet<String>>,

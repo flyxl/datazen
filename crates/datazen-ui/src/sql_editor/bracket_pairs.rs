@@ -1,5 +1,3 @@
-//! Query's directly typed asymmetric SQL brackets: (), [] and {}.
-//! Quotes are separate and need the live SQL syntax context.
 use super::{model::boundary, Sel, Selection, SqlEditor};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -29,8 +27,6 @@ impl BracketClosers {
         self.marks.clone()
     }
 
-    /// History may move surviving marks, never certify newly redone text or
-    /// resurrect a mark that a later edit removed.
     pub(super) fn restore_survivors(&mut self, mut before: Vec<BracketCloser>) {
         before.retain(|old| self.marks.iter().any(|now| now.id == old.id));
         self.marks = before;
@@ -65,8 +61,6 @@ impl BracketClosers {
     }
 }
 
-/// Exact CodeMirror SQL asymmetric opener lookahead. The language has no
-/// SQL-specific override of the default close-before list; comma is not one.
 fn can_pair_here(doc: &str, at: usize) -> bool {
     doc[at..].chars().next().is_none_or(|ch| {
         matches!(ch, ')' | ']' | '}' | ':' | ';' | '>'
@@ -77,9 +71,6 @@ fn can_pair_here(doc: &str, at: usize) -> bool {
 }
 
 impl SqlEditor {
-    /// CodeMirror drops old markers away from the main selection's line on
-    /// selection changes. Generated markers for a fresh multi-range edit
-    /// are registered after this step, so all newly wrapped ranges work.
     pub(super) fn keep_bracket_closers_on_main_line(&mut self) {
         if self.bracket_closers.marks.is_empty() {
             return;
@@ -97,14 +88,10 @@ impl SqlEditor {
         });
     }
 
-    /// False delegates to the unchanged native text path. This is used only
-    /// for a single input key in the focused Query canvas, not paste/IME.
     pub(crate) fn type_query_bracket(&mut self, key: &str) -> bool {
         if self.composition().is_some() {
             return false;
         }
-        // These are the three asymmetric, one-byte pairs in the React SQL
-        // dialect. Context-sensitive quotes/backticks deliberately fall through.
         let (open, close, pair) = match key {
             "(" => ("(", ")", "()"),
             "[" => ("[", "]", "[]"),
@@ -143,9 +130,6 @@ impl SqlEditor {
             return false;
         }
 
-        // Construct ranges in original coordinates, then apply non-overlapping
-        // insertions back-to-front. We do not replace the selected text, so
-        // any generated marks inside a wrapped selection still map correctly.
         let mut selected = self.selection.clone();
         let mut fresh_closers = Vec::with_capacity(ranges.len());
         for (order, (index, range)) in ranges.iter().copied().enumerate() {
@@ -179,8 +163,6 @@ impl SqlEditor {
 
     fn step_over_bracket_closers(&mut self, closer: u8) -> bool {
         let ranges = self.selection.ranges();
-        // More conservative than CodeMirror for mixed provenance across
-        // multiple carets: not even another caret may skip a literal closer.
         if ranges.is_empty()
             || ranges.iter().any(|range| {
                 range.anchor != range.head
@@ -202,7 +184,6 @@ impl SqlEditor {
                 .map(|range| Sel::caret(range.head + 1))
                 .collect(),
         };
-        // A caret move only: no new text or undo event for a skipped closer.
         self.preferred_columns.clear();
         self.completion_close();
         self.keep_bracket_closers_on_main_line();

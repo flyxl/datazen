@@ -59,8 +59,6 @@ fn contains(column: &str, value: &str, connector: Option<FilterConnector>) -> Fi
     }
 }
 
-// The default (no groups) scope: text/enum/unknown searchable, everything
-// else skipped and reported. Conditions are OR-joined in schema order.
 #[test]
 fn default_scope_searches_text_enum_unknown_and_reports_the_skipped_columns() {
     let expanded = expand_any_column_filter(
@@ -101,8 +99,6 @@ fn every_emitted_connector_is_or_never_and_and_first_has_none() {
     }
 }
 
-// An empty value clears the filter (no conditions) but the classification
-// is still reported so the pane can show its "N searchable / M skipped" hint.
 #[test]
 fn empty_and_whitespace_values_emit_no_conditions_but_keep_classification() {
     for value in ["", "   ", "\t\n", "\u{3000}"] {
@@ -172,7 +168,6 @@ fn a_datetime_group_adds_date_time_and_datetime_columns() {
         expanded.skipped_columns,
         vec!["amount", "active", "payload", "id", "doc"]
     );
-    // Date/time/datetime all join when the group is declared.
     let mixed = expand_any_column_filter(
         &[
             column("d", "date"),
@@ -207,7 +202,6 @@ fn both_groups_add_every_declared_family() {
         expanded.skipped_columns,
         vec!["active", "payload", "id", "doc"]
     );
-    // The scope ladder is order-independent for a two-group set.
     let reversed = expand_any_column_filter(
         &sample_columns(),
         "x",
@@ -227,8 +221,6 @@ fn skipped_columns_are_reported_not_silently_cast_into_a_condition() {
         column("blob", "bytea"),
     ];
     let expanded = expand_any_column_filter(&columns, "needle", &AnyColumnFilterOptions::default());
-    // The soft question is "any searchable column", not a hard filter on
-    // the whole row: non-searchable columns stay visible in the report.
     assert_eq!(expanded.skipped_columns, vec!["flag", "blob"]);
     assert_eq!(expanded.conditions.len(), 1);
     assert_eq!(expanded.conditions[0].column, "name");
@@ -268,8 +260,6 @@ fn driver_hints_change_searchability_without_a_cast() {
         "x",
         &options,
     );
-    // A dialect trap that calls `timestamp` a row-version removes that
-    // column; a driver can also promote a type into the text set.
     assert_eq!(expanded.searchable_columns, vec!["active", "weird"]);
     assert_eq!(expanded.skipped_columns, vec!["created"]);
 }
@@ -304,9 +294,6 @@ fn duplicate_column_names_are_kept_in_schema_order() {
     assert_eq!(expanded.conditions, vec![contains("dup", "x", None)]);
 }
 
-// The scope ladder is the React expression verbatim: an empty group list
-// is text-only; number/datetime select their scopes; "non-empty without
-// number" falls through to text+datetime.
 #[test]
 fn scope_ladder_matches_the_react_expression() {
     assert_eq!(scope_for_groups(&[]), ValueSearchTypeScope::Text);

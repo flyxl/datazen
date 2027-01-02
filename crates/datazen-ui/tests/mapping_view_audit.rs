@@ -1,4 +1,3 @@
-//! Independent checks of actual mapping presentation and full-result counters.
 
 use datazen_ui::i18n::has;
 use datazen_ui::views::data_sync::data_sync_compare_step::{
@@ -50,8 +49,6 @@ fn audit_every_label_key_resolves_in_the_packs() {
 
 #[test]
 fn audit_the_filter_query_uses_the_display_name_not_the_key() {
-    // A renamed pair (src → tgt): the query matches the "src → tgt"
-    // spelling, not the bare source table.
     let pair = TablePair {
         source_table: "legacy".into(),
         target_table: "modern".into(),
@@ -68,6 +65,5 @@ fn audit_the_filter_query_uses_the_display_name_not_the_key() {
     assert!(matches("legacy → modern"));
     assert!(matches("modern"));
     assert!(matches("MODERN"));
-    // The NUL key spelling is NOT what the query sees.
     assert!(!matches("\u{0}"));
 }

@@ -1,5 +1,3 @@
-//! Connections Home history reader and explicitly reviewed local clear.
-//! Saving explicitly selected SQL never connects to a database or executes a query.
 
 use crate::components::history::global_query_history_dialog::visible_entries;
 use datazen_ui_api::native_navigator_objects::Attachment;
@@ -147,8 +145,6 @@ impl GlobalQueryHistoryState {
 }
 
 impl AppState {
-    /// The connected no-panel Home owns this entry only while the exact
-    /// live attachment is present. Never take over a tab, ER view or driver home.
     pub(crate) fn connected_global_history_owner(&self) -> Option<Attachment> {
         if self.active != Section::Workspace
             || self.tabs.selected().is_some()
@@ -361,7 +357,6 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
     .on_search_edit(|s| &mut s.global_query_history.search);
     if state.desktop.supports_history_sql_export() {
         let serial = history.export_serial;
-        // The event callback runs outside the app view's locale scope.
         let picker_title = crate::i18n::t("query.historyExport").to_owned();
         dialog = dialog
             .on_copy(move |s, id, tx| {

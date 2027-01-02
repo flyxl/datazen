@@ -1,4 +1,3 @@
-//! Native dashboard deletion is explicitly reviewed against a persisted catalog.
 
 use crate::NativeDashboardBoard;
 
@@ -15,7 +14,6 @@ pub struct Widget {
     pub workflow_id: String,
 }
 
-/// Reviewed entity and the host's opaque catalog revision.
 pub struct Review {
     pub target: Target,
     pub revision: [u8; 32],

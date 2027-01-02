@@ -1,4 +1,3 @@
-//! Native KV workbench contribution. The frame renders cached state only.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::{Deref, DerefMut};
@@ -95,8 +94,6 @@ struct Draft {
     value: TextEdit,
 }
 
-/// A descriptor has no active handle, request, payload or draft. It can
-/// eventually be rehydrated by a new session without carrying a live lease.
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct DatabaseToolRoute {
     connection: String,
@@ -202,8 +199,6 @@ pub(crate) struct KvWorkbench {
     sequence: u64,
 }
 
-// Keep existing workbench renderers and input callbacks on the current pane;
-// no layout worker needs to change how it reads the active key state.
 impl Deref for KvWorkbench {
     type Target = DatabasePane;
 
@@ -264,9 +259,6 @@ impl KvWorkbench {
         }
     }
 
-    // Retain the ordered panel identities and per-DB browsing preferences,
-    // not a snapshot of live results, pending callbacks, editors or confirmations.
-    // Keep monotonic request and route counters (an old reply might still arrive).
     fn suspend_connection(&mut self) {
         self.retire_view();
         self.overview_recent.suspend();
@@ -363,7 +355,6 @@ impl KvWorkbench {
             token: self.picker_sequence,
             route,
         };
-        // A second launch supersedes the first even in the exact same view.
         self.pending_picker = Some(ticket.clone());
         Some(ticket)
     }
@@ -405,8 +396,6 @@ impl KvWorkbench {
             && !self.pane.scoped_scan_accepted
             && self.pane.scan_request.is_none()
         {
-            // An Overview bootstrap page is not attached-DB authorization.
-            // Ask once on first attachment, even if its cached cursor is 0.
             let request = self.scan_at(0);
             self.pane.first_attach_scan = Some(request.request_id);
             Some(request)
@@ -419,8 +408,6 @@ impl KvWorkbench {
 
     fn replace_database_pane(&mut self, mut incoming: DatabasePane, keep_previous: bool) {
         self.retire_view();
-        // Swap out once into the old lease, then move in only the new
-        // database tools; connection-wide Pub/Sub inputs never move.
         self.tools.swap_database_tools(&mut self.pane.tools);
         self.tools.swap_database_tools(&mut incoming.tools);
         let previous = std::mem::replace(&mut self.pane, incoming);
@@ -520,8 +507,6 @@ impl KvWorkbench {
         }
     }
 }
-/// The KV contribution owns the database projection and translates the
-/// neutral tab action port back into a fenced workbench action.
 pub(super) fn workbench_tab_strip(state: &AppState, dark: bool) -> Option<El> {
     use super::panel_tab_bar::{self, PanelTabAction, PanelTabVm, PanelType};
     use std::rc::Rc;
@@ -680,8 +665,6 @@ impl KvWorkbench {
     fn database_status(&self) -> Option<KvDatabaseStatus<'_>> {
         let (database, _, _) = self.database_tabs().find(|(_, _, selected)| *selected)?;
         let pane = &self.pane;
-        // This is the cached actual SCAN, not an INFO total. Folder counts and
-        // cursors describe an independent stream and are deliberately omitted.
         let scan = (pane.started && pane.server_folders.is_none())
             .then_some((pane.keys.len(), pane.cursor));
         let selection = pane
@@ -697,7 +680,6 @@ impl KvWorkbench {
     }
 }
 
-/// Borrow only the supported facts; the shared status bar owns their layout.
 impl KvDatabaseStatus<'_> {
     pub(super) fn projection<'a>(
         &'a self,

@@ -1,4 +1,3 @@
-//! Navigation, table and workspace actions.
 
 pub(super) fn labels(key: &str) -> Option<super::Labels> {
     Some(match key {

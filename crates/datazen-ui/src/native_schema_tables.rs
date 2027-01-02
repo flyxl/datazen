@@ -78,8 +78,6 @@ impl NativeTransferState {
             if let Some(selected) = &self.schema_tables.selected {
                 pick.enabled = selected.contains(&pick.name);
             }
-            // The formal port receives bare relation names together with the
-            // exact independently authorized source and target scopes.
             pick.source_name = pick
                 .source_name
                 .as_deref()

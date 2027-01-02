@@ -1,4 +1,3 @@
-//! Explicit, per-dialog model-discovery actions. No automatic discovery or profile storage.
 
 pub(super) const OLLAMA: &str = "http://127.0.0.1:11434/v1";
 
@@ -8,7 +7,6 @@ pub(crate) enum Action {
     Validate,
 }
 
-/// Mount is unique across form instances. Revision changes on *every* draft mutation.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Owner {
     pub mount: u64,
@@ -19,7 +17,6 @@ pub(crate) struct Draft<'a> {
     pub is_ollama: bool,
     pub endpoint: Option<&'a str>,
     pub model: &'a str,
-    /// True if the dialog uses a typed, redacted, or retained secret; never pass the secret here.
     pub uses_secret: bool,
     pub has_extra: bool,
 }
@@ -39,7 +36,6 @@ pub(crate) struct Ticket {
     serial: u64,
 }
 
-/// Intentionally no Debug / Serialize. No password, API key, draft endpoint or profile id.
 pub(crate) struct Job {
     pub ticket: Ticket,
     pub(super) model: Option<String>,
@@ -48,8 +44,6 @@ pub(crate) struct Job {
 #[derive(PartialEq, Eq)]
 pub(crate) enum Outcome {
     Models(Vec<String>),
-    /// Equivalent to React's Ollama Validate: a nonempty draft model + a successful list call.
-    /// Does not certify that this model is installed or that inference works.
     CatalogReachable,
 }
 
@@ -71,9 +65,9 @@ impl ModelActions {
         }
         self.pending = None;
         let endpoint_ok = match (action, draft.endpoint) {
-            (Action::Validate, None) => true, // Ollama's shared provider resolves this default.
+            (Action::Validate, None) => true,
             (_, Some(OLLAMA)) => true,
-            _ => false, // Fetch in the React draft requires an explicit endpoint.
+            _ => false,
         };
         if !draft.is_ollama || !endpoint_ok || draft.uses_secret || draft.has_extra {
             return Err(Refusal::Unsupported);

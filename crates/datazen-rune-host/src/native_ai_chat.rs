@@ -1,4 +1,3 @@
-//! One native chat turn at a time, with a separately authorized write review.
 use std::path::PathBuf;
 use std::sync::{mpsc, Arc, Mutex};
 use std::thread;

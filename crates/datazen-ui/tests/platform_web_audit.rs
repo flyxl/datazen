@@ -1,25 +1,11 @@
-//! Independent T045 audit of the coder's X-class ruling.
-//!
-//! Two claims are pinned independently of the coder's own tests:
-//!   1. `packages/frontend/src/platform/web/index.ts` is genuinely a pure
-//!      re-export barrel — after stripping comments, its ONLY statement is
-//!      `export { ... } from './stub'`; no constant, function or arrow exists.
-//!      The guard is also run against synthetic source with logic injected, to
-//!      prove it discriminates (not a vacuous self-fulfilling check).
-//!   2. The Rune "native adapter injection" the ruling leans on is real: an
-//!      unwired AppState errors with DESKTOP_NOT_IMPLEMENTED, but injecting a
-//!      wired adapter through the same port flips the sync result to a real
-//!      answer with no error.
 
 mod common;
 use common::*;
 use datazen_ui::AppState;
 use datazen_ui_api::DESKTOP_NOT_IMPLEMENTED;
 
-/// The real React barrel, embedded verbatim.
 const INDEX_TS: &str = include_str!("../../../packages/frontend/src/platform/web/index.ts");
 
-/// Strip block (`/* .. */`) and line (`// ..`) comments from `src`.
 fn strip_comments(src: &str) -> String {
     let bytes = src.as_bytes();
     let mut out = String::new();
@@ -61,8 +47,6 @@ fn strip_comments(src: &str) -> String {
     out
 }
 
-/// True only when `src` is a pure single re-export from `./stub`: no other
-/// statement, no constant/function/class/arrow, one trailing semicolon.
 fn only_reexports_from_stub(src: &str) -> bool {
     let code = strip_comments(src);
     let code = code.trim();
@@ -78,7 +62,6 @@ fn only_reexports_from_stub(src: &str) -> bool {
         && !code.contains("=>")
 }
 
-/// X-class evidence: the actual 14-line file carries no logic to port.
 #[test]
 fn index_ts_is_a_pure_reexport_barrel() {
     assert!(
@@ -88,8 +71,6 @@ fn index_ts_is_a_pure_reexport_barrel() {
     );
 }
 
-/// Reverse verification: the guard must reject a barrel with logic added, so
-/// the ruling would flip to WRONG if a coder smuggled functionality in here.
 #[test]
 fn barrel_guard_rejects_injected_logic() {
     let with_const = format!("{}\nconst smuggled = 42;\n", INDEX_TS);
@@ -102,8 +83,6 @@ fn barrel_guard_rejects_injected_logic() {
     assert!(!only_reexports_from_stub(&with_arrow), "an arrow slipped past the barrel guard");
 }
 
-/// Injection is real, not claimed: the same port that errors on the default
-/// unwired adapter returns a real list once a host adapter is installed.
 #[test]
 fn injected_adapter_changes_sync_result() {
     use common::SnippetHostAdapter;

@@ -1,12 +1,3 @@
-//! Guard the zh-CN table the rune views now read through `i18n::t`.
-//!
-//! The table is generated from the React locale packs at build time, so this
-//! module does not pin every string (that would duplicate the packs). It pins
-//! the wiring: the table is populated, the keys the views took over resolve to
-//! real Chinese text instead of falling back to the key, and `common.save`
-//! stays the reference translation. There is deliberately no "no Chinese
-//! literal" rule here: later tracks move more strings over step by step, and a
-//! blanket ban would block work that is still in flight.
 
 use datazen_ui::i18n::{has, len, t};
 
@@ -21,9 +12,6 @@ fn the_zh_cn_table_is_generated_and_populated() {
 
 #[test]
 fn keys_taken_over_by_the_rune_views_resolve() {
-    // A sample of the keys the connection views now ask for. A typo or a pack
-    // entry dropped in a later edit makes `t` fall back to the key itself, and
-    // this assertion catches that here instead of showing a raw key in the UI.
     let keys = [
         "common.importConnections",
         "common.newConnection",
@@ -45,7 +33,6 @@ fn keys_taken_over_by_the_rune_views_resolve() {
         "newConn.tunnel",
         "newConn.tunnelKind",
         "newConn.username",
-        // Batch 2: settings sections, the rail, and the navigator title.
         "nav.databases",
         "nav.dashboard",
         "nav.extensions",
@@ -82,9 +69,6 @@ fn the_reference_translation_is_still_chinese() {
 
 #[test]
 fn an_unknown_key_falls_back_to_the_key() {
-    // `t` never returns an empty string for a missing key: the UI shows the key
-    // itself, which is how a missed pack entry becomes visible instead of a
-    // silently blank label.
     let unknown = "datazen.i18n.guard.no_such_key";
     assert!(!has(unknown), "{unknown} unexpectedly exists in the packs");
     assert_eq!(t(unknown), unknown);
@@ -92,10 +76,6 @@ fn an_unknown_key_falls_back_to_the_key() {
 
 #[test]
 fn the_two_connection_views_still_ask_for_the_keys_they_took_over() {
-    // `every_key_the_ui_asks_for_exists` catches a typo in a call site, but not
-    // a revert: hard-coding the label again removes the call and the scan stays
-    // green (verified by mutation while auditing commit cb8e3f2b0). Pin the
-    // keys to the live entry points and dialogs that display them.
     let connections = concat!(
         include_str!("../src/views/connections.rs"),
         include_str!("../src/components/connection/connection_import_fields.rs")
@@ -112,10 +92,6 @@ fn the_two_connection_views_still_ask_for_the_keys_they_took_over() {
     let standard_fields = include_str!("../src/components/connection/standard_connection_fields.rs");
     let tunnel_editor = include_str!("../src/views/connection_ssh_preset.rs");
     let shared_ssh = include_str!("../src/components/connection/ssh_tunnel_fields.rs");
-    // The live new form chooses its engine in the translated sidebar, not a
-    // second free-text engine field. Saved edits mount the shared Advanced
-    // control with real draft options, and supported hosts mount real tunnel
-    // fields instead of the removed placeholder controls.
     assert!(modals.contains(".sidebar(connection_type_sidebar("));
     assert!(modals.contains("connections::connection_form_fields("));
     assert!(connection_view.contains("saved_advanced::view("));
@@ -124,9 +100,6 @@ fn the_two_connection_views_still_ask_for_the_keys_they_took_over() {
     assert!(connection_view.contains(".supports_native_saved_ssh()"));
     assert!(connection_view.contains("connection_ssh_preset::view("));
     assert!(tunnel_editor.contains("SshTunnelFields::<AppState>::new("));
-    // Both the target and jump SSH field labels must still be translations.
-    // Their shared carrier selects the key dynamically rather than using a
-    // literal t("...") call in the connection window.
     let ssh_without_spaces: String = shared_ssh.split_whitespace().collect();
     for suffix in ["Host", "Port", "Username"] {
         let call = format!(
@@ -187,9 +160,6 @@ fn the_two_connection_views_still_ask_for_the_keys_they_took_over() {
 
 #[test]
 fn the_connection_form_renders_translated_labels() {
-    // Render the real dialog and read the laid-out text: the connection name
-    // label keeps its required marker next to the translated name, the database
-    // field shows the pack text, and no key falls through to the screen.
     let mut runtime = datazen_ui::test_support::runtime();
     runtime.state.open_connection_dialog();
     runtime.frame(0.0);
@@ -220,8 +190,6 @@ fn the_connection_form_renders_translated_labels() {
 fn the_settings_and_navigation_views_still_ask_for_their_keys() {
     use datazen_ui::settings_state::{SETTINGS_NAV_GROUPS, SETTINGS_SECTIONS};
 
-    // Test the compiled navigation catalog so changes to its declaration
-    // syntax cannot hide missing keys or a section bound to the wrong label.
     assert_eq!(
         SETTINGS_SECTIONS.map(|s| (s.id, s.label_key, s.group)),
         [
@@ -246,10 +214,6 @@ fn the_settings_and_navigation_views_still_ask_for_their_keys() {
             ("integration", "settings.nav.group.integration"),
         ]
     );
-    // Pin the call sites, not just the table: reverting a label to its English
-    // literal removes the `t(...)` call and the key scan stays green. The
-    // settings nav reads its labels from `SETTINGS_SECTIONS`, so pin the keys
-    // there and the two calls that resolve them.
     let settings = concat!(
         include_str!("../src/views/settings.rs"),
         include_str!("../src/views/transfer_forms.rs"),

@@ -1,8 +1,3 @@
-//! Durable JobRuntime adapter for the Native database-transfer window.
-//!
-//! The handler receives the already reviewed, freshly revalidated plan and the
-//! live endpoint handles opened by this host. Only stable identities, plan
-//! fingerprints, counters and commit evidence are written to the Job store.
 
 use std::{
     sync::{

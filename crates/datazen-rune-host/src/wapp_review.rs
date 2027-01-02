@@ -1,5 +1,3 @@
-//! Review a package into a private, validated snapshot. Confirmation installs
-//! that snapshot, so a picked path cannot change behind the review dialog.
 
 use datazen_ui_api::{ReviewedWapp, WappReviewDelivery};
 use std::{

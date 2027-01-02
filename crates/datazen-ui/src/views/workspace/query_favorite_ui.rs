@@ -1,4 +1,3 @@
-//! Unpersisted read-only menu for one saved Favorite in the mounted Query Library.
 use std::{borrow::Cow, rc::Rc};
 
 use datazen_ui_api::{
@@ -67,7 +66,6 @@ impl Lease {
 
 #[derive(Default)]
 pub(crate) struct ScopedRead {
-    // This counter is never reset when the dock, owner or pending read changes.
     generation: u64,
     lease: Option<Lease>,
     pending: bool,
@@ -86,8 +84,6 @@ pub(crate) enum Rows<'a> {
 }
 
 impl<'a> Rows<'a> {
-    /// Both mounted consumers read the scoped DTO in place. Callbacks retain
-    /// only its opaque identity; a legacy adapter still provides owned rows.
     pub(crate) fn entries(self) -> impl Iterator<Item = (Cow<'a, FavoriteSpec>, FavoriteRow)> {
         let (legacy, scoped) = match self {
             Self::Legacy(rows) => (Some(rows), None),
@@ -373,7 +369,6 @@ pub(crate) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
         state.query_favorite_menu.clear();
     }
     if let Some(request) = state.query_favorite_menu.restore.take() {
-        // Escape is keyboard dismissal; do not steal an outside click.
         if tx.by_keys() && request.owns(state) {
             tx.focus(TRIGGER, true);
         }

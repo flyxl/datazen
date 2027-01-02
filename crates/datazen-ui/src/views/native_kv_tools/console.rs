@@ -1,4 +1,3 @@
-//! The standalone terminal and the embedded command line share input and history.
 use super::{
     console_completions, control, event, terminal_submit, tool_input, AppState, KvTool,
     KvWorkbench, TextEdit,

@@ -1,7 +1,6 @@
 use super::*;
 use crate::ui::layout;
 use crate::ui::typography::styled_text;
-/// A4: status banner (状态横幅) surfacing load/save/read-only/filter and errors.
 pub(super) fn status_banner(
     state: &crate::AppState,
     muted: rune::Color,
@@ -42,7 +41,6 @@ pub(super) fn status_banner(
         ));
     }
     if let Some(error) = &state.fk_error {
-        // "fk-error" kept for existing tests/consumers.
         lines.push(("fk-error".into(), error.clone()));
     }
     let view = state.selected_bound_view() && grid.has_page();
@@ -67,9 +65,6 @@ pub(super) fn status_banner(
     Some(col_el.children(crate::data_grid::view_grid_controls::status(state, dark)))
 }
 
-/// A4: pending/staged changes bar (待提交条) showing staged change count.
-/// Commit/Rollback buttons remain in the footer for stable hit-testing and
-/// compatibility with existing interactions.
 pub(super) fn pending_changes_bar(
     state: &crate::AppState,
     muted: rune::Color,
@@ -77,7 +72,6 @@ pub(super) fn pending_changes_bar(
 ) -> Option<El> {
     let dirty = state.grid.dirty_cells();
     if dirty == 0 || state.grid.read_only_reason().is_some() {
-        // A zero-height child would still consume a panel gap.
         return None;
     }
     let mut bar = layout::full_row("pending-changes-bar")
@@ -118,7 +112,6 @@ pub(super) fn pending_changes_bar(
     Some(bar)
 }
 
-/// T5: foreign-key navigation bar with A4 breadcrumb trail.
 pub(super) fn fk_parts(
     state: &crate::AppState,
     ink: rune::Color,
@@ -207,7 +200,6 @@ pub(super) fn fk_parts(
     let details_open =
         !state.fk_breadcrumbs.is_empty() || state.inbound_refs.is_some() || (compact && loading);
     let mut column = layout::stack("fk-bar", 4.0);
-    // Legacy keeps its existing wrapper, ordering and geometry.
     let toolbar = if compact {
         Some(bar)
     } else {
@@ -217,7 +209,6 @@ pub(super) fn fk_parts(
     if compact && loading {
         column = column.child(loading_notice());
     }
-    // A4: breadcrumb trail of FK navigation steps.
     if !state.fk_breadcrumbs.is_empty() {
         let mut crumbs = layout::full_row("fk-breadcrumbs")
             .h(24.0)

@@ -1,4 +1,3 @@
-//! Bind asynchronous file reads to the worksheet that received the drop.
 use std::{path::PathBuf, sync::mpsc, time::Duration};
 
 use datazen_ui_api::{NativeQueryDatabase, NativeQueryToolTarget};

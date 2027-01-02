@@ -1,9 +1,3 @@
-//! T140: MigrationRunHistoryDialog — real, branch-complete tests.
-//!
-//! Observations come from the laid-out element tree (keys, labels, text and
-//! runtime rects), never from the component's own report. The component is a
-//! pure builder, so a small probe state supplies the host-owned fetch/loading
-//! inputs and records callback calls.
 
 use rune::{col, Cx, El, Env, Runtime};
 
@@ -302,7 +296,6 @@ fn detail_shows_outcome_counts_profile_and_error_summary() {
 
 #[test]
 fn rollback_display_branches_exactly_like_react() {
-    // (operation, rollback outcome, expected label, uncertain warning, localized)
     let cases = [
         (
             MigrationOperation::DataTransfer,
@@ -406,7 +399,6 @@ fn reconcile_is_only_offered_for_unknown_data_sync_runs() {
         "reconcile callback receives the selected run id"
     );
 
-    // Another operation or outcome never exposes the action.
     for (operation, outcome) in [
         (MigrationOperation::DataTransfer, "unknown"),
         (MigrationOperation::SchemaDiff, "unknown"),

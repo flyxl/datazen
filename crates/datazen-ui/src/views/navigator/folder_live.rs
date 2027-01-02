@@ -1,4 +1,3 @@
-//! Stock logical folders. A displayed label is never an identity or a path.
 use super::navigator_dialogs::{self, NavigatorDialogsAction as Action, NavigatorDialogsVm};
 use crate::ui::confirm_dialog::ConfirmDialog;
 use crate::{
@@ -25,8 +24,6 @@ pub(crate) struct FolderUi {
     serial: u64,
     owner: Option<(Section, Option<String>)>,
     error: bool,
-    // Legacy composer emits Submit followed by Close unconditionally.
-    // A failed submit must consume that paired close, not the user's Cancel.
     ignore_paired_close: bool,
 }
 
@@ -525,8 +522,6 @@ pub(crate) fn mount(s: &AppState, dark: bool, layer: &mut Vec<El>) {
                     return;
                 }
                 close(s);
-                // Like Tauri's undefined group here, use the ordinary
-                // ungrouped form. Opening never creates a saved profile.
                 s.open_connection_dialog();
             }));
         }

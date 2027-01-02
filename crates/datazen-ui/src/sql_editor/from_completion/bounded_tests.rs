@@ -1,7 +1,6 @@
 use super::*;
 use datazen_ui_api::{DatabaseNode, SchemaNode};
 
-// Exact previous ranking pipeline, kept only as an independent comparison.
 fn full_sort<T>(
     entries: impl Iterator<Item = T>,
     policy: Option<(NativeEditorCompletionQuotePolicy, &SqlCompletionDialect)>,
@@ -121,8 +120,6 @@ fn bounded_catalog_rank_matches_old_full_sort_for_relations_and_aliases() {
                         expected,
                         "count={count} reverse={reverse} prefix={prefix}"
                     );
-                    // The exact literal alias/table prefix belongs to the
-                    // caller; only the column name is quoted by this layer.
                     let filtered = || {
                         values.iter().filter(|name| {
                             !name.is_empty() && starts_with_ignore_ascii_case(name, prefix)

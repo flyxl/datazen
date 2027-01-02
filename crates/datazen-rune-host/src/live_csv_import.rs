@@ -1,4 +1,3 @@
-//! Preview and execute imports against a verified database file and table.
 #[path = "live_csv_import/formats.rs"]
 mod formats;
 

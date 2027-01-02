@@ -1,6 +1,3 @@
-//! Host wiring for the migrated React table-data and value-presentation
-//! settings sections. The views stay reusable; this module owns Native reads,
-//! writes and verification.
 
 use std::rc::Rc;
 
@@ -37,7 +34,6 @@ fn read_table_data(state: &AppState) -> Result<TableDataSettings, String> {
     })
 }
 
-/// Refresh the settings snapshot when the Data Browsing route is entered.
 pub(crate) fn refresh(state: &mut AppState) {
     state.settings_content.native_table_data_settings = read_table_data(state)
         .ok()

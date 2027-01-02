@@ -1,7 +1,3 @@
-//! One driver-neutral snapshot of the catalog and its scoped relation routes.
-//!
-//! Don't own or change the connection here: the opener decides cleanup and
-//! tunnel error reporting, and the refresher owns admission and installation.
 
 use super::live_table_targets::LiveTableTargets;
 use datazen_driver_api::{ConnectionHandle, DatabaseDriver, DriverError, TableType};

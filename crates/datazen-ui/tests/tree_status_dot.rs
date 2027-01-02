@@ -1,5 +1,3 @@
-//! T475: `treeStatusDot` port — status → colour/aria mapping, the idle no-op,
-//! the 8×8 pip geometry and two-window/two-palette rect containment.
 
 use rune::{col, row, Cx, El, Env, Runtime};
 
@@ -71,7 +69,6 @@ fn each_status_pins_its_exact_locale_title_and_only_connecting_pulses() {
     for status in [ConnectionStatus::Connecting, ConnectionStatus::Connected, ConnectionStatus::Error] {
         let key = status.aria_key().expect("a drawn pip has a title");
         assert_eq!(dot(&runtime(status, true, DESIGN)).label.as_deref(), Some(t(key)), "{key} is the aria label");
-        // The tooltip carries the same string as the aria label (React's title).
         assert_eq!(dot(&runtime(status, false, MIN)).label.as_deref(), Some(t(key)), "{key} is the tooltip text");
     }
     assert!(ConnectionStatus::Connecting.pulses(), "animate-pulse only on connecting");
@@ -131,9 +128,3 @@ fn pip_is_an_8_by_8_circle_and_fits_both_sizes_in_both_themes() {
         }
     }
 }
-
-// Reverse verification (mutation -> observed failure text -> restored):
-// 1. Mapping `Error` to `conn.connected` made `each_status_pins_its_exact_locale_title...`
-//    fail with `left: Some("conn.connected") right: Some("conn.failed")`.
-// 2. Making idle draw a pip made `idle_status_draws_nothing_and_has_no_reserved_space`
-//    fail on `idle renders no pip`.

@@ -1,9 +1,3 @@
-//! T391 independent audit (tester, not coder).
-//!
-//! Precise probes of the export dialog's Select wiring: React shows the option
-//! LABEL for the current format/scope and both selects are interactive. The
-//! port passes the raw wire value as `current` and wires no open state. Also
-//! checks the disabled guards and a non-vacuous `visible`-rect geometry path.
 
 use std::rc::Rc;
 

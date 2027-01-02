@@ -1,4 +1,3 @@
-//! Connection-owned SQL file workflow over the shared restore job port.
 use std::{path::PathBuf, rc::Rc, sync::mpsc, time::Duration};
 
 use datazen_ui_api::{

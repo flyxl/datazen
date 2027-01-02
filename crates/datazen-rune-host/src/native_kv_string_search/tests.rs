@@ -12,8 +12,6 @@ fn queued_same_profile_open_retires_the_old_activation_reservation() {
         ));
         let old = req(&first, 2, start());
         let (activation, _) = admit_current(&live, &old).unwrap();
-        // The earlier Open now takes the exact Redis attachment away
-        // from admission, pauses it, and puts it back with a new activation.
         let mut previous = std::mem::take(&mut *live.lock().unwrap());
         let registry = crate::live::host_registry();
         let driver = registry.get(&"redis".to_owned()).await.unwrap();
@@ -665,7 +663,7 @@ fn cancelled_driver_terminal_accepts_either_done_bit_without_abort() {
         let route = Route {
             handle: handle(),
             port: Port::Recorder(Box::new(move |cmd, _| {
-                assert_eq!(cmd, "scan_values"); // cancelled response is already terminal.
+                assert_eq!(cmd, "scan_values");
                 Ok(
                     json!({"taskId":"original","cursor":0,"scannedKeys":0,"done":done,
                       "limitHit":false,"cancelled":true,"matched":[]}),

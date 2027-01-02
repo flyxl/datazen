@@ -65,8 +65,6 @@ fn admission_matches_prior_public_review_for_every_gate_combination() {
             );
             let visible = public_plan(&plan, transactional);
             for confirmation in ["", "deploy", "DEPLOY"] {
-                // Existing unified plan admission, with the file tool as the
-                // subset having transactional=true. Use the actual public view.
                 let expected = !visible.statements.is_empty()
                     && visible.requirements.is_empty()
                     && ((transactional && use_transaction)
@@ -107,8 +105,6 @@ fn retained_review_needs_only_its_token_not_projected_sql_or_warnings() {
     plan.warnings = vec!["Example review warning".into()];
     let visible = public_plan(&plan, true);
 
-    // Compare the former extra retained deep clone against the new token
-    // allocation, excluding the unchanged authoritative plan and UI result.
     let former = visible.clone();
     let token = visible.token.clone();
     let strings: usize = former

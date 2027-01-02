@@ -1,23 +1,3 @@
-//! Independent audit for T177 (the ImportStep Rune port).
-//!
-//! Tester-written: the coder's module is treated as a black box and every
-//! assertion below comes from re-reading
-//! `packages/frontend/src/windows/onboarding/steps/ImportStep.tsx` (plus
-//! the wizard's `{isStepOne && state.entry === 'import' && <ImportStep …
-//! />}` mount and the `useConnectionImport` /
-//! `ConnectionImportFields` sources it composes): the S1-import-only
-//! mount, the header's step tag / heading / subtitle rhythm, the six
-//! source buttons in React's `SOURCE_ORDER` with their labels
-//! (the translated file label and the five client display names), the
-//! detected-client checkmarks, the selection write (`setSource`) and the
-//! selected `border-accent/55 bg-accent/10` chrome, the bordered form
-//! card carrying the inline fields, the success banner behind its
-//! `written > 0` gate with the imported/updated count split, and the
-//! footer's submit button (the `primaryActionLabel` memo's three cases,
-//! the busy lock, the flask glyph) and detecting line. Runtime evidence
-//! comes from `Runtime::elements()` with the step mounted exactly as
-//! production mounts it — as the wizard's S1-import seat inside the T072
-//! window — never from a value the component reports about itself.
 
 use rune::{Cx, El, Env, Runtime};
 
@@ -32,7 +12,6 @@ use datazen_ui::views::onboarding::steps::import_step::{
     import_summary, source_id, ImportOutcome, ImportStep, ImportStepVm, ImportSummary, SOURCE_ORDER,
 };
 
-/// The default onboarding window (960×720 — the T021/T072 audits' default).
 const W: f32 = 960.0;
 const H: f32 = 720.0;
 
@@ -41,26 +20,15 @@ struct Scene {
     step: Step,
     entry: Entry,
     dark: bool,
-    /// The step-local half of React's state (the chosen source) — the
-    /// live VM the picker's writes land in.
     vm: ImportStepVm,
-    /// The import machinery's snapshot (the T346 seam the fields render).
     imp: ImportVm,
-    /// The machinery's `detecting` flag (the footer's mono line).
     detecting: bool,
-    /// `importResult` — the wizard state's summary (the success banner).
     import_result: Option<ImportSummary>,
-    /// `detectedApps` — every client whose config was found (T306).
     detected_apps: Vec<ImportApp>,
-    /// How many times the submit action fired.
     submitted: usize,
 }
 
 fn base() -> Scene {
-    // React's realistic import-entry mount: the wizard's `initialSource`
-    // defaults to 'file' (T114's `useState('file')`) until a detected
-    // client adopts it; the machinery's app-flow snapshot shows the
-    // detected data path.
     let mut imp = ImportVm::default();
     imp.app_import = true;
     imp.path_found = true;
@@ -78,10 +46,6 @@ fn base() -> Scene {
 }
 
 fn view(s: &Scene, _cx: &mut Cx<Scene>) -> El {
-    // The step over the same seams production wires: the step VM and the
-    // machinery VM live in `S` (the picker's and the fields' writes land
-    // there), the submit action counts, and the detected clients ride
-    // the feed-in.
     let mut step = ImportStep::<Scene>::new(s.vm.clone(), s.imp.clone())
         .detecting(s.detecting)
         .detected_apps(s.detected_apps.clone())
@@ -91,9 +55,6 @@ fn view(s: &Scene, _cx: &mut Cx<Scene>) -> El {
     if let Some(result) = &s.import_result {
         step = step.import_result(result.clone());
     }
-    // The production mounting: the wizard's S1-import seat inside the
-    // T072 window (the seat itself gates on step+entry, exactly as
-    // React's conditional).
     let wizard = OnboardingWizard::<Scene>::new()
         .step(s.step)
         .entry(s.entry)
@@ -132,8 +93,6 @@ fn text_of(rt: &Runtime<Scene>, key: &str) -> String {
     maybe(rt, key).and_then(|e| e.text).unwrap_or_default()
 }
 
-/// The first text element under the element keyed `key` (the kit button's
-/// label — the manual-step audit's `text_under`).
 fn text_under(rt: &Runtime<Scene>, key: &str) -> String {
     let Some(el) = maybe(rt, key) else {
         return String::new();
@@ -146,16 +105,12 @@ fn text_under(rt: &Runtime<Scene>, key: &str) -> String {
         .unwrap_or_default()
 }
 
-/// Advance the clock past the kit's enter/hover motion (~0.4s) so freshly
-/// mounted parts read their full geometry (the sibling audits' helper).
 fn settle(rt: &mut Runtime<Scene>) {
     for _ in 0..24 {
         rt.frame(1.0 / 60.0);
     }
 }
 
-/// Click the element keyed `key` (pointer move first — hit-testing follows
-/// the pointer; the T107 lesson).
 fn press(rt: &mut Runtime<Scene>, key: &str) {
     let (x, y) = rt.find(key).unwrap_or_else(|| panic!("{key} is laid out"));
     rt.pointer_move(x, y);
@@ -165,8 +120,6 @@ fn press(rt: &mut Runtime<Scene>, key: &str) {
     settle(rt);
 }
 
-/// Channel-wise colour equality with a small tolerance (any solving the
-/// paint pipeline performs stays inside it).
 fn same_color(a: rune::Color, b: rune::Color) -> bool {
     (a.r - b.r).abs() < 0.01
         && (a.g - b.g).abs() < 0.01
@@ -174,11 +127,7 @@ fn same_color(a: rune::Color, b: rune::Color) -> bool {
         && (a.a - b.a).abs() < 0.01
 }
 
-// ---- the wizard's S1-import mount ----------------------------------------------
 
-/// React: `{isStepOne && state.entry === 'import' && <ImportStep … />}` —
-/// the step exists only on S1 of the import entry, inside the wizard's
-/// import seat.
 #[test]
 fn the_step_renders_only_on_s1_import() {
     for (step, entry) in [
@@ -214,12 +163,7 @@ fn the_step_renders_only_on_s1_import() {
     }
 }
 
-// ---- the header ------------------------------------------------------------------
 
-/// The step's own texts are the `onboarding.s1.*` pack entries, in React's
-/// rhythm: the tag label, the heading (`mb-2.5` to the subtitle), the
-/// subtitle (`mb-5` to the picker, capped at 56ch — narrower than the
-/// column).
 #[test]
 fn the_header_reads_the_s1_import_pack() {
     for dark in [true, false] {
@@ -273,12 +217,7 @@ fn the_header_reads_the_s1_import_pack() {
     }
 }
 
-// ---- the source picker -------------------------------------------------------------
 
-/// React `SOURCE_ORDER`: the picker renders exactly the six sources, in
-/// React's order (file first, then dbeaver / datagrip / navicat /
-/// tableplus / dbx), each labelled with the translated file entry or the
-/// client's display name from `CONNECTION_IMPORT_APP_LABEL`.
 #[test]
 fn the_picker_shows_six_sources_in_react_order() {
     let mut rt = rt(Scene { ..base() });
@@ -300,12 +239,9 @@ fn the_picker_shows_six_sources_in_react_order() {
             expected_labels[i],
             "source {id} carries its label"
         );
-        // role=button, focusable — React's `<button type="button">`.
         assert_eq!(button.role, "button", "source {id} is a button");
         assert!(button.focusable, "source {id} is focusable");
     }
-    // React's order: reading the row left-to-right (top-to-bottom when it
-    // wraps) yields SOURCE_ORDER.
     let mut placed: Vec<(f32, f32, &'static str)> = SOURCE_ORDER
         .iter()
         .map(|s| {
@@ -326,16 +262,12 @@ fn the_picker_shows_six_sources_in_react_order() {
         order, want,
         "the six sources render in React's SOURCE_ORDER"
     );
-    // Nothing else wears the picker's testid prefix.
     assert!(
         !has(&rt, "onboarding-import-source-vscode"),
         "no seventh source exists"
     );
 }
 
-/// React: `detectedApps.includes(s)` — every DETECTED client's button
-/// grows the green check; the undetected ones and the file button never
-/// do.
 #[test]
 fn the_detected_checkmarks_ride_only_detected_clients() {
     let mut rt = rt(Scene {
@@ -363,16 +295,11 @@ fn the_detected_checkmarks_ride_only_detected_clients() {
     }
 }
 
-/// React: `onClick={() => setSource(s)}` — pressing a source writes the
-/// step-local state, and the pressed source takes the selected chrome
-/// (`border-accent/55 bg-accent/10 text-fg`) while the previous one
-/// returns to the plain `border-edge bg-surface` chrome.
 #[test]
 fn pressing_a_source_button_selects_it() {
     let mut rt = rt(Scene { ..base() });
     settle(&mut rt);
     let k = kit(true);
-    // React's fresh mount: the wizard's `initialSource` default 'file'.
     assert_eq!(rt.state.vm.source, ImportSource::File);
     assert!(
         same_color(
@@ -389,8 +316,6 @@ fn pressing_a_source_button_selects_it() {
         ImportSource::App(ImportApp::Navicat),
         "the press writes setSource(navicat)"
     );
-    // Let the pointer-hover to selected-color transition finish before
-    // comparing the resolved paint token.
     for _ in 0..24 {
         rt.frame(1.0 / 60.0);
     }
@@ -410,7 +335,6 @@ fn pressing_a_source_button_selects_it() {
         ),
         "the previous source returns to bg-surface"
     );
-    // The selected label's ink turns text-fg; the others stay secondary.
     assert_eq!(
         maybe(&rt, "onboarding-import-source-navicat-label")
             .expect("the label")
@@ -427,16 +351,9 @@ fn pressing_a_source_button_selects_it() {
     );
 }
 
-// ---- the form card and the success banner -------------------------------------------
 
-/// React: the card carries `ConnectionImportFields` inline — the app flow
-/// shows the data-path block, the file flow the format hint — and the
-/// success banner appears only when `importResult && written > 0`, with
-/// the imported entry when the run created connections and the updated
-/// entry when it only replaced them.
 #[test]
 fn the_success_banner_gates_on_written_and_the_count_split() {
-    // The app flow's fields render inside the card.
     {
         let mut rt = rt(Scene { ..base() });
         settle(&mut rt);
@@ -450,7 +367,6 @@ fn the_success_banner_gates_on_written_and_the_count_split() {
             "no banner before an import"
         );
     }
-    // The file flow swaps to the format hint.
     {
         let mut rt = rt(Scene {
             imp: ImportVm {
@@ -469,7 +385,6 @@ fn the_success_banner_gates_on_written_and_the_count_split() {
             "no data-path field in the file flow"
         );
     }
-    // A run that created connections: the imported entry.
     {
         let mut rt = rt(Scene {
             import_result: Some(ImportSummary {
@@ -499,7 +414,6 @@ fn the_success_banner_gates_on_written_and_the_count_split() {
             "the done step's rows do not leak into the import step"
         );
     }
-    // A run that only replaced: the updated entry.
     {
         let rt = rt(Scene {
             import_result: Some(ImportSummary {
@@ -517,7 +431,6 @@ fn the_success_banner_gates_on_written_and_the_count_split() {
             "imported == 0 reads the updated entry"
         );
     }
-    // A run that wrote nothing, and no run at all: no banner.
     {
         let mut rt = rt(Scene {
             import_result: Some(ImportSummary {
@@ -535,15 +448,9 @@ fn the_success_banner_gates_on_written_and_the_count_split() {
     }
 }
 
-// ---- the footer ---------------------------------------------------------------------
 
-/// React: the submit button's label is the hook's `primaryActionLabel`
-/// memo — `chooseImportFile` in the file flow before a file is chosen,
-/// `importAction` otherwise — swapped to `importing` and locked while
-/// busy; the detecting line follows `imp.detecting` alone.
 #[test]
 fn the_submit_button_label_and_disabled_rule() {
-    // App flow: the plain import action.
     {
         let mut rt = rt(Scene { ..base() });
         settle(&mut rt);
@@ -564,7 +471,6 @@ fn the_submit_button_label_and_disabled_rule() {
             "no detecting line while idle"
         );
     }
-    // File flow without a chosen file: the two-step pick-file label.
     {
         let rt = rt(Scene {
             imp: ImportVm {
@@ -579,7 +485,6 @@ fn the_submit_button_label_and_disabled_rule() {
             "the file flow's pick-file label"
         );
     }
-    // File flow WITH a chosen file: back to the import action.
     {
         let rt = rt(Scene {
             imp: ImportVm {
@@ -595,7 +500,6 @@ fn the_submit_button_label_and_disabled_rule() {
             "a chosen file returns the import label"
         );
     }
-    // Busy: the importing label, the lock, and the detecting line.
     {
         let mut rt = rt(Scene {
             imp: ImportVm {
@@ -625,8 +529,6 @@ fn the_submit_button_label_and_disabled_rule() {
     }
 }
 
-/// React: `onClick={() => void imp.submit()}` — the button fires the
-/// host's submit action once per press.
 #[test]
 fn pressing_submit_fires_the_action() {
     let mut rt = rt(Scene { ..base() });
@@ -638,14 +540,9 @@ fn pressing_submit_fires_the_action() {
     assert_eq!(rt.state.submitted, 2, "and it keeps firing");
 }
 
-// ---- the summary seam -----------------------------------------------------------------
 
-/// React `handleSuccess`: the summary the wizard's `IMPORT_SUCCESS`
-/// dispatch carries — the backend's format name when it reports one,
-/// else the picker's label for the source that ran.
 #[test]
 fn the_summary_seam_maps_the_result() {
-    // The backend's format name wins.
     let outcome = ImportOutcome {
         imported: 5,
         overwritten: 1,
@@ -659,8 +556,6 @@ fn the_summary_seam_maps_the_result() {
             source: "SQLite 连接文件".to_owned(),
         }
     );
-    // No format name: the picker's label — the translated file entry in
-    // the file flow, the client's display name in an app flow.
     let no_format = ImportOutcome {
         imported: 2,
         overwritten: 0,
@@ -681,11 +576,7 @@ fn the_summary_seam_maps_the_result() {
     );
 }
 
-// ---- the geometry guard ---------------------------------------------------------------
 
-/// Nothing renders outside the window horizontally, in either theme, in
-/// the busiest states (detected checkmarks, a success banner, the file
-/// flow's chosen-file row).
 #[test]
 fn every_part_stays_inside_the_window_horizontally() {
     for dark in [true, false] {
@@ -702,7 +593,7 @@ fn every_part_stays_inside_the_window_horizontally() {
                 ..base()
             };
             match state {
-                0 => {} // idle app flow
+                0 => {}
                 1 => {
                     scene.import_result = Some(ImportSummary {
                         imported: 3,

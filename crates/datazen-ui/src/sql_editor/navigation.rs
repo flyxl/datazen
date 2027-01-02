@@ -1,5 +1,3 @@
-//! User movement operates on Unicode graphemes; the rest of the editor keeps
-//! UTF-8 byte ranges (SQL selection/execution and completion use exact ranges).
 use std::ops::Range;
 
 use unicode_segmentation::{GraphemeCursor, UnicodeSegmentation};
@@ -49,8 +47,6 @@ pub(super) fn edit_range(doc: &str, sel: Sel) -> (usize, usize) {
     (from, to)
 }
 
-/// Lines expose contents but not their LF/CRLF terminators. At a line break
-/// the caret is still on the preceding line until it crosses the grapheme.
 pub(super) fn line_bounds(doc: &str, at: usize) -> Range<usize> {
     let at = boundary(doc, at);
     let start = doc[..at].rfind('\n').map_or(0, |i| i + 1);
@@ -98,8 +94,6 @@ struct RangeGoal {
     column: usize,
 }
 
-/// Navigation can merge two ranges (e.g. two carets on short lines). Keep
-/// the main identity and its direction; never leave duplicate edit ranges.
 fn merge(mut ranges: Vec<RangeGoal>) -> (Selection, Vec<usize>) {
     ranges.sort_by_key(|range| (range.sel.from(), range.sel.to()));
     let mut merged: Vec<RangeGoal> = Vec::with_capacity(ranges.len());
@@ -159,9 +153,6 @@ impl SqlEditor {
                     }
                     Motion::SmartLineStart => {
                         let line = line_bounds(doc, head);
-                        // CodeMirror inspects at most 100 UTF-16 units. Every
-                        // JS whitespace character is one UTF-16 unit, and the
-                        // first non-whitespace ends the scan.
                         let spaces: usize = doc[line.clone()]
                             .chars()
                             .take(100)
@@ -219,15 +210,11 @@ impl SqlEditor {
         }
     }
 
-    /// CodeMirror's selectLine: expand to complete logical lines, including
-    /// their available terminators, without editing the document or history.
     pub(crate) fn select_query_lines(&mut self) {
         if self.composition().is_some() {
             return;
         }
         let doc = &self.document.text;
-        // Native adds carets in gesture order; CodeMirror's source ranges
-        // are already document-ordered before adjacent lines are joined.
         let mut source = self.selection.ranges().to_vec();
         source.sort_unstable_by_key(|range| (range.from(), range.to()));
         let mut ranges: Vec<Sel> = Vec::with_capacity(source.len());
@@ -235,7 +222,6 @@ impl SqlEditor {
             let from = line_bounds(doc, selection.from()).start;
             let mut last = line_bounds(doc, selection.to());
             if selection.from() < selection.to() && last.start == selection.to() {
-                // A range ending at the next line's start does not touch it.
                 last = line_bounds(doc, last.start - 1);
             }
             let to = following_line(doc, &last, true).map_or(doc.len(), |next| next.start);
@@ -248,15 +234,12 @@ impl SqlEditor {
                 });
             }
         }
-        // Like CodeMirror, output ranges are forward and the first is main.
         self.selection = Selection { ranges, main: 0 };
         self.preferred_columns.clear();
         self.completion_close();
         self.keep_bracket_closers_on_main_line();
     }
 
-    /// Add a caret on each neighboring logical line while preserving existing
-    /// selections. Reuse the Native grapheme column for the horizontal goal.
     pub(crate) fn add_query_vertical_carets(&mut self, down: bool) -> bool {
         if self.composition().is_some() {
             return false;
@@ -282,7 +265,6 @@ impl SqlEditor {
                 (sel, column)
             })
             .collect();
-        // Native pointer insertion can store ranges in gesture order.
         targets.sort_by_key(|(range, _)| range.from());
         let mut new_main = None;
         for i in 0..targets.len() {
@@ -295,7 +277,6 @@ impl SqlEditor {
                 .grapheme_indices(true)
                 .nth(column)
                 .map_or(neighbor.end, |(offset, _)| neighbor.start + offset);
-            // CodeMirror deduplicates heads before normalizing overlaps.
             if targets.iter().any(|(existing, _)| existing.head == at) {
                 continue;
             }
@@ -303,9 +284,6 @@ impl SqlEditor {
             new_main = Some(at);
         }
         let Some(head) = new_main else { return false };
-        // Stable order matters when a new caret has the same start as an
-        // existing range. Normalize like EditorSelection.create: a later
-        // empty range can touch and join, a nonempty range must overlap.
         targets.sort_by_key(|(range, _)| range.from());
         let mut normalized: Vec<(Sel, usize, bool)> = Vec::with_capacity(targets.len());
         for (next, column) in targets {

@@ -1,6 +1,3 @@
-//! Remaining pure reference contracts for the legacy Drawer logic.
-//! Rendering, owner and geometry assertions now use the live workspace test
-//! and real DB E2E routes rather than the removed disconnected renderer.
 use datazen_ui::views::content_view_drawers::logic;
 
 #[test]

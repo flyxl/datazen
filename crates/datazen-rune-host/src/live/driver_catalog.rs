@@ -1,5 +1,3 @@
-//! Immutable facts from the same registry as the worker. Menu and dashboard
-//! checks never need to lock a live connection or fetch an async driver.
 use super::{native_driver_settings, DriverRegistry};
 use datazen_driver_api::{query_editor::QueryEditor, DriverCategory};
 use datazen_ui_api::NativeDriverSettingsContribution;

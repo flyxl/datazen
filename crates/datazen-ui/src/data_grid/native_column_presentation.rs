@@ -1,4 +1,3 @@
-//! The Native table header/detail entry for the shared column display dialog.
 
 use std::rc::Rc;
 
@@ -102,8 +101,6 @@ fn present_cell(state: &AppState, row: u32, raw: u32) -> Option<String> {
     }
 }
 
-/// A display-only label from the active table's already accepted presentation
-/// plans. The variant preserves the grid's existing raw/UTC hover text.
 pub(super) enum PresentedCellLabel {
     ColumnPlan(String),
     AcceptedUtc(String),
@@ -117,9 +114,6 @@ impl PresentedCellLabel {
     }
 }
 
-/// Both Grid and selected-row Detail use this exact presentation decision.
-/// A successful column plan wins; only fall back to the existing scoped UTC
-/// proof, without doing that second formatting work on a successful plan.
 pub(super) fn table_cell_label(
     state: &AppState,
     grid: &super::DataGrid,
@@ -159,8 +153,6 @@ fn refresh_snapshots(state: &mut AppState, stored: &StoredValuePresentationSetti
 }
 
 pub(crate) fn reconcile_grid_plans(state: &mut AppState) -> bool {
-    // Bootstrap refreshes the snapshot before the first poll, so the
-    // pre-initialize `None` state is unreachable here.
     let target = target(state);
     let columns = if target.is_some() {
         (0..state.grid.cols)
@@ -182,8 +174,6 @@ pub(crate) fn reconcile_grid_plans(state: &mut AppState) -> bool {
         namespace: Some(target.schema.as_str()),
         table: target.table.as_str(),
     });
-    // The plans only read the snapshot, even when the cache is invalid.
-    // Do not copy all configuration and overrides on every app poll.
     let presentation = &mut state.column_presentation;
     presentation
         .runtime_plans

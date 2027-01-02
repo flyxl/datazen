@@ -1,4 +1,3 @@
-//! Catalog selection and reviewed plans for the detached native Schema Compare window.
 use crate::native_transfer::FileReadComparison;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -61,7 +60,6 @@ pub enum DeployStatus {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SchemaEndpoint {
-    /// Whether the source namespace was explicitly selected instead of using the profile default.
     pub explicit_scope: bool,
     pub connection_id: String,
     pub identity: String,

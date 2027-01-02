@@ -167,8 +167,6 @@ fn agent_runs_only_the_selected_workflow_on_the_attached_sqlite_target() {
         Some("SELECT 'native-workflow-marker' AS marker")
     );
 
-    // History keeps the original result. The provider sees the same Core
-    // report with the existing egress transformation, not raw nested rows.
     let core: CoreWorkflowExecutionResult =
         serde_json::from_value(serde_json::to_value(record.result.as_ref()).unwrap()).unwrap();
     let gate: AiSafetyGateConfig = serde_json::from_value(safety_gate).unwrap();

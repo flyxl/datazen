@@ -120,8 +120,6 @@ impl datazen_ui_api::ports::ConnectionPort for LiveAdapter {
             return Err(Outcome::Busy);
         }
         if let Some((previous, _, non_write, receive)) = self.saved_object_filter_reply.as_ref() {
-            // The owner that starts a new Load may retire a completed old
-            // non-write reply, never a pending request or accepted Save.
             if !matches!(&request, Request::Load { .. })
                 || !*non_write
                 || !owner.supersedes(*previous)
@@ -253,9 +251,6 @@ impl datazen_ui_api::ports::ConnectionPort for LiveAdapter {
     }
 
     fn available_engines(&self) -> Vec<String> {
-        // E4: the registry's admission is the engine whitelist — linked
-        // means offered, and the form deserves the same list the binary
-        // declares.
         self.registry.available_types()
     }
 
@@ -523,10 +518,6 @@ impl datazen_ui_api::ports::ConnectionPort for LiveAdapter {
         path: &str,
         password: &str,
     ) -> Result<ImportPreview, String> {
-        // T7: the host is the side with filesystem rights; the file's bytes
-        // never cross the adapter boundary, the preview and its handle do.
-        // The password serves the encrypted formats; an empty one is the
-        // shared layer's None.
         let bytes = std::fs::read(path).map_err(|error| format!("read {}: {error}", path))?;
         let password = password.trim();
         let parsed = datazen::connection_import::parse_import_file(
@@ -569,8 +560,6 @@ impl datazen_ui_api::ports::ConnectionPort for LiveAdapter {
     }
 
     fn confirm_import(&mut self, handle: u64) -> Result<u32, String> {
-        // T7: names already in the store are skipped — an import twice never
-        // duplicates.
         let configs = self
             .import_stash
             .lock()
@@ -578,9 +567,6 @@ impl datazen_ui_api::ports::ConnectionPort for LiveAdapter {
             .remove(&handle)
             .ok_or_else(|| format!("no parsed import {handle}"))?;
         let scope = crate::host_connection_scope();
-        // The dedup needs names only; the two repository calls are
-        // memory-speed (the store's file is loaded), so the blocking poll
-        // needs no runtime of its own (E3).
         let existing: std::collections::HashSet<String> =
             futures_executor::block_on(self.service.list_plain(&scope))
                 .map_err(|error| error.to_string())?

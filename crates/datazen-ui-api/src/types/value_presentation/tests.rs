@@ -33,12 +33,10 @@ fn the_stored_shape_round_trips_opaquely() {
     let wire = encode(&stored);
     assert_eq!(wire["version"], 1);
     assert_eq!(wire["renderers"]["datazen.timestamp"]["enabled"], true);
-    // The renderer options stay the opaque JSON they arrived as.
     assert_eq!(
         wire["renderers"]["datazen.timestamp"]["options"]["format"],
         "iso"
     );
-    // The additive optional fields stay absent (the v1 default).
     assert!(wire.get("rules").is_none());
     assert!(wire.get("columnOverrides").is_none());
     let back: StoredValuePresentationSettings = decode(wire);
@@ -47,7 +45,6 @@ fn the_stored_shape_round_trips_opaquely() {
 
 #[test]
 fn additive_fields_and_unknown_versions_read_back() {
-    // A T08/T10 payload: rules and columnOverrides present.
     let full: StoredValuePresentationSettings = decode(serde_json::json!({
         "version": 1,
         "renderers": {},
@@ -56,13 +53,10 @@ fn additive_fields_and_unknown_versions_read_back() {
     }));
     assert_eq!(full.rules.as_ref().map(Vec::len), Some(1));
     assert_eq!(full.column_overrides.as_ref().map(BTreeMap::len), Some(1));
-    // An old payload (pre-T08) reads as their absence…
     let old: StoredValuePresentationSettings =
         decode(serde_json::json!({ "version": 1, "renderers": {} }));
     assert!(old.rules.is_none());
     assert!(old.column_overrides.is_none());
-    // …and an unknown top-level version is preserved verbatim — the
-    // opaque legs keep whatever they carried, `version` is not rewritten.
     let unknown: StoredValuePresentationSettings =
         decode(serde_json::json!({ "version": 99, "renderers": {} }));
     assert_eq!(unknown.version, 99);

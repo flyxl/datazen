@@ -1,36 +1,6 @@
-//! Port of `packages/extension-points/src/valuePresentation/contracts.ts`
-//! (the valuePresentation slice of the extension-points package — not a
-//! ledger task of its own; it lands here beside its first in-tree
-//! consumer, per the area module's boundary note).
-//!
-//! The React package exists to sandbox third-party extensions; the Rust
-//! host has no extension sandbox, so the contract surface shrinks to
-//! exactly what the presentation pipeline consumes: the value/context/
-//! environment shapes, the two result kinds, the config-validation
-//! contract and the contribution trait itself.
-//!
-//! # What maps where
-//!
-//! - `PresentationValue` (null | undefined | string | number | boolean |
-//!   bigint | readonly unknown[] | Readonly<Record<...>>) becomes
-//!   `&serde_json::Value` — JSON is the transport the values arrive on.
-//!   `undefined` collapses into `Null` (both answer the `null` fallback),
-//!   and bigint has no JSON form: exact integers beyond 2^53 arrive as
-//!   i64/u64 `Number`s and the contribution routes them through the
-//!   *string* parse path (React's BigInt rule: decimal text, no f64
-//!   approximation).
-//! - `PreparedPresentation` / `ValuePresentationContribution` (interfaces
-//!   with methods) become object-safe traits; `prepare` returns a boxed
-//!   presenter, exactly the React "process-internal, never persisted"
-//!   contract.
-//! - `ColumnPresentationOverride` carries serde derives with React's
-//!   stored spellings (`{"mode":"custom","rendererId":…,"options":…}`) —
-//!   the settings store persists these verbatim (T037/T182).
 
 use serde::{Deserialize, Serialize};
 
-/// The presentation semantics of a column
-/// (React `PresentationColumnContext['semanticKind']`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SemanticKind {
     Instant,
@@ -42,7 +12,6 @@ pub enum SemanticKind {
     Other,
 }
 
-/// A value's source location (host-owned identity, no credentials).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ColumnSource<'a> {
     pub connection_id: &'a str,
@@ -52,7 +21,6 @@ pub struct ColumnSource<'a> {
     pub column: &'a str,
 }
 
-/// Table identity without a column name, borrowed from existing metadata.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ColumnSourceBase<'a> {
     pub connection_id: &'a str,
@@ -87,7 +55,6 @@ impl<'a> ColumnSource<'a> {
     }
 }
 
-/// Owned table identity for retained dialog state and presentation plan keys.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct OwnedColumnSource {
     pub connection_id: String,
@@ -122,7 +89,6 @@ impl From<ColumnSourceBase<'_>> for OwnedColumnSource {
     }
 }
 
-/// The column context a plan is prepared for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PresentationColumnContext<'a> {
     pub column_name: &'a str,
@@ -131,15 +97,12 @@ pub struct PresentationColumnContext<'a> {
     pub source: Option<ColumnSource<'a>>,
 }
 
-/// The environment snapshot (no implicit machine defaults).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PresentationEnvironment<'a> {
     pub locale: &'a str,
     pub local_time_zone: &'a str,
 }
 
-/// The presentation result: text output, or an explicit fallback (illegal
-/// values fall back; they are not extension errors).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PresentationResult {
     Text {
@@ -152,7 +115,6 @@ pub enum PresentationResult {
 }
 
 impl PresentationResult {
-    /// React's `unchanged(reason)` helper.
     pub fn unchanged(reason: &str) -> Self {
         PresentationResult::Unchanged {
             reason: Some(reason.to_string()),
@@ -160,7 +122,6 @@ impl PresentationResult {
     }
 }
 
-/// A pathed config-validation problem (path points into the JSON input).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ConfigValidationProblem {
     pub path: String,
@@ -176,9 +137,6 @@ impl ConfigValidationProblem {
     }
 }
 
-/// The problems sentence every refused save and invalid preview row shows:
-/// `path: message; path: message`. The three headline sites (settings save,
-/// rule save, column preview) all append it after their own localized lead.
 pub fn problems_summary(problems: &[ConfigValidationProblem]) -> String {
     problems
         .iter()
@@ -187,25 +145,18 @@ pub fn problems_summary(problems: &[ConfigValidationProblem]) -> String {
         .join("; ")
 }
 
-/// The validate-config contract: the validated JSON-serializable config on
-/// success; every pathed problem on failure — never a panic, never a
-/// partial config.
 #[derive(Debug, PartialEq)]
 pub enum ConfigValidationResult {
     Ok(serde_json::Value),
     Err(Vec<ConfigValidationProblem>),
 }
 
-/// A validated, versioned config snapshot. `config_version` must equal the
-/// contribution's declared version.
 #[derive(Clone, Debug, PartialEq)]
 pub struct VersionedPresentationConfig {
     pub config_version: u32,
     pub config: serde_json::Value,
 }
 
-/// A table-column override (design §5): only the display mode; `custom`'s
-/// options are raw JSON the target renderer validates.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "mode", rename_all = "lowercase")]
 pub enum ColumnPresentationOverride {
@@ -219,13 +170,11 @@ pub enum ColumnPresentationOverride {
 }
 
 impl ColumnPresentationOverride {
-    /// Canonical persisted shape shared by the editor and the renderer.
     pub fn to_json(&self) -> serde_json::Value {
         serde_json::json!(self)
     }
 }
 
-/// `prepare`'s input: an immutable snapshot the host assembles.
 #[derive(Clone, Copy, Debug)]
 pub struct PresentationPrepareInput<'a> {
     pub config: &'a VersionedPresentationConfig,
@@ -234,13 +183,10 @@ pub struct PresentationPrepareInput<'a> {
     pub environment: PresentationEnvironment<'a>,
 }
 
-/// The process-internal presenter `prepare` produces (never persisted).
 pub trait PreparedPresentation {
     fn present(&self, value: &serde_json::Value) -> PresentationResult;
 }
 
-/// A field-presentation contribution. The id follows
-/// `provider.presenter` (e.g. `datazen.timestamp`).
 pub trait ValuePresentationContribution {
     fn id(&self) -> &str;
     fn config_version(&self) -> u32;

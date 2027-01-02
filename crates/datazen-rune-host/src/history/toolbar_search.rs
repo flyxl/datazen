@@ -1,4 +1,3 @@
-//! Read-only toolbar history search over a single connection-scoped cache snapshot.
 use super::{history_database_label, FileQueryHistory, QueryHistoryEntry, KEEP};
 use datazen_ui_api::{
     QueryHistoryRecord, ToolbarQueryHistoryEffectiveScope as EffectiveToolbarScope,
@@ -41,7 +40,6 @@ pub(crate) fn valid_search_input(connection_id: &str, search: &str) -> bool {
 }
 
 fn normalized_search(request: &ToolbarHistorySearch<'_>) -> Result<String, Error> {
-    // Reject oversized/unexpected input; never report matches for a truncated query.
     if !valid_search_input(request.connection_id, request.search) {
         return Err(Error::InvalidSearch);
     }
@@ -58,8 +56,6 @@ fn contains_sql(sql: &str, lowered: &str) -> bool {
             .windows(lowered.len())
             .any(|part| part.eq_ignore_ascii_case(lowered.as_bytes()));
     }
-    // Exactly the toolbar's Unicode lowering, with at most one row's
-    // temporary folded SQL held at a time.
     sql.to_lowercase().contains(lowered)
 }
 
@@ -101,8 +97,6 @@ fn read_page(
         connection_total += 1;
     }
 
-    // Existence is decided before SQL filtering: an existing current
-    // database with no matches is not an All fallback.
     let current = request
         .selected_database
         .and_then(history_database_label)
@@ -155,8 +149,6 @@ fn read_page(
                     executed_at: entry.executed_at.to_rfc3339(),
                     sql: entry.sql.clone(),
                     success: entry.success,
-                    // Keep the existing selected-row error affordance. Its text
-                    // does not participate in SQL search or group inventory.
                     error_message: entry.error_message.clone(),
                 },
                 execution_time_ms: entry.execution_time_ms,

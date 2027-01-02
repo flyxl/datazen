@@ -1,13 +1,3 @@
-//! Independent audit for T269 (the SchemaDiffTableListPanel Rune port).
-//!
-//! Tester-written: the coder's module is a black box; every assertion comes
-//! from re-reading
-//! `packages/frontend/src/windows/schema-diff/SchemaDiffTableListPanel.tsx`
-//! and its React test (`__tests__/SchemaDiffPanels.test.tsx`): the row keys,
-//! the click-to-select closure, the selected-row highlight, the three
-//! `hasDiff` states (badge / hint / nothing), the empty-state hint and the
-//! header label. Evidence comes from `Runtime::elements()` (real layout),
-//! presses go through real pointer events.
 
 use std::collections::HashMap;
 
@@ -44,9 +34,6 @@ impl Scene {
 }
 
 fn view(s: &Scene, _cx: &mut Cx<Scene>) -> El {
-    // The real parent (the compare step) places the rail inside a flex row
-    // with the resizer and the detail panel; reproduce that host so the
-    // pinned width is observable (a view root stretches to the window).
     let mut panel = SchemaDiffTableListPanel::<Scene>::new(&s.tables, s.selected.as_deref())
         .table_has_diff(s.has_diff.as_ref())
         .on_select(|s: &mut Scene, table| s.selected_events.push(table));
@@ -83,7 +70,6 @@ fn text_of(rt: &Runtime<Scene>, key: &str) -> String {
 
 fn press(rt: &mut Runtime<Scene>, key: &str) {
     let point = rt.find(key).unwrap_or_else(|| panic!("{key} is laid out"));
-    // Hit-testing follows the pointer: move before the press.
     rt.pointer_move(point.0, point.1);
     rt.frame(0.0);
     rt.pointer_down(point.0, point.1);
@@ -92,8 +78,6 @@ fn press(rt: &mut Runtime<Scene>, key: &str) {
     rt.frame(0.0);
 }
 
-/// The React test's core: rows render keyed, and clicking the orders row
-/// calls `onSelect('orders')`.
 #[test]
 fn rows_render_and_press_selects() {
     let mut runtime = rt(Scene::base());
@@ -123,7 +107,6 @@ fn keyboard_focus_and_activation_move_through_the_compared_tables() {
     assert_eq!(runtime.state.selected_events, ["users", "orders"]);
 }
 
-/// The header shows the Tables label (uppercased, like the CSS class).
 #[test]
 fn header_shows_the_tables_label() {
     let runtime = rt(Scene::base());
@@ -131,8 +114,6 @@ fn header_shows_the_tables_label() {
     assert_eq!(text_of(&runtime, "schema-diff-table-list-header-label"), label);
 }
 
-/// The selected row highlights (`bg-surface-alt` → layer_01); the other
-/// stays transparent.
 #[test]
 fn selected_row_highlights() {
     let runtime = rt(Scene::base());
@@ -143,7 +124,6 @@ fn selected_row_highlights() {
     assert_eq!(other.fill.a, 0.0, "inactive row transparent");
 }
 
-/// Count an element's direct children via the runtime's parent links.
 fn child_count(rt: &Runtime<Scene>, key: &str) -> usize {
     let elements = rt.elements();
     let index = elements
@@ -156,32 +136,25 @@ fn child_count(rt: &Runtime<Scene>, key: &str) -> usize {
         .count()
 }
 
-/// Find a laid-out text element by its exact text (text elements carry
-/// `text`; containers do not).
 fn find_text(rt: &Runtime<Scene>, needle: &str) -> Option<rune::ElementInfo> {
     rt.elements()
         .into_iter()
         .find(|e| !e.exiting && e.text.as_deref() == Some(needle))
 }
 
-/// The three `hasDiff` states: `true` → the warning badge, `false` → the
-/// identical hint, absent → neither.
 #[test]
 fn has_diff_states_render_badge_hint_or_nothing() {
     let runtime = rt(Scene::base());
-    // users: changed badge (uppercased label).
     let label = t("schemaDiff.colChanged").to_uppercase();
     assert!(find_text(&runtime, &label).is_some(), "badge label present");
     assert_eq!(child_count(&runtime, "schema-diff-table-row-users"), 2, "name + badge");
 
-    // orders: the identical hint.
     assert!(
         find_text(&runtime, t("schemaDiff.identical")).is_some(),
         "identical hint present"
     );
     assert_eq!(child_count(&runtime, "schema-diff-table-row-orders"), 2, "name + hint");
 
-    // Absent entry: neither badge nor hint.
     let mut scene = Scene::base();
     scene.tables = vec!["ghost".to_owned()];
     scene.selected = Some("ghost".to_owned());
@@ -189,14 +162,12 @@ fn has_diff_states_render_badge_hint_or_nothing() {
     let runtime = rt(scene);
     assert_eq!(child_count(&runtime, "schema-diff-table-row-ghost"), 1, "name only");
 
-    // Absent map: same as absent entries.
     let mut scene = Scene::base();
     scene.has_diff = None;
     let runtime = rt(scene);
     assert_eq!(child_count(&runtime, "schema-diff-table-row-users"), 1, "no map, no badges");
 }
 
-/// The badge paints the warning wash (`bg-warning/15`) and warning ink.
 #[test]
 fn changed_badge_paints_the_warning_wash() {
     let runtime = rt(Scene::base());
@@ -212,7 +183,6 @@ fn changed_badge_paints_the_warning_wash() {
     assert_eq!(badge.text_color, Some(k.c.warning.fg), "text-warning");
 }
 
-/// The empty state shows the tableRequired hint, no rows.
 #[test]
 fn empty_state_shows_the_hint() {
     let mut scene = Scene::base();
@@ -226,12 +196,10 @@ fn empty_state_shows_the_hint() {
     assert!(maybe(&runtime, "schema-diff-table-row-users").is_none());
 }
 
-/// The pinned width lands on the root (React's `style={{ width }}`).
 #[test]
 fn pinned_width_lands_on_the_root() {
     let runtime = rt(Scene::base());
     let root = maybe(&runtime, "schema-diff-table-list").expect("root");
-    // rect is [x, y, w, h].
     assert!(
         (root.rect[2] - 220.0).abs() < 0.5,
         "width pinned, got {}",
@@ -239,8 +207,6 @@ fn pinned_width_lands_on_the_root() {
     );
 }
 
-/// Pressing the already-selected row still reports the selection (React's
-/// onClick fires on every press).
 #[test]
 fn pressing_the_selected_row_still_reports() {
     let mut runtime = rt(Scene::base());

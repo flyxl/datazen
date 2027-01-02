@@ -19,7 +19,6 @@ fn statement(
     }
 }
 
-/// The React test's `samplePlan`.
 fn sample_plan() -> SchemaDiffPlanVm {
     SchemaDiffPlanVm {
         table: "users".to_owned(),
@@ -106,8 +105,6 @@ fn export_plan_sql_renders_header_and_semicolon_statements() {
     assert!(sql.contains("ALTER TABLE users ADD COLUMN c int;"));
     assert!(sql.contains("DROP INDEX idx;"));
     assert!(sql.ends_with(';'));
-    // The header's trailing empty string leaves one blank line before the
-    // first statement.
     assert!(sql.contains("-- PostgreSQL → MySQL\n\nALTER TABLE users"));
 }
 
@@ -126,7 +123,6 @@ fn config_json_v2_parses_with_optional_sections_absent() {
     assert!(config.target_only_tables.is_none());
     assert!(config.source_objects.is_none());
     assert!(config.include_indexes.is_none());
-    // The optional sections ride when present.
     let config: SchemaDiffConfigJson = serde_json::from_value(json!({
         "version": 2,
         "sourceConnectionId": "source",

@@ -58,13 +58,10 @@ fn a_comparison_row_keeps_its_nullable_row_counts() {
     assert_eq!(wire["status"], "source_only");
     assert_eq!(wire["kind"], "view");
     assert_eq!(wire["sourceRows"], 42);
-    // A side without the object has no row count — the key stays
-    // present with `null`.
     assert_eq!(wire["targetRows"], serde_json::Value::Null);
     let back: TableComparison = decode(wire);
     assert_eq!(back, comparison);
 
-    // `kind` absent stays absent (the legacy rows carried no kind).
     let unkind = TableComparison {
         kind: None,
         ..comparison
@@ -109,8 +106,6 @@ fn a_full_table_diff_round_trips() {
         target_ddl: Some("CREATE TABLE users (…)".into()),
     };
     let wire = encode(&diff);
-    // The alias pair rides both spellings: `added` required,
-    // `missingOnTarget` optional-but-present here.
     assert_eq!(wire["added"][0]["name"], "bio");
     assert_eq!(wire["missingOnTarget"][0]["name"], "bio");
     assert_eq!(wire["removed"][0]["name"], "legacy_flag");
@@ -120,13 +115,10 @@ fn a_full_table_diff_round_trips() {
         "users_email_check"
     );
     assert_eq!(wire["tableOptions"]["target"]["charset"], "utf8mb4");
-    // The optional check-constraint leg that is absent stays absent.
     assert!(wire.get("extraCheckConstraints").is_none());
     let back: TableSchemaDiff = decode(wire);
     assert_eq!(back, diff);
 
-    // The legacy-only shape (no optional spellings) still decodes —
-    // the diff window's older payloads.
     let legacy: TableSchemaDiff = decode(serde_json::json!({
         "table": "t",
         "added": [],

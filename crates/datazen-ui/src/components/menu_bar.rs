@@ -1,58 +1,3 @@
-//! T195: the `components/MenuBar.tsx` port — the web-based menu bar for
-//! Windows/Linux (where native menus are unavailable), rendered in the
-//! title bar and mirroring the macOS native menu structure (Settings lives
-//! under File because Windows has no app menu).
-//!
-//! # What maps where
-//!
-//! | React | here |
-//! |---|---|
-//! | `MenuItem` / `Menu` | [`MenuBarItem`] / [`MenuBarMenu`] (the label / shortcut / checked / separator / children model) |
-//! | `useMenus()` (theme + product gates + i18n) | [`build_menus`] — pure over the theme and the static feature table |
-//! | `PRODUCT_FEATURES` / `isProductFeatureEnabled` | [`PRODUCT_FEATURES`] / [`product_feature_enabled`] (the static const table) |
-//! | `handleMenuAction(id)` | [`route_menu_action`] — the pure router; the side effects (windowManager opens, cross-window emit, fullscreen toggle, `openLogDir`, `openPath`) are the host's seams |
-//! | `MenuBar()` (the bar + open state) | [`MenuBar`] — the component over a host-owned open-menu id |
-//! | `MenuButton` (trigger + portal dropdown) | the [`crate::ui::menu::Menu`] wrapper (T0-07): the trigger is the bar button, the dropdown anchors below-left with the trigger's measured 2pt gutter and 200pt min width |
-//! | `MenuEntry` (separator / submenu / leaf with checked + shortcut) | the wrapper's separator / submenu / checked / shortcut entries |
-//! | `navigateMenu` (Left/Right wrap-around) | the host's Left/Right handling over [`next_menu_id`] (the pure wrap arithmetic) |
-//! | `isMac` early return | the host's decision to mount the bar at all (the port renders what it is given) |
-//!
-//! # State ownership
-//!
-//! The open-menu id is the host's `S` (one [`MenuBarState`] field); the
-//! bar component is a pure render + event router in the family's style.
-//! Hover-to-switch (React's `onHover` with `openMenu` set) and
-//! click-outside/Escape closing are the wrapper's own dismissal layer —
-//! the host writes the id the hover reports.
-//!
-//! # Deliberate deviations from the React source
-//!
-//! * **Hover-to-switch observes the scrim.** The open dropdown's outside-
-//!   press scrim covers the trigger row, so the host reads the trigger rects
-//!   during pointer movement and switches only when the pointer is over a
-//!   sibling trigger. Outside presses still dismiss the menu.
-//! * **The portal is the kit's anchored overlay** — `createPortal` +
-//!   `document.body` + `position: fixed` is exactly the problem the T0-07
-//!   wrapper (the kit `Menu` at a trigger, gutter 2pt, min width 200pt)
-//!   already solves; React's measured `rect.left / rect.bottom + 2`
-//!   positioning is the wrapper's anchor.
-//! * **DOM focus walking is the kit's keyboard model** — React's
-//!   `querySelector('[role^="menuitem"]').focus()` family (first item on
-//!   open, Up/Down/Home/End cycling, Escape returning focus to the
-//!   trigger) is the kit menu's own behaviour; nothing here re-walks
-//!   buttons.
-//! * **`aria-haspopup` / `aria-controls` / `aria-expanded`** ride the
-//!   wrapper's trigger (its module docs list what the kit writes); the
-//!   `id={menu-${id}-popup}` React id is the wrapper key
-//!   (`menu-bar-{id}` derives `-menu` from it).
-//! * **`▸`** (the submenu arrow span) is the kit submenu's own glyph;
-//!   `tabIndex={menuIndex === 0 ? 0 : -1}` (the bar's roving tabindex) is
-//!   the runtime's focus-group behaviour — the bar row is a focus group
-//!   and Left/Right move it, which is also React's own `navigateMenu`.
-//! * **The theme items' labels** are the composed
-//!   `t('menu.theme'): t('menu.themeLight')` strings, verbatim; the
-//!   `menuitemradio` role and the `✓` are the wrapper's `checked` entry
-//!   (the accent check the kit paints).
 
 use std::rc::Rc;
 
@@ -61,9 +6,6 @@ use rune_kit::Placement;
 
 use crate::ui::menu::Menu;
 
-/// The `ThemeMode` slice the menu table discriminates on (the settings
-/// tree keeps its own full mirror; the host maps its state to this — the
-/// components layer stays free of `views::` imports).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum MenuBarTheme {
     #[default]
@@ -73,7 +15,6 @@ pub enum MenuBarTheme {
 }
 
 impl MenuBarTheme {
-    /// The wire spelling (React's `'light' | 'dark' | 'system'`).
     pub fn from_wire(value: &str) -> Option<Self> {
         match value {
             "light" => Some(Self::Light),
@@ -84,14 +25,12 @@ impl MenuBarTheme {
     }
 }
 
-/// React `PRODUCT_FEATURES` — the static product-level feature gates.
 pub const PRODUCT_FEATURES: &[(&str, bool)] = &[
     ("schemaDiff", true),
     ("dataSync", true),
     ("dataTransfer", true),
 ];
 
-/// React `isProductFeatureEnabled(key)` — the static table lookup.
 pub fn product_feature_enabled(key: &str) -> bool {
     PRODUCT_FEATURES
         .iter()
@@ -100,13 +39,11 @@ pub fn product_feature_enabled(key: &str) -> bool {
         .unwrap_or(false)
 }
 
-/// React `MenuItem`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct MenuBarItem {
     pub id: String,
     pub label: String,
     pub shortcut: Option<String>,
-    /// `None` = no check slot at all; `Some(checked)` = the radio row.
     pub checked: Option<bool>,
     pub separator: bool,
     pub children: Vec<MenuBarItem>,
@@ -145,7 +82,6 @@ impl MenuBarItem {
     }
 }
 
-/// React `Menu`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct MenuBarMenu {
     pub id: String,
@@ -153,9 +89,6 @@ pub struct MenuBarMenu {
     pub items: Vec<MenuBarItem>,
 }
 
-/// React `useMenus()` — the pure menu table over the theme and the
-/// product feature gates. The label strings are `t()` lookups composed
-/// exactly as React composes them.
 pub fn build_menus(theme: MenuBarTheme) -> Vec<MenuBarMenu> {
     let item = |id: &str, label: &str| MenuBarItem::item(id, t(label).to_owned());
     let theme_item = |id: &str, label: &str, mode| {
@@ -239,36 +172,22 @@ pub fn build_menus(theme: MenuBarTheme) -> Vec<MenuBarMenu> {
     ]
 }
 
-/// React `handleMenuAction(id)`'s routing, pure: what the action *is*; the
-/// host performs it (the windowManager opens, the cross-window emit, the
-/// fullscreen toggle, `openLogDir`, `openPath`, and the default
-/// `emitMenuAction` are all host seams — none of them is state).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum MenuBarAction {
-    /// `theme-*`: the cross-window theme change (the host emits it).
     SetTheme(MenuBarTheme),
     OpenSchemaDiff,
     OpenDataSync,
     OpenDataTransfer,
-    /// `backup` / `restore`: the backup window, in its mode.
     OpenBackup {
         restore: bool,
     },
-    /// `view-logs`: the log directory.
     OpenLogDir,
-    /// `fullscreen`: the platform toggle.
     ToggleFullscreen,
-    /// `help-docs`: the docs window.
     OpenDocs,
-    /// `help-report`: the issue tracker URL.
     OpenReportIssue,
-    /// The default: `emitMenuAction(id)` — the shell's menu events.
     EmitMenuAction(String),
 }
 
-/// Route one item id to its action, exactly React's `handleMenuAction`
-/// order: the theme prefix first, then the migration openers map, then the
-/// named switch, else the default emit.
 pub fn route_menu_action(id: &str) -> MenuBarAction {
     if let Some(theme) = id.strip_prefix("theme-") {
         return match theme {
@@ -291,8 +210,6 @@ pub fn route_menu_action(id: &str) -> MenuBarAction {
     }
 }
 
-/// React `navigateMenu`'s wrap arithmetic: the next menu id Left/Right of
-/// `current`, wrapping around the bar.
 pub fn next_menu_id(menus: &[MenuBarMenu], current: &str, forward: bool) -> Option<String> {
     let index = menus.iter().position(|menu| menu.id == current)?;
     let delta = if forward { 1 } else { menus.len() as isize - 1 };
@@ -300,11 +217,8 @@ pub fn next_menu_id(menus: &[MenuBarMenu], current: &str, forward: bool) -> Opti
     Some(menus[next].id.clone())
 }
 
-/// The bar's open-menu state — React's `useState<string | null>` on the
-/// host's `S`.
 #[derive(Clone, Debug, Default)]
 pub struct MenuBarState {
-    /// The open menu's id; `None` = none open.
     pub open_menu: Option<String>,
     pub open_submenu: Option<String>,
 }
@@ -316,9 +230,6 @@ type SubmenuFn<S> = Rc<dyn Fn(&mut S, &str, bool)>;
 type HoverFn<S> = Rc<dyn Fn(&mut S, &str)>;
 type NavigateFn<S> = Rc<dyn Fn(&mut S, &str, bool)>;
 
-/// The menu bar. The host owns the menus (built from the settings theme)
-/// and the open-menu id; the component renders the bar and routes the
-/// actions.
 pub struct MenuBar<'a, S: 'static> {
     menus: &'a [MenuBarMenu],
     open_menu: Option<&'a str>,
@@ -333,7 +244,6 @@ pub struct MenuBar<'a, S: 'static> {
 }
 
 impl<'a, S: 'static> MenuBar<'a, S> {
-    /// The bar over the host's menus and open id.
     pub fn new(menus: &'a [MenuBarMenu], open_menu: Option<&'a str>) -> Self {
         MenuBar {
             menus,
@@ -350,20 +260,12 @@ impl<'a, S: 'static> MenuBar<'a, S> {
     }
 
     crate::ui::callbacks! {
-        /// A bar button was pressed while its menu was closed: open it (the
-        /// host writes the open-menu id).
         on_open(&mut S, &str);
-        /// The open menu closed (Escape / outside press / a selection).
         on_close(&mut S);
-        /// Hover over a closed bar button while a menu is open: switch to the
-        /// hovered menu (React's `onHover`).
         on_hover(&mut S, &str);
-        /// Left/Right over the bar buttons (React's `navigateMenu`): the host
-        /// writes the next id (the wrapper's focus group moves the focus).
         on_navigate(&mut S, &str, bool);
     }
 
-    /// A parent row controls its nested popup; activating it is not a leaf action.
     pub fn controlled_submenu(
         mut self,
         current: Option<&'a str>,
@@ -374,31 +276,22 @@ impl<'a, S: 'static> MenuBar<'a, S> {
         self
     }
 
-    /// One leaf item was selected: run the host's action (React runs
-    /// `handleMenuAction` then closes — the kit menu's close_on_select
-    /// owns the close half).
     pub fn on_select(self, f: impl Fn(&mut S) + 'static) -> Self {
         self.on_select_action(move |s, _, _| f(s))
     }
 
-    /// Deliver the selected leaf's real action id, including submenu leaves.
     pub fn on_select_action(mut self, f: impl Fn(&mut S, &str, &mut Tx) + 'static) -> Self {
         self.on_select = Some(Rc::new(f));
         self
     }
 
     crate::ui::setters! {
-        /// Limit the popup's modal input scope to the page content host.
         pub modal_scope: impl Into<String> => Into::into => Some;
     }
 
-    /// Builds the bar. The open menu's dropdown renders into `layer`
-    /// through the T0-07 wrapper; the returned element is the bar row.
     const TRIGGER_PADDING: f32 = 8.0;
     const TRIGGER_GAP: f32 = 2.0;
 
-    /// Natural width of the actual localized top-level menu triggers. Round
-    /// each shaped label up so the chrome has room even at a fractional scale.
     pub(crate) fn trigger_strip_width(menus: &[MenuBarMenu], dark: bool) -> f32 {
         let style = kit(dark).ty.text_xsmall;
         menus
@@ -426,7 +319,6 @@ impl<'a, S: 'static> MenuBar<'a, S> {
             let on_open = self.on_open.clone();
             let on_close = self.on_close.clone();
 
-            // The trigger: React's `rounded px-2 py-0.5 text-xs` button.
             let mut button = row()
                 .role("menuitem")
                 .key(format!("{key}-trigger"))
@@ -447,8 +339,6 @@ impl<'a, S: 'static> MenuBar<'a, S> {
                     }
                 });
 
-            // The hover switch: only while another menu is open (React's
-            // `if (openMenu)` guard) — a plain hover does nothing.
             if let Some(hover) = self.on_hover.clone() {
                 let any_open = self.open_menu.is_some();
                 let menu_id = menu.id.clone();
@@ -459,8 +349,6 @@ impl<'a, S: 'static> MenuBar<'a, S> {
                 });
             }
 
-            // Keyboard entry and adjacent-trigger navigation reuse the
-            // actual menu model; the popup still owns vertical focus walking.
             let navigate = self.on_navigate.clone();
             let on_open = self.on_open.clone();
             let menu_id = menu.id.clone();
@@ -493,15 +381,12 @@ impl<'a, S: 'static> MenuBar<'a, S> {
                 .font(k.ty.text_xsmall)
                 .color(if open { k.c.text_base } else { k.c.text_muted });
             button = button.child(trigger_text);
-            // React's open trigger paints `bg-surface-raised text-fg`.
             let button = button.fill(if open {
                 k.c.surface_raised
             } else {
                 rune::Color::TRANSPARENT
             });
 
-            // The dropdown itself: the T0-07 wrapper anchored under the
-            // trigger, only while open.
             let mut dropdown = Menu::<S>::new(key)
                 .trigger(button)
                 .open(open)
@@ -552,17 +437,12 @@ impl<'a, S: 'static> MenuBar<'a, S> {
         bar
     }
 
-    /// One `MenuEntry` → one wrapper item (separator / submenu / leaf with
-    /// the checked radio and the shortcut).
     fn entry(&self, item: &MenuBarItem) -> crate::ui::menu::Item<S> {
         let mut entry = crate::ui::menu::Item::<S>::new(item.label.clone());
         if let Some(shortcut) = &item.shortcut {
             entry = entry.shortcut(shortcut.clone());
         }
         if let Some(checked) = item.checked {
-            // React's `menuitemradio` + the accent `✓`: the wrapper's
-            // checked entry (unchecked rows keep the slot, exactly the
-            // `w-4 text-center` empty span).
             entry = entry.checked(checked);
         }
         if !item.children.is_empty() {
@@ -585,7 +465,6 @@ impl<'a, S: 'static> MenuBar<'a, S> {
         entry
     }
 
-    /// A submenu child (no deeper nesting in React's table).
     fn subentry(&self, item: &MenuBarItem) -> crate::ui::menu::Entry<S> {
         if item.separator {
             return crate::ui::menu::Entry::Separator;

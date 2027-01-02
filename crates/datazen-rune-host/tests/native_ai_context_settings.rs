@@ -1,5 +1,3 @@
-//! Native Settings entry + actual encrypted store, without provider traffic.
-//! Run with DATAZEN_NATIVE_KEYRING=file and --ignored.
 #![cfg(target_os = "linux")]
 
 use std::{fs, path::Path, sync::Arc};

@@ -1,4 +1,3 @@
-//! Prefix folders over the keys loaded by the cursor-based Redis scan.
 use crate::ui::layout::Flexible;
 use crate::ui::typography;
 use std::collections::BTreeMap;
@@ -17,7 +16,6 @@ impl Folder {
     fn insert(&mut self, full: &str, index: usize) {
         let components: Vec<_> = full.split(':').collect();
         let mut folder = self;
-        // Cap the actual nesting depth for keys that contain many separators.
         for part in components
             .iter()
             .take(components.len().saturating_sub(1))

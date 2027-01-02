@@ -1,4 +1,3 @@
-//! Opt-in exact selected report. Never use the unbound legacy aggregate worker.
 use super::{LiveAdapter, LiveSession, QueuedSqlAdmission, QueuedSqlOwner};
 use crate::{
     backend::HostProfiles, dashboards::legacy_report_candidate as report,
@@ -125,9 +124,6 @@ pub(super) fn prepare(adapter: &LiveAdapter, request: ui::RunRequest) -> Option<
     })
 }
 
-// Check the original opened revision; do not synthesize a new open grant
-// from whichever row currently has the configured id. This is not called
-// during idle views. Worker and terminal checks repeat it across queue waits.
 pub(super) fn source_current(repo: &FileConnectionRepository, opened: &SavedDeleteTicket) -> bool {
     repo.report_open_ticket_current(&crate::host_connection_scope(), opened)
         .unwrap_or(false)
@@ -235,7 +231,6 @@ impl Answer {
 use crate::dashboards::legacy_report_title::LegacyTitleLease;
 use datazen_ui_api::native_dashboard_widget_edit as title_ui;
 
-/// Authority captured at opening. Save never borrows the active driver's query handle.
 pub(super) struct TitleJob {
     anchor: ProfileAnchor,
     owner: QueuedSqlOwner,
@@ -366,8 +361,6 @@ use datazen_driver_api::retained_report::{
     IntegerReportProjection, IntegerReportTable, RetainedTableReceipt,
 };
 
-/// A one-use job for a future explicit Table Run event. Not queued from
-/// Save, mount, refresh, or History. The existing legacy job is unchanged.
 #[allow(dead_code)]
 pub(super) struct IntegerTableJob<S = Arc<dyn RetainedReportSource>> {
     request: ui::RunRequest,
@@ -483,8 +476,6 @@ impl IntegerTableJob {
         .ok_or(IdentityChanged)
     }
 
-    /// Reopen existing history under the same scope as the first Run.
-    /// This opens only the retained proof; it never reads the SQL rows.
     pub(super) async fn history<T>(
         self,
         data: &Path,
@@ -574,8 +565,6 @@ pub(super) struct IntegerTableRead {
 
 #[allow(dead_code)]
 impl IntegerTableRead {
-    /// Give the existing scoped store genuine rows and a predicate it must
-    /// check at publication. Never turn an absent proof into a history row.
     pub(super) fn publish<T>(
         self,
         adapter: &LiveAdapter,
@@ -631,7 +620,6 @@ impl IntegerTableRead {
             .ok_or(ui::RunError::IdentityChanged)
     }
 
-    /// Current typed rows only. This is not a persisted run or history entry.
     pub(super) fn finish(self, adapter: &LiveAdapter) -> Result<IntegerReportTable, ui::RunError> {
         if !self.receipt.reader.still_current() {
             return Err(ui::RunError::IdentityChanged);

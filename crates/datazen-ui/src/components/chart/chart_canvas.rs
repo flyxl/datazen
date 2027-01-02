@@ -1,46 +1,14 @@
-//! Port of `packages/frontend/src/components/chart/ChartCanvas.tsx` (Wave 2, T008).
-//!
-//! The React component is a thin dispatcher: it reads `config.chartType`, wraps
-//! the content in `recharts`' `ResponsiveContainer` (width/height 100%), and
-//! renders one of five renderer components. The five renderers are **separate**
-//! migration tasks and are intentionally NOT implemented here: each chart type
-//! gets a placeholder that renders an honest "renderer not ported" note with a
-//! stable marker key, so a caller/tests can observe exactly which renderer was
-//! selected without any fake graphics.
-//!
-//! Rune has no `ResponsiveContainer`. Its equivalent is a bounded, growing
-//! column with a runtime-measured rect: `ChartCanvas` owns that container
-//! (`{CANVAS_CONTAINER_KEY}`), measures it through `El::on_layout_tx` (surfaced
-//! via `.on_measured(...)`), and lets a bounded `.height(..)` override the
-//! available-space fill (the React tile passes a fixed-height parent).
-//!
-//! The dispatcher accepts a renderer factory so the real renderers can be
-//! injected later by the chart-view track without editing this file. The
-//! default factory returns the placeholders.
-//!
-//! ## Keys
-//!
-//! - `chart-canvas` — the outer padded container (React `absolute inset-0 p-4|p-1`).
-//! - `chart-canvas-container` — the measured, width-filling chart viewport.
-//! - `chart-renderer-note-{bar|line|pie|scatter|area}` — the honest placeholder note.
-//!
-//! All colors/fonts come from `kit(dark)` tokens; no raw `oklch`, no recharts.
 
 use crate::ui::prelude::*;
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
-/// Outer padded container, mirroring React `absolute inset-0` + `p-4`/`p-1`.
 pub const CANVAS_KEY: &str = "chart-canvas";
-/// The measured chart viewport, Rune's `ResponsiveContainer` (width/height 100%).
 pub const CANVAS_CONTAINER_KEY: &str = "chart-canvas-container";
 
-/// Padding for a standalone canvas (React `p-4` = 16pt).
 pub const PAD_FULL: f32 = 16.0;
-/// Padding for a compact tile (React `p-1` = 4pt).
 pub const PAD_COMPACT: f32 = 4.0;
 
-// ---- View models mirroring `packages/frontend/src/types/chart.ts` ----------
 
 pub use datazen_ui_api::{
     AggregationType, ChartConfig, ChartSortBy as ChartSort, ChartType, InferredFieldType,
@@ -58,7 +26,6 @@ fn chart_label(kind: ChartType) -> &'static str {
     }
 }
 
-/// Stable marker key for the placeholder note of a given chart type.
 pub fn renderer_note_key(chart_type: ChartType) -> &'static str {
     match chart_type {
         ChartType::Bar => "chart-renderer-note-bar",
@@ -69,10 +36,8 @@ pub fn renderer_note_key(chart_type: ChartType) -> &'static str {
     }
 }
 
-/// Mirror of `ChartField` (`sampleValues?: unknown[]` is carried as display-safe
-/// scalar cells; nested/unknown JSON does not cross into the Rune VM).
 #[derive(Clone, Debug, PartialEq)]
-#[allow(dead_code)] // reusable VM; consumed by the chart-view track
+#[allow(dead_code)]
 pub struct ChartField {
     pub name: String,
     pub data_type: String,
@@ -81,16 +46,15 @@ pub struct ChartField {
     pub sample_values: Vec<ChartValue>,
 }
 
-/// The value space of `ChartDataPoint` (`string | number | null`).
 #[derive(Clone, Debug, PartialEq)]
-#[allow(dead_code)] // reusable VM; consumed by the chart-view track
+#[allow(dead_code)]
 pub enum ChartValue {
     Text(String),
     Number(f64),
     Null,
 }
 
-#[allow(dead_code)] // reusable VM; consumed by the chart-view track
+#[allow(dead_code)]
 impl ChartValue {
     pub fn as_display(&self) -> String {
         match self {
@@ -101,15 +65,13 @@ impl ChartValue {
     }
 }
 
-/// Mirror of `ChartDataPoint` (`{ [key: string]: string | number | null }`).
-/// A `BTreeMap` keeps field iteration deterministic (stable keys/order).
 #[derive(Clone, Debug, Default, PartialEq)]
-#[allow(dead_code)] // reusable VM; consumed by the chart-view track
+#[allow(dead_code)]
 pub struct ChartDataPoint {
     values: BTreeMap<String, ChartValue>,
 }
 
-#[allow(dead_code)] // reusable VM; consumed by the chart-view track
+#[allow(dead_code)]
 impl ChartDataPoint {
     pub fn new() -> Self {
         Self {
@@ -139,11 +101,8 @@ impl ChartDataPoint {
     }
 }
 
-// ---- Renderer seam ---------------------------------------------------------
 
-/// Everything a renderer needs to build its element. Kept generic over the app
-/// state `S` so a real renderer can attach `on_data_point_click` callbacks.
-#[allow(dead_code)] // reusable API; consumed by the chart-view track
+#[allow(dead_code)]
 pub struct ChartRenderContext<'a, S: 'static> {
     pub data: &'a [ChartDataPoint],
     pub config: &'a ChartConfig,
@@ -152,24 +111,19 @@ pub struct ChartRenderContext<'a, S: 'static> {
     pub on_data_point_click: Option<Rc<dyn Fn(&mut S, usize) + 'static>>,
 }
 
-/// The renderer abstraction selected by `config.chart_type`.
-#[allow(dead_code)] // reusable API; consumed by the chart-view track
+#[allow(dead_code)]
 pub trait ChartRenderer<S: 'static> {
     fn render(&self, ctx: &ChartRenderContext<'_, S>) -> El;
 }
 
-/// A factory the canvas calls once per build to obtain the renderer for the
-/// selected chart type. Inject the real renderers here later.
 pub type RendererFactory<S> = dyn Fn(ChartType) -> Box<dyn ChartRenderer<S> + 'static> + 'static;
 
-/// Honest placeholder for an unported chart engine. Renders only a note with a
-/// stable marker key; no fake bars/lines/points.
-#[allow(dead_code)] // reusable API; consumed by the chart-view track
+#[allow(dead_code)]
 pub struct PlaceholderChartRenderer {
     chart_type: ChartType,
 }
 
-#[allow(dead_code)] // reusable API; consumed by the chart-view track
+#[allow(dead_code)]
 impl PlaceholderChartRenderer {
     pub fn new(chart_type: ChartType) -> Self {
         Self { chart_type }
@@ -196,15 +150,12 @@ impl<S: 'static> ChartRenderer<S> for PlaceholderChartRenderer {
     }
 }
 
-/// Default factory: every chart type gets its honest placeholder.
 pub fn placeholder_renderer<S: 'static>(chart_type: ChartType) -> Box<dyn ChartRenderer<S>> {
     Box::new(PlaceholderChartRenderer::new(chart_type))
 }
 
-// ---- Canvas ----------------------------------------------------------------
 
-/// The `ResponsiveContainer` equivalent plus the thin dispatcher.
-#[allow(dead_code)] // reusable API; wired by the chart-view track
+#[allow(dead_code)]
 pub struct ChartCanvas<'a, S: 'static> {
     config: &'a ChartConfig,
     data: &'a [ChartDataPoint],
@@ -216,7 +167,7 @@ pub struct ChartCanvas<'a, S: 'static> {
     factory: Option<Box<RendererFactory<S>>>,
 }
 
-#[allow(dead_code)] // reusable API; wired by the chart-view track
+#[allow(dead_code)]
 impl<'a, S: 'static> ChartCanvas<'a, S> {
     pub fn new(config: &'a ChartConfig, data: &'a [ChartDataPoint]) -> Self {
         Self {
@@ -234,19 +185,14 @@ impl<'a, S: 'static> ChartCanvas<'a, S> {
     crate::ui::setters! {
         pub dark: bool;
         pub compact: bool;
-        /// Bound the viewport to an explicit height instead of filling the space
-        /// the parent leaves. This is the tile/fixed-height case.
         pub height: f32 => Some;
     }
 
     crate::ui::callbacks! {
         on_data_point_click(&mut S, usize);
-        /// Observe the runtime-measured rect `[x, y, w, h]` of the viewport. This
-        /// is the observable channel for "the container has a measurable rect".
         on_measured(&mut S, [f32; 4]);
     }
 
-    /// Inject the five concrete renderers later without touching this file.
     pub fn renderer_factory(
         mut self,
         f: impl Fn(ChartType) -> Box<dyn ChartRenderer<S> + 'static> + 'static,

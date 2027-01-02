@@ -1,6 +1,3 @@
-//! The actual Native privilege tree, with driver-declared typed mutation
-//! capabilities. Its grant form and review confirmations mount separately
-//! through the selected Navigator owner; no arbitrary inline SQL surrogate.
 
 use crate::icons::{ICON_PLUS, ICON_REFRESH};
 use crate::ui::prelude::*;
@@ -17,7 +14,6 @@ pub use model::{
 
 use grants::privilege_tree;
 
-/// Build the whole privilege panel.
 pub fn privilege_view<S: 'static>(
     vm: &PrivilegeVm,
     privilege_options: &[datazen_ui_api::native_navigator_objects::PrivilegeGroup],
@@ -27,7 +23,6 @@ pub fn privilege_view<S: 'static>(
     let k = kit(dark);
     let mut root = layout::full_column("privilege-view-root").h_full().gap(0.0);
 
-    // Header: title, view-mode switch, grant and refresh actions.
     let by_user_active = vm.view_mode == ViewMode::ByUser;
     let mut by_user = row()
         .key("priv-mode-by-user")

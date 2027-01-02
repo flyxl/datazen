@@ -1,7 +1,5 @@
 use super::*;
 
-/// The React suite (`__tests__/aiSkills.test.ts`) — T228's dependency
-/// leg carries this file's two functions, so its suite ports here.
 #[test]
 fn defaults_and_validates_selected_stable_ids() {
     assert_eq!(
@@ -47,8 +45,6 @@ fn keeps_skill_ids_when_restoring_a_persisted_session() {
     );
 }
 
-/// Beyond the React suite — the blank-name rejection and the
-/// now-iso default leg.
 #[test]
 fn a_blank_name_dies_and_the_now_leg_backfills_loadedat() {
     let stored = serde_json::json!([
@@ -86,8 +82,6 @@ fn skill_sources_keep_the_react_literals() {
     }
 }
 
-/// The default constant is React's literal object, including the
-/// explicit-null `customDir`.
 #[test]
 fn default_skills_settings_match_the_react_constant() {
     assert_eq!(DEFAULT_AI_SKILLS_SETTINGS.enabled, false);
@@ -153,6 +147,5 @@ fn skill_content_flattens_the_summary_fields_on_the_wire() {
         content.metadata.get("license").map(String::as_str),
         Some("MIT")
     );
-    // The flattened base round-trips at the top level, not nested.
     assert_eq!(serde_json::to_value(&content).ok(), Some(wire));
 }

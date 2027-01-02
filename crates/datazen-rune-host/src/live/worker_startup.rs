@@ -1,4 +1,3 @@
-//! Start the live job runtime or deliver the existing per-job failure replies.
 
 #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report"))]
 use super::legacy_dashboard_report;
@@ -20,8 +19,6 @@ use std::sync::mpsc::Sender;
 use tokio::runtime::{Builder, Runtime};
 use tokio::sync::mpsc::UnboundedReceiver;
 
-/// The worker holds one runtime for its entire life. Failure doesn't strand
-/// request owners: drain through the ordinary reply and cleanup channels.
 pub(super) fn open(
     job_rx: &mut UnboundedReceiver<HostJob>,
     answer_tx: &Sender<HostAnswer>,

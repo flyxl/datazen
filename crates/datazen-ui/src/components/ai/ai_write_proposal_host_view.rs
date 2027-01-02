@@ -1,44 +1,3 @@
-//! `AiWriteProposalHost`'s view — T012, the render half of the port.
-//!
-//! Ported from `packages/frontend/src/components/AiWriteProposalHost.tsx`
-//! 132–270: the dialog (exact SQL, optional diff, static impact), the
-//! applied-receipt toast and the audit-error toast. The state machine it
-//! renders lives in [`super::ai_write_proposal_host`]; the caller owns the
-//! [`AiWriteProposalHostState`] and passes `&state` each frame, and presses
-//! call back through the `host_mut` accessor into the state machine,
-//! exactly as the S6 shell wires its children.
-//!
-//! # Key convention
-//!
-//! Keys are React's `data-testid` values verbatim: `ai-write-proposal-backdrop`,
-//! `ai-write-proposal-dialog`, `ai-write-proposal-connection`,
-//! `ai-write-proposal-database`, `ai-write-proposal-production-warning`,
-//! `ai-write-proposal-readonly-warning`, `ai-write-proposal-sql`,
-//! `ai-write-proposal-diff`, `ai-write-proposal-impact`,
-//! `ai-write-proposal-summary`, `ai-write-proposal-error`,
-//! `ai-write-proposal-deny`, `ai-write-proposal-allow`,
-//! `ai-write-applied-receipt`, `ai-write-audit-error`. Internal keys (no
-//! React testid) are documented here so the host wiring can find them:
-//! `ai-write-proposal-title` (React's `aria-labelledby` id),
-//! `ai-write-proposal-remaining` (the expiry countdown / `expired` line),
-//! `ai-write-applied-receipt-dismiss` and `ai-write-audit-error-dismiss`
-//! (React's un-keyed dismiss buttons), `ai-write-proposal-header`,
-//! `ai-write-proposal-shield`, `ai-write-proposal-footer`,
-//! `ai-write-applied-receipt-strip` and `ai-write-audit-error-strip`
-//! (layout wrappers), and `ai-write-proposal-body-{epoch}` (the scrolling
-//! body, epoch-suffixed so a reopened dialog starts at the top, as the
-//! `Dialog` base does).
-//!
-//! # Deliberate boundaries
-//!
-//! * **Panel height.** React caps the panel at `max-h-[85vh]`; Rune has no
-//!   viewport-relative size at the component layer, so the body scrolls at
-//!   a 400pt cap instead (header + footer stay pinned). The SQL `<pre>`
-//!   keeps React's 224pt cap and the diff its 160pt cap.
-//! * **Shield glyphs.** React renders lucide `ShieldAlert` for a
-//!   production-protected proposal and `ShieldCheck` otherwise; both are
-//!   registered in `icons.rs` from the installed `lucide-react@0.487.0`
-//!   (`ICON_SHIELD_ALERT`, `ICON_SHIELD_CHECK`).
 
 use crate::ui::prelude::*;
 use std::rc::Rc;
@@ -51,23 +10,13 @@ use super::ai_write_proposal_host::{
 use crate::icons::{ICON_SHIELD_ALERT, ICON_SHIELD_CHECK};
 use crate::ui::dialog::{focused_enter, keyboard_scroll};
 
-/// Panel corner radius (React's `rounded-lg`).
 const PANEL_RADIUS: f32 = 8.0;
-/// Panel max width (React's `max-w-2xl`).
 const PANEL_WIDTH: f32 = 672.0;
-/// The scrim's opacity (React's `bg-black/40`).
 const SCRIM_ALPHA: f32 = 0.4;
-/// Body cap: the scrolling region's max height (see the module docs —
-/// React's `max-h-[85vh]` has no viewport-relative equivalent here).
 const BODY_MAX_HEIGHT: f32 = 400.0;
-/// The SQL `<pre>` cap (React's `max-h-56`).
 const SQL_MAX_HEIGHT: f32 = 224.0;
-/// The diff `<pre>` cap (React's `max-h-40`).
 const DIFF_MAX_HEIGHT: f32 = 160.0;
-/// The metadata label column (React's `grid-cols-[auto_1fr]` sizes to the
-/// widest label — `Connection` — so a fixed column keeps the rows aligned).
 const META_LABEL_WIDTH: f32 = 76.0;
-/// React's `h-9` button plus `py-3` and the top border.
 const FOOTER_HEIGHT: f32 = 61.0;
 pub struct AiWriteProposalHost<'a, S: 'static> {
     state: &'a AiWriteProposalHostState,
@@ -79,8 +28,6 @@ impl<'a, S: 'static> AiWriteProposalHost<'a, S> {
         Self { state, host: None }
     }
 
-    /// The state accessor every button drives, e.g.
-    /// `|state| &mut state.ai_write_proposal`.
     pub fn host_mut(
         mut self,
         f: impl Fn(&mut S) -> &mut AiWriteProposalHostState + 'static,
@@ -89,9 +36,6 @@ impl<'a, S: 'static> AiWriteProposalHost<'a, S> {
         self
     }
 
-    /// Renders the dialog, the receipt toast and the audit-error toast into
-    /// `layer` (the app's overlay layer, as `modal_layer` does for dialogs).
-    /// Nothing is pushed when the host is invisible — React returns `null`.
     pub fn build(self, dark: bool, layer: &mut Vec<El>) {
         if !self.state.is_visible() {
             return;
@@ -108,9 +52,6 @@ impl<'a, S: 'static> AiWriteProposalHost<'a, S> {
         }
     }
 
-    /// The backdrop + dialog (`AiWriteProposalHost.tsx:137–232`). The
-    /// backdrop is React's `fixed inset-0 … bg-black/40 p-4` flex container;
-    /// the panel is the `role="dialog"` card.
     fn backdrop(&self, dark: bool, current: &AiWriteProposal) -> El {
         let k = kit(dark);
         let state = self.state;
@@ -139,7 +80,6 @@ impl<'a, S: 'static> AiWriteProposalHost<'a, S> {
                     .audit_error()
                     .map(|message| self.audit_toast(dark, message)),
             );
-        // The toast must participate in the same modal focus and hit-test scope.
         let access = self.host.clone();
         let id = current.proposal_id.clone();
         backdrop.modal(false, move |state: &mut S| {
@@ -149,9 +89,6 @@ impl<'a, S: 'static> AiWriteProposalHost<'a, S> {
         })
     }
 
-    /// The header row (`AiWriteProposalHost.tsx:150–164`): the shield tinted
-    /// danger for a production-protected proposal and accent otherwise, the
-    /// title + description, and the remaining / expired line at the right.
     fn header(&self, dark: bool, current: &AiWriteProposal) -> El {
         let k = kit(dark);
         let state = self.state;
@@ -193,10 +130,6 @@ impl<'a, S: 'static> AiWriteProposalHost<'a, S> {
             .child(typography::caption(k, remaining).key("ai-write-proposal-remaining"))
     }
 
-    /// The scrolling body (`AiWriteProposalHost.tsx:166–221`): the
-    /// connection / database / hash grid, the production or read-only
-    /// warning, the exact SQL, the optional diff, the static impact, and
-    /// the response error.
     fn body(&self, dark: bool, current: &AiWriteProposal, epoch: u64) -> El {
         let k = kit(dark);
         let body_key = format!("ai-write-proposal-body-{epoch}");
@@ -303,8 +236,6 @@ impl<'a, S: 'static> AiWriteProposalHost<'a, S> {
         keyboard_scroll::<S>(viewport, key.to_owned(), label)
     }
 
-    /// The `grid-cols-[auto_1fr]` metadata grid
-    /// (`AiWriteProposalHost.tsx:167–178`).
     fn meta_grid(&self, dark: bool, current: &AiWriteProposal) -> El {
         let k = kit(dark);
         let database = if current.database.is_empty() {
@@ -356,7 +287,6 @@ impl<'a, S: 'static> AiWriteProposalHost<'a, S> {
         )
     }
 
-    /// The static impact box (`AiWriteProposalHost.tsx:203–220`).
     fn impact_box(&self, dark: bool, current: &AiWriteProposal) -> El {
         let k = kit(dark);
         let impact = &current.impact;
@@ -388,10 +318,6 @@ impl<'a, S: 'static> AiWriteProposalHost<'a, S> {
         box_el
     }
 
-    /// The footer (`AiWriteProposalHost.tsx:224–245`): Deny (ghost) and
-    /// Allow once (contrast), both sized to React's 36px buttons. The allow button mirrors React's `disabled`
-    /// (`responding || expired || !applyAllowed`); deny is disabled while
-    /// responding.
     fn footer(&self, dark: bool, current: &AiWriteProposal) -> El {
         let k = kit(dark);
         let state = self.state;
@@ -438,8 +364,6 @@ impl<'a, S: 'static> AiWriteProposalHost<'a, S> {
             .child(allow)
     }
 
-    /// The applied receipt toast (`AiWriteProposalHost.tsx:248–265`):
-    /// bottom-centre, shown only while no proposal is current.
     fn receipt_toast(&self, dark: bool, receipt: &AiWriteApplyReceipt) -> El {
         let k = kit(dark);
         let message = match receipt.row_count {
@@ -472,8 +396,6 @@ impl<'a, S: 'static> AiWriteProposalHost<'a, S> {
             .child(toast)
     }
 
-    /// The audit-error toast (`AiWriteProposalHost.tsx:267–278`):
-    /// bottom-right, independent of the dialog and the receipt.
     fn audit_toast(&self, dark: bool, message: &str) -> El {
         let k = kit(dark);
         let dismiss_label = t("ai.write.dismiss").to_string();

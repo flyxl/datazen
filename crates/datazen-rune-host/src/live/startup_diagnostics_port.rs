@@ -1,9 +1,7 @@
-//! Startup consent review and native context-opening authority.
 use std::sync::Mutex;
 
 #[cfg(target_os = "linux")]
 pub(super) struct StartupDiagnosticsPort {
-    // Hold the launch-approved root, never a user-supplied path or env value.
     pub(super) profile: crate::startup_diagnostics_consent::ProfileAnchor,
     review: Mutex<Option<StartupDiagnosticsReview>>,
     #[cfg(feature = "native-ai-context-portal")]
@@ -38,8 +36,6 @@ impl StartupDiagnosticsPort {
             Err(TryLockError::WouldBlock) => return Status::Busy,
             Err(TryLockError::Poisoned(_)) => return Status::Unavailable,
         };
-        // A new read replaces this adapter's only review. Even a failed or
-        // passive reread revokes the previously displayed action.
         *slot = None;
         let Some(profile) = self.profile.renew_existing() else {
             return Status::Unavailable;
@@ -82,8 +78,6 @@ impl StartupDiagnosticsPort {
         let Ok(slot) = self.review.get_mut() else {
             return Outcome::Unavailable;
         };
-        // Consume once, before any disk operation. A route dismissal, cross-
-        // adapter token, stale review, or opposite action has no authority.
         let Some(review) = slot
             .take()
             .filter(|review| review.token == token && review.enable == enable)

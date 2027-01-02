@@ -1,5 +1,3 @@
-//! Private, append-only Workflow table terminal results. Never used to publish
-//! an active widget result without an independently revalidated current key.
 
 mod report_execution;
 mod typed_history;
@@ -23,8 +21,6 @@ use uuid::Uuid;
 
 const MAX_V2_BYTES: u64 = 16 * 1024;
 const MAX_BYTES: u64 = 48 * 1024;
-// JSON escaping can expand a 64 KiB UTF-8 payload sixfold. Keep v2/v3
-// envelopes independently bounded by their original limits.
 const MAX_V4_BYTES: u64 = 512 * 1024;
 const MAX_PROFILE_ENTRIES: usize = 4096;
 const MAX_SCOPE_RECORDS: usize = 512;
@@ -36,7 +32,6 @@ struct Key {
     widget_birth: [u8; 32],
     workflow_revision: [u8; 32],
     connection_store_revision: [u8; 32],
-    // Keep previous on-disk history readable for all source types.
     #[serde(rename = "sqlite_main_identity_digest")]
     source_identity_digest: [u8; 32],
 }
@@ -108,8 +103,6 @@ impl Key {
     }
 }
 
-// Not an IPC/API type. Call only after a valid typed driver result from the
-// exact host-issued request, never when rendering a creation capture.
 impl Terminal {
     #[cfg(test)]
     fn from_driver_success(
@@ -395,8 +388,6 @@ struct ScalarPayload {
     rows: Vec<Vec<StoredScalar>>,
 }
 
-// Store the IEEE representation, not a JSON decimal (preserves -0.0 and
-// subnormal values independently of the JSON parser's rounding mode).
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
 enum StoredScalar {
     Null,

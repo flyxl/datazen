@@ -1,4 +1,3 @@
-//! T091: `platform/capabilities.ts`.
 
 use datazen_ui::platform::capabilities::{
     desktop_sections_match_settings, DESKTOP_CAPABILITIES, WEB_CAPABILITIES, WEB_SETTINGS_SECTIONS,

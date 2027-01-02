@@ -33,7 +33,6 @@ impl<'a, S: 'static> SettingsContent<'a, S> {
         pub(crate) native_startup_diagnostics: Option<El>;
     }
 
-    /// The logging section.
     pub(super) fn logging_section(&self, k: &Kit, layer: &mut Vec<El>) -> El {
         let mut body =
             crate::ui::layout::stack("settings-section-logging", 20.0).child(section_title(
@@ -61,8 +60,6 @@ impl<'a, S: 'static> SettingsContent<'a, S> {
             return body;
         };
 
-        // The log level select (the labels are the capitalized
-        // spellings, never translated).
         let options = LOG_LEVEL_OPTIONS.map(|value| {
             let mut chars = value.chars();
             let label = match chars.next() {
@@ -78,8 +75,6 @@ impl<'a, S: 'static> SettingsContent<'a, S> {
             SettingsSelect::LogLevel,
             |v| Some(SettingsField::LogLevel(v.to_owned())),
         );
-        // React's selector fills the remainder of the 160px-label row;
-        // the popup stays anchored to the same full-width trigger.
         let mut select_layer = Vec::new();
         let mut select_el = select_trigger(select, &field_kit(k), &mut select_layer);
         const TRIGGER: &str = "settings-log-level-trigger";
@@ -87,8 +82,6 @@ impl<'a, S: 'static> SettingsContent<'a, S> {
         if !open {
             if let Some(toggle) = &self.callbacks.on_select_toggle {
                 let toggle = Rc::clone(toggle);
-                // The original button opens on Return. Rune already handles
-                // Space and Up/Down but leaves Return for app-owned controls.
                 select_el = select_el.on_key(move |state: &mut S, event, tx| {
                     if event.key != Key::Enter
                         || event.mods != Mods::default()
@@ -104,10 +97,6 @@ impl<'a, S: 'static> SettingsContent<'a, S> {
             }
         }
         if open {
-            // Kit puts its listbox after the optional dismissal scrim. Keep
-            // both and preserve their focus/choice handlers, but use the
-            // reference's 4px gap and responsive minimum trigger width.
-            // Theme affects paint, not how the native dropdown fits its field.
             if let Some(popup) = select_layer.pop() {
                 let popup = match rune::memo::layout_with(TRIGGER, |rect| rect[2]) {
                     Some(width) if width > 0.0 => popup.w(width).min_w(width).max_w(width),
@@ -133,7 +122,6 @@ impl<'a, S: 'static> SettingsContent<'a, S> {
             body = body.child(error.clone());
         }
 
-        // Only the host's admitted path control and real picker are mounted.
         if self.native_log_path {
             if let (Some(read), Some(browse)) = (
                 self.callbacks.log_path_edit.clone(),
@@ -169,8 +157,6 @@ impl<'a, S: 'static> SettingsContent<'a, S> {
             }
         }
 
-        // The View Logs button (`variant="secondary"` → Outline) only
-        // renders when the host has a current directory it can reveal.
         if let Some(f) = &self.callbacks.on_open_log_dir {
             let f = Rc::clone(f);
             let view_logs =

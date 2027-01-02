@@ -1,4 +1,3 @@
-//! Private Unix storage for confirmed foreground visits in the key-value overview.
 use super::{
     disk::ExistingChange, saved_delete::SavedDeleteTicket, ConnectionRepositoryError,
     FileConnectionRepository, StoreFile, StoredConnection,
@@ -24,8 +23,6 @@ struct Bucket {
     entries: Vec<RecentKey>,
 }
 
-/// A host-internal capability. Acquire only for a newly validated persistent
-/// profile attachment; never reacquire from a stale deferred event.
 pub(crate) struct RecentRowRevision {
     path: PathBuf,
     id: String,
@@ -45,8 +42,6 @@ impl RecentGrant {
     }
 }
 
-// Advance the deletion witness through our own metadata writes. An external
-// replacement permanently breaks this chain even if its recent-key bucket is valid.
 fn continued_ticket(
     grant: &RecentGrant,
     row: &StoredConnection,
@@ -166,8 +161,6 @@ fn write(row: &mut StoredConnection, bucket: &Bucket) -> Result<(), ConnectionRe
 }
 
 impl FileConnectionRepository {
-    /// Both the credential-bearing config and witness come from one locked,
-    /// checked saved row. Keep the config host-internal and out of diagnostics.
     pub(crate) fn read_kv_recent_profile(
         &self,
         id: &str,
@@ -288,8 +281,6 @@ impl FileConnectionRepository {
         ))
     }
 
-    /// All accesses through an existing grant check its owner and incarnation
-    /// under the same file lock. Only writes advance the deletion witness.
     fn access_kv_recent(
         &self,
         grant: &RecentGrant,
@@ -344,7 +335,6 @@ impl FileConnectionRepository {
             .map(|(bucket, _)| bucket.entries)
     }
 
-    /// Atomically discard bounded metadata and invalidate every old grant.
     pub(crate) fn clear_kv_recent(
         &self,
         grant: &RecentGrant,

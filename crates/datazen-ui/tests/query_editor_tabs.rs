@@ -23,7 +23,6 @@ fn tap_point(rt: &mut Runtime<AppState>, x: f32, y: f32) {
 fn tap_tab(rt: &mut Runtime<AppState>, id: u32) {
     let [x, y, w, h] = rt.presented(&format!("tab-{id}")).expect("tab mounted").0;
     let count = rt.state.tabs.tabs().len();
-    // Use the leading label area, not the tab's nested close button.
     tap_point(rt, x + 8.0_f32.min(w / 4.0), y + h / 2.0);
     assert_eq!(
         rt.state.tabs.tabs().len(),
@@ -54,7 +53,6 @@ fn tab_changes_keep_native_drafts_ranges_undo_redo_and_ignore_late_ime() {
     rt.state.sql.set_main_selection(7, 10);
     let a_sel = rt.state.sql.selection().main();
 
-    // Uncommitted preedit belongs only to the outgoing editing surface.
     rt.ime(Ime::Preedit("未提交".into(), None, Vec::new()));
     rt.frame(0.0);
     assert_eq!(rt.state.sql.composition(), Some("未提交"));
@@ -74,7 +72,6 @@ fn tab_changes_keep_native_drafts_ranges_undo_redo_and_ignore_late_ime() {
     assert_eq!(rt.state.sql.composition(), None);
 
     tap(&mut rt, "sql-editor-scroll");
-    // MemoryWorkspace only executes SELECT 1 (real SQLite proof separately).
     key(&mut rt, Key::Text("SELECT 1".into()), Mods::default());
     key(&mut rt, Key::Command('z'), Mods::default());
     assert_eq!(rt.state.sql.doc(), "");
@@ -156,8 +153,6 @@ fn tab_changes_keep_native_drafts_ranges_undo_redo_and_ignore_late_ime() {
     assert_eq!(rt.state.sql.doc(), "");
 }
 
-// The input is carried by both scroll containers. The viewport node itself
-// only reports its ancestors' offsets.
 fn editor_offset(rt: &Runtime<AppState>) -> [f32; 2] {
     query_editor_input(rt)
         .expect("mounted query input")
@@ -170,8 +165,6 @@ fn scroll_offsets_follow_the_selected_tab_and_survive_hiding_workspace() {
         let (x, y) = rt
             .find("sql-editor-scroll")
             .expect("editor viewport is visible");
-        // The first predominant axis owns a Rune wheel gesture. Deliver
-        // separate unphased gestures, as with horizontal then vertical wheel.
         rt.wheel_xy(x, y, -offset[0], 0.0);
         rt.frame(0.15);
         rt.wheel_xy(x, y, 0.0, -offset[1]);
@@ -191,7 +184,6 @@ fn scroll_offsets_follow_the_selected_tab_and_survive_hiding_workspace() {
             state.open_query_tab("Query").unwrap();
             state.sql = sql_editor::SqlEditor::from_doc(&long);
         });
-        // The first wheel gesture can arrive immediately after mount.
         rt.frame(0.05);
         assert_eq!(editor_offset(rt), [0.0, 0.0]);
         rt.state.tabs.selected().unwrap().id
@@ -201,7 +193,6 @@ fn scroll_offsets_follow_the_selected_tab_and_survive_hiding_workspace() {
     wheel_editor(&mut rt, a_offset);
     assert_eq!(editor_offset(&rt), a_offset, "both wheel axes move A");
 
-    // The same scrollable content in B rules out a clamped shared offset.
     let b = open(&mut rt);
     let b_offset = [45.0, 180.0];
     wheel_editor(&mut rt, b_offset);
@@ -290,7 +281,6 @@ fn query_paste_reveals_only_the_active_drafts_caret_without_changing_undo_or_ime
     assert_eq!(offset_y(&rt), 0.0);
     rt.ime(Ime::Preedit("未提交".into(), None, Vec::new()));
     rt.frame(0.0);
-    // The native field reveals an active preedit. Scroll away again to isolate paste.
     rt.wheel_xy(x, y, 0.0, 3600.0);
     rt.frame(0.15);
     assert_eq!(offset_y(&rt), 0.0);
@@ -307,7 +297,6 @@ fn query_paste_reveals_only_the_active_drafts_caret_without_changing_undo_or_ime
         cmd: true,
         ..Mods::default()
     };
-    // Ending composition reveals its caret. Move back to the top before switching focus.
     rt.wheel_xy(x, y, 0.0, 3600.0);
     rt.frame(0.15);
     assert_eq!(offset_y(&rt), 0.0);
@@ -354,8 +343,6 @@ fn refreshed_catalog_preserves_draft_and_explicit_target_but_new_profile_cannot_
         let generation = s.query_generation;
         s.run_query();
         if current == "profile-a" {
-            // Default adapter cannot open this explicit target; the memory
-            // workspace must not become a fallback.
             assert_eq!(
                 s.results.notice.as_deref(),
                 Some("The selected query database is no longer available.")
@@ -386,7 +373,6 @@ fn sql_gutter_numbers_follow_document_rows_and_stay_left_while_scrolling() {
     rt.poll = Some(app_poll);
     rt.state.workspace.connect("local").unwrap();
     rt.state.open_query_tab("Query").unwrap();
-    // Keep enough rows for the full 80pt scroll even with the taller idle editor.
     let long = format!("SELECT '{}';\n{}", "x".repeat(300), "-- next\n".repeat(64));
     rt.state.sql = sql_editor::SqlEditor::from_doc(long);
     rt.state.sql.set_main_selection(0, 6);
@@ -693,7 +679,6 @@ fn native_execute_shortcut_requires_the_focused_tab_and_no_ime_composition() {
 
     let b = rt.state.open_query_tab("B").unwrap();
     rt.frame(0.05);
-    // Parked editor A's focus cannot be borrowed by B.
     key(&mut rt, Key::Command('r'), primary);
     assert_eq!(rt.state.query_generation, unchanged_generation);
     assert_eq!(rt.state.tabs.selected().unwrap().id, b);
@@ -789,8 +774,6 @@ fn dock_find_wraps_the_only_match_and_navigates_overlapping_matches_by_edge() {
         rt.frame(0.0);
         tap(&mut rt, direction);
         let actual = rt.state.sql.selection().main();
-        // The original command dispatches even when wrap finds the same
-        // bounds. A backward selection now has a forward anchor and head.
         assert_eq!((actual.anchor, actual.head), (8, 11), "{direction}");
         assert_eq!(rt.state.sql.selected_text(), "猫");
     }
@@ -912,8 +895,6 @@ fn find_close_is_a_fixed_accessible_corner_action_in_both_themes_and_narrow_dock
                     sql.rfind("cat").unwrap()
                 );
             }
-            // Use the original point so a Close hitbox accidentally riding
-            // horizontal wheel motion cannot pass this interaction.
             tap_point(&mut rt, close_x, close_y);
             assert!(rt.find("sql-find-bar").is_none());
             assert!(rt.state.sql.focused());
@@ -1257,7 +1238,6 @@ fn manual_completion_from_catalog_requires_current_tab_target_and_session_genera
 enum QueryHost {
     ModR,
     Catalog,
-    // Exercise the fallback Enter bindings without a persisted Native keymap.
     RecordRuns(Rc<RefCell<Vec<(u32, String)>>>),
     DefaultKeymap,
 }
@@ -1441,8 +1421,6 @@ fn stock_execute_key_only_dispatches_from_the_mounted_query_editor() {
         1,
         "repeat or an additional modifier cannot rerun"
     );
-    // Runtime focus leaves the result grid; the result selection alone
-    // does not authorize the legacy chord.
     tap(&mut rt, "sql-find-open");
     assert!(rt.state.sql.find_input.focused);
     key(&mut rt, Key::Enter, rerun);

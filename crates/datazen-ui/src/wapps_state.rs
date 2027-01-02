@@ -1,4 +1,3 @@
-//! AppState method implementations.
 
 use crate::i18n::t;
 use crate::state_def::AppState;
@@ -12,23 +11,12 @@ use datazen_ui_api::{
 use rune::{FileDialogOptions, FileDialogResult, Tx};
 
 impl AppState {
-    /// T022: open the install-wapp dialog over the window — React's
-    /// `installOpen` in `WappManagementPage.tsx`. The open press (the
-    /// "安装插件…" action, `extensions.page.install`) is the wapps
-    /// management page's install button (`views/wapps/
-    /// wapp_management_page.rs`); the root modal layer (`views/modals.rs`)
-    /// mounts the dialog once this runs, exactly as React's portal does.
     pub fn open_install_wapp_dialog(&mut self) {
         self.install_wapp_open = true;
-        // A new open is a new body for the dialog base, so its scroll
-        // viewport starts at the top (`Dialog::open_epoch`).
         self.install_wapp_epoch = self.install_wapp_epoch.wrapping_add(1);
         self.reset_install_wapp_flow();
     }
 
-    /// T022: close the dialog. React unmounts the component on close, so
-    /// its local state resets with it; the same reset keeps a reopen at the
-    /// select step with no stale pick data or error.
     pub fn close_install_wapp_dialog(&mut self) {
         if self.install_wapp_installing {
             return;
@@ -41,8 +29,6 @@ impl AppState {
         self.reset_install_wapp_flow();
     }
 
-    /// React's `backToSelect`: one step back, the pick data and the error
-    /// gone (`InstallWappDialog.tsx:38-44`).
     pub fn back_to_install_wapp_select(&mut self) {
         self.desktop.cancel_wapp_review(self.install_wapp_epoch);
         if let Some(preview) = &self.install_wapp_preview {
@@ -53,20 +39,12 @@ impl AppState {
         self.install_wapp_error = None;
     }
 
-    /// React's `handlePick(kind)` (`InstallWappDialog.tsx:47-68`): the
-    /// native picker runs first, then the host's validate-only inspect.
-    /// The in-flight mark (`inspecting`) spans the pick exactly as React's
-    /// `await` did, and the pick itself is real — `tx.open_file` with the
-    /// host's own zip filter (`commands/wapps/mod.rs`:
-    /// `("Wapp package", ["zip"])`), `tx.open_folder` for the directory
-    /// pick, whose filters do not apply.
     pub fn begin_install_wapp_pick(&mut self, kind: WappPackageKind, tx: &mut Tx) {
         if self.install_wapp_inspecting
             || self.install_wapp_installing
             || (self.desktop.wapp_listing_is_read_only()
                 && !self.desktop.supports_wapp_zip_review())
         {
-            // React: `if (inspecting || installing) return;`
             return;
         }
         self.install_wapp_inspecting = true;
@@ -94,10 +72,6 @@ impl AppState {
         }
     }
 
-    /// The picker's answer (`handlePick`'s `finally` clears `inspecting`
-    /// whatever came back): a cancelled pick stays on the select step with
-    /// no error (React: `if (!preview) return`), while a picked path and an
-    /// unavailable picker both run the inspect seam below.
     pub fn answer_install_wapp_pick(&mut self, result: FileDialogResult) {
         self.install_wapp_inspecting = false;
         match result {
@@ -115,13 +89,6 @@ impl AppState {
                 }
             }
             Ok(Some(_path)) => {
-                // The validate-only inspect is a host use case
-                // (`inspect_wapp_package`) that the Rune adapter does not
-                // carry yet — the wapps host wiring is still ahead of the
-                // management page port. The path is not echoed back
-                // into an error the way a summary must not carry absolute
-                // paths; the answer is the honest error branch React renders
-                // from a failed inspect (`handlePick`'s catch).
                 self.install_wapp_inspect_failed(
                     "wapp package inspection needs the live host; the wapps install use cases are not wired into this Rune build yet"
                         .into(),
@@ -164,26 +131,16 @@ impl AppState {
         true
     }
 
-    /// `handlePick`'s catch: the pick data gone, the error showing
-    /// (`setPickToken(null); setPackageLabel(''); setManifest(null);
-    /// setError(...)`).
     pub fn install_wapp_inspect_failed(&mut self, error: String) {
         self.install_wapp_preview = None;
         self.install_wapp_error = Some(error);
     }
 
-    /// The inspect answer's success transition: the review step with the
-    /// preview the host answered (`handlePick`'s `setPickToken`/
-    /// `setPackageLabel`/`setManifest`/`setStep('review')`).
     pub fn install_wapp_inspected(&mut self, preview: datazen_ui_api::ReviewedWapp) {
         self.install_wapp_preview = Some(preview);
         self.install_wapp_step = InstallWappStep::Review;
     }
 
-    /// React's `handleInstall` (`InstallWappDialog.tsx:71-87`): the
-    /// confirmed install. Its private review token is consumed by the Native
-    /// host worker; the delivered result closes the dialog and refreshes the
-    /// installed registry on success.
     pub fn confirm_install_wapp(&mut self) {
         let Some(pick_token) = self
             .install_wapp_preview
@@ -194,7 +151,6 @@ impl AppState {
             return;
         };
         if self.install_wapp_installing || self.wapp_action_pending.is_some() {
-            // React: `if (!pickToken || !manifest || installing) return;`
             return;
         }
         self.install_wapp_installing = true;
@@ -206,25 +162,13 @@ impl AppState {
         }
     }
 
-    /// The install answer's success transition — React's try branch:
-    /// `backToSelect()`, `onClose()`, `onInstalled()`. The dialog itself
-    /// refreshes the store after a successful install
-    /// (`InstallWappDialog.tsx:77`: `await useWappStore.getState().fetch()`),
-    /// so the transition runs the same refresh here after the host worker
-    /// confirms installation.
     pub fn install_wapp_succeeded(&mut self) {
         self.install_wapp_installing = false;
         self.close_install_wapp_dialog();
         self.fetch_wapps();
     }
 
-    // ------------------------------------------------------------------
-    // The wapps management page (T072): the wapp store's surface and the
-    // page's own actions — React `WappManagementPage.tsx` over
-    // `stores/wappStore.ts`.
 
-    /// Read the installed list independently of any active database or picker.
-    /// Never overwrite the last valid list with an error.
     pub fn fetch_wapps(&mut self) {
         if !self.desktop.supports_wapp_list() {
             self.wapps_loaded = true;
@@ -259,7 +203,6 @@ impl AppState {
         true
     }
 
-    /// Apply a fresh, verified list.
     pub fn wapps_loaded(&mut self, wapps: Vec<WappSummary>) {
         self.wapps = wapps;
         self.wapps_loaded = true;
@@ -268,12 +211,6 @@ impl AppState {
         self.wapps_list_problem = None;
     }
 
-    /// React's `handleToggle` (`WappManagementPage.tsx:175-186`): the
-    /// page-side half of the switch press — clear the action error, run the
-    /// store's `setEnabled`, and land the store's error in the page's catch
-    /// slot. The success branch's `closeByWapp` (disabling removes the
-    /// wapp's workspace tabs) is the workspace-tabs seam: this build's
-    /// workspace carries table/query tabs only, so no tab exists to close.
     pub fn toggle_wapp(&mut self, wapp_id: &str) {
         self.wapp_action_error = None;
         let was_enabled = self
@@ -285,9 +222,6 @@ impl AppState {
         }
     }
 
-    /// React's store `setEnabled` (`wappStore.ts:32-47`): the optimistic flip
-    /// and the store's error slot cleared, then persist the state through the
-    /// host worker. The installed registry is refreshed after the reply.
     pub fn set_wapp_enabled(&mut self, wapp_id: &str, enabled: bool) -> Result<(), String> {
         if !self.desktop.supports_wapp_management() {
             return Err(t("extensions.page.nativeReadOnly").to_owned());
@@ -313,18 +247,11 @@ impl AppState {
         }
     }
 
-    /// React's `handleRemove` press half (`WappManagementPage.tsx:188-203`):
-    /// the confirm ask the `useConfirmDialog` gate holds — the uninstall
-    /// title and the message with the wapp's name resolved at ask time (the
-    /// options object the promise carries). A new ask is a fresh mount
-    /// (`wapp_remove_epoch`), so the dialog's body starts at the top.
     pub fn ask_remove_wapp(&mut self, wapp_id: &str) {
         if !self.desktop.supports_wapp_management() || self.wapp_action_pending.is_some() {
             return;
         }
         let Some(wapp) = self.wapps.iter().find(|wapp| wapp.id == wapp_id) else {
-            // The card only renders wapps the list carries; a vanished row
-            // leaves nothing to ask about.
             return;
         };
         let message = t("extensions.page.uninstallMessage").replace("{name}", &wapp.name);
@@ -335,16 +262,11 @@ impl AppState {
         self.wapp_remove_epoch = self.wapp_remove_epoch.wrapping_add(1);
     }
 
-    /// The confirm dialog's answer (`handleClose(true|false)` resolving the
-    /// ask): cancel only clears the ask; confirm clears the page's action
-    /// error and runs the store's `remove` (whose seam error lands in the
-    /// action slot through the same catch). The dialog unmounts either way.
     pub fn answer_remove_wapp(&mut self, ok: bool) {
         let Some(request) = self.wapp_remove_request.take() else {
             return;
         };
         if !ok {
-            // React: `if (!ok) return;` — the wapp stays.
             return;
         }
         self.wapp_action_error = None;
@@ -353,8 +275,6 @@ impl AppState {
         }
     }
 
-    /// Answer the host's explicit database-session approval for one page
-    /// generation. Closing the dialog, Escape, or cancel all deny the request.
     pub fn answer_wapp_session_approval(&mut self, approved: bool) {
         let Some(request) = self.wapp_session_approval.take() else {
             return;
@@ -370,10 +290,6 @@ impl AppState {
         }
     }
 
-    /// React's store `remove` (`wappStore.ts:49-57`): the uninstall command.
-    /// Start the confirmed remove use case. The worker owns package deletion;
-    /// the delivered success refreshes the list and closes affected tabs when
-    /// the workspace page host is available.
     pub fn remove_wapp(&mut self, _wapp_id: &str) -> Result<(), String> {
         if !self.desktop.supports_wapp_management() {
             return Err(t("extensions.page.nativeReadOnly").to_owned());
@@ -389,22 +305,12 @@ impl AppState {
         }
     }
 
-    /// The remove answer's success transition — the wiring's call once the
-    /// adapter uninstalls: the row leaves the list, the store's slot clears,
-    /// and the same refresh React's success path runs (`await get().fetch()`).
     pub fn wapp_removed(&mut self, wapp_id: &str) {
         self.wapps.retain(|wapp| wapp.id != wapp_id);
         self.wapps_error = None;
         self.fetch_wapps();
     }
 
-    /// React's `handleOpen` (`WappManagementPage.tsx:205-207`) over
-    /// `openWappPage` (`windows/workspace/workspacePages.ts:76-83`): resolve
-    /// the wapp (enabled, with pages — the first page the tab would carry),
-    /// then the host switch the caller makes of the answer
-    /// (`onOpenInWorkspace()` → the workspace mode). Native page opening stays
-    /// gated on the adapter's page capability and a platform-provided
-    /// isolated Wapp page surface.
     pub fn open_wapp_page(&mut self, wapp_id: &str) -> bool {
         self.open_wapp_page_at(wapp_id, None)
     }
@@ -483,8 +389,6 @@ impl AppState {
         }
     }
 
-    /// The dialog's full reset — React unmounts the component on close, so
-    /// every local field starts over; the open and close paths share it.
     fn reset_install_wapp_flow(&mut self) {
         self.install_wapp_step = InstallWappStep::Select;
         self.install_wapp_preview = None;

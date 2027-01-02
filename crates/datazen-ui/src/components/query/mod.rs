@@ -1,6 +1,3 @@
-//! React `components/query/*` ports, at the same path shape as the source tree.
-//!
-//! One module per React file; registration stays in `components/mod.rs`.
 
 pub mod explain_plan_tree;
 pub mod query_artifact_export;

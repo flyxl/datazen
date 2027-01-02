@@ -1,4 +1,3 @@
-//! Actions on an exact visible history entry: reopen, favorite and delete.
 use crate::components::history::global_query_history_dialog::{visible_entries, GlobalHistoryEntry};
 use crate::{state_def::AppState, types::Section};
 use datazen_ui_api::AdapterJob;
@@ -7,8 +6,6 @@ const HISTORY_PROFILE_UNAVAILABLE: &str = "query.historyOpenConnectionUnavailabl
 const HISTORY_TARGET_UNSUPPORTED: &str = "query.historyOpenTargetUnsupported";
 
 fn history_schema_supported(row: &GlobalHistoryEntry) -> bool {
-    // A Native query draft cannot pin a schema except for the already-supported
-    // explicit SQLite main/main case. Never fall back to an unpinned draft.
     row.schema
         .as_deref()
         .is_none_or(|schema| schema == "main" && row.record.database.as_deref() == Some("main"))

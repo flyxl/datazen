@@ -1,7 +1,3 @@
-//! T346: `useConnectionImport` hook port — real branch tests.
-//!
-//! Every transition is driven through `ImportState::step` with pinned effects
-//! and callback events; no runtime, no fake IPC, no threads.
 
 use datazen_ui::components::connection::connection_import_fields::PasswordPolicy;
 use datazen_ui::components::connection::connection_share_dialog::{
@@ -274,7 +270,6 @@ fn react_keeps_the_password_and_file_on_import_success() {
         "the primary action stays on the import label"
     );
 
-    // Only disabling the hook clears what React's effect clears.
     let disabled = state.step(ImportInput::Enabled(false), &strings());
     assert!(disabled.effects.is_empty());
     assert_eq!(state.password(), "");

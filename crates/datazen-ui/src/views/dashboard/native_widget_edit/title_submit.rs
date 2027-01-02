@@ -1,4 +1,3 @@
-//! Validate/commit/retry the exact saved report edit and verify its result.
 use super::*;
 
 impl AppState {

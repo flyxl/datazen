@@ -1,4 +1,3 @@
-//! Close one database's driver-owned resources without disconnecting the session.
 
 use crate::{i18n::t, state_def::AppState};
 use datazen_ui_api::NativeQueryToolTarget;

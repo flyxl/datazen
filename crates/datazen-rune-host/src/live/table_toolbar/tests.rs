@@ -95,7 +95,6 @@ fn named_view_read_and_export_keep_the_same_scoped_snapshot_without_writing_the_
     stale.session = generation.wrapping_add(1);
     assert_eq!(request(stale, NamedViewRequest::List).err().unwrap(), STALE);
 
-    // Neither read/export nor an empty import can replace the store.
     assert_eq!(fs::read(&store).unwrap(), before);
     assert_eq!(
         fs::metadata(&store).unwrap().modified().unwrap(),
@@ -107,7 +106,6 @@ fn named_view_read_and_export_keep_the_same_scoped_snapshot_without_writing_the_
         .unwrap();
     assert_eq!(rows, 60);
 
-    // Mutating requests still persist and retain other scopes.
     let deleted = request(target, NamedViewRequest::Delete("alpha".into())).unwrap();
     assert_eq!(
         deleted

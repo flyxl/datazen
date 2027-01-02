@@ -1,29 +1,3 @@
-//! T177: `windows/data-sync/DataSyncObjectsStep.tsx` ported to Rune.
-//!
-//! Third step of the Data Sync wizard: the inspected table mapping the user
-//! reviews before the comparison starts. Three branches, exactly React's
-//! conditional: the inspecting spinner (the actual catalog/inspection read), the
-//! mapping table (`rows.length > 0`), and the empty state. The panel's own
-//! optional callbacks are required here (`onOpenDataTransfer` is not
-//! optional in this step's props).
-//!
-//! ## Keys
-//!
-//! | part | key |
-//! |---|---|
-//! | root (React test id) | `data-sync-objects-step` |
-//! | inspecting branch | `…-inspecting` (+ `-spinner`, `-text`) |
-//! | empty branch | `…-empty` |
-//!
-//! ## Documented deviations from React
-//!
-//! * **`space-y-3`** becomes the root column's `gap(12.0)` (one branch
-//!   child at a time, so the spacing is latent in both).
-//! * The spinner's `size="xl"`/`tone="accent"` is the crate's
-//!   `SpinnerSize::Xxl` / `SpinnerTone::Accent` (`ui/spinner.rs`' registry
-//!   mapping).
-//! * **`text-center`** on the empty state: the branch is a full-width
-//!   column with centered children.
 
 use crate::ui::prelude::*;
 use std::collections::HashSet;
@@ -33,8 +7,6 @@ use crate::ui::spinner::{Spinner, SpinnerSize, SpinnerTone};
 use crate::views::data_sync::mapping_panel::{MappingPanel, ScopeBinding};
 use datazen_ui_api::native_data_sync::MappingInspection;
 
-/// The step builder. `S` is the host state that owns the disabled set, the
-/// filters and the navigation actions (the panel's callbacks pass through).
 pub struct DataSyncObjectsStep<'a, S: 'static> {
     inspecting: bool,
     rows: Vec<&'a MappingInspection>,
@@ -48,7 +20,6 @@ pub struct DataSyncObjectsStep<'a, S: 'static> {
 
 crate::ui::callback_group! {
     Callbacks<S> for DataSyncObjectsStep<'_, S> {
-        /// `onToggleDisabled` — passed through to the mapping panel.
         on_toggle_disabled(&mut S, String);
     }
 }
@@ -74,7 +45,6 @@ impl<'a, S: 'static> DataSyncObjectsStep<'a, S> {
     }
 
     crate::ui::setters! {
-        /// The step renders through the kit the window's theme picked.
         pub dark: bool;
     }
 
@@ -99,8 +69,6 @@ impl<'a, S: 'static> DataSyncObjectsStep<'a, S> {
         root.child(self.empty_branch(&k))
     }
 
-    /// `flex justify-center py-12 text-sm text-fg-muted`: the Xxl accent
-    /// spinner beside the inspecting label.
     fn inspecting_branch(&self, k: &Kit) -> El {
         layout::full_row("data-sync-objects-step-inspecting")
             .justify_center()
@@ -117,7 +85,6 @@ impl<'a, S: 'static> DataSyncObjectsStep<'a, S> {
             )
     }
 
-    /// The Objects mapping panel with every callback wired through.
     fn mapping_branch(self) -> El {
         let schema_diff = self.on_open_schema_diff;
         let transfer = self.on_open_data_transfer;
@@ -132,8 +99,6 @@ impl<'a, S: 'static> DataSyncObjectsStep<'a, S> {
         panel.build(self.dark)
     }
 
-    /// `rounded-lg border border-edge bg-surface-alt px-4 py-8
-    /// text-center text-sm text-fg-muted`.
     fn empty_branch(&self, k: &Kit) -> El {
         layout::full_column("data-sync-objects-step-empty")
             .framed(k, 4.0, k.c.surface_weak)

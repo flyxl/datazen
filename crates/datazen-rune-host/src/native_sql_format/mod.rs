@@ -1,5 +1,3 @@
-//! Native formatting worker provider. Only Rust algorithms and typed SQL
-//! options cross this boundary; formatted SQL is never executed.
 
 use datazen_sql_formatter::{Dialect, Indent, KeywordCase, LogicalOperatorNewline, Options};
 use datazen_ui_api::{native_sql_format::NativeSqlFormatLanguage, SqlFormatRequest};

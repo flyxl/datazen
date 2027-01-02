@@ -93,7 +93,6 @@ fn single_row_has_offset_hex_and_ascii_sections() {
 fn incomplete_row_pads_hex_but_not_ascii_placeholders_and_nonprintable_is_dot() {
     let mut rt = Runtime::new(Probe, pad_view, (960.0, 640.0), env());
     rt.frame(0.0);
-    // present bytes "xx " + missing "   " then trimEnd() => trailing missing slots removed
     assert_eq!(text_of(&rt, "bv-hex-bytes-0").as_deref(), Some("41 00 7f"));
     assert_eq!(
         text_of(&rt, "bv-ascii-0").as_deref(),

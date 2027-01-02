@@ -1,5 +1,3 @@
-//! A reviewed endpoint. The source stays read-only and the physical identity
-//! is rechecked on the newly opened handle before it can escape.
 use super::*;
 use crate::live::transfer_support;
 use datazen_driver_bundle::file as local_db;

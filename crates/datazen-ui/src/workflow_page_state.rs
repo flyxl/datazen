@@ -1,12 +1,3 @@
-//! AppState method implementations for the workflow page port (T145) —
-//! `packages/frontend/src/windows/workflow/WorkflowPage.tsx`'s state halves:
-//! the panels, the run flow, the edit flow (visual/yaml), the confirm asks and
-//! the seams the module docs in `views/workflow/workflow_page.rs` name. The
-//! lite inline editor's state half it replaces lived in
-//! `schema_workflows_state.rs` (`workflow_editing` and its three methods).
-//!
-//! The view halves read these through `AppState` directly; the React → Rune
-//! state mapping is the table in `workflow_page.rs`'s module docs.
 
 use std::{rc::Rc, sync::Arc};
 
@@ -44,7 +35,6 @@ fn workflow_connection_options(
 }
 
 impl AppState {
-    /// Retire transient mount leases; editor documents stay with their tabs.
     fn activate_workflow_panel(&mut self, next: Option<String>) {
         if self.workflow_active_panel == next {
             return;
@@ -53,9 +43,6 @@ impl AppState {
         self.retire_workflow_csv_picker();
         self.retire_workflow_editor_mount();
         self.workflow_chart_axis_open.clear();
-        // React keeps the result detail's local chart state only while its
-        // StepDetailView is mounted. Switching directly to another result
-        // can reuse that view; a pane without retained steps cannot.
         let had_detail = self
             .active_workflow_panel()
             .and_then(WorkflowPanel::execution_result)
@@ -76,16 +63,8 @@ impl AppState {
         self.reset_workflow_form_caches();
     }
 
-    // ── the mount-time halves (React's page `useEffect`) ─────────────────────
 
-    /// React's `loadWorkflows` (the store's fetch): the host registry's lite
-    /// projection becomes the page's list. The adapter answers in memory, so
-    /// the loading flag's window is this call (React's `await` has no async
-    /// boundary to cross here) — the store's error slot clears with the
-    /// answer, the wapps fetch's shape.
     pub fn fetch_workflow_list(&mut self) {
-        // Ordinary mounts coalesce; an explicit Reload reserves at most one
-        // fresh request, never an unbounded queue of stale inventories.
         if self.workflow_list_loading {
             return;
         }
@@ -143,8 +122,6 @@ impl AppState {
         match result {
             Ok(rows) => self.workflow_list = project(rows),
             Err(error) => {
-                // A rejected/rotated login may no longer own the last list
-                // or its read-only panels. Never show them as current data.
                 self.workflow_list = Rc::default();
                 if self.desktop.workflow_read_only() {
                     self.retire_workflow_history_read();
@@ -164,9 +141,6 @@ impl AppState {
         }
     }
 
-    /// Reload from the real connection port. Asynchronous hosts share the
-    /// last successful inventory already owned by AppState; the workflow
-    /// keeps only its derived form options, never a separate profile cache.
     pub fn reload_workflow_connections(&mut self) {
         if self.desktop.begin_connection_list() {
             self.update_workflow_connections_from_inventory(true);
@@ -180,7 +154,7 @@ impl AppState {
             {
                 workflow_connection_options(self.workspace.connections().iter().cloned())
             }
-            Err(_) => return, // preserve the last successful form options
+            Err(_) => return,
         };
         self.replace_workflow_connection_options(options);
     }
@@ -221,10 +195,6 @@ impl AppState {
             .map_or(&[], |catalog| catalog.as_ref())
     }
 
-    /// React's `handleReload` press: `workflowReload()` (the host's dir
-    /// rescan command — no adapter method, the seam) then `loadWorkflows()`.
-    /// This port runs the refetch half it owns; the rescan command lands with
-    /// the workflow host wiring.
     pub fn reload_workflows(&mut self) {
         if self.workflow_list_loading {
             self.workflow_list_refresh_again = true;
@@ -233,9 +203,7 @@ impl AppState {
         }
     }
 
-    // ── the panel lifecycle ──────────────────────────────────────────────────
 
-    /// React's `nextPanelId(prefix)` — the module-scope counter's next id.
     fn next_workflow_panel_id(&mut self, prefix: &str) -> String {
         self.workflow_panel_counter += 1;
         format!("{prefix}-{}", self.workflow_panel_counter)
@@ -249,12 +217,10 @@ impl AppState {
             .find(|(_, panel)| panel.id() == id)
     }
 
-    /// The active panel when its ID still names a live slot.
     pub fn active_workflow_panel(&self) -> Option<&WorkflowPanel> {
         self.active_workflow_panel_slot().map(|(_, panel)| panel)
     }
 
-    /// The active run panel (React's `isWorkflowRunPanel(activePanel)` read).
     pub fn active_workflow_run_panel(&self) -> Option<&WorkflowRunPanel> {
         match self.active_workflow_panel() {
             Some(WorkflowPanel::Run(run)) => Some(run),
@@ -262,9 +228,6 @@ impl AppState {
         }
     }
 
-    /// React's `openRunPanel` — a run panel for the workflow is reactivated;
-    /// a new one opens as the active panel with the store's last result
-    /// cleared (`clearWorkflowResult`).
     fn open_workflow_run_panel(&mut self, workflow: &WorkflowListItem) {
         if let Some(existing) = self.workflow_panels.iter().find(|panel| {
             matches!(panel, WorkflowPanel::Run(run) if run.workflow_id == workflow.id
@@ -275,7 +238,6 @@ impl AppState {
         }
         let id = self.next_workflow_panel_id("wf");
         if workflow.saved_id.as_ref().is_some_and(String::is_empty) {
-            // An invalid native identity is never converted to a demo/name job.
             self.workflow_operation_error = Some("The selected workflow has no saved ID.".into());
             return;
         }
@@ -295,12 +257,9 @@ impl AppState {
             .map(|panel| panel.id().to_owned());
         self.activate_workflow_panel(active);
         self.workflow_active_step = None;
-        // React's `clearWorkflowResult()` — the store's slot (the page's other
-        // panels keep their own results).
         self.workflow_runs.clear_latest();
     }
 
-    /// The current snapshot owns the mounted row ordinal, not its name.
     pub(crate) fn select_rendered_workflow_row(
         &mut self,
         mounted: &std::rc::Weak<[WorkflowListItem]>,
@@ -318,7 +277,6 @@ impl AppState {
         }
     }
 
-    /// Each run tab keeps its own input state when another tab is selected.
     pub fn select_workflow_list_item(&mut self, workflow: &WorkflowListItem) {
         if self.desktop.workflow_read_only()
             && (self.workflow_list_loading || !self.workflow_list.iter().any(|row| std::ptr::eq(row, workflow)))
@@ -329,8 +287,6 @@ impl AppState {
         self.open_workflow_run_panel(workflow);
     }
 
-    /// React's `handleAiCreate` — the ai-create panel opens once; a second
-    /// press reactivates the open one.
     pub fn open_workflow_ai_create_panel(&mut self) {
         if self.desktop.workflow_read_only() {
             return;
@@ -349,11 +305,6 @@ impl AppState {
         self.activate_workflow_panel(Some(id));
     }
 
-    /// React's `openHistoryPanel` — a history panel for the id is reactivated
-    /// (and re-seeded at the order's first step); a new one opens from the
-    /// entry `workflowHistoryGet` would answer. The lean list item is the
-    /// entry this build holds (the success flag and the total time — no step
-    /// detail; the full entry is the history use case's seam).
     pub fn open_workflow_history_detail(&mut self, history_id: &str, name: &str) {
         if self.desktop.workflow_read_only() {
             if self.desktop.supports_workflow_history_read() {
@@ -438,12 +389,6 @@ impl AppState {
         self.workflow_active_step = first;
     }
 
-    /// React's `closePanel(panelId)` — the panel leaves the list; the active
-    /// id follows to the neighbour at the closed tab's slot (or none when the
-    /// last one closed). Closing the *active* panel unmounts its content —
-    /// the S-owned interaction slots reset with it (React's per-mount row
-    /// state); closing an edit panel resets the form's interaction state
-    /// either way (the form unmounts inside it).
     pub fn close_workflow_panel(&mut self, panel_id: &str) {
         let Some(index) = self
             .workflow_panels
@@ -456,7 +401,6 @@ impl AppState {
         self.workflow_panels.remove(index);
         self.workflow_runs.retire_panel(panel_id);
         if was_active {
-            // React: `next[Math.min(idx, next.length - 1)].id`, else `null`.
             let neighbour = self
                 .workflow_panels
                 .get(index.min(self.workflow_panels.len().saturating_sub(1)))
@@ -467,14 +411,11 @@ impl AppState {
                         .map(|panel| panel.id().to_owned())
                 });
             self.activate_workflow_panel(neighbour);
-            // The active panel's content unmounts with it.
             self.workflow_variable_select = None;
             self.workflow_chart_steps.retain(|_, view| view.reset_presentation());
         }
     }
 
-    /// React's panel-tab click — the panel becomes the active one and the
-    /// step view re-seeds at the result's first shown step.
     pub fn select_workflow_panel(&mut self, panel_id: &str) {
         self.retire_workflow_csv_picker();
         self.activate_workflow_panel(Some(panel_id.to_owned()));
@@ -487,11 +428,7 @@ impl AppState {
             .and_then(|result| first_shown_index(result.steps.len(), self.workflow_step_order()));
     }
 
-    // ── the run flow ──────────────────────────────────────────────────────────
 
-    /// React's `handleExecute` → `runWorkflowInPanel(panelId, workflowId,
-    /// vars)`: the native job uses only this panel's declarations and inputs.
-    /// Empty inputs are left to the engine's default/required handling.
     pub fn execute_active_workflow(&mut self) {
         if self.desktop.workflow_read_only() {
             return;
@@ -545,11 +482,7 @@ impl AppState {
             .unwrap_or(&mut self.detached_input)
     }
 
-    // ── the confirm asks ─────────────────────────────────────────────────────
 
-    /// React's `handleDelete` ask — the `useConfirmDialog` gate holds the
-    /// pending request (the wapps remove pattern; a new ask is a fresh
-    /// dialog mount through the epoch).
     pub fn ask_workflow_delete(&mut self, workflow_id: &str) {
         self.ask_workflow_delete_kind(WorkflowConfirmKind::DeleteWorkflow(workflow_id.to_owned()));
     }
@@ -567,14 +500,12 @@ impl AppState {
                     saved_id,
                 });
             }
-            // Only the explicitly legacy adapter may proceed by name.
             Ok(None) if expected_id.is_none() => self.ask_workflow_delete(row_key),
             _ => self.report_unavailable_workflow_for_delete(),
         }
     }
 
     fn report_unavailable_workflow_for_delete(&mut self) {
-        // Delete actions run outside the view's render-language scope.
         self.workflow_operation_error =
             Some(crate::i18n::with_language(self.builtin_language(), || {
                 t("workflows.operationFailed")
@@ -594,7 +525,6 @@ impl AppState {
         self.workflow_confirm_epoch = self.workflow_confirm_epoch.wrapping_add(1);
     }
 
-    /// React's `handleClearHistory` ask — the same gate, the history kind.
     pub fn ask_workflow_history_clear(&mut self) {
         self.ask_workflow_history_clear_from(HistorySurface::Standalone);
     }
@@ -611,22 +541,16 @@ impl AppState {
         self.workflow_confirm_epoch = self.workflow_confirm_epoch.wrapping_add(1);
     }
 
-    /// The confirm dialog's answer (React's `confirmWf(...)` promise
-    /// resolving): cancel only clears the ask; confirm runs the ask's
-    /// command through its own branch.
     pub fn answer_workflow_confirm(&mut self, ok: bool) {
         let Some(request) = self.workflow_confirm_request.take() else {
             return;
         };
         if !ok || self.desktop.workflow_read_only() {
-            // React: `if (!confirmed) return;`.
             return;
         }
         match request.kind {
             WorkflowConfirmKind::DeleteWorkflow(workflow_id) => {
                 if let Err(error) = self.delete_workflow(&workflow_id) {
-                    // React's catch: the operation error over the translated
-                    // template.
                     self.workflow_operation_error =
                         Some(t("workflows.operationFailed").replace("{error}", &error));
                 }
@@ -686,7 +610,6 @@ impl AppState {
         }
     }
 
-    /// Run removal only after the page's actual confirmation.
     pub fn delete_workflow(&mut self, workflow_id: &str) -> Result<(), String> {
         self.desktop.delete_visible_workflow(workflow_id)?;
         self.workflow_operation_error = None;
@@ -694,7 +617,6 @@ impl AppState {
         Ok(())
     }
 
-    /// The confirmed workflow's run panels close and the list reloads.
     pub fn workflow_deleted(&mut self, workflow_id: &str) {
         let runs = &mut self.workflow_runs;
         self.workflow_panels.retain(|panel| {
@@ -742,10 +664,7 @@ impl AppState {
         self.workflow_history_items.clear();
     }
 
-    // ── the side tab and the misc presses ─────────────────────────────────────
 
-    /// React's side-tab click; entering the history tab runs the load
-    /// (`useEffect`'s `sideTab === 'history'` arm — the seam's no-op).
     pub fn set_workflow_side_tab(&mut self, tab: WorkflowSideTab) {
         if !self.desktop.supports_workflow_history_read() && tab == WorkflowSideTab::History {
             return;
@@ -762,8 +681,6 @@ impl AppState {
         }
     }
 
-    /// The same report display order is read by Data Browsing, new run or
-    /// history panels, and report rendering. It never orders execution.
     pub fn workflow_step_order(&self) -> WorkflowStepOrder {
         match self.desktop.read_workflow_step_result_order() {
             Ok(order) => order,
@@ -783,9 +700,6 @@ impl AppState {
         }
         match self.desktop.write_workflow_step_result_order(order) {
             Err(error) if error == datazen_ui_api::DESKTOP_NOT_IMPLEMENTED => {
-                // Only an actually unimplemented port is a session demo.
-                // Never replace a claimed, but failing, persistence port
-                // with an optimistic local write.
                 match self.desktop.read_workflow_step_result_order() {
                     Err(error) if error == datazen_ui_api::DESKTOP_NOT_IMPLEMENTED => {
                         self.workflow_session_step_order = order;
@@ -803,26 +717,18 @@ impl AppState {
             WorkflowStepOrder::Desc => WorkflowStepOrder::Asc,
             WorkflowStepOrder::Asc => WorkflowStepOrder::Desc,
         };
-        // The existing selection is the index in the immutable report, not
-        // in the reordered display, so flipping never changes its identity.
         self.workflow_step_order_error = self.save_workflow_step_order(order).err();
     }
 
-    /// React's step-tab click (`setActiveStepIndex(i)`).
     pub fn set_workflow_active_step(&mut self, index: usize) {
         self.retire_workflow_csv_picker();
         self.workflow_active_step = Some(index);
     }
 
-    /// React's operation-error dismiss.
     pub fn dismiss_workflow_operation_error(&mut self) {
         self.workflow_operation_error = None;
     }
 
-    /// React's `handleOpenDir` — `settingsCommands.openWorkflowsDir` (the
-    /// browser-mode catch is silent; here the seam says itself). Unreachable
-    /// while the dir seam keeps the button hidden — the wired press for the
-    /// day the get-dir command lands.
     pub fn open_workflow_dir(&mut self) {
         self.workflow_feedback =
             "opening the workflows directory needs the desktop host; the open-dir use case is \
@@ -830,7 +736,6 @@ impl AppState {
                 .to_owned();
     }
 
-    /// Open the localized official manual at the Workflow section, as Tauri does.
     pub fn open_workflow_docs(&mut self, tx: &mut rune::Tx) {
         let url = datazen_ui_api::build_docs_url(
             self.builtin_language().code(),
@@ -841,9 +746,6 @@ impl AppState {
         }
     }
 
-    /// Native rows use the persisted ID; legacy rows use the display name.
-    /// Accept a menu only when this row maps to one current saved ID; names
-    /// are never passed to the exact-delete port or used as a substitute.
     fn saved_workflow_menu_target(&self, row_key: &str) -> Result<Option<String>, ()> {
         let mut visible = self.workflow_list.iter().filter(|row| row.id == row_key);
         let row = visible.next().ok_or(())?;

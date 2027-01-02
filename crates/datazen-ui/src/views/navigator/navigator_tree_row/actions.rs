@@ -1,9 +1,6 @@
-//! Primary actions forwarded from the navigator rows to the host.
 
 use std::rc::Rc;
 
-/// Every intent a row can emit. Grouped in one enum so tests can observe the
-/// full journey without faking a host store.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RowAction {
     ToggleGroup(String),
@@ -36,7 +33,6 @@ pub enum RowAction {
     SelectObject,
 }
 
-/// Only the live drag gesture can decorate the last rendered snapshot.
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub enum DropMarker {
     #[default]
@@ -55,7 +51,6 @@ crate::state_macros::state_with_defaults! {
 }
 
 impl<S: 'static> TreeRowHostPort<S> {
-    /// An unwired tree stays inert. Snapshot the intent only for wired rows.
     pub(super) fn press(&self, row: rune::El, action: impl FnOnce() -> RowAction) -> rune::El {
         let Some(send) = self.on_action.clone() else {
             return row;

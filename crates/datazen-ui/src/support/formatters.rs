@@ -1,16 +1,8 @@
-//! Formatting helpers, ported from `packages/frontend/src/lib/formatters.ts`.
-//!
-//! The timestamp rule is the load-bearing one: database text without a zone
-//! designator is **wall clock**, not an instant. Round-tripping it through
-//! `to_iso_string` would shift it by the local UTC offset and append a bogus
-//! `Z`, so such strings are returned verbatim.
 
 use serde_json::Value;
 
 use crate::i18n::t;
 
-/// Whether the text carries an explicit UTC designator (`Z`) or a numeric
-/// offset (`+08:00`, `-0800`).
 fn has_zone_designator(value: &str) -> bool {
     let trimmed = value.trim();
     if trimmed.ends_with('Z') || trimmed.ends_with('z') {
@@ -42,8 +34,6 @@ fn has_zone_designator(value: &str) -> bool {
     false
 }
 
-/// Parse the signed decimal prefix used by editable numeric fields.
-/// The caller decides how to handle an empty prefix or overflow.
 pub(crate) fn parse_decimal_prefix(raw: &str) -> Result<i64, std::num::ParseIntError> {
     let value = raw.trim_start();
     let unsigned = value.strip_prefix(['+', '-']).unwrap_or(value);
@@ -51,8 +41,6 @@ pub(crate) fn parse_decimal_prefix(raw: &str) -> Result<i64, std::num::ParseIntE
     value[..value.len() - suffix.len()].parse()
 }
 
-/// JS `String(number)`: an integral float prints without `.0`, and a float
-/// outside the exactly-representable integer range keeps serde's own text.
 pub fn number_text(number: &serde_json::Number) -> String {
     if let Some(integer) = number.as_i64() {
         return integer.to_string();
@@ -61,8 +49,6 @@ pub fn number_text(number: &serde_json::Number) -> String {
         return integer.to_string();
     }
     if let Some(float) = number.as_f64() {
-        // JS prints integral floats below 1e21 as ordinary decimal text; at or
-        // above 1e21 it switches to exponential notation.
         if float == 0.0 {
             return "0".to_owned();
         }
@@ -73,9 +59,6 @@ pub fn number_text(number: &serde_json::Number) -> String {
     number.to_string()
 }
 
-/// `String(value)` for the array elements JSON can carry. React renders an
-/// array through `Array.prototype.toString`, i.e. each element with
-/// `String(element)` and `,` between them.
 fn js_array_element_text(value: &Value) -> String {
     match value {
         Value::Null => "null".to_owned(),
@@ -91,10 +74,6 @@ fn js_array_element_text(value: &Value) -> String {
     }
 }
 
-/// `formatTimestamp` from React: nullish → `NULL`; numbers are epoch
-/// milliseconds; zone-less strings are returned verbatim; zoned strings are
-/// normalised to `YYYY-MM-DDTHH:MM:SS.sssZ`; everything else falls back to
-/// its textual form.
 pub fn format_timestamp(value: &Value) -> String {
     match value {
         Value::Null => "NULL".to_owned(),
@@ -128,8 +107,6 @@ pub fn format_timestamp(value: &Value) -> String {
     }
 }
 
-/// `formatCell` from React: nullish → `NULL`, booleans are lower-case, and
-/// structured values become JSON text.
 pub fn format_cell(value: &Value) -> String {
     match value {
         Value::Null => "NULL".to_owned(),
@@ -140,19 +117,11 @@ pub fn format_cell(value: &Value) -> String {
     }
 }
 
-/// `formatLastConnected` from React. The React side renders
-/// `toLocaleString()`; this port keeps a stable `YYYY-MM-DD HH:MM:SS` shape
-/// but renders it in the supplied UTC offset (the production wrapper passes
-/// the local offset), and returns an unparseable input unchanged. Locale
-/// ordering is left to the i18n track.
 pub fn format_last_connected(iso: Option<&str>) -> String {
     let Some(text) = iso.filter(|text| !text.is_empty()) else {
         return t("conn.neverConnected").to_owned();
     };
     match parse_zoned_instant(text) {
-        // The zone must be resolved at the timestamp's own instant: using
-        // `Local::now()` would apply today's offset to a value from another
-        // DST half-year.
         Some(millis) => match chrono::DateTime::from_timestamp_millis(millis) {
             Some(instant) => instant
                 .with_timezone(&chrono::Local)
@@ -164,8 +133,6 @@ pub fn format_last_connected(iso: Option<&str>) -> String {
     }
 }
 
-/// Testable core of [`format_last_connected`]: `offset_seconds` is the
-/// caller's offset east of UTC (`+08:00` is `28_800`).
 pub fn format_last_connected_with_offset(iso: Option<&str>, offset_seconds: i32) -> String {
     let Some(text) = iso.filter(|text| !text.is_empty()) else {
         return t("conn.neverConnected").to_owned();
@@ -180,7 +147,6 @@ pub fn format_last_connected_with_offset(iso: Option<&str>, offset_seconds: i32)
     }
 }
 
-/// Sort saved connections by a calendar date (midnight UTC) or a full zoned timestamp.
 pub(crate) fn connection_timestamp_millis(text: &str) -> Option<i64> {
     if text.len() == 10 && text.get(4..5) == Some("-") && text.get(7..8) == Some("-") {
         let date = text.parse::<chrono::NaiveDate>().ok()?;
@@ -193,11 +159,6 @@ pub(crate) fn connection_timestamp_millis(text: &str) -> Option<i64> {
     (time.timestamp_subsec_nanos() < 1_000_000_000).then(|| time.timestamp_millis())
 }
 
-/// Milliseconds since the Unix epoch for a zoned ISO-8601-ish string.
-///
-/// Accepts `YYYY-MM-DD` with an optional `T`/space time, optional seconds and
-/// fraction, then a `Z` or `±HH:MM`/`±HHMM` offset. Returns `None` when the
-/// text has no zone or is not a calendar date.
 pub fn parse_zoned_instant(text: &str) -> Option<i64> {
     let mut input = text.trim();
     let (offset_minutes, zoned) = if let Some(rest) = input.strip_suffix(['Z', 'z']) {
@@ -256,7 +217,6 @@ pub fn parse_zoned_instant(text: &str) -> Option<i64> {
     Some((seconds - i64::from(offset_minutes) * 60) * 1_000 + millis)
 }
 
-/// Splits a trailing numeric offset off a timestamp.
 fn split_offset(text: &str) -> Option<(&str, i32)> {
     let bytes = text.as_bytes();
     if bytes.len() < 5 {
@@ -290,8 +250,6 @@ fn split_offset(text: &str) -> Option<(&str, i32)> {
     Some((&text[..text.len() - offset_len], signed))
 }
 
-/// `YYYY-MM-DDTHH:MM:SS.sssZ` for an epoch-milliseconds instant
-/// (JS `new Date(ms).toISOString()`, the exact shape).
 pub fn iso_from_epoch_millis(millis: i64) -> String {
     let (year, month, day, hour, minute, second) = civil_from_epoch(millis);
     format!(
@@ -300,7 +258,6 @@ pub fn iso_from_epoch_millis(millis: i64) -> String {
     )
 }
 
-/// Civil date/time (UTC) from milliseconds since the epoch.
 fn civil_from_epoch(millis: i64) -> (i32, u32, u32, u32, u32, u32) {
     let days = millis.div_euclid(86_400_000);
     let seconds = millis.rem_euclid(86_400_000) / 1_000;
@@ -311,7 +268,6 @@ fn civil_from_epoch(millis: i64) -> (i32, u32, u32, u32, u32, u32) {
     (year, month, day, hour, minute, second)
 }
 
-/// Howard Hinnant's `civil_from_days`.
 fn civil_from_days(days: i64) -> (i32, u32, u32) {
     let days = days + 719_468;
     let era = if days >= 0 { days } else { days - 146_096 } / 146_097;
@@ -327,7 +283,6 @@ fn civil_from_days(days: i64) -> (i32, u32, u32) {
     (year as i32, month as u32, day as u32)
 }
 
-/// Howard Hinnant's `days_from_civil`.
 fn days_from_civil(year: i32, month: u32, day: u32) -> i64 {
     let year = i64::from(year) - i64::from(month <= 2);
     let era = if year >= 0 { year } else { year - 399 } / 400;
@@ -451,8 +406,6 @@ mod tests {
 
     #[test]
     fn nan_numbers_cannot_exist_in_a_json_value() {
-        // serde_json's number type is finite by construction; this is the
-        // port's version of the React `Number.isNaN(d.getTime())` guard.
         assert!(serde_json::Number::from_f64(f64::NAN).is_none());
         assert!(serde_json::Number::from_f64(f64::INFINITY).is_none());
     }
@@ -510,8 +463,6 @@ mod tests {
         if std::env::var_os("DZ_TZ_CHILD").is_none() {
             return;
         }
-        // Winter is CET (+1), summer is CEST (+2): the offset must follow the
-        // instant, not the clock when the test happens to run.
         assert_eq!(
             format_last_connected(Some("2024-07-01T12:00:00Z")),
             "2024-07-01 14:00:00"

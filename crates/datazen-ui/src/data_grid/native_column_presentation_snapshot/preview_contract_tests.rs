@@ -1,5 +1,3 @@
-//! Compare the two existing presentation paths using the same real bundled
-//! timestamp registry and the actual Native presenter. No mock renderer.
 use super::{dialog_plan, timestamp_presenter};
 use crate::support::value_presentation::{
     column_presentation::{self as shared, ComputeColumnPresentationPreviewInput},
@@ -119,8 +117,6 @@ fn actual_bundled_registry_raw_inherit_and_custom_previews_match_exact_results()
     let registry = registry();
     let source = source();
     let mut enabled = snapshot(native());
-    // Inherit must ignore the old per-column override, not accidentally
-    // preview that stored value. Another column override must survive.
     enabled.overrides.insert(
         dialog_plan::column_override_key(&source, "sample"),
         ColumnPresentationOverride::Raw,
@@ -290,9 +286,6 @@ fn actual_bundled_invalid_global_config_preserves_reason_but_plan_status_differs
         &registry,
     );
     let canonical = &plans[0];
-    // Existing distinct plan statuses on an intentionally malformed snapshot
-    // are not declared equivalent. The prepared contribution rejects the
-    // configuration at presentation time and the old preview rejects earlier.
     assert_eq!(current.status(), ColumnPresentationStatus::InvalidConfig);
     assert_eq!(canonical.status(), ColumnPresentationStatus::Ready);
     assert_eq!(current.present(&sample), canonical.present(&sample));
@@ -367,8 +360,6 @@ fn borrowed_inherited_plan_matches_exact_prior_cloned_snapshot() {
         let (source, snapshot, state, sample) = inherited_fixture(count);
         let untouched = snapshot.clone();
         let column = state.plan_column();
-        // Exact prior dialog path: clone snapshot, remove only its key,
-        // create the current plan and render through the real Native callback.
         let old_snapshot =
             shared::snapshot_without_column_override(&snapshot, Some(source.base()), "epoch");
         let old = dialog_plan::build_column_presentation_plan(
@@ -395,8 +386,6 @@ fn borrowed_inherited_plan_matches_exact_prior_cloned_snapshot() {
             state.effective_source_label(&old)
         );
 
-        // Canonical old clone + one-element plan list against its current
-        // direct borrowed single-plan preview, with the unchanged contribution.
         let column = runtime::PresentationPlanColumn {
             name: "epoch",
             data_type: Some("BIGINT"),

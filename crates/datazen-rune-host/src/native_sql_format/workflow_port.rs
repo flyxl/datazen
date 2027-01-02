@@ -1,5 +1,3 @@
-//! Bounded Workflow-only mailbox. Repository admission and revalidation run
-//! off the UI thread, and this port has no access to a Query/session/job runner.
 use std::{
     sync::{
         atomic::{AtomicBool, AtomicU64, Ordering},
@@ -195,8 +193,6 @@ fn run(
             if let Some(mut delivery) =
                 runtime.block_on(formatter.poll(&repository, &registry, &pref, generation))
             {
-                // Do not publish options that changed while the file metadata
-                // was being revalidated off-thread.
                 if preferences().as_ref() != Some(&pref) {
                     delivery.result = Err(Error::Cancelled);
                 }

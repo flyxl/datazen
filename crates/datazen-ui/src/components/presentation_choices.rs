@@ -1,4 +1,3 @@
-//! Options shared by the column dialog and the global presentation settings.
 use crate::i18n::t;
 use crate::support::value_presentation::{
     timestamp_config::{FormatSerde, TimestampInterpretation, UnixUnitSerde},
@@ -8,7 +7,6 @@ use crate::ui::select::Select;
 
 pub(crate) type Options = &'static [(&'static str, &'static str)];
 
-/// Typed menu values shared by the rule and settings forms.
 pub(crate) trait MenuValue: Copy + 'static {
     const ENTRIES: Options;
     fn wire(self) -> &'static str;
@@ -89,7 +87,6 @@ impl SourceTimeZoneChoice {
     }
 }
 
-/// Keep the stored spelling, menu order and translated label together.
 macro_rules! choices {
     ($name:ident { $($variant:ident => $value:literal, $label:literal;)+ }) => {
         #[derive(Clone, Copy, Debug, PartialEq, Eq)]

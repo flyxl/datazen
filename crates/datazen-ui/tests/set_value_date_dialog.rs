@@ -1,5 +1,3 @@
-//! T530: `SetValueDateDialog` — keys, canonical draft, apply/cancel host
-//! actions and rect geometry at both sizes in both palettes.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -194,7 +192,6 @@ fn confirm_applies_then_closes_in_order() {
     );
 }
 
-// Independent lane-C repro probe (original D1), retained as a regression guard.
 #[test]
 fn probe_apply_also_closes_like_react() {
     let mut rt = runtime(scene(vm(), true), (1440.0, 816.0));

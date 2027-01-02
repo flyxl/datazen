@@ -12,14 +12,11 @@ use datazen_ui_api::NativeWorkflowRunScope;
 use rune::{el, Color, TextEdit};
 use std::rc::Rc;
 
-/// The variables row's `px-4 py-3` and the `mb-3` between it and the fields.
 const VARIABLES_PAD_X: f32 = 16.0;
 const VARIABLES_PAD_Y: f32 = 12.0;
 const VARIABLES_GAP: f32 = 12.0;
-/// React's `h-7` variable input.
 const VARIABLE_INPUT_H: f32 = 28.0;
 
-/// Borrow the selected label until the tab takes ownership for display.
 pub fn panel_tab_label(panel: &WorkflowPanel) -> String {
     match panel {
         WorkflowPanel::AiCreate { .. } => t("workflows.aiCreate.title"),
@@ -41,12 +38,8 @@ fn timed_tab_label(name: &str, iso: &str) -> String {
     }
 }
 
-/// The panel tab bar — one tab per open panel (the kind's glyph, the label,
-/// the ✓/✗ status mark, the executing spinner, the close X).
 pub(super) fn panel_tab_bar(state: &AppState, k: &Kit, dark: bool) -> El {
     let bar = crate::ui::layout::full_row("workflow-panel-tabs")
-        // Chromium: y=81..114 at 1440×900. Include the bottom edge;
-        // leave the tab underline inside the band, not in a new row.
         .h(33.0)
         .shrink()
         .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base)
@@ -65,7 +58,6 @@ pub(super) fn panel_tab_bar(state: &AppState, k: &Kit, dark: bool) -> El {
     )
 }
 
-/// One panel tab (React's tab `div` + its close button).
 fn panel_tab(state: &AppState, panel: &WorkflowPanel, k: &Kit, dark: bool) -> El {
     let panel_id = panel.id().to_owned();
     let is_active = state.workflow_active_panel.as_deref() == Some(panel.id());
@@ -150,8 +142,6 @@ fn panel_tab(state: &AppState, panel: &WorkflowPanel, k: &Kit, dark: bool) -> El
         .hover(k.c.hover)
         .child(icon(&ICON_X, 12.0).color(k.c.text_faint));
     if is_final_archive(state, &close_id) {
-        // Match the close X's prevented pointer-down focus transfer in React.
-        // Existing input/rail/History focus survives when its node survives.
         close = close.keeps_text_selection();
     }
     let close = close.on_press(move |state: &mut AppState, tx: &mut rune::Tx| {
@@ -184,7 +174,6 @@ fn panel_tab(state: &AppState, panel: &WorkflowPanel, k: &Kit, dark: bool) -> El
                 .child(tab_button)
                 .child(close),
         )
-        // The active tab's accent underline.
         .child(
             el().key(format!("workflow-tab-{}-underline", panel.id()))
                 .h(2.0)
@@ -243,8 +232,6 @@ pub(super) fn variables_row(
     .on_press(|state: &mut AppState| state.execute_active_workflow())
     .build_keyed(k, "workflow-execute-button")
     .h(32.0);
-    // Use compact intrinsic-width controls. They sit on the same line when
-    // space permits (React's inline buttons) and wrap on narrow workspaces.
     let mut actions = crate::ui::layout::full_row("workflow-run-actions")
         .shrink()
         .gap(8.0)
@@ -294,7 +281,6 @@ impl WorkflowVariableOwner {
     }
 }
 
-/// Both surfaces share one labelled variable editor and saved-connection picker.
 pub(crate) fn variable_field(
     state: &AppState,
     owner: &WorkflowVariableOwner,

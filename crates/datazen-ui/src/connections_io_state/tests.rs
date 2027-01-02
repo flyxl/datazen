@@ -1,5 +1,3 @@
-//! The new-connection form owns host and port separately; the wire draft
-//! joins them. Per-engine snapshots carry the port draft along.
 
 use super::*;
 use datazen_ui_api::ConnectionProfile;
@@ -39,7 +37,6 @@ impl datazen_ui_api::ports::ConnectionPort for FormHost {
         }
     }
 
-    // The live host asks its drivers; a file driver declares no port.
     fn default_connection_port(&self, engine: &str) -> Option<u16> {
         (engine == "postgresql").then_some(5432)
     }
@@ -91,7 +88,6 @@ fn the_unsaved_draft_joins_its_port_into_the_address() {
     let draft = state.connection_form_draft(DEFAULT_ENGINE.into());
     assert_eq!(draft.address, "db.example.com:6543");
 
-    // An empty port leaves the host alone; the driver default applies.
     state.connection_port = TextEdit::new(String::new());
     assert_eq!(
         state.connection_form_draft(DEFAULT_ENGINE.into()).address,
@@ -104,7 +100,6 @@ fn engine_switches_snapshot_the_separate_port_draft() {
     let mut state = form_state();
     state.connection_port = TextEdit::new(String::from("6543"));
     state.select_connection_form_engine("sqlite");
-    // A file engine has no TCP endpoint: both fields start empty.
     assert_eq!(state.connection_address.text, "");
     assert_eq!(state.connection_port.text, "");
     state.select_connection_form_engine(DEFAULT_ENGINE);
@@ -139,7 +134,7 @@ fn hosted_export_without_capability_never_picks_or_starts_a_synthetic_job() {
         .spawn(|| {
             let mut state = AppState::without_demo_data();
             state.desktop = Box::new(FormHost::default());
-            assert!(!state.settings_table_export_available()); // a nonempty registry is not capability
+            assert!(!state.settings_table_export_available());
             state.desktop = Box::new(FormHost {
                 empty_catalog: true,
                 ..Default::default()
@@ -159,8 +154,6 @@ fn hosted_export_without_capability_never_picks_or_starts_a_synthetic_job() {
             assert!(runtime.find("export-unavailable").is_some());
             assert!(runtime.find("export-start").is_none());
             assert!(runtime.file_dialog().is_none());
-            // Even a late, otherwise valid destination cannot fall through to a
-            // MemoryWorkspace job for a hosted session.
             runtime.state.export_answered(
                 "customers".into(),
                 "csv".into(),

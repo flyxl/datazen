@@ -1,4 +1,3 @@
-//! Shared ownership and presentation for the table structure panels.
 use crate::support::catalog::TableMatch;
 use crate::ui::typography::styled_text;
 use crate::{
@@ -12,9 +11,6 @@ use rune::{
     Color, El,
 };
 
-/// The unqualified structure cache is valid here only for the active native
-/// session and a uniquely resolved catalog table. Demos and attached/bound
-/// inspection have distinct routes and retain their own layout.
 pub(super) fn owns_table(state: &AppState, title: &str, panel: TableView) -> bool {
     state.active == Section::Workspace
         && state.table_view == panel
@@ -34,7 +30,6 @@ pub(super) fn owns_table(state: &AppState, title: &str, panel: TableView) -> boo
             .is_some_and(|catalog| TableMatch::OnlyRelation.locate(catalog, title).is_some())
 }
 
-/// Bound inspection, demos and pending reads share a compact, read-only list.
 pub(super) fn read_only(
     theme: tok::Theme,
     section: &str,
@@ -89,7 +84,6 @@ pub(super) fn empty(key: &str, message: &str, theme: tok::Theme) -> El {
         .child(typography::secondary_label(theme, message).wrap())
 }
 
-/// Indexes reserve fixed space for flags. Foreign-key cells share all available width.
 #[derive(Clone, Copy)]
 pub(super) enum Width {
     Flex(f32),

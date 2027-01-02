@@ -1,20 +1,3 @@
-//! T009-S6: AiChatPanel shell + session wiring (`AiChatPanel.tsx`
-//! 93–404, 385–949).
-//!
-//! Pure-logic tests call the state machine directly; runtime tests
-//! render the assembled panel in a probe `Runtime` and read back the
-//! laid-out element tree — never the component's own report of itself.
-//! Geometry is asserted on `rt.elements()` rects, which come from the
-//! layout engine, not from the code under test; the unconfigured text
-//! is pinned against the literal zh-CN text from
-//! `packages/frontend/src/locales/zh-CN/ai.ts` / `core.ts` /
-//! `settings.ts`.
-//!
-//! The panel is a view-model placeholder for the `aiStore` slice
-//! (T088): the tests seed the state through its `set_*` methods and
-//! assert the outboxes (sent messages, consumed draft ids, cancelled
-//! request ids, memory-create requests) record the calls, because no
-//! store exists to read back yet.
 
 use rune::{col, Cx, El, Env, Key, KeyEvent, Mods, Runtime};
 
@@ -25,8 +8,6 @@ use datazen_ui::components::ai::{
 };
 use datazen_ui::i18n::t;
 
-// Literal zh-CN text from packages/frontend/src/locales/zh-CN/ai.ts,
-// core.ts and settings.ts — pinned here, not through `t()`.
 const NOT_CONFIGURED: &str = "请先在设置中配置 AI 服务";
 const GO_TO_CONFIGURE: &str = "前往配置";
 const MEMORY_DISABLED: &str = "记忆已关闭，请先在设置 → AI → 记忆 中启用。";
@@ -63,8 +44,6 @@ fn focused_key<S>(rt: &Runtime<S>) -> Option<String> {
         .and_then(|e| e.key)
 }
 
-/// Tab through the focus order until `key` is focused (at most 60 stops),
-/// so keyboard tests do not depend on the exact tab order.
 fn focus_by_tab<S>(rt: &mut Runtime<S>, key: &str) {
     for _ in 0..60 {
         if focused_key(rt).as_deref() == Some(key) {
@@ -98,7 +77,6 @@ fn has_key<S>(rt: &Runtime<S>, key: &str) -> bool {
         .any(|e| !e.exiting && e.key.as_deref() == Some(key))
 }
 
-/// Every laid-out element stays inside the window horizontally.
 fn assert_no_horizontal_overflow<S>(rt: &Runtime<S>, w: f32, label: &str) {
     let mut outside = Vec::new();
     for e in rt.elements() {
@@ -117,7 +95,6 @@ fn assert_no_horizontal_overflow<S>(rt: &Runtime<S>, w: f32, label: &str) {
     );
 }
 
-// ---- fixtures ---------------------------------------------------------------
 
 fn user_msg(content: &str) -> AiChatMessage {
     AiChatMessage::new(AiChatRole::User, content)
@@ -188,7 +165,6 @@ impl Probe {
         }
     }
 
-    /// Configured, with a live session — the state most tests start from.
     fn configured() -> Self {
         let mut probe = Self::new();
         probe.panel.set_is_configured(true);
@@ -196,8 +172,6 @@ impl Probe {
         probe
     }
 
-    /// Configured with messages, skills, templates, profiles, a
-    /// snapshot and a KV context — the rich panel the geometry tests use.
     fn rich() -> Self {
         let mut probe = Self::configured();
         probe.panel.set_messages(vec![
@@ -249,8 +223,6 @@ fn panel_view(state: &Probe, _cx: &mut Cx<Probe>) -> El {
     )
 }
 
-/// The same panel with the state accessor but no host callbacks: the
-/// `if let Some(action)` None arms of every pass-through.
 fn panel_only_view(state: &Probe, _cx: &mut Cx<Probe>) -> El {
     let mut layer = Vec::new();
     let panel = AiChatPanel::<Probe>::new(&state.panel)
@@ -274,8 +246,6 @@ fn runtime_panel_only(probe: Probe, w: f32, h: f32) -> Runtime<Probe> {
     rt
 }
 
-/// The same panel with no accessor and no host callbacks: the
-/// children render unwired, covering the `None` branches.
 fn bare_view(state: &Probe, _cx: &mut Cx<Probe>) -> El {
     let mut layer = Vec::new();
     let panel = AiChatPanel::<Probe>::new(&state.panel).build(state.dark, &mut layer);
@@ -304,7 +274,6 @@ fn runtime_bare(probe: Probe, w: f32, h: f32) -> Runtime<Probe> {
     rt
 }
 
-// ---- session key + init -----------------------------------------------------
 
 #[test]
 fn desired_session_key_prefers_connection_then_db_session_then_default() {
@@ -312,7 +281,6 @@ fn desired_session_key_prefers_connection_then_db_session_then_default() {
     assert_eq!(panel.desired_session_key(), "sess-1::");
     panel.set_connection_id(Some("conn-9".to_string()));
     assert_eq!(panel.desired_session_key(), "conn-9::");
-    // JS `||`: an empty connection id falls through to the db session id.
     panel.set_connection_id(Some(String::new()));
     assert_eq!(panel.desired_session_key(), "sess-1::");
     panel.set_connection_id(None);
@@ -325,18 +293,15 @@ fn desired_session_key_prefers_connection_then_db_session_then_default() {
 #[test]
 fn ensure_session_inits_once_and_rekeys_on_connection_change() {
     let mut panel = AiChatPanelState::new("sess-1");
-    // No session before initChat: no welcome line renders.
     assert_eq!(panel.session_key(), None);
     assert!(!panel.list().has_session());
     assert!(panel.ensure_session());
     assert_eq!(panel.session_key(), Some("sess-1::"));
     assert!(panel.list().has_session());
     assert!(!panel.ensure_session(), "the same key does not re-init");
-    // A reconnect changes dbSessionId but the connection id owns the key.
     panel.set_connection_id(Some("conn-9".to_string()));
     assert!(panel.ensure_session());
     assert_eq!(panel.session_key(), Some("conn-9::"));
-    // A fresh session starts empty.
     panel.set_messages(vec![user_msg("hi").id("m1")]);
     panel.set_connection_id(Some("conn-10".to_string()));
     assert!(panel.ensure_session());
@@ -350,7 +315,6 @@ fn template_resets_on_connection_and_database_type_change_only() {
     panel.set_templates(vec![AiPromptTemplate::new("t1", "Review")]);
     panel.header_mut().choose_template("t1");
     assert_eq!(panel.header().template_id(), "t1");
-    // A database change alone does not reset (not in the effect's deps).
     panel.set_database(Some("mydb".to_string()));
     assert_eq!(panel.header().template_id(), "t1");
     panel.set_connection_id(Some("c1".to_string()));
@@ -381,7 +345,6 @@ fn template_resets_on_connection_and_database_type_change_only() {
     );
 }
 
-// ---- snapshot sync ----------------------------------------------------------
 
 #[test]
 fn snapshot_sync_seeds_updates_and_never_resurrects() {
@@ -391,7 +354,6 @@ fn snapshot_sync_seeds_updates_and_never_resurrects() {
     let full = full_snapshot();
     assert!(panel.sync_auto_context(Some(&full)));
     assert_eq!(panel.area().snapshot(), Some(&full));
-    // The user removes a field; the same host snapshot must not bring it back.
     panel.area_mut().remove_snapshot_field("editorSql");
     panel.area_mut().remove_snapshot_field("resultPreview");
     assert_eq!(panel.area().snapshot().unwrap().editor_sql, None);
@@ -401,7 +363,6 @@ fn snapshot_sync_seeds_updates_and_never_resurrects() {
         None,
         "an unchanged host value never resurrects a removed field"
     );
-    // A changed host value does resurrect it, with the new value.
     let mut changed = full.clone();
     changed.editor_sql = Some("select 2".to_string());
     assert!(panel.sync_auto_context(Some(&changed)));
@@ -410,8 +371,6 @@ fn snapshot_sync_seeds_updates_and_never_resurrects() {
         Some("select 2")
     );
     assert!(panel.area().snapshot().unwrap().result_preview.is_none());
-    // Metadata is part of the same canonical host preview. Only a genuinely
-    // changed host value can restore the user's removed preview chip.
     let mut preview_changed = changed.clone();
     preview_changed.result_preview.as_mut().unwrap().row_count = Some(7);
     assert!(panel.sync_auto_context(Some(&preview_changed)));
@@ -420,12 +379,10 @@ fn snapshot_sync_seeds_updates_and_never_resurrects() {
         Some(7)
     );
     assert!(!panel.sync_auto_context(Some(&preview_changed)));
-    // An empty host string deletes the field, as JS truthiness does.
     let mut emptied = preview_changed.clone();
     emptied.editor_sql = Some(String::new());
     assert!(panel.sync_auto_context(Some(&emptied)));
     assert_eq!(panel.area().snapshot().unwrap().editor_sql, None);
-    // The host snapshot going away clears the chips.
     assert!(panel.sync_auto_context(None));
     assert_eq!(panel.area().snapshot(), None);
 }
@@ -447,7 +404,6 @@ fn snapshot_sync_goes_null_when_nothing_with_content_is_left() {
     );
 }
 
-// ---- draft bridge -----------------------------------------------------------
 
 #[test]
 fn draft_bridge_ignores_unconfigured_and_processed_requests() {
@@ -489,7 +445,6 @@ fn draft_bridge_parks_conflict_when_input_is_not_empty() {
         panel.consumed_draft_ids().is_empty(),
         "a parked conflict acks nothing"
     );
-    // Dismissing, then re-delivering the same request, prefills it.
     panel.dismiss_conflict();
     assert_eq!(panel.area().pending_conflict(), None);
     panel.area_mut().set_input(String::new());
@@ -523,7 +478,6 @@ fn draft_bridge_prefills_without_ack_while_streaming() {
         panel.consumed_draft_ids().is_empty(),
         "a streaming prefill defers the ack"
     );
-    // The processed mark means the ack never arrives on later runs either.
     panel.set_streaming(false);
     panel.handle_draft_request(Some(&draft("d-1", "prefill me")));
     assert!(
@@ -561,7 +515,6 @@ fn resolve_conflict_replaces_appends_and_acks() {
     assert_eq!(panel.resolve_conflict(ConflictResolution::Replace), None);
 }
 
-// ---- send / stop / cancel ---------------------------------------------------
 
 #[test]
 fn send_gates_on_blank_and_streaming() {
@@ -706,7 +659,6 @@ fn clear_chat_mirrors_the_store_reset() {
     assert!(!panel.header().has_messages());
 }
 
-// ---- remember ---------------------------------------------------------------
 
 #[test]
 fn remember_records_a_candidate_or_shows_disabled() {
@@ -758,7 +710,6 @@ fn remember_records_a_candidate_or_shows_disabled() {
     );
 }
 
-// ---- streaming guard, error normalisation, memory mode, unread -------------
 
 #[test]
 fn streaming_is_never_seeded_without_a_session() {
@@ -850,10 +801,8 @@ fn seeders_and_accessors_round_trip() {
     assert_eq!(panel.kv_key_name(), None);
     panel.set_session_history_open(true);
     assert!(panel.header().session_history_open());
-    // A None draft request is a no-op.
     panel.handle_draft_request(None);
     assert_eq!(panel.area().input_text(), "");
-    // Stream seeders forward to the list.
     assert!(panel.ensure_session());
     panel.set_stream_reasoning("thinking".to_string());
     assert_eq!(panel.list().stream_reasoning(), "thinking");
@@ -876,7 +825,6 @@ fn seeders_and_accessors_round_trip() {
     assert_eq!(panel.list().remember_notice(), None);
 }
 
-// ---- unconfigured view ------------------------------------------------------
 
 #[test]
 fn unconfigured_view_shows_exact_text_and_reports_the_settings_press() {
@@ -889,7 +837,6 @@ fn unconfigured_view_shows_exact_text_and_reports_the_settings_press() {
         "the literal zh-CN text from locales/zh-CN/ai.ts + core.ts"
     );
     assert!(any_text(&rt, GO_TO_CONFIGURE), "the settings button label");
-    // The centred column: the text sits on the window's centre line.
     let text_rect = element(&rt, "ai-not-configured-text").rect;
     let centre_x = text_rect[0] + text_rect[2] / 2.0;
     assert!(
@@ -918,7 +865,6 @@ fn configured_panel_assembles_header_list_and_input() {
     assert!(any_text(&rt, t("chat.welcome")), "the empty state shows");
 }
 
-// ---- tabs + mounts ----------------------------------------------------------
 
 #[test]
 fn tab_switch_mounts_the_workflows_shell_and_back() {
@@ -972,7 +918,6 @@ fn agent_mode_switches_through_the_shell() {
     assert_eq!(rt.state.panel.header().agent_mode(), AiAgentMode::Ask);
 }
 
-// ---- send / stop through the UI --------------------------------------------
 
 #[test]
 fn typing_and_clicking_send_records_the_send_and_shows_the_bubble() {
@@ -989,7 +934,6 @@ fn typing_and_clicking_send_records_the_send_and_shows_the_bubble() {
         any_text(&rt, "hello"),
         "the user bubble shows the sent text"
     );
-    // Enter in the field sends too.
     click(&mut rt, "ai-input-text");
     rt.paste("again");
     rt.settle_all();
@@ -1025,7 +969,6 @@ fn clear_button_empties_the_session_through_the_shell() {
     assert!(any_text(&rt, t("chat.welcome")), "the empty state returns");
 }
 
-// ---- snapshot chips + draft conflict through the UI ------------------------
 
 #[test]
 fn snapshot_chips_remove_fields_through_the_shell() {
@@ -1085,7 +1028,6 @@ fn draft_conflict_bar_appends_through_the_shell() {
     );
 }
 
-// ---- list wiring through the UI --------------------------------------------
 
 #[test]
 fn jump_to_bottom_pill_clears_unread_through_the_shell() {
@@ -1093,7 +1035,6 @@ fn jump_to_bottom_pill_clears_unread_through_the_shell() {
     probe
         .panel
         .set_messages(vec![user_msg("a").id("m1"), assistant_msg("b").id("m2")]);
-    // Seeding while at the bottom adds no unread; drive away first.
     probe.panel.list_mut().set_at_bottom(false);
     probe.panel.list_mut().note_new_messages(2);
     let mut rt = runtime(probe, 960.0, 640.0);
@@ -1173,7 +1114,6 @@ fn question_block_submit_sends_answers_through_the_shell() {
     assert!(!has_key(&rt, "question-option-q1-a"));
 }
 
-// ---- geometry + unwired -----------------------------------------------------
 
 #[test]
 fn no_horizontal_overflow_at_both_sizes_both_themes() {
@@ -1188,7 +1128,6 @@ fn no_horizontal_overflow_at_both_sizes_both_themes() {
         let rt = runtime(probe, w, h);
         assert_no_horizontal_overflow(&rt, w, label);
     }
-    // The unconfigured view, same sweep.
     for (w, h, dark, label) in [
         (960.0, 640.0, true, "unconfigured 960x640 dark"),
         (960.0, 640.0, false, "unconfigured 960x640 light"),
@@ -1198,7 +1137,6 @@ fn no_horizontal_overflow_at_both_sizes_both_themes() {
         let rt = runtime(probe, w, h);
         assert_no_horizontal_overflow(&rt, w, label);
     }
-    // The workflows tab, same sweep.
     let mut probe = Probe::rich();
     probe.panel.header_mut().set_tab(AiChatTab::Workflows);
     let rt = runtime(probe, 960.0, 640.0);
@@ -1207,12 +1145,6 @@ fn no_horizontal_overflow_at_both_sizes_both_themes() {
 
 #[test]
 fn unwired_panel_still_renders() {
-    // A fully unwired panel cannot render its input area in debug: the
-    // TextField guard (`ui/field.rs`) panics on a field without
-    // `on_edit`, by design — a production caller always wires
-    // `panel_mut`. The unwired path is covered where no text field is
-    // mounted: the unconfigured view renders, and its settings button
-    // stays inert without a callback.
     let mut rt = runtime_bare(Probe::new(), 960.0, 640.0);
     assert!(has_key(&rt, "ai-not-configured"));
     assert!(any_text(&rt, GO_TO_CONFIGURE));
@@ -1223,7 +1155,6 @@ fn unwired_panel_still_renders() {
 #[test]
 fn template_and_profile_selects_choose_through_the_shell() {
     let mut rt = runtime(Probe::rich(), 960.0, 640.0);
-    // Template: the trigger opens the listbox, option1 is "Review" (t1).
     click(&mut rt, "ai-template-select-field-trigger");
     assert!(rt.state.panel.header().template_open());
     assert!(has_key(&rt, "ai-template-select-field-content"));
@@ -1236,13 +1167,11 @@ fn template_and_profile_selects_choose_through_the_shell() {
             .any(|e| e.text.as_deref() == Some("Review")),
         "the trigger now shows the chosen template"
     );
-    // Profile: option1 is "Local" (p2).
     click(&mut rt, "ai-profile-select-field-trigger");
     assert!(rt.state.panel.header().profile_open());
     click(&mut rt, "option1");
     assert_eq!(rt.state.panel.header().active_profile_id(), "p2");
     assert!(!rt.state.panel.header().profile_open());
-    // Escape closes a listbox through the dismissal layer (on_close).
     click(&mut rt, "ai-template-select-field-trigger");
     assert!(rt.state.panel.header().template_open());
     press(&mut rt, Key::Escape);
@@ -1270,7 +1199,6 @@ fn bubble_toggles_flip_through_the_shell() {
             .memory_used(vec![memory("M1")]),
     ]);
     let mut rt = runtime(probe, 960.0, 640.0);
-    // Tool role: collapsed until the toggle is pressed.
     assert!(!has_key(&rt, "chat-bubble-tool-content"));
     click(&mut rt, "tool-role-toggle");
     assert!(has_key(&rt, "chat-bubble-tool-content"));
@@ -1278,11 +1206,9 @@ fn bubble_toggles_flip_through_the_shell() {
         element_text(&rt, "chat-bubble-tool-content-text"),
         "tool output"
     );
-    // Reasoning: hidden until the toggle is pressed.
     assert!(!has_key(&rt, "chat-bubble-reasoning-text"));
     click(&mut rt, "chat-bubble-reasoning");
     assert_eq!(element_text(&rt, "chat-bubble-reasoning-text"), "because");
-    // Memory chip: collapsed until the chip is pressed.
     assert!(!has_key(&rt, "ai-memory-expanded"));
     click(&mut rt, "ai-memory-chip");
     assert!(has_key(&rt, "ai-memory-expanded"));

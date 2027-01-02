@@ -330,10 +330,6 @@ async fn compare_pair(
     let target_writer = adapters
         .get_target(&target.engine)
         .ok_or("Data Sync SQL preview is unavailable.")?;
-    // File sources use one exhaustive bounded query per table. A predicate can
-    // additionally look up an exact counterpart, so pin its detached singleton
-    // read connection for that comparison too. Other engines use their
-    // dedicated stable snapshot port for keyset pages and exact lookups.
     let mut snapshots = Vec::new();
     let compare = async {
         let needs_lookup = scopes.values().any(has_predicate);
@@ -699,8 +695,6 @@ impl RowChangeSink for ScopedReviewSink<'_> {
     async fn push(&mut self, mut change: RowChange) -> Result<(), DataSyncError> {
         match (change.operation, &self.source_lookup, &self.target_lookup) {
             (ChangeOperation::Delete, Some(source), _) => {
-                // The target predicate bounds deletion candidates. A row
-                // omitted by the source predicate is not evidence of absence.
                 if source.read_key(&change.key).await?.is_some() {
                     return Ok(());
                 }

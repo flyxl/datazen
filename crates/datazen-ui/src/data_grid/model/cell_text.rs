@@ -1,5 +1,3 @@
-//! Cell text for display, search and copying. Real source values are borrowed;
-//! an absent cell is not a generated data value.
 use super::DataGrid;
 use std::{borrow::Cow, ops::Range};
 
@@ -21,7 +19,6 @@ impl DataGrid {
         self.source_text(self.original_row(row), col)
     }
 
-    /// The loaded page's value at a cell, or blank when no cell exists.
     pub fn original(&self, row: u32, col: u32) -> String {
         self.unfiltered_cell(self.original_row(row), col)
     }

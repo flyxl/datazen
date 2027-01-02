@@ -1,5 +1,3 @@
-//! Private-generation publication for an explicitly accepted first-run sample.
-//! An existing profile (even an empty directory) is never taken over.
 use super::fs::{changed, missing, verify_directory, StagedDirectory, StagedFile};
 use std::{
     ffi::OsStr,
@@ -17,10 +15,6 @@ pub(super) enum Publication {
     CommittedParentSyncFailed,
 }
 
-/// The caller pins the canonical immediate parent after first-run admission.
-/// The callback must persist exactly one password-free file profile using the
-/// real Native repository. Its database path is the final absolute path.
-/// No live adapter may run against staging or the destination before publication.
 pub(super) fn publish(
     parent: &File,
     root: &Path,

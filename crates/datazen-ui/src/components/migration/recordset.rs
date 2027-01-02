@@ -1,19 +1,14 @@
-//! State shared by the transfer and sync range editors.
 use crate::ui::field::TextField;
 use rune::TextEdit;
 use std::rc::Rc;
 
 type Change<S> = Rc<dyn Fn(&mut S, Option<TransferRecordset>)>;
 
-/// One immutable, per-render owner moved from either editor's controlled VM.
-/// Callbacks retain this snapshot, not unrelated render-only columns/options.
 pub(crate) struct RecordsetSnapshot {
     pub primary_keys: Vec<String>,
     pub recordset: Option<TransferRecordset>,
 }
 
-/// Commit only the addressed host-owned draft. Each editor retains its
-/// own read (raw vs display) and validation policy; None rejects the edit.
 pub(crate) fn commit_field<'a, S: 'static>(
     field: TextField<'a>,
     bind: impl for<'b> Fn(&'b mut S) -> &'b mut TextEdit + Clone + 'static,
@@ -31,11 +26,6 @@ pub(crate) fn commit_field<'a, S: 'static>(
     })
 }
 
-/// React `TransferRecordsetBound` (`commands/transfer.ts:48-52`).
-///
-/// `inclusive` is optional in TypeScript; here it is a plain bool that
-/// defaults to `true`, the value React substitutes with `?? true`
-/// everywhere it reads the bound.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TransferRecordsetBound {
     pub value: String,
@@ -51,7 +41,6 @@ impl Default for TransferRecordsetBound {
     }
 }
 
-/// React `TransferRecordsetTupleBound` (`commands/transfer.ts:70-73`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct TransferRecordsetTupleBound {
     pub values: Vec<String>,
@@ -67,7 +56,6 @@ impl Default for TransferRecordsetTupleBound {
     }
 }
 
-/// React `TransferRecordsetTupleRange` (`commands/transfer.ts:64-68`).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct TransferRecordsetTupleRange {
     pub columns: Vec<String>,
@@ -75,10 +63,6 @@ pub struct TransferRecordsetTupleRange {
     pub end: Option<TransferRecordsetTupleBound>,
 }
 
-/// React `TransferRecordset` (`commands/transfer.ts:54-62`).
-///
-/// `limit` is `f64` because React stores `Number(value)` — including
-/// `NaN` for a non-numeric edit (see [`parse_limit`]).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct TransferRecordset {
     pub order_by: Option<String>,
@@ -88,7 +72,6 @@ pub struct TransferRecordset {
     pub limit: Option<f64>,
 }
 
-/// Which end of a range a patch addresses.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BoundName {
     Start,
@@ -114,8 +97,6 @@ impl TransferRecordset {
         side.pick(&range.start, &range.end).as_ref()
     }
 
-    /// Entering a tuple excludes scalar bounds. Clearing one end leaves
-    /// the opposite end and any uncommitted scalar fields intact.
     pub(crate) fn set_tuple(
         &mut self,
         side: BoundName,
@@ -133,8 +114,6 @@ impl TransferRecordset {
     }
 }
 
-/// React `defaultOrder` (line 213): the single primary key, if the table
-/// has exactly one; otherwise there is no automatic order.
 pub fn default_order(primary_keys: &[String]) -> Option<String> {
     if primary_keys.len() == 1 {
         primary_keys.first().cloned()
@@ -172,9 +151,6 @@ pub fn format_limit(limit: Option<f64>) -> String {
 }
 
 crate::state_macros::state_with_defaults! {
-    /// The host-owned edit buffers for one recordset editor, mirroring
-    /// `ColumnMappingRowHost`: the shell owns one and re-seeds it from the
-    /// model whenever a patch lands (see [`RecordsetHost::resync`]).
     #[derive(Clone, Debug)]
     pub struct RecordsetHost {
         pub order_open: bool,
@@ -187,10 +163,6 @@ crate::state_macros::state_with_defaults! {
 }
 
 impl RecordsetHost {
-    /// Re-seed every buffer from the model, mirroring React's controlled
-    /// inputs (which re-render from `table.recordset` after every
-    /// commit). The tuple buffers are re-sized to the primary keys, so a
-    /// table whose keys change cannot leave a stale buffer behind.
     pub fn resync(&mut self, recordset: &Option<TransferRecordset>, primary_keys: &[String]) {
         let range = recordset.as_ref();
         for side in [BoundName::Start, BoundName::End] {

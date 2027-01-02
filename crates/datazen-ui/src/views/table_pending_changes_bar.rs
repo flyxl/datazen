@@ -1,31 +1,7 @@
-//! Port of `packages/frontend/src/windows/connection/TablePendingChangesBar.tsx`.
-//!
-//! The React file owns two always-nearby table bars: the staged-change summary
-//! (`TablePendingChangesBar`, preview / commit / rollback) and the manual
-//! transaction toolbar (`TableTransactionControls`, begin / commit / rollback
-//! plus lost-session recovery). Every `data-testid` is an E2E anchor, kept
-//! verbatim. The transaction commands and execution polling stay with the host;
-//! this port renders whatever snapshot the host feeds and emits intents through
-//! an injected host port — no fake IPC, promise or timer lives here. No
-//! confirmation dialog exists in the React file, so none is added.
-//!
-//! ## Keys
-//!
-//! `pending-changes-bar`, `pending-cells-count`, `pending-preview`,
-//! `pending-commit`, `pending-rollback`, `table-transaction-error`,
-//! `table-session-open-new`, `table-tx-controls`, `table-tx-begin`,
-//! `table-tx-commit` and `table-tx-rollback` are React's test ids.
-//!
-//! ## Consumer
-//!
-//! `data_grid::view` mounts both bars for Native table tabs. The transaction
-//! state bridge builds these VMs and maps their intents to the live host jobs;
-//! this component remains the shared React-compatible rendering layer.
 
 use crate::ui::prelude::*;
 use std::rc::Rc;
 
-// ── TablePendingChangesBar ──────────────────────────────────────────────────
 
 pub const PENDING_ROOT: &str = "pending-changes-bar";
 pub const PENDING_TITLE_KEY: &str = "pending-changes-title";
@@ -38,7 +14,6 @@ pub const PENDING_PREVIEW_KEY: &str = "pending-preview";
 pub const PENDING_COMMIT_KEY: &str = "pending-commit";
 pub const PENDING_ROLLBACK_KEY: &str = "pending-rollback";
 
-/// React `DirtyCounts` fields the bar reads.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct DirtyCountsVm {
     pub total_cells: usize,
@@ -46,13 +21,11 @@ pub struct DirtyCountsVm {
 }
 
 impl DirtyCountsVm {
-    /// React `totalCells - cellsOnPage`, clamped at zero.
     pub fn cells_off_page(&self) -> usize {
         self.total_cells.saturating_sub(self.cells_on_page)
     }
 }
 
-/// React `TablePendingChangesBarProps` as a cloneable VM.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PendingChangesVm {
     pub pending_count: usize,
@@ -64,40 +37,33 @@ pub struct PendingChangesVm {
 }
 
 impl PendingChangesVm {
-    /// React `t('tableData.pendingChanges', { count })`.
     pub fn summary_text(&self) -> String {
         t("tableData.pendingChanges").replace("{count}", &self.pending_count.to_string())
     }
 
-    /// React `t('tableData.pendingInserts', { count })`.
     pub fn inserts_text(&self) -> String {
         t("tableData.pendingInserts").replace("{count}", &self.insert_count.to_string())
     }
 
-    /// React `t('tableData.pendingUpdates', { count })`.
     pub fn updates_text(&self) -> String {
         t("tableData.pendingUpdates").replace("{count}", &self.update_count.to_string())
     }
 
-    /// React `t('tableData.pendingDeletes', { count })`.
     pub fn deletes_text(&self) -> String {
         t("tableData.pendingDeletes").replace("{count}", &self.delete_count.to_string())
     }
 
-    /// React `t('tableData.pendingCells', { count })`, or None when absent/0.
     pub fn cells_text(&self) -> Option<String> {
         let total = self.counts.as_ref()?.total_cells;
         (total > 0).then(|| t("tableData.pendingCells").replace("{count}", &total.to_string()))
     }
 
-    /// React `t('tableData.pendingOffPage', { count })`, or None when absent/0.
     pub fn offpage_text(&self) -> Option<String> {
         let off = self.counts.as_ref()?.cells_off_page();
         (off > 0).then(|| t("tableData.pendingOffPage").replace("{count}", &off.to_string()))
     }
 }
 
-// ── TableTransactionControls ────────────────────────────────────────────────
 
 pub const TX_ERROR_KEY: &str = "table-transaction-error";
 pub const TX_OPEN_NEW_KEY: &str = "table-session-open-new";
@@ -106,7 +72,6 @@ pub const TX_BEGIN_KEY: &str = "table-tx-begin";
 pub const TX_COMMIT_KEY: &str = "table-tx-commit";
 pub const TX_ROLLBACK_KEY: &str = "table-tx-rollback";
 
-/// React `TableTransactionControls` snapshot (session/controller state).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct TransactionControlsVm {
     pub is_editable: bool,
@@ -117,7 +82,6 @@ pub struct TransactionControlsVm {
     pub tx_error: String,
 }
 
-// ── Host actions ────────────────────────────────────────────────────────────
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PendingAction {
@@ -156,7 +120,6 @@ fn action_button<S: 'static>(
     k: &Kit,
 ) -> El {
     let mut button = button::small(label, variant).disabled(disabled);
-    // A disabled button is inert: React's `disabled` blocks the click entirely.
     if !disabled {
         if on_press_tx.is_none() {
             button = button.on_press(emit(on_action, action));
@@ -172,7 +135,6 @@ fn action_button<S: 'static>(
     }
 }
 
-/// Build the staged-change bar. React renders nothing when `pendingCount === 0`.
 pub fn build_pending<S: 'static>(
     vm: &PendingChangesVm,
     on_action: Option<ActionFn<S>>,
@@ -181,9 +143,6 @@ pub fn build_pending<S: 'static>(
     build_pending_with_commit(vm, on_action, None, dark)
 }
 
-/// Build the staged-change bar with an optional host-specific commit action.
-/// Native live tables use this to keep destructive row commits on their
-/// confirmation and review path while sharing the React-compatible controls.
 pub(crate) fn build_pending_with_commit<S: 'static>(
     vm: &PendingChangesVm,
     on_action: Option<ActionFn<S>>,
@@ -263,9 +222,6 @@ pub(crate) fn build_pending_with_commit<S: 'static>(
     )
 }
 
-/// Build the manual transaction toolbar. The error banner (with the optional
-/// open-new-session recovery) sits above the controls, which are mounted only
-/// for an editable panel.
 pub fn build_tx<S: 'static>(
     vm: &TransactionControlsVm,
     on_action: Option<ActionFn<S>>,

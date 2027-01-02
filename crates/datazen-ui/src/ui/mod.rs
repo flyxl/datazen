@@ -1,15 +1,6 @@
-//! Reusable UI primitives for DataZen's Rune interface.
-//!
-//! Thin wrappers over `rune` primitives and shared theme/tokens, so feature
-//! views (for example the connection navigator) compose consistent controls
-//! instead of ad-hoc styling.
 
-/// Shared by the Kit button metrics and custom-painted action buttons, in points.
 pub(crate) const BUTTON_RADIUS: f32 = 9.0;
 
-// Keep optional, shared handlers uniform across component builders. Event
-// dispatch, state changes and nonstandard bindings stay in the component.
-// A borrowed editor slot may bind its return lifetime to the state borrow.
 macro_rules! callbacks {
     ($($(#[$doc:meta])* $name:ident $(< $($lt:lifetime),+ >)? ($($arg:ty),* $(,)?) $(-> $result:ty)?;)+) => {
         $(
@@ -23,8 +14,6 @@ macro_rules! callbacks {
 }
 pub(crate) use callbacks;
 
-/// Bind the two forms of one action to the same slot. A plain handler
-/// ignores the runtime transaction. The second form can issue platform calls.
 macro_rules! tx_callbacks {
     ($(
         $(#[$plain_doc:meta])*
@@ -48,9 +37,6 @@ macro_rules! tx_callbacks {
 }
 pub(crate) use tx_callbacks;
 
-/// A single declaration for a view's optional handlers. The builder owns
-/// `callbacks: Callbacks<S>`; action methods keep their public signatures.
-/// Default does not require the application's state to implement Default.
 macro_rules! callback_group {
     ($group:ident<$state:ident> for $view:ty {
         $($(#[$doc:meta])* $name:ident $(< $($lt:lifetime),+ >)? ($($arg:ty),* $(,)?) $(-> $result:ty)?;)+
@@ -78,8 +64,6 @@ macro_rules! callback_group {
 }
 pub(crate) use callback_group;
 
-/// The shared vocabulary of Rune view builders. Keep application state,
-/// ports, domain models and feature components explicit at their call sites.
 pub(crate) mod prelude {
     pub(crate) use super::{
         button::{self, KeyedButton, OptionalPress},
@@ -96,8 +80,6 @@ pub(crate) mod prelude {
 mod choice;
 pub(crate) use choice::choice_labels;
 
-// Plain builder properties only. Apply the listed conversions in order.
-// Validation, side effects and multi-field edits stay in explicit methods.
 macro_rules! setters {
     ($(
         $(#[$doc:meta])*
@@ -115,8 +97,6 @@ macro_rules! setters {
 }
 pub(crate) use setters;
 
-/// Apply native kit properties immediately. The wrapper keeps only the
-/// bindings and behavior whose meaning depends on the complete control.
 macro_rules! kit_methods {
     ($($(#[$doc:meta])* $vis:vis $method:ident: $ty:ty;)+) => {
         $(
@@ -130,8 +110,6 @@ macro_rules! kit_methods {
 }
 pub(crate) use kit_methods;
 
-/// Bind an action to an optional component callback for a repeatable press.
-/// The view owns the captured handler and a fresh action is delivered for every press.
 pub(crate) fn bind_action<S: 'static, A: Clone + 'static>(
     handler: &Option<std::rc::Rc<dyn Fn(&mut S, A)>>,
     action: A,

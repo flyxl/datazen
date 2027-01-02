@@ -1,12 +1,3 @@
-//! Controlled endpoint grid shared by Data Sync, Data Transfer and Schema Diff.
-//!
-//! All three React wizards use the grid layout without swap or compare controls.
-//! Rune follows that layout: a source field, an optional target field, and a
-//! note below the grid. On narrow windows the columns stack vertically.
-//!
-//! React's test ids become Rune keys. The host owns the open select slot,
-//! endpoint values and callbacks; disabled choices remain visible but are
-//! skipped during keyboard navigation.
 
 use crate::ui::prelude::*;
 use std::rc::Rc;
@@ -15,7 +6,6 @@ use datazen_ui_api::{native_transfer::TransferSide, ActionNote, SUPPORTED_CLASS}
 
 use crate::ui::select::{empty_choices, Select};
 
-/// One `{ value, label, disabled }` React `MigrationSelectOption`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EndpointOption {
     pub value: String,
@@ -37,8 +27,6 @@ impl EndpointOption {
     }
 }
 
-/// Which of the six controlled selects is currently open. React lets each
-/// select hold its own flag; a bar keeps one open listbox at a time.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SelectSlot {
     SourceConnection,
@@ -49,7 +37,6 @@ pub enum SelectSlot {
     TargetSchema,
 }
 
-/// The controlled state of one endpoint column.
 #[derive(Clone, Debug, Default)]
 pub struct EndpointVm {
     pub connection_id: String,
@@ -59,12 +46,10 @@ pub struct EndpointVm {
     pub schema: String,
     pub schemas: Vec<String>,
     pub session_error: Option<String>,
-    /// Mirrors React's `readOnlyHint` (only the target column sets it).
     pub read_only_hint: bool,
 }
 
 crate::state_macros::state_with_defaults! {
-    /// The controlled grid used by all three migration wizards.
     #[derive(Clone, Debug)]
     pub struct EndpointsBarVm {
         pub test_id_prefix: String = "data-sync".to_owned(),
@@ -93,7 +78,6 @@ impl<S: 'static> BarCallbacks<S> {
     }
 }
 
-/// Builder for the endpoint bar. `S` is the host state that owns every value.
 pub struct MigrationEndpointsBar<S: 'static> {
     vm: EndpointsBarVm,
     callbacks: BarCallbacks<S>,
@@ -103,16 +87,12 @@ pub struct MigrationEndpointsBar<S: 'static> {
 
 crate::ui::callback_group! {
     BarCallbacks<S> for MigrationEndpointsBar<S> {
-        /// React `onSourceChange`: receives the chosen connection value.
         on_source_change(&mut S, String);
-        /// React `onTargetChange`.
         on_target_change(&mut S, String);
         on_source_database_change(&mut S, String);
         on_target_database_change(&mut S, String);
         on_source_schema_change(&mut S, String);
         on_target_schema_change(&mut S, String);
-        /// Route a select's open/close to host state. Without it the selects build
-        /// but never open (a documented base-only limitation).
         on_toggle(&mut S, SelectSlot);
         on_close(&mut S);
     }
@@ -217,7 +197,6 @@ fn build_action_note(note: &ActionNote, dark: bool) -> El {
         .wrap()
 }
 
-/// Build one controlled `ui/select.rs` field for `slot`.
 fn build_select<S: 'static>(
     k: &'static Kit,
     key: String,
@@ -232,10 +211,6 @@ fn build_select<S: 'static>(
 ) -> El {
     let labels: Vec<&str> = options.iter().map(|o| o.label.as_str()).collect();
     let values: Vec<&str> = options.iter().map(|o| o.value.as_str()).collect();
-    // kit renders `current` verbatim and marks a row selected only when it equals
-    // that row's LABEL. React stores an opaque id and shows the resolved label, so
-    // translate value -> label here; an unknown/empty value falls back to the
-    // placeholder (`current(None)`), matching React's `selectedOption?.label`.
     let current_label = options
         .iter()
         .find(|o| o.value == current)
@@ -307,8 +282,6 @@ fn build_select<S: 'static>(
         .label(t(label))
         .open(open)
         .disabled(options.is_empty() || cb.change_for(slot).is_none());
-    // kit needs both hooks: no toggle is a dead control, no close leaves the
-    // keyboard dismissal layer unmounted (see ui/select.rs module doc).
     let toggle = cb
         .on_toggle
         .clone()
@@ -331,8 +304,6 @@ fn build_select<S: 'static>(
         .layer_opacity(1.0)
 }
 
-/// React `EndpointColumn`: label, connection select, optional database block,
-/// optional read-only hint, optional schema block, optional session error.
 fn build_endpoint<S: 'static>(
     k: &'static Kit,
     vm: &EndpointsBarVm,
@@ -393,8 +364,6 @@ fn build_endpoint<S: 'static>(
         layer,
     ));
 
-    // Database and schema values use the same identity mapping. Keep the
-    // different captions and the read-only notice in their original order.
     let mut namespace = |slot| {
         let (part, values, selected, placeholder, label, caption) = if slot == slots.1 {
             (

@@ -1,4 +1,3 @@
-//! Adapt unsaved form fields for the Native connection worker.
 use datazen_driver_api::{ConnectionConfig, SshTunnelConfig, TunnelKind};
 use datazen_ui_api::{NativeInlineTunnel, NativeSshLegEdit, NativeTunnelPassword};
 

@@ -1,21 +1,9 @@
-//! The 40pt content status bar — 1:1 port of React `ContentStatusBar.tsx`.
-//!
-//! [`StatusBarVm`] carries the React props (including the three-way row-count
-//! strategy) so the text matrix can be driven without a live session. The
-//! existing `views::chrome::content_status_bar` function builds the VM from
-//! `AppState` and keeps every `content-status-bar` / `status-*` key.
-//!
-//! An optional read-only KV projection fills the existing React slot anchor.
-//! Owners validate live workbench leases before providing facts. Without a
-//! projection the SQL and empty-slot rendering retain their existing paths.
 
 use crate::ui::prelude::*;
 use rune::tok::type_;
 
 pub use datazen_ui_api::types::CountStrategy;
 
-/// React `formatRowCount`: grouping below a million, then one decimal with an
-/// `M`/`B` suffix. The tilde belongs to the i18n text, never to this number.
 pub fn format_row_count(value: u64) -> String {
     if value < 1_000_000 {
         let digits = value.to_string();
@@ -34,11 +22,9 @@ pub fn format_row_count(value: u64) -> String {
     }
 }
 
-/// React `ContentStatusBarProps` as a cloneable value.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct StatusBarVm {
     pub connected: bool,
-    /// `getDbLabel(databaseType)`, when a driver type is known.
     pub database_label: Option<String>,
     pub connection_name: Option<String>,
     pub current_database: Option<String>,
@@ -46,23 +32,13 @@ pub struct StatusBarVm {
     pub column_count: u64,
     pub total_rows: u64,
     pub total_rows_kind: CountStrategy,
-    /// A driver contributed a KV status-bar slot.
     pub has_kv_slot: bool,
-    /// `formatModKey(platform)` — `⌘` on macOS, `Ctrl` elsewhere.
     pub mod_key: String,
-    /// `keySep` in React: `''` on macOS, `'+'` elsewhere.
     pub key_sep: String,
-    /// Resolved connected text. The T0-03 sweep pins `t("conn.connected")` in
-    /// `views/chrome.rs`, so the host supplies it (React uses `connWin.connected`;
-    /// both resolve to the same zh-CN text).
     pub connected_label: String,
-    /// Legacy English shortcut copy pinned by `tests/chrome_metrics.rs`. The
-    /// controlled builder uses localized React text when this is `None`.
     pub shortcuts_override: Option<String>,
 }
 
-/// Proven facts for a live KV panel. The host owns session/tab validation
-/// and any localized label; this view does not infer totals, TTL or key data.
 pub(super) struct KvStatusProjection<'a> {
     pub database_label: &'a str,
     pub loaded: Option<usize>,
@@ -72,7 +48,6 @@ pub(super) struct KvStatusProjection<'a> {
     pub selection: Option<KvStatusSelection<'a>>,
 }
 
-/// The type, if provided, must describe the same selected key.
 pub(super) struct KvStatusSelection<'a> {
     pub key: &'a str,
     pub key_type: Option<&'a str>,
@@ -119,7 +94,6 @@ impl KvStatusProjection<'_> {
 }
 
 impl StatusBarVm {
-    /// React's footer row-count sentence, kept in its own words.
     pub fn row_count_text(&self) -> Option<String> {
         match self.total_rows_kind {
             CountStrategy::Unsupported => Some(t("pagination.rowsUnknown").to_owned()),
@@ -138,7 +112,6 @@ impl StatusBarVm {
         }
     }
 
-    /// React's `.filter(Boolean).join(' · ')` centre cluster.
     pub fn context_text(&self) -> String {
         let mut parts: Vec<String> = Vec::new();
         for part in [
@@ -162,13 +135,10 @@ impl StatusBarVm {
         parts.join(" · ")
     }
 
-    /// React's shortcut cluster: `mod{sep}N … · mod{sep}W … · Space …`.
     pub fn shortcuts_text(&self) -> String {
         self.shortcuts_text_for_capabilities(Some("Mod-n"), true, true)
     }
 
-    /// Production chrome supplies the binding that the active Query dispatch
-    /// resolved. A missing SQL shortcut context never advertises New Query.
     pub(super) fn shortcuts_text_for_capabilities(
         &self,
         binding: Option<&str>,
@@ -195,12 +165,6 @@ impl StatusBarVm {
     }
 }
 
-/// Build the footer as a `role="status"` 40pt row.
-///
-/// React `ContentStatusBar.tsx:69`: `border-t border-edge bg-surface-alt px-4
-/// text-xs text-fg-secondary`, with the centre and shortcut clusters in
-/// `text-fg-muted` and the state dot in `bg-success`. The default here keeps
-/// the existing native paint for callers outside the matched live table.
 pub fn build(vm: &StatusBarVm, dark: bool) -> El {
     build_with_live_table_paint(vm, dark, false)
 }
@@ -213,7 +177,6 @@ pub(super) fn build_with_live_table_paint(
     build_with_kv_projection(vm, dark, live_table_data, None)
 }
 
-/// Optional driver-neutral content; keep the stock SQL-shaped wrapper above.
 pub(super) fn build_with_kv_projection(
     vm: &StatusBarVm,
     dark: bool,
@@ -223,7 +186,6 @@ pub(super) fn build_with_kv_projection(
     build_with_shortcut_lane(vm, dark, live_table_data, kv, None)
 }
 
-/// Reserve the full localized shortcut width as geometry, not hidden text.
 pub(super) fn build_with_shortcut_lane(
     vm: &StatusBarVm,
     dark: bool,
@@ -240,8 +202,6 @@ pub(super) fn build_with_shortcut_lane(
     } else {
         k.c.layer_01
     };
-    // The connection indicator is a solid success mark, not the tinted
-    // background used behind status messages by the kit.
     let dot = if live_connected {
         k.c.success.icon
     } else if vm.connected {
@@ -278,8 +238,6 @@ pub(super) fn build_with_shortcut_lane(
                     text(if vm.connected {
                         vm.connected_label.as_str()
                     } else {
-                        // No locale key exists for the disconnected state; keep
-                        // the neutral Chinese word the pre-port footer used.
                         "未连接"
                     })
                     .key("status-connection-label")
@@ -375,9 +333,6 @@ pub(super) fn build_with_shortcut_lane(
     bar
 }
 
-// On the first paint there is no measured lane. Prioritize the DB and any
-// proven loaded count until layout yields width, then restore real shortcuts
-// even at the 639pt content width used by the 960px main window.
 fn kv_shortcuts_width(width: Option<f32>) -> Option<f32> {
     width
         .filter(|width| *width >= 480.0)

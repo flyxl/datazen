@@ -1,4 +1,3 @@
-//! Prepare and release one exact title-editor lease; return focus to its owner.
 use super::*;
 
 impl AppState {

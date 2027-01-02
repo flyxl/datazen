@@ -1,6 +1,3 @@
-//! Linux descriptor-only settings I/O. Uses the Native diagnostics authority's
-//! trusted ancestry and proc-fd regular-file pattern, without taking its
-//! consent lock or treating app settings as a source of diagnostic consent.
 use super::TimeDisplayRefusal::{self, Stale, Unavailable};
 use rustix::fs::{open, openat, Mode, OFlags};
 use rustix::io::Errno;
@@ -93,7 +90,6 @@ impl Profile {
     }
 
     pub(super) fn same_owner(&self, other: &Self) -> bool {
-        // A retained root FD prevents reuse of the reviewed inode.
         self.path == other.path && self.node == other.node
     }
 
@@ -107,8 +103,6 @@ impl Profile {
     }
 
     fn pin_leaf(&self) -> Result<Option<File>, TimeDisplayRefusal> {
-        // O_PATH + NOFOLLOW opens metadata only. A FIFO or device never
-        // receives a blocking I/O open, and renamed symlinks are not followed.
         match openat(
             &self.root,
             LEAF,
@@ -202,8 +196,6 @@ impl Profile {
             return Err(Unavailable);
         }
         self.check_observed(observed)?;
-        // Refuse replacing a read-only file by atomic rename, including
-        // when the process euid could override the file's permissions.
         if observed
             .original
             .as_ref()
@@ -220,7 +212,6 @@ impl Profile {
             .write_all(updated.as_bytes())
             .map_err(|_| Unavailable)?;
         if let Some(original) = &observed.original {
-            // Open only the already verified inode.
             let writable = File::from(
                 open(
                     fd_path(&original.pinned),
@@ -240,10 +231,6 @@ impl Profile {
         }
         stage.as_file().sync_all().map_err(|_| Unavailable)?;
 
-        // Do not overwrite edits observed after loading this document.
-        // These final checks are deliberately best effort: uncoordinated
-        // writers can still race the following publish syscall. The retained
-        // root FD prevents redirecting the publish to a replacement profile.
         check_hook();
         verify_stage(&self.root, &stage)?;
         self.check_observed(observed)?;

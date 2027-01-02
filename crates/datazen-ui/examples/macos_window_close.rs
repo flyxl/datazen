@@ -1,4 +1,3 @@
-//! Mac replay for the actual NSWindow close request in the stock shell.
 
 #[cfg(not(target_os = "macos"))]
 fn main() {}

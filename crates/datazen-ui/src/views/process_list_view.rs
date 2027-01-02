@@ -1,16 +1,3 @@
-//! `ProcessListView`, ported 1:1 from
-//! `packages/frontend/src/windows/connection/ProcessListView.tsx` with the pure
-//! column helper from `lib/processListResult.ts` translated below.
-//!
-//! React is a panel with a 36pt toolbar (title, connection name, refresh and
-//! kill buttons), an error banner and a `DataTable` of process rows. Loading
-//! and kill are IPC commands; this port owns neither — it emits
-//! [`ProcessListAction`]s through an injected host port and renders whatever
-//! [`ProcessListViewVm`] snapshot the host feeds back. No fake IPC, promise or
-//! thread. The kill *confirmation* is host-owned in React too (`useConfirmDialog`).
-//!
-//! Navigator owns the live snapshot, confirmation and subsequent refresh.
-//! The standalone view exposes the keyed sort strip for the Rune table base.
 
 use crate::ui::prelude::*;
 use std::rc::Rc;
@@ -23,12 +10,9 @@ use crate::ui::copyable::CopyableError;
 use crate::ui::table::{CellValue, Column, DataTable, Row};
 
 const ROOT: &str = "process-list-view";
-/// React's `h-9` toolbar.
 const TOOLBAR_HEIGHT: f32 = 36.0;
 const MIN_TABLE_WIDTH: f32 = 620.0;
 
-/// The actual process response has this stable display order. Empty results
-/// use the same fallback headings; no unused type-name mirror is retained.
 pub(crate) const PROCESS_COLUMN_NAMES: [&str; 7] = [
     "pid",
     "user",
@@ -39,14 +23,12 @@ pub(crate) const PROCESS_COLUMN_NAMES: [&str; 7] = [
     "durationMs",
 ];
 
-/// The process rows owned once by the selected live panel.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ProcessResult {
     pub columns: Vec<String>,
     pub rows: Vec<Vec<String>>,
 }
 
-/// React's `PROCESS_COLUMN_LABELS` map (`lib/processListResult.ts`).
 pub fn column_label_key(name: &str) -> Option<&'static str> {
     match name {
         "pid" => Some("processList.colPid"),
@@ -60,7 +42,6 @@ pub fn column_label_key(name: &str) -> Option<&'static str> {
     }
 }
 
-/// React `result.columns.findIndex(c => c.name.toLowerCase() === 'pid')`.
 pub fn pid_column_index(result: &ProcessResult) -> Option<usize> {
     result
         .columns
@@ -69,8 +50,6 @@ pub fn pid_column_index(result: &ProcessResult) -> Option<usize> {
 }
 
 impl ProcessResult {
-    /// React `commandResultColumns(result.columns, t)` with the default set as
-    /// fallback when the host supplied no columns.
     pub fn columns(&self) -> Vec<Column> {
         let make_column = |name: &str| {
             let title = column_label_key(name).map(t).unwrap_or(name).to_owned();
@@ -90,7 +69,6 @@ impl ProcessResult {
         }
     }
 
-    /// React `rows` as table cells; a null cell is shown as an em dash.
     pub fn table_rows(&self) -> Vec<Row> {
         let pid_column = pid_column_index(self);
         self.rows
@@ -128,7 +106,6 @@ impl ProcessResult {
     }
 }
 
-/// The full view snapshot the host fills each frame.
 #[derive(Clone, Debug, Default)]
 pub struct ProcessListViewVm {
     pub db_session_id: String,
@@ -136,14 +113,12 @@ pub struct ProcessListViewVm {
     pub result: Option<ProcessResult>,
     pub loading: bool,
     pub error: String,
-    /// Rendered-order row index, matching React's `onRowClick(row)`.
     pub highlighted_row: Option<usize>,
     pub killing: bool,
     pub sort: Option<(usize, SortDir)>,
 }
 
 impl ProcessListViewVm {
-    /// React's kill gate: a parsed row, a selected row and a pid column.
     pub fn can_kill(&self) -> bool {
         !self.killing && self.highlighted_row.is_some() && self.pid_index().is_some()
     }
@@ -152,7 +127,6 @@ impl ProcessListViewVm {
         self.result.as_ref().and_then(pid_column_index)
     }
 
-    /// The pid of the highlighted row, after mapping rendered → base order.
     pub fn highlighted_pid(&self) -> Option<i64> {
         let result = self.result.as_ref()?;
         let column = self.pid_index()?;
@@ -166,8 +140,6 @@ impl ProcessListViewVm {
     }
 }
 
-/// The rendered row order the table base computes, mirrored so selection maps
-/// back to the host's base-order rows.
 pub fn rendered_order(result: &ProcessResult, sort: Option<(usize, SortDir)>) -> Vec<usize> {
     let mut order: Vec<usize> = (0..result.rows.len()).collect();
     if let Some((column, dir)) = sort {
@@ -197,7 +169,6 @@ pub fn rendered_order(result: &ProcessResult, sort: Option<(usize, SortDir)>) ->
     order
 }
 
-/// Intents the host applies; the kill action carries React's confirm copy.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ProcessListAction {
     Refresh,
@@ -214,7 +185,6 @@ pub enum ProcessListAction {
 
 type ActionFn<S> = Rc<dyn Fn(&mut S, ProcessListAction) + 'static>;
 
-/// Build the panel.
 pub fn build<S: 'static>(vm: &ProcessListViewVm, on_action: Option<ActionFn<S>>, dark: bool) -> El {
     build_panel(vm, on_action, true, true, dark)
 }

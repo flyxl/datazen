@@ -244,8 +244,6 @@ fn display(value: &Value) -> String {
     }
 }
 
-/// Move dynamic response strings directly into the one retained display row.
-/// Objects/numbers remain exact JSON text as before, missing/null cells empty.
 fn process_result(reply: Value) -> Option<ProcessResult> {
     let Value::Object(mut envelope) = reply else {
         return None;

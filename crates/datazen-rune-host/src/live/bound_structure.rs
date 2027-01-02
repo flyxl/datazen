@@ -1,4 +1,3 @@
-//! Exact Navigator and ER reads, scoped to the live catalog and session.
 use super::*;
 
 use datazen_ui_api::native_batch_export::Relation;
@@ -70,8 +69,6 @@ pub(super) async fn read(
                 Ok(schema)
             }
         });
-    // Ordinary bound tables show Data and Structure only. The explicit
-    // Navigator DDL actions have their own exact read, independent of this job.
     let ddl = if is_view {
         structure_view::relation_ddl(driver.as_ref(), &handle, &bound.table, &target, "view").await
     } else {
@@ -93,8 +90,6 @@ pub(super) async fn read(
     Ok(result)
 }
 
-// The worksheet never receives schema/DDL, table rows, or another session's
-// cached result. Only opt-in drivers may use bound table completion.
 pub(super) async fn read_query_columns(
     live: &Arc<Mutex<LiveSession>>,
     admission: &QueuedSqlAdmission,

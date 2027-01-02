@@ -1,14 +1,9 @@
-//! The recent-history header shared by Connections and connected Home.
-//! Connected preview rows are owned by the scoped real history receipt in
-//! `connection_workspace_home`; no empty synthetic page or copy/rerun state.
 
 use super::AppState;
 use crate::icons::{ICON_CHEVRON_RIGHT, ICON_CLOCK};
 use crate::ui::prelude::*;
 use rune::icon as rune_icon;
 
-/// Preserve the actual landing header, View All scope and unsupported empty
-/// card. The connected Home adds its own real bounded preview beneath this.
 pub(in crate::views) fn recent_queries_card(state: &AppState, dark: bool) -> El {
     let k = kit(dark);
     let owner = state.connected_global_history_owner();

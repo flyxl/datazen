@@ -1,5 +1,3 @@
-//! The real Schema Diff wizard owns comparison, plan review and deployment.
-//! Capture its actual adapter requests; never execute DDL in mounted UI tests.
 use super::*;
 use datazen_ui_api::{
     native_schema_deploy::{DeployResult, DeployStatus, ReviewedPlan, Risk, Statement},
@@ -243,8 +241,6 @@ fn schema_deploy_mounted_uses_reviewed_authority_and_consumes_exact_capability()
     plan.statements[0].risk = Risk::Rewrite;
     plan.statements[0].requires_transaction = true;
     let (mut s, requests) = prepared(plan, true);
-    // This is the earlier optional-off preference retained on regeneration.
-    // The freshly reviewed required plan must override it for the request.
     s.native_transfer.schema_deployment.without_transaction = true;
     s.native_transfer.profiles.schema_options.require_rollback = true;
     let mut rt = mount(s, DESIGN, false);
@@ -268,7 +264,6 @@ fn schema_deploy_mounted_uses_reviewed_authority_and_consumes_exact_capability()
         repaint(&mut rt);
         assert!(!node(&rt, "schema-diff-execute").focusable);
     }
-    // Exercise the real bound edit, not a mock confirmation callback.
     rt.state.native_transfer.schema_deployment.confirmation = rune::TextEdit::default();
     repaint(&mut rt);
     click(&mut rt, "schema-diff-confirm-text");
@@ -318,7 +313,6 @@ fn schema_deploy_mounted_uses_reviewed_authority_and_consumes_exact_capability()
 
 #[test]
 fn schema_deploy_mounted_blocks_missing_scope_empty_requirements_rollback_and_transactions() {
-    // Every variant is an actual reviewed DTO delivered by the same application transition.
     let make = |plan| prepared(plan, false).0;
     let blocked = |s| {
         let rt = mount(s, DESIGN, false);
@@ -426,7 +420,6 @@ fn schema_deploy_mounted_transaction_and_rollback_toggles_change_real_gate() {
     assert!(node(&rt, "schema-diff-execute").focusable);
     assert!(requests.borrow().is_empty());
 
-    // The driver's reviewed capability determines support, not the display dialect.
     let mut plan = review();
     plan.transactional = false;
     let (mut s, _) = prepared(plan, false);

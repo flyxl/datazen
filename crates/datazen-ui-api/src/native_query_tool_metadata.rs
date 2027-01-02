@@ -1,5 +1,3 @@
-//! Qualified metadata for an optional native query workspace provider. No
-//! handle, raw driver error, DDL, schema heuristic or query command.
 
 use crate::NativeQueryDatabase;
 
@@ -14,7 +12,6 @@ pub enum RelationKind {
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub struct QualifiedRelation {
     pub database: String,
-    /// What the driver reports, including None; not the navigator group label.
     pub schema: Option<String>,
     pub name: String,
     pub kind: RelationKind,
@@ -48,7 +45,6 @@ pub enum ReadData {
     Columns {
         relation: QualifiedRelation,
         columns: Vec<Column>,
-        /// Preserve composite key order as returned by the driver.
         primary_key: Vec<String>,
     },
 }

@@ -1,4 +1,3 @@
-//! Local command and exact-key completions for the native Redis console.
 use super::{control, AppState, KvWorkbench};
 use datazen_ui_api::native_kv::{KvConsoleCommands, KvKey, KvTool};
 use rune::{col, text, tok::Theme, El};
@@ -68,8 +67,6 @@ fn completions(text: &str, keys: &[KvKey], commands: KvConsoleCommands) -> Vec<C
         .collect()
 }
 
-/// Recognize only an unambiguous, simple SET key value. The reviewed action
-/// uses the native create-only command, never forwards a raw write.
 pub(super) fn simple_set(text: &str) -> Option<(String, String)> {
     if text.chars().any(char::is_control) || text.contains(['"', '\\']) {
         return None;

@@ -1,4 +1,3 @@
-//! AppState method implementations.
 
 use crate::state_def::AppState;
 use crate::types::Section;
@@ -6,20 +5,15 @@ use rune::{FileDialogOptions, FileDialogResult, Tx};
 
 impl AppState {
     pub(crate) fn supports_tools_backup(&self) -> bool {
-        // The native Tools surface is only reachable with transfer capability.
         self.desktop.supports_native_transfer() && self.desktop.supports_native_backup()
     }
 
     pub(crate) fn open_native_backup_tool(&mut self) {
         if self.supports_tools_backup() {
             if self.active != Section::Tools {
-                // Preserve the same unsaved-edit guard as receipt of a
-                // normal Tools menu action.
                 self.select(Section::Tools);
             }
             if self.active == Section::Tools {
-                // Opening Backup never calls set_native_tool: that would
-                // replace transfer/diff mode and could discard its draft.
                 self.retire_native_migration_history();
                 self.retire_native_transfer_worker_error();
                 self.native_tools_backup_open = true;
@@ -38,7 +32,6 @@ impl AppState {
         }
     }
 
-    /// The import wizard's step 1: a source is required to move on.
     pub fn import_next(&mut self) {
         if self.import_source.text.trim().is_empty() {
             self.import_error = Some("a source is required".into());
@@ -51,7 +44,6 @@ impl AppState {
         self.import_step = 1;
     }
 
-    /// Step 2: a target table is required to finish.
     pub fn import_finish(&mut self) {
         if self.import_target.text.trim().is_empty() {
             self.import_error = Some("a target table is required".into());
@@ -91,8 +83,6 @@ impl AppState {
             && self.current_backup_source().is_some()
     }
 
-    /// Pick a path for the exact live source. Never fall back to a demo job
-    /// or a directory the user did not select.
     pub fn begin_backup_form(&mut self, tx: &mut Tx) {
         if !self.backup_start_available() {
             return;
@@ -148,7 +138,6 @@ impl AppState {
         }
     }
 
-    /// Only the real job associated with this Tools pane can be stopped.
     pub fn stop_backup(&mut self) {
         let Some(job) = self.backup_job else { return };
         match self.desktop.stop_host_job(job) {

@@ -1,24 +1,3 @@
-//! Independent audit for T148 (the AiProviderStep Rune port).
-//!
-//! Tester-written: the coder's module is treated as a black box and every
-//! assertion below comes from re-reading
-//! `packages/frontend/src/windows/onboarding/steps/AiProviderStep.tsx` (plus
-//! the `StepTag` export of `WelcomeStep.tsx` it imports and the wizard's
-//! `{state.step === 's2' && <AiProviderStep draft={aiDraft} />}` mount):
-//! the `w-full max-w-[680px]` step column, the accent step-tag pill, the
-//! heading / subtitle / security-note / optional-hint i18n, the shared
-//! `ModelProfileForm` mounted in its `inline` variant inside the bordered
-//! `rounded-xl border border-edge bg-surface p-5` card (no Cancel/Save —
-//! the journey footer's Finish owns the primary action), the accent
-//! security note with its 15px Info glyph, and the journey link itself:
-//! typing credentials into the step's form flips `aiDraft.hasCredentials`,
-//! the branch the wizard's `handleFinish` reads. Runtime evidence comes
-//! from `Runtime::elements()` (runtime layout) with the step mounted
-//! exactly as production mounts it — as the wizard's S2 seat inside the
-//! T072 window — never from a value the component reports about itself.
-//! The form's own field/tab/safety behaviour is audited by
-//! `model_profile_form_audit` (T107); this file pins the step framing and
-//! the composition seam.
 
 use datazen_ui_api::{ModelInfo, ProviderListItem};
 use rune::{Cx, El, Env, Runtime, TextEdit};
@@ -34,9 +13,6 @@ use datazen_ui::views::onboarding::onboarding_window::OnboardingWindow;
 use datazen_ui::views::onboarding::onboarding_wizard::{Entry, FinishPath, OnboardingWizard, Step};
 use datazen_ui::views::onboarding::steps::ai_provider_step::{AiProviderStep, STEP_MAX_W};
 
-/// The default onboarding window's width and a height that fits the whole
-/// step unscrolled (the T021/T072 audits' 960-wide default; the form audit's
-/// 1400-tall page, so every part lays out at full size).
 const W: f32 = 960.0;
 const H: f32 = 1400.0;
 
@@ -51,7 +27,6 @@ struct Scene {
     fetching: bool,
     remote_models: Vec<ModelInfo>,
     providers: Vec<ProviderListItem>,
-    /// The clock the caller reads the 3s badge deadline against.
     now: f64,
     validates: usize,
     saves: Vec<&'static str>,
@@ -61,8 +36,6 @@ fn base() -> Scene {
     let providers: Vec<ProviderListItem> =
         PROVIDER_ORDER.iter().map(|ty| provider_preset(*ty)).collect();
     let mut draft = ModelProfileDraft::default();
-    // React's wizard: `useModelProfileDraft({ profile: null, … })` — the
-    // fresh profile the journey marks as the default one on save.
     draft.reseed(None, "journey-1", &providers);
     Scene {
         step: Step::S2,
@@ -80,8 +53,6 @@ fn base() -> Scene {
     }
 }
 
-/// The wizard's own slot wiring over its one draft machine — the same list
-/// the settings form reads (the T107/T479 contract this step composes).
 fn slots() -> ModelProfileFormSlots<Scene> {
     ModelProfileFormSlots {
         draft: |s: &Scene| &s.draft,
@@ -140,7 +111,7 @@ fn slots() -> ModelProfileFormSlots<Scene> {
             let next = !s.draft.safety_gate.require_sql_confirm;
             s.draft.set_gate_require_sql_confirm(next);
         },
-        on_cancel: |_s: &mut Scene| {}, // the inline variant renders no cancel
+        on_cancel: |_s: &mut Scene| {},
         on_save: |s: &mut Scene| match s.draft.request_save(&s.providers) {
             SaveRequest::ConfirmHighRisk => {}
             SaveRequest::Save(_) => s.saves.push("save"),
@@ -163,10 +134,7 @@ fn slots() -> ModelProfileFormSlots<Scene> {
 
 fn view(s: &Scene, _cx: &mut Cx<Scene>) -> El {
     let mut layer = Vec::new();
-    // The step the wizard hands its draft machine, built per frame.
     let step = AiProviderStep::new(slots()).build(s, s.dark, &mut layer);
-    // The production mounting: the wizard's S2 seat inside the T072 window
-    // (the seat itself gates on the step, exactly as React's conditional).
     let wizard = OnboardingWizard::<Scene>::new()
         .step(s.step)
         .entry(Entry::Manual)
@@ -203,8 +171,6 @@ fn text_of(rt: &Runtime<Scene>, key: &str) -> String {
     maybe(rt, key).and_then(|e| e.text).unwrap_or_default()
 }
 
-/// The first text node under the element keyed `key` (the pill's unkeyed
-/// label — the `model_profile_form_audit` helper).
 fn text_under(rt: &Runtime<Scene>, key: &str) -> String {
     let Some(el) = maybe(rt, key) else {
         return String::new();
@@ -217,7 +183,6 @@ fn text_under(rt: &Runtime<Scene>, key: &str) -> String {
         .unwrap_or_default()
 }
 
-/// The first text element under the element keyed `key`, for ink asserts.
 fn text_el_under(rt: &Runtime<Scene>, key: &str) -> Option<rune::ElementInfo> {
     let el = maybe(rt, key)?;
     let prefix = el.path;
@@ -226,8 +191,6 @@ fn text_el_under(rt: &Runtime<Scene>, key: &str) -> Option<rune::ElementInfo> {
         .find(|e| !e.exiting && e.role == "text" && e.path.starts_with(&prefix))
 }
 
-/// Advance the clock past the kit's enter/hover motion (~0.4s) so freshly
-/// mounted parts read their full geometry (the sibling audits' helper).
 fn settle(rt: &mut Runtime<Scene>) {
     for _ in 0..24 {
         rt.frame(1.0 / 60.0);
@@ -257,10 +220,7 @@ fn type_into(rt: &mut Runtime<Scene>, key: &str, text: &str) {
     rt.frame(0.0);
 }
 
-// ---- the wizard's S2 mount ---------------------------------------------------
 
-/// React: `{state.step === 's2' && <AiProviderStep draft={aiDraft} />}` —
-/// the step (and its form) exist only on S2, inside the wizard's S2 seat.
 #[test]
 fn the_step_renders_only_on_s2() {
     for step in [Step::S0, Step::S1, Step::S3] {
@@ -277,10 +237,7 @@ fn the_step_renders_only_on_s2() {
     );
 }
 
-// ---- the step column ---------------------------------------------------------
 
-/// React root: `w-full max-w-[680px]` — full width up to the 680px (510pt)
-/// cap; the card and the note fill the capped column.
 #[test]
 fn the_step_column_caps_at_680px() {
     for dark in [true, false] {
@@ -299,14 +256,11 @@ fn the_step_column_caps_at_680px() {
         assert_eq!(card.rect[0], root.rect[0], "dark={dark}: the card is left-aligned");
         assert!((card.rect[2] - STEP_MAX_W).abs() < 0.5, "dark={dark}: the card fills the column");
         assert!((note.rect[2] - STEP_MAX_W).abs() < 0.5, "dark={dark}: the note fills the column");
-        // The column starts at the seat's left edge (React's content row
-        // left-aligns its single child).
         let seat = maybe(&rt, "onboarding-wizard-step-s2").expect("the S2 seat");
         assert_eq!(root.rect[0], seat.rect[0], "dark={dark}: left-aligned in the seat");
     }
 }
 
-/// Nothing renders outside the window horizontally, in either theme.
 #[test]
 fn every_part_stays_inside_the_window_horizontally() {
     for dark in [true, false] {
@@ -327,17 +281,11 @@ fn every_part_stays_inside_the_window_horizontally() {
     }
 }
 
-// ---- the header --------------------------------------------------------------
 
-/// The step's own texts are the `onboarding.s2.*` pack entries, in React's
-/// order: the tag label, the heading, the subtitle, the security note and
-/// the optional hint.
 #[test]
 fn the_header_reads_the_s2_pack() {
     for dark in [true, false] {
         let rt = rt(Scene { dark, ..base() });
-        // `uppercase` renders the label through `str::to_uppercase` (a
-        // no-op for the zh-CN value — the column_mapping_editor ruling).
         assert_eq!(text_under(&rt, "onboarding-step-tag-pill"), t("onboarding.s2.stepLabel").to_uppercase());
         assert_eq!(text_of(&rt, "onboarding-step-s2-ai-title"), t("onboarding.s2.title"));
         assert_eq!(text_of(&rt, "onboarding-step-s2-ai-subtitle"), t("onboarding.s2.subtitle"));
@@ -349,10 +297,6 @@ fn the_header_reads_the_s2_pack() {
     }
 }
 
-/// `StepTag` (the WelcomeStep export): the accent pill above the heading —
-/// `rounded-full`, `bg-accent/12`, `text-accent` — with the tag row's own
-/// `mb-4` (16px = 12pt) gap below it and the heading's `mb-2.5` (10px =
-/// 7.5pt) gap above the subtitle.
 #[test]
 fn the_step_tag_is_the_accent_pill() {
     for dark in [true, false] {
@@ -373,16 +317,12 @@ fn the_step_tag_is_the_accent_pill() {
         );
         let label = text_el_under(&rt, "onboarding-step-tag-pill").expect("the pill's label");
         assert_eq!(label.text_color, Some(k.c.text_accent), "dark={dark}: text-accent");
-        // The tag row sits above the heading, its own mb-4 (16px = 12pt)
-        // away (StepTag's class, not the heading's).
         let title = maybe(&rt, "onboarding-step-s2-ai-title").expect("the heading");
         assert!(
             (title.rect[1] - (tag.rect[1] + tag.rect[3]) - 16.0).abs() < 0.5,
             "dark={dark}: the heading starts mb-4 (12pt) below the tag row"
         );
-        // The heading is the ink of `text-fg`.
         assert_eq!(title.text_color, Some(k.c.text_base), "dark={dark}: text-fg");
-        // The heading's own mb-2.5 (10px = 7.5pt) gap above the subtitle.
         let subtitle = maybe(&rt, "onboarding-step-s2-ai-subtitle").expect("the subtitle");
         assert!(
             (subtitle.rect[1] - (title.rect[1] + title.rect[3]) - 10.0).abs() < 0.5,
@@ -391,8 +331,6 @@ fn the_step_tag_is_the_accent_pill() {
     }
 }
 
-/// The subtitle wraps at React's `max-w-[56ch]` — narrower than the step
-/// column — and the card starts `mb-6` (24px = 18pt) below it.
 #[test]
 fn the_subtitle_caps_at_56ch_above_the_card() {
     let mut rt = rt(Scene { ..base() });
@@ -412,13 +350,7 @@ fn the_subtitle_caps_at_56ch_above_the_card() {
     assert_eq!(subtitle.text_color, Some(kit(true).c.text_muted), "text-fg-secondary");
 }
 
-// ---- the shared form, inline inside the card ----------------------------------
 
-/// The card carries the settings' `ModelProfileForm` in its `inline`
-/// variant: the reserved `onboarding-ai-form` root key (never the dialog's
-/// `ai-profile-form`), no Cancel/Save of its own (the journey footer's
-/// Finish owns the primary action), the validate action still there, and
-/// the `p-5` (20px = 15pt) padding around it.
 #[test]
 fn the_shared_form_mounts_inline_inside_the_card() {
     let mut rt = rt(Scene { ..base() });
@@ -430,7 +362,6 @@ fn the_shared_form_mounts_inline_inside_the_card() {
         form.path.starts_with(&card.path),
         "the form is mounted inside the card, not beside it"
     );
-    // The inline variant's field set (the T107 inline contract).
     for key in [
         "onboarding-ai-form-name",
         "onboarding-ai-form-api-key",
@@ -442,10 +373,8 @@ fn the_shared_form_mounts_inline_inside_the_card() {
     ] {
         assert!(has(&rt, key), "{key} is mounted");
     }
-    // No primary action of its own — the footer's Finish is the way out.
     assert!(!has(&rt, "ai-profile-save"), "the journey owns the save");
     assert!(!has(&rt, "ai-profile-cancel"), "no cancel on a first-run step");
-    // React `p-5` plus the 1px border gives a 21px inset at 1×.
     assert!((form.rect[0] - card.rect[0] - 21.0).abs() < 0.5, "the card's left padding");
     assert!((form.rect[1] - card.rect[1] - 21.0).abs() < 0.5, "the card's top padding");
     assert!((form.rect[2] - (card.rect[2] - 42.0)).abs() < 0.5, "the card's right padding");
@@ -458,7 +387,6 @@ fn the_shared_form_mounts_inline_inside_the_card() {
         let control = maybe(&rt, key).expect("inline control");
         assert!((control.rect[3] - height).abs() < 0.5, "{key} height");
     }
-    // The card's chrome: rounded-xl border-edge bg-surface.
     let k = kit(true);
     assert_eq!(card.radius, k.radius.lg, "rounded-xl is the kit's lg token");
     assert!(
@@ -469,8 +397,6 @@ fn the_shared_form_mounts_inline_inside_the_card() {
     );
 }
 
-/// Channel-wise colour equality with a small tolerance (any solving the
-/// paint pipeline performs stays inside it).
 fn same_color(a: rune::Color, b: rune::Color) -> bool {
     (a.r - b.r).abs() < 0.01
         && (a.g - b.g).abs() < 0.01
@@ -478,11 +404,7 @@ fn same_color(a: rune::Color, b: rune::Color) -> bool {
         && (a.a - b.a).abs() < 0.01
 }
 
-// ---- the security note and the hint -------------------------------------------
 
-/// The security note: the accent-tinted box `mt-5` (20px = 15pt) below the
-/// card, with the 15px (11.25pt) Info glyph at its start and the note text
-/// beside it; the optional hint `mt-3` (12px = 9pt) below the note.
 #[test]
 fn the_security_note_and_hint_frame_the_card() {
     let mut rt = rt(Scene { ..base() });
@@ -502,7 +424,6 @@ fn the_security_note_and_hint_frame_the_card() {
         "bg-accent/5 paints at 5% (got {})",
         note.fill.a
     );
-    // <Info className="mt-0.5 h-[15px] w-[15px] shrink-0 text-accent" />.
     assert!(
         (icon.rect[2] - 15.0).abs() < 0.5 && (icon.rect[3] - 15.0).abs() < 0.5,
         "the 15px glyph is 11.25pt (got {}×{})",
@@ -515,7 +436,6 @@ fn the_security_note_and_hint_frame_the_card() {
         "the text rides the note's first line, beside the glyph"
     );
     assert_eq!(text.text_color, Some(kit(true).c.text_muted), "text-fg-secondary");
-    // The hint: mt-3 (9pt) below the note, muted.
     assert!(
         (hint.rect[1] - (note.rect[1] + note.rect[3]) - 12.0).abs() < 0.5,
         "the hint starts mt-3 (9pt) below the note"
@@ -523,13 +443,7 @@ fn the_security_note_and_hint_frame_the_card() {
     assert_eq!(hint.text_color, Some(kit(true).c.text_muted), "text-fg-muted");
 }
 
-// ---- the journey link ---------------------------------------------------------
 
-/// The journey's own rule: the step's form edits the wizard's one draft
-/// machine, so typing credentials flips `aiDraft.hasCredentials` — the
-/// exact branch `handleFinish` reads (`finish_path`: nothing typed → finish
-/// unconfigured; credentials → the save path) — and the validate action
-/// fires through the same slots.
 #[test]
 fn typing_credentials_flips_the_wizards_finish_branch() {
     let mut rt = rt(Scene { ..base() });
@@ -553,7 +467,6 @@ fn typing_credentials_flips_the_wizards_finish_branch() {
         "credentials typed: the footer's Finish requests the save"
     );
 
-    // The validate action fires through the step's own form.
     press(&mut rt, "ai-profile-validate");
     assert_eq!(rt.state.validates, 1, "the inline form's validate action is wired");
 }

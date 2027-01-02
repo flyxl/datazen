@@ -1,5 +1,3 @@
-//! T177: the Data Sync objects step — the three branches (inspecting,
-//! mapping, empty) and the pass-through callbacks.
 
 use std::collections::HashSet;
 
@@ -94,8 +92,6 @@ fn the_inspecting_branch_replaces_the_mapping() {
         text_of(&rt, "data-sync-objects-step-text"),
         datazen_ui::i18n::t("sync.inspecting").to_owned()
     );
-    // The mapping branch does not mount while inspecting — not even with
-    // rows present.
     assert!(!has_key(&rt, "data-sync-mapping-panel"));
 }
 
@@ -109,7 +105,6 @@ fn the_mapping_branch_mounts_with_rows() {
     let rt = mount(state);
     assert!(has_key(&rt, "data-sync-mapping-panel"));
     assert!(has_key(&rt, "data-sync-mapping-summary"));
-    // The pre-comparison title, not the after-compare one.
     assert_eq!(
         text_of(&rt, "data-sync-mapping-panel-title"),
         datazen_ui::i18n::t("sync.mappingTitle").to_owned()
@@ -156,16 +151,13 @@ fn pass_through_callbacks_reach_the_step() {
         rows: vec![table("users"), table("legacy_incompatible")],
         ..StepState::default()
     };
-    // One matched row and one incompatible row so both button kinds exist.
     let mut state = state;
     state.rows[1].status = DataSyncMappingStatus::Incompatible;
     state.rows[1].incompatible_reason = Some("r".to_owned());
     let mut rt = mount(state);
 
-    // The include checkbox reaches the step's callback through the panel.
     click(&mut rt, "data-sync-mapping-row-users->tgt_users-include");
     assert_eq!(rt.state.toggled, vec!["users".to_owned()]);
-    // The incompatible row's buttons reach the step's callbacks.
     click(
         &mut rt,
         "data-sync-mapping-row-legacy_incompatible->tgt_legacy_incompatible-schema-diff",
@@ -178,7 +170,6 @@ fn pass_through_callbacks_reach_the_step() {
     assert_eq!(rt.state.transfer_opens, 1);
 }
 
-/// Reproduce only the borrowed verdict ordering stage, not a whole frame.
 #[test]
 #[ignore]
 fn receipt_mapping_object_projection_borrows_actual_verdicts() {

@@ -1,4 +1,3 @@
-//! Shared run history on the live migration tool routes.
 use crate::ui::layout::Flexible;
 use crate::{
     components::migration::migration_run_history_dialog::{

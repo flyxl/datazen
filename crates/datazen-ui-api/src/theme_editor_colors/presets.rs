@@ -21,7 +21,6 @@ impl Palette {
 }
 
 impl SqlSyntaxPreset {
-    /// Unknown saved IDs use the built-in default palette for display.
     pub fn resolve(id: &str) -> &'static Self {
         SQL_SYNTAX_PRESETS
             .iter()
@@ -38,7 +37,6 @@ impl SqlSyntaxPreset {
     }
 }
 
-// The two menu entries intentionally use the same pair of palettes.
 const SOLARIZED: SqlSyntaxPreset = SqlSyntaxPreset {
     id: "solarized-dark",
     label: "Solarized Dark",

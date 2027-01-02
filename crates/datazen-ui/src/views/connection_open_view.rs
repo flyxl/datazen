@@ -1,7 +1,3 @@
-//! Loading and retry surfaces for a saved connection's live open request.
-//!
-//! React uses the full content lane for a connecting status and splits a
-//! failed-open action pane from the saved Connections home.
 
 use crate::ui::prelude::*;
 
@@ -56,8 +52,6 @@ pub(super) fn compose_home(state: &AppState, dark: bool, body: El) -> El {
         return body;
     };
 
-    // React uses the full content lane while connecting, then keeps the saved
-    // home visible beside its retry action after a failed open.
     let home_lane = layout::pane("connection-open-home-lane").child(body);
     layout::pane("connection-open-composition")
         .child(open_status.flex_height())
@@ -68,26 +62,18 @@ pub(super) fn shows_connecting_open(state: &AppState) -> bool {
     matches!(state.active, crate::types::Section::Connections) && state.connect_loading.is_some()
 }
 
-/// A pending open that will REPLACE the workspace's session: the content
-/// panes swap to the connecting spinner (React's per-tab connecting state).
-/// A refresh of the live session keeps its content, like React's reload.
 pub(super) fn workspace_switch_connecting(state: &AppState) -> bool {
     matches!(state.active, crate::types::Section::Workspace)
         && state.connect_loading.is_some()
         && state.connecting_connection_id.as_deref() != state.desktop_connection.as_deref()
 }
 
-/// The spinner pane the workspace's content column swaps to while a session
-/// switch is in flight; `None` keeps the current panes.
 pub(super) fn workspace_connecting_pane(state: &AppState, dark: bool) -> Option<El> {
     workspace_switch_connecting(state)
         .then(|| connecting(state, dark))
         .flatten()
 }
 
-/// The workspace's failed-open notice: the live session keeps its content,
-/// so the failure sentence rides a dismissible row with the same retry and
-/// close actions the Connections home's full-lane panel offers.
 pub(super) fn failed_notice(state: &AppState, dark: bool) -> Option<El> {
     if !matches!(state.active, crate::types::Section::Workspace) {
         return None;
@@ -145,8 +131,6 @@ pub(super) fn failed_notice(state: &AppState, dark: bool) -> Option<El> {
 fn failed_panel(state: &AppState, dark: bool) -> Option<El> {
     let (_, sentence) = state.failed_connection_open.as_ref()?;
     let message = t("conn.failed");
-    // The host replaces tunneled open errors with these fixed sentences. Never
-    // render the adapter's raw failure, which may include paths or credentials.
     let detail = match sentence.as_str() {
         "The SSH tunnel could not be opened." => Some(t("conn.sshTunnelOpenFailed")),
         "The database connection through the tunnel failed." => Some(t("conn.tunnelConnectFailed")),

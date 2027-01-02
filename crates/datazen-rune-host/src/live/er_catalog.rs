@@ -1,5 +1,3 @@
-//! Metadata-only scoped ER worker, deliberately separate from the richer
-//! Structure cache and the Query Builder's metadata contract.
 use super::{navigator_objects, LiveSession};
 use datazen_ui_api::native_er_catalog::{Column, Error, ForeignKey, Identity, Request, Table};
 use std::{
@@ -36,9 +34,6 @@ fn identity(value: datazen_driver_api::ErRelationIdentity) -> Identity {
     }
 }
 
-/// The caller holds the live session for the entire projection. Validate
-/// the complete attachment once, then retain the existing bound-table,
-/// physical-namespace, and non-view checks for every requested identity.
 pub(super) fn table_targets(
     live: &LiveSession,
     attachment: &datazen_ui_api::native_navigator_objects::Attachment,

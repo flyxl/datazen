@@ -1,4 +1,3 @@
-//! Independent audit for chrome base components (T0-11 batch, 8754d97f8).
 
 use rune::{Cx, El, Env, Key, KeyEvent, Mods, Runtime, col, row, text};
 
@@ -59,7 +58,6 @@ fn assert_in_window<S>(rt: &Runtime<S>, w: f32, h: f32, label: &str) {
 #[derive(Default, Clone)]
 struct S;
 
-// ---- ToolbarButton: kit wrapping / a11y / keyboard ----------------------------
 
 fn icon_only_view(_s: &S, _cx: &mut Cx<S>) -> El {
     col().w_full().h_full().center().child(
@@ -87,7 +85,6 @@ fn toolbar_button_icon_only_has_accessible_name_and_is_focusable() {
     let e = element(&rt, "tb");
     assert_eq!(e.role, "button");
     assert!(e.focusable, "enabled icon-only button must be focusable");
-    // kit IconButton: label/help provided -> accessible label present (tooltip/a11y name)
     assert!(
         e.label.as_deref() == Some("Run") || e.help.as_deref() == Some("Run"),
         "icon-only must carry accessible name via label/help: label={:?} help={:?}",
@@ -105,7 +102,6 @@ fn toolbar_button_disabled_icon_only_not_focusable() {
     assert!(!e.focusable, "disabled button must not be focusable");
 }
 
-// ---- Tabs: semantics / roving / keyboard -------------------------------------
 
 #[derive(Clone)]
 struct TabsState {
@@ -159,8 +155,6 @@ fn tabs_roles_roving_tabindex_and_panel_present() {
     assert!(element(&rt, "tabs-tab-a").focusable, "active is Tab stop");
     assert!(!element(&rt, "tabs-tab-b").focusable, "inactive not Tab stop");
     assert!(!element(&rt, "tabs-tab-c").focusable, "inactive not Tab stop");
-    // React parity: aria-controls only points to panel (panel exists, keyed). Rune ElementInfo
-    // has no aria-controls/aria-selected fields; we can only assert structural panel presence.
 }
 
 #[test]
@@ -193,8 +187,6 @@ fn tabs_enter_space_activate_focused_tab() {
     let mut rt = Runtime::new(TabsState::default(), tabs_panel, (960.0, 640.0), env());
     rt.frame(0.0);
     click(&mut rt, "tabs-tab-a");
-    // Move selection to b via Right, then Enter should activate current (b) again / remain stable;
-    // Space on active tab should also activate.
     press(&mut rt, Key::Right);
     assert_eq!(rt.state.active, "b");
     click(&mut rt, "tabs-tab-b");
@@ -225,7 +217,6 @@ fn tabs_geometry_in_window_960_and_1440() {
     }
 }
 
-// ---- ToolbarShell narrow width -----------------------------------------------
 
 fn toolbar_many(_s: &S, _cx: &mut Cx<S>) -> El {
     let mut leading = Vec::new();
@@ -259,17 +250,14 @@ fn toolbar_shell_narrow_width_no_overlap_no_overflow_and_trailing_shrinks() {
         assert!(bar[0] >= -1.0 && bar[0] + bar[2] <= w + 1.0, "shell within width: {bar:?}");
         let lead = element(&rt, "tbar-leading").rect;
         let trail = element(&rt, "tbar-trailing").rect;
-        // No overlap: trailing should start at or after leading end (allow tiny epsilon).
         assert!(
             trail[0] + 0.5 >= lead[0] + lead[2] || trail[0] >= lead[0],
             "leading/trailing must not overlap badly: lead={lead:?} trail={trail:?}"
         );
-        // Trailing is in grow+justify_end container; it must stay within shell.
         assert!(trail[0] + trail[2] <= bar[0] + bar[2] + 1.0, "trailing inside shell");
     }
 }
 
-// ---- Badge / Spinner / Label -------------------------------------------------
 
 fn badge_view(_s: &S, _cx: &mut Cx<S>) -> El {
     col()
@@ -290,8 +278,6 @@ fn badge_tones_have_distinct_fills_when_observable() {
     rt.frame(0.0);
     let keys = ["b-neutral", "b-success", "b-warning", "b-danger", "b-accent"];
     let fills: Vec<_> = keys.iter().map(|k| element(&rt, k).fill).collect();
-    // ElementInfo exposes fill; tones use different kit colors/alphas so fills should differ.
-    // If runtime flattens to same value this would indicate non-observable distinction.
     let mut unique = fills.clone();
     unique.sort_by(|a, b| format!("{a:?}").cmp(&format!("{b:?}")));
     unique.dedup();

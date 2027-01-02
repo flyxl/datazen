@@ -1,13 +1,8 @@
-//! Modal dialog base: mounting rules, Escape dismissal and focus return, plus
-//! the scrolling body under tall content (`ui/dialog.rs`). Layout assertions
-//! live in `chrome_metrics.rs`, next to the rest of the window scans.
 
 use datazen_ui::test_support::*;
 
 use rune::{Key, KeyEvent, Mods};
 
-/// The key of the element that currently owns focus, from the runtime's own
-/// focus evidence (`ElementInfo::focused`) rather than a headless tree dump.
 fn focused_key<S>(runtime: &Runtime<S>) -> Option<String> {
     runtime
         .elements()
@@ -25,7 +20,6 @@ fn rect<S>(runtime: &Runtime<S>, key: &str) -> [f32; 4] {
         .rect
 }
 
-/// The fill an element paints, from the runtime's own element list.
 fn fill<S>(runtime: &Runtime<S>, key: &str) -> rune::Color {
     runtime
         .elements()
@@ -52,7 +46,6 @@ fn escape<S>(runtime: &mut Runtime<S>) {
     runtime.frame(0.0);
 }
 
-/// Tabs until `key` owns focus, as a keyboard user reaches the trigger.
 fn tab_to<S>(runtime: &mut Runtime<S>, key: &str) {
     for _ in 0..64 {
         runtime.key(KeyEvent {
@@ -89,8 +82,6 @@ fn escape_closes_the_connection_dialog_and_unmounts_its_layer() {
         "escape closed the connection dialog"
     );
     let mounted = runtime.elements();
-    // The dismissal must unmount the whole layer, not just hide the panel: a
-    // leftover scrim would keep swallowing presses on the page behind it.
     for key in [
         "connection-dialog",
         "connection-dialog-layer",
@@ -108,12 +99,6 @@ fn escape_closes_the_connection_dialog_and_unmounts_its_layer() {
 
 #[test]
 fn escape_hands_focus_back_to_the_trigger_that_opened_the_dialog() {
-    // Measurement convention: the dialog is opened from the keyboard (Space on
-    // the focused trigger), because Rune hands focus back to where it was
-    // before the modal mounted (`focus_before_commit` in
-    // `runtime/input/modal_focus.rs`); a pointer press on the row trigger takes
-    // no focus in Rune, so it would have nothing to restore to. The assertion
-    // reads `ElementInfo::focused` after the frame settles.
     let mut runtime = runtime();
     runtime.frame(0.0);
     tab_to(&mut runtime, "connection-new");
@@ -144,8 +129,6 @@ fn escape_hands_focus_back_to_the_trigger_that_opened_the_dialog() {
 
 #[test]
 fn a_closed_dialog_mounts_nothing() {
-    // The base mirrors `rune_kit::Dialog`: a closed dialog, or one without a
-    // dismissal policy, pushes no scrim and no layer.
     let mut runtime = runtime();
     runtime.frame(0.0);
     let mounted = runtime.elements();
@@ -164,9 +147,6 @@ fn a_closed_dialog_mounts_nothing() {
     }
 }
 
-/// A fitted dialog whose body outgrows its cap: the body scrolls and the footer
-/// stays pinned to the panel's bottom edge, so the actions cannot be pushed
-/// out of the window by tall content.
 fn tall_body_view(state: &AppState, _cx: &mut rune::Cx<AppState>) -> rune::El {
     let _ = state;
     let mut layer = Vec::new();
@@ -268,7 +248,6 @@ fn scrolling_the_tall_body_to_its_end_keeps_the_footer_pinned() {
     );
 }
 
-// --- adversarial coverage added by the independent verifier -----------------
 
 #[derive(Default)]
 struct OutsideState {
@@ -327,7 +306,6 @@ fn the_scrim_closes_only_when_click_outside_is_enabled() {
 
     let mut on = outside_runtime(true);
     on.frame(0.0);
-    // A press on the panel itself must never dismiss, even when the scrim does.
     let (px, py) = on.find("probe-outside").expect("the panel");
     on.pointer_down(px, py);
     on.pointer_up(px, py);
@@ -588,9 +566,6 @@ fn the_import_dialog_fits_its_content_at_both_window_sizes() {
 #[derive(Default)]
 struct ScrollState {
     open: bool,
-    /// The app's `*_dialog_epoch`: bumped by every open, as
-    /// `AppState::open_*_dialog` does, so the base gives the body a new
-    /// identity and a fresh scroll viewport.
     epoch: u64,
 }
 
@@ -789,11 +764,6 @@ fn long_title_view(_state: &FiveState, _cx: &mut rune::Cx<FiveState>) -> rune::E
         .children(layer)
 }
 
-/// The title's box stays one line and left of the close control even when the
-/// text is longer than the space. The elision itself (`El::truncate`, React's
-/// `truncate`) is not in the runtime's element list — `text` reports the whole
-/// string and the box is the same with and without it — so only the layout
-/// invariant is asserted here.
 #[test]
 fn a_long_title_stays_on_one_line_and_clears_the_close_control() {
     let mut runtime = Runtime::new(
@@ -851,10 +821,6 @@ fn navigator_new_connection_opens_with_enter_and_escape_returns_focus() {
 
 #[test]
 fn the_scrim_dims_the_page_at_half_opacity() {
-    // React's `bg-black/50` (`packages/ui/src/Dialog.tsx`) and the pre-port
-    // `scrim()` in `views/modals.rs` (`oklcha(0.0, 0.0, 256.0, 0.5)`) both dim
-    // the page by half. The kit palette's own scrim is 30%, so the base cannot
-    // just paint `k.c.scrim`.
     let mut runtime = runtime();
     runtime.frame(0.0);
     press(&mut runtime, "connection-new");
@@ -872,9 +838,6 @@ fn the_scrim_dims_the_page_at_half_opacity() {
 
 #[test]
 fn the_panel_draws_the_kit_overlay_elevation() {
-    // React's `shadow-xl` on the panel; `rune_kit::Dialog` paints
-    // `k.elevation.overlay` the same way. For the neutral palette those layers
-    // are an 8pt drop with a 16pt blur plus a zero-blur 0.5pt ring.
     let mut runtime = runtime();
     runtime.frame(0.0);
     press(&mut runtime, "connection-new");
@@ -908,8 +871,6 @@ fn the_panel_draws_the_kit_overlay_elevation() {
 
 #[test]
 fn reopening_a_dialog_bumps_its_generation() {
-    // The scroll reset relies on the app bumping the generation on every open,
-    // so a stale body never keeps the offset of the one it replaced.
     let mut runtime = runtime();
     runtime.frame(0.0);
     press(&mut runtime, "connection-new");

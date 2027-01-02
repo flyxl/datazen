@@ -1,5 +1,3 @@
-//! Adapt the navigator's connection snapshot and table rows to the shared
-//! object filter. Navigator wildcards can span a line break in a table name.
 use super::super::inputs::{ConnectionSnapshot, TableInfo, TableType};
 pub use datazen_ui_api::{
     is_system_database_name, is_system_schema_name, should_show_database, should_show_schema,

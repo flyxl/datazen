@@ -1,8 +1,3 @@
-//! T169: `components/McpApprovalHost.tsx` port — the wire contract, the
-//! queue / responding / timeout state machine, and the mounted dialog
-//! (detail rows, SQL / arguments blocks, the countdown footer, the audit
-//! toast) observed through the runtime's element tree, never through the
-//! component's own report of itself.
 
 use rune::{col, Cx, El, Env, Runtime};
 
@@ -40,7 +35,6 @@ fn click<S>(rt: &mut Runtime<S>, key: &str) {
     rt.frame(1.0 / 60.0);
 }
 
-/// RFC 3339 stamp `offset_ms` from the epoch, as the backend sends.
 fn stamp(offset_ms: i64) -> String {
     use chrono::TimeZone;
     chrono::Utc
@@ -50,8 +44,6 @@ fn stamp(offset_ms: i64) -> String {
         .unwrap_or_default()
 }
 
-/// The probe host: the approval state, the frame's clock and the
-/// decision records.
 #[derive(Default)]
 struct Probe {
     dark: bool,
@@ -95,7 +87,6 @@ fn runtime(probe: Probe, w: f32, h: f32) -> Runtime<Probe> {
     rt
 }
 
-// --- the wire contract (types mirror the backend's serde shapes) ---
 
 #[test]
 fn the_request_serializes_camel_case_like_the_backend() {
@@ -133,7 +124,6 @@ fn the_decision_serializes_snake_case_like_the_backend() {
     }
 }
 
-// --- the queue guard (the listener's push) ---
 
 #[test]
 fn an_empty_tool_request_is_dropped() {
@@ -149,7 +139,6 @@ fn a_known_request_id_is_not_duplicated() {
     state.push_request(request("db.query", "req-1", stamp(300_000)));
     let same_id_other_tool = request("fs.read", "req-1", stamp(300_000));
     state.push_request(same_id_other_tool);
-    // The queue holds one entry: later pushes with a known id drop.
     assert_eq!(state.queue_len(), 1);
     assert_eq!(state.current().map(|r| r.tool.clone()), Some("db.query".to_owned()));
 }
@@ -164,7 +153,6 @@ fn the_queue_is_fifo_and_finish_pops_by_id() {
     assert_eq!(state.current().map(|r| r.request_id.clone()), Some("req-2".to_owned()));
 }
 
-// --- the audit toast ---
 
 #[test]
 fn an_audit_error_without_a_string_falls_back_to_the_generic_key() {
@@ -175,7 +163,6 @@ fn an_audit_error_without_a_string_falls_back_to_the_generic_key() {
     assert_eq!(state.audit_error(), None);
 }
 
-// --- the responding state machine ---
 
 #[test]
 fn a_failed_response_keeps_the_message_and_ends_responding() {
@@ -191,13 +178,11 @@ fn a_failed_response_keeps_the_message_and_ends_responding() {
     assert_eq!(state.error(), Some(t("mcp.approval.respondFailed")));
 }
 
-// --- the countdown (React's Date.parse + ceil semantics) ---
 
 #[test]
 fn seconds_round_up_to_the_next_whole_second() {
     let mut state = McpApprovalHostState::default();
     state.push_request(request("db.query", "req-1", stamp(4_600)));
-    // 4.6s left rounds up to 5.
     assert_eq!(state.seconds_left(0), 5);
 }
 
@@ -223,15 +208,12 @@ fn no_current_request_is_zero_seconds() {
     assert_eq!(state.seconds_left(1_000_000), 0);
 }
 
-// --- the timeout half of React's tick ---
 
 #[test]
 fn expire_check_returns_the_id_once_and_only_once() {
     let mut state = McpApprovalHostState::default();
     state.push_request(request("db.query", "req-1", stamp(1_000)));
-    // Not yet expired.
     assert_eq!(state.expire_check(500), None);
-    // Expired: first report, then dedup.
     assert_eq!(state.expire_check(1_500), Some("req-1".to_owned()));
     assert_eq!(state.expire_check(2_000), None);
 }
@@ -246,7 +228,6 @@ fn expire_check_follows_the_next_request_after_the_first_resolves() {
     assert_eq!(state.expire_check(2_500), Some("req-2".to_owned()));
 }
 
-// --- the mounted dialog ---
 
 #[test]
 fn a_queued_request_mounts_the_dialog_with_its_details() {
@@ -254,17 +235,13 @@ fn a_queued_request_mounts_the_dialog_with_its_details() {
     probe.state.push_request(request("db.query", "req-1", stamp(300_000)));
     probe.now_ms = 0;
     let rt = runtime(probe, 960.0, 640.0);
-    // The dialog mounts through the layer (the modal base's channel).
     assert!(has_key(&rt, "mcp-approval-host-approval"));
     assert!(has_key(&rt, "mcp-approval-host-details"));
-    // The dl rows show tool / connection / database; the null namespace
-    // renders the em dash.
     let joined = texts(&rt).join(" ");
     assert!(joined.contains("db.query"), "the tool row: {joined}");
     assert!(joined.contains("pg-main"), "the connection row: {joined}");
     assert!(joined.contains("analytics"), "the database row: {joined}");
     assert!(joined.contains("—"), "the null namespace row: {joined}");
-    // The redacted SQL and the pretty-printed arguments show.
     assert!(joined.contains("SELECT secret_fn"), "the SQL block: {joined}");
     assert!(joined.contains("\"table\": \"orders\""), "the arguments JSON: {joined}");
 }
@@ -288,8 +265,6 @@ fn an_expired_request_shows_the_expired_label_and_disables_allow() {
     let rt = runtime(probe, 960.0, 640.0);
     let countdown = element(&rt, "mcp-approval-host-countdown");
     assert!(countdown.text.as_deref().is_some_and(|t| t.contains("已过期")));
-    // The disabled Allow button stays mounted (React keeps it rendered);
-    // its press no-ops is the dispatch test below's `responding` case.
     assert!(has_key(&rt, "mcp-approval-host-allow-once"));
 }
 
@@ -314,7 +289,6 @@ fn while_responding_all_buttons_disable() {
     probe.state.begin_responding();
     probe.now_ms = 0;
     let mut rt = runtime(probe, 960.0, 640.0);
-    // A press on a disabled button does not dispatch.
     click(&mut rt, "mcp-approval-host-allow-once");
     click(&mut rt, "mcp-approval-host-deny");
     assert!(rt.state.allowed.is_empty());
@@ -328,8 +302,6 @@ fn an_empty_host_renders_nothing() {
     assert!(!has_key(&rt, "mcp-approval-host-approval"));
     assert!(!has_key(&rt, "mcp-approval-host-audit-toast"));
     let root = element(&rt, "mcp-approval-host");
-    // React's `return null`: the root is there but has no children of its
-    // own (the page's padding child aside).
     assert!(
         texts(&rt).iter().filter(|t| !t.is_empty()).count() <= 1,
         "no dialog content: {:?}",
@@ -337,7 +309,6 @@ fn an_empty_host_renders_nothing() {
     );
 }
 
-// --- the audit toast ---
 
 #[test]
 fn an_audit_error_mounts_the_toast_and_the_dismiss_clears_it() {
@@ -352,7 +323,6 @@ fn an_audit_error_mounts_the_toast_and_the_dismiss_clears_it() {
     assert_eq!(rt.state.dismissed_audit, 1);
 }
 
-// --- the window fit (DoD #4) ---
 
 #[test]
 fn the_dialog_fits_both_windows_without_horizontal_overflow() {

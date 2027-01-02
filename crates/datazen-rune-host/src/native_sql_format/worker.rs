@@ -1,6 +1,3 @@
-//! One compute thread per live native formatter. Draft ownership and driver
-//! admission remain in the adapter; this worker only accepts typed SQL text.
-//! No queue, callback or returned error exposes draft text to logs.
 
 #![cfg(feature = "native-sql-formatter")]
 
@@ -22,7 +19,6 @@ use datazen_ui_api::{
     SqlFormatRequest,
 };
 
-// The compute provider can be stricter than the public UI job envelope.
 const MAX_INPUT: usize = if super::INPUT_LIMIT < NATIVE_SQL_FORMAT_MAX_INPUT_BYTES {
     super::INPUT_LIMIT
 } else {
@@ -48,8 +44,6 @@ struct Done {
 }
 
 struct Mailbox {
-    // force_push replaces the older queued item; the formatter may also have
-    // one owned job in flight. No lock protects either slot across compute.
     pending: ArrayQueue<Work>,
     ready: ArrayQueue<Done>,
     current: AtomicU64,
@@ -71,21 +65,15 @@ pub(crate) struct FormatterWorker {
     mailbox: Arc<Mailbox>,
     thread: JoinHandle<()>,
     next_serial: u64,
-    // The app's generation is a delivery label; use a separate private serial
-    // so a stale result can never become valid by reusing a request label.
     latest: Option<(u64, u64)>,
 }
 
 impl FormatterWorker {
-    /// Launch at native adapter initialization, outside the frame loop. The
-    /// dedicated thread can run only the application's fixed local provider.
     pub(crate) fn launch() -> io::Result<Self> {
         Self::launch_with(|sql, options, cancel| {
             if cancel.is_cancelled() {
                 return Err(Error::Cancelled);
             }
-            // The provider enforces its own time/memory limits. Do not
-            // promise forced interruption of in-flight engine code.
             super::format_native_sql(sql, options).map_err(provider_error)
         })
     }
@@ -113,8 +101,6 @@ impl FormatterWorker {
         })
     }
 
-    /// Publish the latest accepted input. Never wait for compute, queue space,
-    /// or delivery. The caller validates the session and selected draft.
     pub(crate) fn submit(
         &mut self,
         generation: u64,
@@ -139,8 +125,6 @@ impl FormatterWorker {
         drop(self.mailbox.pending.force_push(Work {
             serial,
             generation,
-            // Release excess capacity rather than retaining an oversized
-            // original draft allocation in either the queue or the engine.
             sql: sql.into_boxed_str(),
             options,
         }));
@@ -148,7 +132,6 @@ impl FormatterWorker {
         Ok(())
     }
 
-    /// Invalidate only this exact caller generation, not its replacement.
     pub(crate) fn cancel(&mut self, generation: u64) {
         if self
             .latest
@@ -165,8 +148,6 @@ impl FormatterWorker {
                 return Some(done.delivery);
             }
         }
-        // An unexpectedly stopped thread cannot keep the latest UI
-        // request pending indefinitely. Do not surface an unwind payload.
         if self.thread.is_finished() {
             let (generation, _) = self.latest?;
             self.clear();
@@ -191,8 +172,6 @@ impl Drop for FormatterWorker {
         self.mailbox.closed.store(true, Ordering::Release);
         self.clear();
         self.thread.thread().unpark();
-        // Dropping JoinHandle detaches. An in-flight bounded formatter can
-        // finish cleanup, but window shutdown never joins/waits for it.
     }
 }
 
@@ -202,7 +181,6 @@ fn run(
 ) {
     while !mailbox.closed.load(Ordering::Acquire) {
         let Some(work) = mailbox.pending.pop() else {
-            // unpark has a token, so publish between pop and park is not lost.
             thread::park();
             continue;
         };
@@ -221,8 +199,6 @@ fn run(
             }
         });
         if !cancel.is_cancelled() && !mailbox.closed.load(Ordering::Acquire) {
-            // A cancel may still race this final push, so poll also checks
-            // the private serial. A newer completion replaces a stale one.
             drop(mailbox.ready.force_push(Done {
                 serial: work.serial,
                 delivery: NativeSqlFormatDelivery {

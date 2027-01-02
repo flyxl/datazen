@@ -1,4 +1,3 @@
-//! Local title editor. Keep exactly one opening lease per live editor; drop on cancel.
 use super::{host_scope, DashboardDocument, FileDashboardStore, OrganizationScope};
 use datazen_ui_api::native_dashboard_board_rename::Error as DiskError;
 use datazen_ui_api::native_dashboard_widget_edit::{
@@ -318,7 +317,6 @@ pub(super) fn append_report_row(
 }
 
 pub(super) fn verified(raw: &[u8], doc: &DashboardDocument) -> Result<(), Error> {
-    // Reject duplicate members everywhere before deserializing a typed projection.
     if raw.len() > 4 * 1024 * 1024
         || !std::str::from_utf8(raw).is_ok_and(|s| super::known_dashboard_document(s, false))
     {
@@ -333,8 +331,6 @@ pub(super) fn verified(raw: &[u8], doc: &DashboardDocument) -> Result<(), Error>
     Ok(())
 }
 
-// Replace the two exact source spans, not the object or document serialization.
-// All unowned number lexemes, escapes, future fields and whitespace survive.
 pub(super) fn patched(
     raw: &[u8],
     i: usize,

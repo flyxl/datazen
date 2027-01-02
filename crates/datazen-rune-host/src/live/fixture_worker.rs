@@ -1,4 +1,3 @@
-//! Keep a temporary test profile alive until its worker is done with SQLite.
 use super::HostJob;
 use std::thread::JoinHandle;
 use tokio::sync::mpsc::{UnboundedSender, WeakUnboundedSender};
@@ -19,8 +18,6 @@ impl Guard {
 
 impl Drop for Guard {
     fn drop(&mut self) {
-        // A detached migration window can still own the channel. Waiting
-        // here would block the thread responsible for closing that window.
         if self.jobs.strong_count() != 0 {
             return;
         }

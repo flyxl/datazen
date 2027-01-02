@@ -1,4 +1,3 @@
-//! Route workbench responses by connection, view, database and request identity.
 use super::*;
 
 impl DatabasePane {
@@ -12,8 +11,6 @@ impl DatabasePane {
         self.scoped_scan_accepted |= exact_scope;
         self.create_typed_keys = exact_scope && page.writable && page.create_typed_keys;
         if replace_bootstrap {
-            // Replace only the list snapshot, not selections/editors. A jump
-            // from Overview may already have selected a key while SCAN ran.
             self.keys.clear();
             self.seen.clear();
         }
@@ -95,9 +92,6 @@ impl KvWorkbench {
     }
 
     fn receive_read(&mut self, request: KvRead, result: Result<KvReply, String>) -> Option<KvRead> {
-        // The selected database may have changed while this exact Overview
-        // request was in flight. Retire its transport slot before applying the
-        // normal database guard, but paint only the view instance that sent it.
         if let Some((epoch, expected)) = &self.overview_pending {
             if *expected == request {
                 let current = *epoch == self.overview_epoch && self.overview_visible;
@@ -105,8 +99,6 @@ impl KvWorkbench {
                 if current {
                     self.overview_result = Some(match result {
                         Ok(KvReply::Overview(report)) => Ok(report),
-                        // Legacy adapters/test doubles may still supply the same
-                        // display summary, with genuinely unavailable memory bytes.
                         Ok(KvReply::Tool(summary)) => Ok(KvOverview {
                             summary,
                             ..Default::default()
@@ -118,7 +110,6 @@ impl KvWorkbench {
                 return self.next_overview();
             }
         }
-        // A closed tab has no pane. A reopened tab has a new request id.
         let parked = request
             .db_index
             .filter(|_| request.db_index != self.pane.db_index);
@@ -149,8 +140,6 @@ impl KvWorkbench {
                     return None;
                 }
                 typed_create::overview::finish_overview_attach(self, request.request_id);
-                // Do not start INFO until the initial SCAN has completed, even
-                // if SCAN is not allowed. The capabilities are independent.
                 return self.next_overview();
             }
             KvReadKind::Folder { prefix, .. } => {
@@ -240,7 +229,7 @@ impl KvWorkbench {
                     return self.restart_scan();
                 }
             }
-            _ => {} // Replies to an older key, scan, or connection never update the workbench.
+            _ => {}
         }
         None
     }

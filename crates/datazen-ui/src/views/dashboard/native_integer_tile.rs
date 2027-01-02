@@ -1,5 +1,3 @@
-//! Explicit stock table actions. The only automatic follow-up is a read of
-//! a published or explicitly selected history result, never a Run.
 use super::{
     chart_widget_tile::TileViewMode,
     run_history_drawer::{RunHistoryDrawer, RunHistoryDrawerState, RunIndexEntryVm},
@@ -141,8 +139,6 @@ impl AppState {
     }
     pub(crate) fn poll_integer_tile(&mut self, now: f64, tx: &mut Tx) -> bool {
         let answer = self.desktop.poll_native_dashboard_integer_table();
-        // Take the terminal observation immediately, even if the view closed
-        // while the worker was busy. An abandoned reply must drop its watch.
         let terminal = answer.as_ref().and_then(|(target, _, _)| {
             self.desktop
                 .native_dashboard_integer_table_display_lease(target)

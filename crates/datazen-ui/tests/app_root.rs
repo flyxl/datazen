@@ -1,11 +1,3 @@
-//! T051: the `App.tsx` root port — the router the host's one window is
-//! handed through.
-//!
-//! The observation channel is the a11y tree (keys, rects and text) of the
-//! real `datazen_ui::view` — the single entry both the demo `run()` and the
-//! host's `run_with_adapter` hand the window to. The routed output IS the
-//! main window's composition, so the router's own wiring is pinned against
-//! the sources the way the i18n call-site guards pin `t("common.save")` call sites.
 
 use datazen_ui::test_support::*;
 
@@ -35,16 +27,8 @@ fn has_key(rt: &Runtime<AppState>, key: &str) -> bool {
 
 #[test]
 fn the_first_frame_is_the_window_itself_not_a_loading_chrome() {
-    // React mounts `WindowChromeFallback` — the chrome slot plus a lone
-    // `Spinner` announcing itself as "Loading" (`WindowChromeFallback.tsx`)
-    // — for every frame between the first render and the lazy chunk's
-    // arrival (`App.tsx:17-52, 99`). The native binary links the window's
-    // module, so the router composes it directly: the process's very first
-    // frame is the main window's own composition, complete.
     let rt = root_runtime(AppState::default(), (1440.0, 900.0), true);
 
-    // The routed window is `MainPage`'s composition, whole on frame one —
-    // no suspense-shaped gap ever exists.
     for key in [
         "datazen-root",
         "datazen-titlebar",
@@ -57,8 +41,6 @@ fn the_first_frame_is_the_window_itself_not_a_loading_chrome() {
         assert!(has_key(&rt, key), "{key} present on the first frame");
     }
 
-    // Content, not a chrome skeleton: the rail carries its sections (the
-    // React `WorkspaceModeSidebar` group plus the bottom settings item).
     for section in [
         "connections",
         "workflows",
@@ -73,9 +55,6 @@ fn the_first_frame_is_the_window_itself_not_a_loading_chrome() {
         );
     }
 
-    // Nothing announces itself as the interim state: the one visible token
-    // of React's fallback is the spinner's "Loading" label, and it never
-    // mounts because composition is direct.
     let loading = rt.elements().iter().any(|e| {
         e.label.as_deref() == Some("Loading") || e.text.as_deref() == Some("Loading")
     });
@@ -87,17 +66,10 @@ fn the_first_frame_is_the_window_itself_not_a_loading_chrome() {
 
 #[test]
 fn the_root_fills_the_window_within_bounds_at_both_sizes_and_both_themes() {
-    // React's `App` renders the routed window inside the boundary/suspense
-    // wrappers, which add no box (`ErrorBoundary` passes children through,
-    // `Suspense` adds no node), so the window itself owns the full viewport
-    // (`h-screen w-screen` in `MainPage`'s shell). The router must not
-    // change that: two window sizes × both themes, no horizontal overflow,
-    // the 40pt chrome band on top and the body filling the rest.
     for (w, h) in [(960.0, 640.0), (1440.0, 816.0)] {
         for dark in [true, false] {
             let rt = root_runtime(AppState::default(), (w, h), dark);
 
-            // The root fills the window exactly.
             let root = element(&rt, "datazen-root");
             assert!(
                 (root.rect[0] - 0.0).abs() < 0.5
@@ -108,7 +80,6 @@ fn the_root_fills_the_window_within_bounds_at_both_sizes_and_both_themes() {
                 root.rect
             );
 
-            // The 40pt chrome band at the top (`app.rs`'s titlebar).
             let titlebar = element(&rt, "datazen-titlebar");
             assert!(
                 (titlebar.rect[3] - 40.0).abs() < 0.5,
@@ -116,7 +87,6 @@ fn the_root_fills_the_window_within_bounds_at_both_sizes_and_both_themes() {
                 titlebar.rect
             );
 
-            // The routed window's body fills the rest of the window.
             let body = element(&rt, "datazen-body");
             assert!(
                 (body.rect[1] - 40.0).abs() < 0.5
@@ -125,7 +95,6 @@ fn the_root_fills_the_window_within_bounds_at_both_sizes_and_both_themes() {
                 body.rect
             );
 
-            // No horizontal overflow at either size.
             for key in ["datazen-root", "datazen-titlebar", "datazen-body", "datazen-page"] {
                 let e = element(&rt, key);
                 assert!(
@@ -140,13 +109,6 @@ fn the_root_fills_the_window_within_bounds_at_both_sizes_and_both_themes() {
 
 #[test]
 fn the_router_is_wired_view_through_app_root_to_the_main_window() {
-    // The router is the port's whole content, and its output equals the
-    // main window's, so the a11y tree cannot tell routing from a direct
-    // call — a silent regression would be `app.rs` routing straight to
-    // `main_page` again, leaving the root unwired with no warning (the
-    // module is still re-exported). The wiring is pinned against the
-    // sources themselves, the include_str! call-site-pin form the i18n
-    // guards already use.
     let app = include_str!("../src/app.rs");
     assert!(
         app.contains("views::app_root("),

@@ -1,7 +1,3 @@
-//! Native GUI process-start console diagnostics. The persisted setting takes
-//! effect at the next launch; developers can override it with RUST_LOG.
-//! Only explicitly reviewed lifecycle messages reach stderr. On macOS, an
-//! established desktop profile also keeps a rolling copy of those messages.
 
 use std::path::Path;
 
@@ -31,8 +27,6 @@ where
     )
 }
 
-/// Initialize before opening the live adapter. Only established GUI profiles
-/// can opt into the host file sink.
 pub fn init(data_dir: &Path, established_gui: bool) -> bool {
     let document = crate::settings::read_log_document(data_dir);
     let level = document
@@ -162,8 +156,6 @@ pub(crate) fn custom_log_dir(path: &str) -> Option<std::path::PathBuf> {
 fn safe_log_entries(dir: &Path) -> Option<()> {
     use std::os::unix::fs::MetadataExt;
     let owner = rustix::process::geteuid().as_raw();
-    // Refuse pre-existing links or special files before the appender opens
-    // or rotates any matching entry.
     for entry in std::fs::read_dir(dir).ok()? {
         let entry = entry.ok()?;
         if entry
@@ -199,13 +191,10 @@ fn unreadable_configuration() {
     tracing::warn!(target: TARGET, "Native settings could not be read; startup diagnostic defaults were applied");
 }
 
-/// Does not print the profile path, connection metadata or user content.
 pub fn opening_profile() {
     tracing::debug!(target: TARGET, "Opening the native profile");
 }
 
-/// The adapter exists and tray initialization has returned; the event loop
-/// starts just after this. The tray itself is optional on some desktops.
 pub fn start_gui(tray_available: bool) {
     tracing::trace!(target: TARGET, tray_available, "Native tray initialization completed");
     tracing::info!(target: TARGET, "Native GUI is starting");

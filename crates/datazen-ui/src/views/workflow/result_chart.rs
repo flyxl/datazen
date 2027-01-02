@@ -1,4 +1,3 @@
-//! Workflow result chart mounted with the shared native chart components.
 use crate::ui::layout::Flexible;
 use std::{cell::RefCell, rc::Rc};
 
@@ -207,7 +206,6 @@ impl StepChartData {
     }
 }
 
-/// Project only the sampled statement rows used by both Workflow chart mounts.
 fn step_chart_result(rows: &StepRows<'_>) -> StatementResult {
     use crate::components::chart::chart_view::{
         ColumnInfo, StatementCell, StatementResult as ChartStatementResult, MAX_CHART_ROWS,

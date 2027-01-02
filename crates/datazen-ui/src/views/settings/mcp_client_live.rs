@@ -1,4 +1,3 @@
-//! Live host wiring for the React-port MCP Client settings section.
 
 use std::rc::Rc;
 
@@ -14,8 +13,6 @@ use super::mcp_client_section_state::{
 };
 use crate::{types::Section, AppState};
 
-/// Keep the previous editor's explicit defaults without replacing the
-/// authoritative saved DTO or cloning any existing strings/collections.
 fn materialize_defaults(configs: &mut [McpServerConfig]) {
     for config in configs {
         config.command.get_or_insert_default();
@@ -36,8 +33,6 @@ pub(crate) fn enter(state: &mut AppState) {
             queue_action(state, NativeMcpClientAction::Refresh);
         }
         Err(error) => {
-            // A mixed inventory can have valid names even when the full editor
-            // cannot round-trip every transport. Never save a partial list.
             state.native_mcp_client.available =
                 !matches!(error, NativeMcpClientInventoryError::UnsupportedHost);
             state.native_mcp_inventory = Some(state.desktop.read_native_mcp_client_inventory());
@@ -91,9 +86,6 @@ pub(crate) fn view(state: &AppState, theme: tok::Theme, dark: bool) -> El {
     .build(&mut layer)
 }
 
-/// Retain only the IDs/actions required after a successful persistence
-/// receipt, in the same connected-server order. Do not clone configurations
-/// (which can contain private environment values) to derive this plan.
 fn reconnect_actions(
     previous: &[McpServerConfig],
     next: &[McpServerConfig],
@@ -554,7 +546,6 @@ mod tests {
                 Disconnect("already-disabled".into()),
             ]
         );
-        // An offline newly configured server is not implicitly connected.
         assert!(reconnect_actions(&previous, &next, &[]).is_empty());
     }
 

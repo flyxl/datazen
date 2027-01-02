@@ -1,5 +1,3 @@
-//! Private worker-owned confirmation for saved connection removal.
-//! Calls perform local file I/O and must run off the UI thread.
 use crate::store::saved_delete::{SavedDeleteOutcome, SavedDeleteTicket};
 use crate::FileConnectionRepository;
 use std::sync::Arc;

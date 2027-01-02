@@ -1,4 +1,3 @@
-//! Stock migration tool singletons; the embedded view remains the fallback.
 use std::{cell::Cell, rc::Rc, time::Duration};
 
 use crate::views::native_transfer::wizard;
@@ -94,7 +93,6 @@ impl Drop for Lifetime {
     }
 }
 
-/// File/menu activation is blank by default. Existing children keep their endpoints and draft.
 pub(crate) fn open_or_focus(parent: &mut AppState, tx: &mut Tx) -> bool {
     open_tool(parent, tx, Tool::Sync, None)
 }
@@ -214,8 +212,6 @@ fn open_tool(
     })
     .titlebar(Titlebar::new(wizard::TITLEBAR_HEIGHT))
     .init(move || {
-        // Keep the lifetime in the child AppState, so startup cancellation
-        // and native teardown are visible even if on_close has no chance to run.
         let mut state = AppState::without_demo_data();
         state.native_sync_child_lifetime = Some(guard);
         state.desktop = port;
@@ -237,7 +233,6 @@ fn open_tool(
         }
     })
     .on_close(|state, _| {
-        // Retire the port before returning focus to the opener.
         state.desktop = Box::new(datazen_ui_api::UnimplementedAdapter);
         if let Some(lifetime) = state.native_sync_child_lifetime.take() {
             let previous = lifetime.life.replace(Life::Closed);

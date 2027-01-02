@@ -1,4 +1,3 @@
-//! Shared controls and job results used by the native migration wizard.
 
 pub mod column_mapping_editor;
 pub mod column_mapping_row;
@@ -13,7 +12,6 @@ pub use datazen_ui_api::JobState;
 pub use jobs::{
     derive_migration_job_verdict, is_migration_job_in_flight, JobProgress, MigrationJobVerdictInput,
 };
-// the mapping editors (T023 shell + T336) are the production consumers
 pub use source_filter_editor::{
     rebuild_filter, SourceFilterEditor, SourceFilterSelect, StructuredSourceFilter, ValueDrafts,
     OPERATORS,

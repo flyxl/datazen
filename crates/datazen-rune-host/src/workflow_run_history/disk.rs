@@ -1,5 +1,3 @@
-//! Linux workflow run history. Cooperating writers share a stable sidecar;
-//! only exact committed postimages may replace the caller’s local cache.
 use super::{WorkflowRunRecord, KEEP_RUNS, MAX_BYTES};
 use crate::history_disk::{HistoryFile, Revision};
 use chrono::{DateTime, Utc};
@@ -148,8 +146,6 @@ fn anchored_transaction<T>(
     let (value, changed) = change(&mut rows)?;
     DISK.exact(&dir, name, before)?;
     if !changed {
-        // The retained cache may predate a cooperating writer. Adopt the
-        // validated current postimage without replacing the history file.
         DISK.current_parent(path, &dir)?;
         return Ok((value, rows.into_iter().map(|row| row.entry).collect()));
     }
@@ -212,8 +208,6 @@ pub(super) fn retain(path: &Path, cutoff: Option<DateTime<Utc>>) -> Result<Lates
     })
 }
 
-/// Process-local, single-use review. The later actor must own expiry/nonce
-/// and UI ownership; do not expose this object through a mounted callback.
 pub(crate) struct WorkflowRetentionReview {
     parent: File,
     path: std::path::PathBuf,

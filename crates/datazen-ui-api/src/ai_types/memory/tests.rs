@@ -110,7 +110,6 @@ fn cloud_policies_keep_the_react_literals_and_default() {
         let parsed: AiMemoryCloudPolicy = decode(serde_json::json!(literal));
         assert_eq!(parsed, value);
     }
-    // defaultAiMemorySettings pins cloudPolicy: 'normal_only'.
     assert_eq!(
         AiMemoryCloudPolicy::default(),
         AiMemoryCloudPolicy::NormalOnly
@@ -130,9 +129,6 @@ fn cloud_policies_keep_the_react_literals_and_default() {
     assert_eq!(AiMemorySettings::default(), DEFAULT_AI_MEMORY_SETTINGS);
 }
 
-/// The entry round-trips with required-but-nullable keys kept present
-/// (explicit `null` in, explicit `null` out) and the one optional key
-/// (`conflict`) omitted.
 #[test]
 fn a_memory_entry_round_trips_its_null_shape_exactly() {
     let wire = serde_json::json!({
@@ -173,9 +169,6 @@ fn a_memory_entry_round_trips_its_null_shape_exactly() {
     assert_eq!(entry.use_count, 3);
     assert_eq!(serde_json::to_value(&entry).ok(), Some(wire));
 
-    // Read-side tolerance: serde's implicit Option default also accepts
-    // an entry that omits a required-but-nullable key (reads as `None`);
-    // the write side is what keeps the keys present as nulls.
     let incomplete = serde_json::json!({
         "id": "mem-1",
         "scopeType": "user",
@@ -228,8 +221,6 @@ fn a_page_and_stats_round_trip() {
     assert_eq!(serde_json::to_value(&stats).ok(), Some(wire));
 }
 
-/// The create/update/list inputs omit absent keys rather than writing
-/// nulls — React's `?:` optionality.
 #[test]
 fn memory_inputs_round_trip_their_optionality() {
     let wire = serde_json::json!({
@@ -285,8 +276,6 @@ fn memory_inputs_round_trip_their_optionality() {
     assert_eq!(correction.original_sql, "a");
 }
 
-/// The chat-facing citation reference round-trips (its `kind`/`scope`
-/// stay strings, like the React interface).
 #[test]
 fn a_memory_reference_round_trips_as_strings() {
     let wire = serde_json::json!({

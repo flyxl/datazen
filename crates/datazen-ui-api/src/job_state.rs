@@ -1,9 +1,6 @@
-/// One job's progress, in one piece. The port hands these out when asked;
-/// the UI never streams.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ProgressSnapshot {
     pub job: u64,
-    /// "running", "completed", "failed" or "stopped".
     pub status: String,
     pub percent: u32,
     pub log: Vec<String>,

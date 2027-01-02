@@ -1,4 +1,3 @@
-//! Build a structured filter for navigation across a foreign key.
 use super::*;
 impl AppState {
     pub(crate) fn native_foreign_key_filters(

@@ -89,8 +89,6 @@ fn finite_retention_does_not_publish_failed_or_invalid_work() {
     let store = FileWorkflowRunHistory::open(&path);
     let old = dir.path().join("unchanged-history.json");
     std::fs::rename(&path, &old).unwrap();
-    // A directory at the publication path makes persist fail independent
-    // of process permissions. Both the old disk bytes and cache survive.
     std::fs::create_dir(&path).unwrap();
     assert!(store.retain_before(CUTOFF).is_err());
     assert_eq!(std::fs::read(&old).unwrap(), original);

@@ -1,16 +1,5 @@
 use super::*;
 
-// No React test suite backs this file — these tests are the port's
-// own pins: every literal table, the tagged union's exact legs, the
-// payload widths, and the Option two-states the mirror rules
-// promise. The audit round's own additions close the gaps its
-// surviving mutants found (the closure/root/required/float-width
-// tests below); two of its mutants died as documented equivalents
-// instead: dropping `default` from an `Option` field changes nothing
-// (serde decodes a missing field of `Option` type as `None`, pinned
-// by the last block of the required-fields test), and dropping
-// `OrderColumn`'s `rename_all` changes nothing (both fields are
-// single words whose camelCase spelling is the field name).
 
 fn decode<T: serde::de::DeserializeOwned>(wire: serde_json::Value) -> T {
     serde_json::from_value(wire).unwrap_or_else(|error| panic!("wire decode failed: {error}"))
@@ -70,8 +59,6 @@ fn keyset_unavailable_reasons_keep_the_react_literals() {
 
 #[test]
 fn cursor_values_round_trip_every_tagged_leg() {
-    // Every leg of the discriminated union, in declaration order,
-    // wire for wire — including the valueless null leg's single key.
     let table = [
         (CursorValue::Null, serde_json::json!({ "kind": "null" })),
         (
@@ -117,9 +104,6 @@ fn cursor_values_round_trip_every_tagged_leg() {
         assert_eq!(back, value);
     }
 
-    // The file's motivating pair: `[1, 2, 3]` reads as bytes *or*
-    // as json — the tag, not the payload, is what keeps the two
-    // apart, and neither leg flips on the way back.
     let bytes: CursorValue = decode(serde_json::json!({ "kind": "bytes", "value": [1, 2, 3] }));
     assert_eq!(
         bytes,
@@ -139,8 +123,6 @@ fn cursor_values_round_trip_every_tagged_leg() {
 
 #[test]
 fn cursor_values_pin_the_payload_widths() {
-    // The integer leg carries the host's full i64 range, both ends
-    // exact on the way back.
     for edge in [i64::MIN, i64::MAX, 0, -1] {
         let value = CursorValue::Integer { value: edge };
         let wire = serde_json::json!({ "kind": "integer", "value": edge });
@@ -148,15 +130,12 @@ fn cursor_values_pin_the_payload_widths() {
         let back: CursorValue = decode(wire);
         assert_eq!(back, value);
     }
-    // Just past i64's top (2^63) is not an integer boundary.
     let rejected = serde_json::from_value::<CursorValue>(serde_json::json!({
         "kind": "integer",
         "value": 9223372036854775808u64
     }));
     assert!(rejected.is_err());
 
-    // The bytes leg's cell width is u8: empty and [0, 255] ride,
-    // 256 does not.
     for wire in [
         serde_json::json!({ "kind": "bytes", "value": [] }),
         serde_json::json!({ "kind": "bytes", "value": [0, 255] }),
@@ -170,10 +149,6 @@ fn cursor_values_pin_the_payload_widths() {
     }));
     assert!(rejected.is_err());
 
-    // Literal stability, both directions of the integer/float
-    // split: an integer stays the integer `3` (never `3.0`), a
-    // float stays the float `2.0` (never the integer `2` — the two
-    // are different serde_json numbers).
     assert_eq!(
         serde_json::to_value(&CursorValue::Integer { value: 3 }).ok(),
         Some(serde_json::json!({ "kind": "integer", "value": 3 }))
@@ -194,8 +169,6 @@ fn cursor_values_pin_the_payload_widths() {
 
 #[test]
 fn order_columns_round_trip_both_directions() {
-    // One ascending, one descending — the only state the pair of
-    // fields has.
     let wire = serde_json::json!([
         { "column": "id", "descending": false },
         { "column": "created_at", "descending": true }
@@ -210,9 +183,6 @@ fn order_columns_round_trip_both_directions() {
 
 #[test]
 fn page_paging_info_round_trips_its_option_two_states() {
-    // A page read by seek: the boundary to send back for the next
-    // page is present (a compound key, null leg included), no
-    // degradation to report, no drift.
     let keyset_wire = serde_json::json!({
         "mode": "keyset",
         "orderColumns": [
@@ -241,8 +211,6 @@ fn page_paging_info_round_trips_its_option_two_states() {
     let keyset_back: PagePagingInfo = decode(keyset_wire);
     assert_eq!(keyset_back, keyset);
 
-    // A page read by offset: the reason why seek was unavailable is
-    // present, no boundary to send back, drift suspected.
     let offset_wire = serde_json::json!({
         "mode": "offset",
         "orderColumns": [],
@@ -266,19 +234,9 @@ fn page_paging_info_round_trips_its_option_two_states() {
     assert_eq!(offset_back, offset);
 }
 
-// ---- T234 audit pins ------------------------------------------------
-//
-// Everything below was added by the audit round: each test closes a
-// gap a surviving mutant walked through (the mutations never landed
-// — the file was restored after each red/green verdict).
 
 #[test]
 fn cursor_values_pin_the_float_legs_f64_width() {
-    // `0.1` is exact in neither f32 nor f64, but the f32 round trip
-    // visibly widens it (0.100000001490116…), so a leg narrowed to
-    // `f32` fails both comparisons below while the f64 leg rides
-    // clean. The surviving `f64 → f32` mutant died here — the
-    // existing width pins only exercised 0.5/2.0, both exact in f32.
     let value = CursorValue::Float { value: 0.1 };
     let wire = serde_json::json!({ "kind": "float", "value": 0.1 });
     assert_eq!(serde_json::to_value(&value).ok(), Some(wire.clone()));
@@ -288,13 +246,6 @@ fn cursor_values_pin_the_float_legs_f64_width() {
 
 #[test]
 fn the_three_unions_are_closed_exactly_as_react_declares_them() {
-    // Compile-time closure witnesses (the `filter_types` pin form):
-    // each match carries one arm per declared variant and no
-    // wildcard, so widening any of the three unions with a
-    // React-unknown member stops this file from compiling instead of
-    // silently widening a vocabulary the tables above would happily
-    // spell too. The surviving widening mutants (a third
-    // `PagingMode`, a ninth reason, a `uuid` leg) died here.
     fn mode_index(mode: PagingMode) -> usize {
         match mode {
             PagingMode::Offset => 0,
@@ -313,8 +264,6 @@ fn the_three_unions_are_closed_exactly_as_react_declares_them() {
             KeysetUnavailableReason::NotAdjacent => 7,
         }
     }
-    // The CursorValue witness doubles as the tag table: the arm's
-    // literal *is* the wire tag of the leg.
     fn cursor_tag(cursor: &CursorValue) -> &'static str {
         match cursor {
             CursorValue::Null => "null",
@@ -327,8 +276,6 @@ fn the_three_unions_are_closed_exactly_as_react_declares_them() {
             CursorValue::Json { .. } => "json",
         }
     }
-    // The witnesses agree index for index with the wire order the
-    // coverage tables use…
     for (index, mode) in [PagingMode::Offset, PagingMode::Keyset]
         .into_iter()
         .enumerate()
@@ -350,7 +297,6 @@ fn the_three_unions_are_closed_exactly_as_react_declares_them() {
     {
         assert_eq!(reason_index(reason), index);
     }
-    // …and the cursor witness's tag is the tag on the wire, every leg.
     for (value, tag) in [
         (CursorValue::Null, "null"),
         (CursorValue::Bool { value: false }, "bool"),
@@ -384,11 +330,6 @@ fn the_three_unions_are_closed_exactly_as_react_declares_them() {
             Some(serde_json::json!(tag))
         );
     }
-    // The runtime half of the closure: the spellings a widened
-    // vocabulary would accept reject. `cursor`/`hostGone`/`uuid`
-    // are the audit's surviving widening mutants' own literals;
-    // the rest are the near-miss spellings each union's camelCase
-    // rule forbids.
     for near_miss in ["seek", "cursor", "Offset", "KEYSET"] {
         assert!(
             serde_json::from_value::<PagingMode>(serde_json::json!(near_miss)).is_err(),
@@ -415,8 +356,6 @@ fn the_three_unions_are_closed_exactly_as_react_declares_them() {
             "near-miss cursor tag {near_miss:?} must not parse"
         );
     }
-    // The tag key itself: a renamed tag key must not decode either
-    // (a `tag = "type"` mutant would take `{"type": "null"}`).
     let renamed_tag_key = serde_json::from_value::<CursorValue>(serde_json::json!({
         "type": "null"
     }));
@@ -425,19 +364,12 @@ fn the_three_unions_are_closed_exactly_as_react_declares_them() {
 
 #[test]
 fn the_keyset_vocabulary_is_reexported_at_the_crate_root() {
-    // `crate::` paths only (the `chart_types`/`filter_types` pin
-    // form): a dropped root re-export stops this file from compiling
-    // instead of silently shrinking the facade `types/index.ts`
-    // promises — the surviving root-shrink mutant (which dropped
-    // `OrderColumn`) died here. Every test above speaks `super::`,
-    // so nothing else would have noticed.
     fn resolves<T>() {}
     resolves::<crate::PagingMode>();
     resolves::<crate::KeysetUnavailableReason>();
     resolves::<crate::CursorValue>();
     resolves::<crate::OrderColumn>();
     resolves::<crate::PagePagingInfo>();
-    // One live decode through the root paths keeps the pin honest.
     let page: crate::PagePagingInfo = decode(serde_json::json!({
         "mode": "keyset",
         "orderColumns": [{ "column": "id", "descending": true }],
@@ -453,11 +385,6 @@ fn the_keyset_vocabulary_is_reexported_at_the_crate_root() {
 
 #[test]
 fn required_fields_stay_required_and_optional_keys_stay_optional() {
-    // The mirror rule the `?:` split encodes: `mode`,
-    // `orderColumns`, and `driftSuspected` have no default — a wire
-    // without any one of them is not a page report. Relaxing any of
-    // them to `#[serde(default)]` (the surviving relaxation mutants)
-    // lets these minimal wires parse.
     for wire in [
         serde_json::json!({ "orderColumns": [], "driftSuspected": false }),
         serde_json::json!({ "mode": "offset", "driftSuspected": false }),
@@ -468,7 +395,6 @@ fn required_fields_stay_required_and_optional_keys_stay_optional() {
             "a PagePagingInfo without a required field must not decode"
         );
     }
-    // The same rule for `OrderColumn`'s two fields.
     for wire in [
         serde_json::json!({ "column": "id" }),
         serde_json::json!({ "descending": true }),
@@ -478,10 +404,6 @@ fn required_fields_stay_required_and_optional_keys_stay_optional() {
             "an OrderColumn without both fields must not decode"
         );
     }
-    // The `?:` half of the rule: the two optional keys absent decode
-    // as `None` (serde decodes a missing field of `Option` type as
-    // `None` — which is why `#[serde(default)]` on an `Option` field
-    // is belt-and-braces, not behavior).
     let page: PagePagingInfo = decode(serde_json::json!({
         "mode": "offset",
         "orderColumns": [],

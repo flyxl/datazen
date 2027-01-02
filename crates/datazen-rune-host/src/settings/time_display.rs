@@ -1,6 +1,3 @@
-//! Private Native repository bridge for the narrow ISO Time Display slice.
-//! The reader never repairs or persists anything. The compare-and-set edits
-//! the same flat app settings file as every other Native settings writer.
 
 use super::FileSettingsRepository;
 use serde::de::{MapAccess, Visitor};
@@ -23,8 +20,6 @@ use disk::Profile;
 pub(crate) mod authority;
 
 const TIMESTAMP: &str = "datazen.timestamp";
-// Pinned React's default is display zone local. With format "iso" it still
-// emits UTC, not a local wall clock. Explicit utc is equally supported.
 const OPTIONS: &str =
     r#"{"interpretation":{"kind":"native"},"format":"iso","displayTimeZone":{"kind":"local"}}"#;
 
@@ -37,8 +32,6 @@ pub(crate) enum TimeDisplayRefusal {
     Stale,
 }
 
-// Do not expose/log the raw entry or path. Exact entry bytes are the
-// compare token; changes to unrelated settings are not conflicts.
 #[derive(Clone)]
 pub(crate) struct TimeDisplayPreference {
     #[cfg(target_os = "linux")]
@@ -58,7 +51,6 @@ impl TimeDisplayPreference {
     }
 }
 
-/// A process-memory marker, never persisted or reused while work retains it.
 #[derive(Clone)]
 pub(crate) struct TimeDisplayLease(Arc<()>, NonZeroU64);
 
@@ -69,8 +61,6 @@ impl TimeDisplayLease {
 }
 
 fn next_revision() -> Option<NonZeroU64> {
-    // One namespace across authorities in this process. Never wrap or recycle
-    // a number, even if the previous authority/profile was dropped.
     static NEXT: AtomicU64 = AtomicU64::new(1);
     let mut current = NEXT.load(Ordering::Relaxed);
     loop {
@@ -82,11 +72,6 @@ fn next_revision() -> Option<NonZeroU64> {
     }
 }
 
-/// The host owns one observation epoch for its active profile. Serialize
-/// authoritative observations on the same owner that admits/publishes pages.
-/// Observe a successful committed save/reread, never a draft or a stale
-/// worker result. Retire on refusal, unverified owner or profile switch before
-/// accepting more work. Existing attachment/read-epoch checks still apply.
 #[derive(Default)]
 pub(crate) struct TimeDisplayEpoch {
     active: Option<(TimeDisplayPreference, TimeDisplayLease)>,
@@ -117,13 +102,10 @@ impl TimeDisplayEpoch {
         self.active = None;
     }
 
-    /// Capture along with the current attachment/read proofs before starting a read.
     pub(crate) fn lease(&self) -> Option<TimeDisplayLease> {
         self.active.as_ref().map(|(_, lease)| lease.clone())
     }
 
-    /// Check again when admitting a result, including an already mounted result
-    /// before reusing its proof. Observed Off→On or failure never revives it.
     pub(crate) fn owns(&self, expected: &TimeDisplayLease) -> bool {
         self.active
             .as_ref()
@@ -132,8 +114,6 @@ impl TimeDisplayEpoch {
 }
 
 impl FileSettingsRepository {
-    /// Only an affirmative supported leaf permits presentation; any error
-    /// must take the raw/disabled path. Never call this in a render loop.
     #[cfg(test)]
     pub(crate) fn time_display_preference(
         &self,
@@ -157,9 +137,6 @@ impl FileSettingsRepository {
         Ok(Leaf::parse(file.text())?.snapshot(Arc::clone(profile)))
     }
 
-    /// Use only for an explicit Save. Recheck the latest document and scope
-    /// under the same lock as Native's other settings writers. This is an
-    /// exact-leaf compare-and-set, not an ABA detector or a cross-process CAS.
     #[cfg(all(test, target_os = "linux"))]
     pub(crate) fn compare_and_set_time_display(
         &self,
@@ -199,9 +176,6 @@ impl FileSettingsRepository {
     }
 }
 
-// Serde validates the JSON, but values trip through RawValue rather than a
-// Map<Value>. Thus unowned duplicate keys, number lexemes, member order and
-// escaped strings survive literally. Only recognized keys are required unique.
 struct Members<'a>(Vec<(String, &'a RawValue)>);
 
 impl<'de> Deserialize<'de> for Members<'de> {
@@ -250,7 +224,6 @@ impl<'a> Members<'a> {
     ) -> Result<Patch, TimeDisplayRefusal> {
         let end = span(text, object)?.end;
         Ok(Patch::Insert {
-            // Members parsed this exact slice as an object ending in '}'.
             position: end.checked_sub(1).ok_or(TimeDisplayRefusal::Malformed)?,
             comma: !self.0.is_empty(),
             target,
@@ -391,8 +364,6 @@ fn require_empty(
             .and_then(|v| v.strip_suffix(close))
             .ok_or(TimeDisplayRefusal::Malformed)?;
         if !contents.trim().is_empty() {
-            // Rules/overrides can take precedence over the exact slice we
-            // support, including custom overrides that bypass the global gate.
             return Err(TimeDisplayRefusal::Unsupported);
         }
     }

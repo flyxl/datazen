@@ -1,4 +1,3 @@
-//! T078: `lib/chart/fieldInference.ts`.
 
 use datazen_ui::support::chart_field_inference::{
     infer_all_fields, infer_field_type, is_chartable_result, ChartColumn, ChartField, ChartResult,
@@ -30,7 +29,6 @@ fn type_name_beats_samples() {
         infer_field_type(&col("int4"), &[s("nope")]),
         InferredFieldType::Numeric
     );
-    // `/int/` matches `interval` — the regex runs before samples.
     assert_eq!(
         infer_field_type(&col("interval"), &[s("not a number")]),
         InferredFieldType::Numeric
@@ -39,7 +37,6 @@ fn type_name_beats_samples() {
         infer_field_type(&col("timestamp"), &[num(1.0)]),
         InferredFieldType::Datetime
     );
-    // `/time/` matches `runtime`.
     assert_eq!(
         infer_field_type(&col("runtime"), &[]),
         InferredFieldType::Datetime
@@ -77,8 +74,6 @@ fn samples_classify_an_untyped_column() {
         infer_field_type(&text, &[s(""), s(" ")]),
         InferredFieldType::Categorical
     );
-    // JS `Number`: exact Infinity spellings only. `infinity` and `0x10`
-    // are not numeric (`0x10` is the documented hex deviation).
     assert_eq!(
         infer_field_type(&text, &[s("Infinity"), s("+Infinity"), s("-Infinity")]),
         InferredFieldType::Numeric

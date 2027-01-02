@@ -1,4 +1,3 @@
-//! Only a dedicated Pub/Sub tab owns the subscription form and message lane.
 use super::{
     control, event, pubsub_filter_needle, pubsub_matches, tool_header, tool_input, AppState,
     KvTool, KvWorkbench, TextField,
@@ -122,8 +121,6 @@ pub(super) fn view(root: El, state: &KvWorkbench, theme: Theme, dark: bool) -> E
         .child(pubsub_layout(state, form, pubsub_wide, height, theme, dark))
 }
 const PUBSUB_FORM_WIDTH: f32 = 360.0;
-// Select by the measured right pane, so dragging the workspace split also
-// switches layout. Leave at least 248 logical pixels for the message lane.
 const PUBSUB_SPLIT_MIN: f32 = PUBSUB_FORM_WIDTH + 248.0;
 
 fn pubsub_layout(
@@ -279,8 +276,6 @@ fn pubsub_layout(
             )
             .child(messages)
     } else {
-        // Keep controls scrollable when the pane is short or the writable
-        // Publish controls wrap. The shared section strip is 40 pixels high.
         let controls_max = ((height - 40.0) * 0.54).max(0.0);
         layout::pane("native-kv-pubsub-stack")
             .child(

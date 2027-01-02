@@ -1,9 +1,3 @@
-//! T148 independent audit (tester): fresh vectors the coder suite does not
-//! cover — the partial banner matrix, the empty-string hydration error,
-//! exact native counters beyond 2^53 and absent versus zero in
-//! the mounted row, the raw wire-state label table, the row's
-//! justify-between geometry (order of the parts by x position), and the
-//! light theme.
 
 use rune::{Cx, El, Env, Runtime, col};
 
@@ -82,7 +76,6 @@ fn rect_of<S>(rt: &Runtime<S>, key: &str) -> [f32; 4] {
         .unwrap_or_else(|| panic!("{key} is laid out"))
 }
 
-// ---- the partial banner matrix ----
 
 #[test]
 fn hydration_error_alone_mounts_one_banner_and_no_list() {
@@ -128,7 +121,6 @@ fn an_empty_hydration_error_string_is_falsy_and_renders_nothing() {
     );
 }
 
-// ---- exact typed receipt counts at the actual display boundary ----
 
 #[test]
 fn large_domain_and_progress_counts_render_without_float_rounding() {
@@ -228,7 +220,6 @@ fn missing_committed_count_is_not_displayed_as_a_known_zero() {
     }
 }
 
-// ---- the raw wire-state label table ----
 
 #[test]
 fn the_five_wire_states_print_verbatim_without_a_receipt() {
@@ -245,7 +236,6 @@ fn the_five_wire_states_print_verbatim_without_a_receipt() {
     }
 }
 
-// ---- row part order by geometry (justify-between) ----
 
 #[test]
 fn row_parts_keep_the_react_dom_order_left_to_right() {
@@ -271,8 +261,6 @@ fn row_parts_keep_the_react_dom_order_left_to_right() {
             && verify_x <= cancel_x,
         "kind {kind_x} <= state {state_x} <= committed {committed_x} <= verify {verify_x} <= cancel {cancel_x}"
     );
-    // The three spans and the two buttons are all vertically centered on
-    // the same row (items-center).
     let row_h = rect_of(&rt, base)[3];
     let row_y = rect_of(&rt, base)[1];
     for part_x_key in [
@@ -288,7 +276,6 @@ fn row_parts_keep_the_react_dom_order_left_to_right() {
     }
 }
 
-// ---- five rows render one after another ----
 
 #[test]
 fn five_rows_stack_in_job_order() {
@@ -308,7 +295,6 @@ fn five_rows_stack_in_job_order() {
     }
 }
 
-// ---- light theme ----
 
 #[test]
 fn the_light_theme_mounts_the_same_tree() {

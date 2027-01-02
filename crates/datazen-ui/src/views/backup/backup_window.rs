@@ -1,159 +1,4 @@
-//! T026-S2: the Backup window's execution wiring and three-column
-//! rendering.
-//!
-//! Ported from `packages/frontend/src/windows/backup/BackupWindow.tsx`
-//! (564 lines). S1 owns the state model and selection logic
-//! ([`BackupWindowVm`]); this slice owns the rest:
-//!
-//! * the `WindowChromeSlot` title bar (backup / restore);
-//! * the file-name row (backup only);
-//! * column 1 — the grouped, searchable connection list;
-//! * column 2 — the searchable database list with its empty states;
-//! * column 3 — the type/version box, the option dropdown + chips,
-//!   the gzip checkbox, the status message + progress bar, the
-//!   progress log, and the start button;
-//! * the restore confirm dialog (in the overlay layer);
-//! * the run-state machine's host contract ([`super::backup_run`])
-//!   and the progress formatting ([`super::backup_progress`]).
-//!
-//! ## Key convention
-//!
-//! React `data-testid` becomes the element key, verbatim, for the
-//! parts React names (`backup-status`, `backup-progress-bar`,
-//! `backup-progress-log`, `backup-progress-log-copy`,
-//! `backup-start-backup`, `backup-start-restore`,
-//! `confirm-dialog-cancel`, `confirm-dialog-ok`); repeated rows
-//! suffix the id (`backup-connection-row-{id}`,
-//! `backup-db-row-{name}`, `backup-group-header-{group}` with
-//! `__ungrouped` for `''`, `backup-option-{id}`,
-//! `backup-option-chip-{id}`), and everything else takes an
-//! internal `backup-*` key. `WindowChromeSlot` has no testid in
-//! React; its title bar is `backup-window-chrome` /
-//! `backup-window-title`.
-//!
-//! | part | key |
-//! |---|---|
-//! | root | `backup-window` (internal) |
-//! | chrome | `backup-window-chrome` (internal) |
-//! | chrome title | `backup-window-title` (internal) |
-//! | file-name row | `backup-file-name-row` (internal) |
-//! | file-name field | `backup-file-name` |
-//! | file-name hint | `backup-file-name-hint` (internal) |
-//! | column 1 | `backup-connections` (internal) |
-//! | connection search | `backup-search-connection` |
-//! | group header | `backup-group-header-{group or __ungrouped}` |
-//! | connection row | `backup-connection-row-{id}` |
-//! | column 2 | `backup-databases` (internal) |
-//! | database search | `backup-search-database` |
-//! | database row | `backup-db-row-{name}` |
-//! | database empty state | `backup-db-empty` (internal) |
-//! | column 3 | `backup-options` (internal) |
-//! | type/version box | `backup-db-type` (internal) |
-//! | option dropdown trigger | `backup-add-option` |
-//! | option dropdown panel | `backup-options-panel` (internal, layer) |
-//! | option checkbox | `backup-option-{id}` |
-//! | option chip | `backup-option-chip-{id}` |
-//! | chip remove | `backup-option-chip-remove-{id}` |
-//! | gzip checkbox | `backup-compress-gzip` |
-//! | status block | `backup-status` |
-//! | progress track | `backup-progress-track` (internal) |
-//! | progress fill | `backup-progress-bar` |
-//! | log wrap / header | `backup-progress-log-wrap` / `-header` (internal) |
-//! | log copy | `backup-progress-log-copy` |
-//! | log box | `backup-progress-log` |
-//! | log line | `backup-progress-log-line-{i}` (internal) |
-//! | log spacer (empty log) | `backup-progress-log-spacer` (internal) |
-//! | start button | `backup-start-backup` / `backup-start-restore` |
-//! | restore confirm | `backup-restore-confirm` (+ the `Dialog` base's `-title` / `-close` / `-body` / `-footer`) |
-//!
-//! ## Host contract
-//!
-//! The Vm never performs IPC. The builder's callbacks are the host's
-//! surface; the host owns the Vm, the [`BackupWindowEdits`], the
-//! [`BackupLogPump`], and the async middle, and must honour:
-//!
-//! * **Text edits.** The three text fields edit through
-//!   [`BackupWindowEdits`] (Rune edits text through `TextEdit`, not
-//!   through the Vm's `String`s). The builder borrows the edits'
-//!   current search text when rendering a borrowed Vm, so typing shows
-//!   up without copying the connection catalog or progress log; before
-//!   the host *reads* a text field
-//!   (the file name for `default_file_name()`, the searches for
-//!   anything else) it must call
-//!   [`BackupWindowEdits::sync_into_vm`]. A host-driven reset of a
-//!   Vm text field (e.g. a new default file name) must call
-//!   [`BackupWindowEdits::reset_from_vm`] so the field shows it.
-//! * **N4, first leg — `default_database`.** When the host feeds
-//!   `apply_session_connected`, it passes
-//!   `preferredDatabase ?? conn.database` as `default_database`
-//!   (the `preferredDatabase` is the URL `database` param the
-//!   prefill handed it, if any); the Vm does not resolve it.
-//! * **N4, second leg — `take_prefill`.** The host calls
-//!   `take_prefill` after *every* connections load, and when it
-//!   returns a target, selects that connection with the preferred
-//!   database. A `None` before the load (or for an unknown id)
-//!   retries on the next load.
-//! * **N4, third leg — `on_connection_closed`.** The host maps a
-//!   missing `datazen:connection-closed` payload to `""` before
-//!   calling it; an empty id is a no-op by design.
-//! * **Runs.** The host implements `on_start_backup` /
-//!   `on_start_restore` per [`super::backup_run`]: compute the
-//!   file name, arm the run, drive the progress listener and the
-//!   invoke, finish or fail, and — for a successful restore — emit
-//!   `datazen:refresh-connection` with the session id. The start
-//!   button is disabled exactly when `!can_start()`.
-//! * **Log copy.** `on_copy_log` copies `vm.progress_log.join("\n")`
-//!   to the clipboard. The button label follows [`BackupWindow::log_copied`]:
-//!   `t('backup.logCopied')` while the host's [`super::progress_log_state::ProgressLogState`]
-//!   is in the copied state, otherwise `t('backup.copyLog')`. The host
-//!   arms the 1500 ms timer (S1); this window only renders the flag.
-//!
-//! ## Documented deviations from React
-//!
-//! * **`DbTypeBadge` renders the letter tile, never the driver SVG.**
-//!   React resolves `db.<type>` through the theme-pack icon resolver
-//!   and shows the bundled SVG when one exists; Rune has no
-//!   theme-pack icon loading, so the badge is always the fallback
-//!   tile ([`db_type_badge`]): the driver's short label on its
-//!   `iconBg` tone at 20pt. An unknown type shows `DB` on the
-//!   neutral tone, like React's `getDbIcon` fallback.
-//! * **The option dropdown is a kit-anchored overlay, not an
-//!   absolutely-positioned div.** React renders the panel under the
-//!   trigger in-flow (`absolute top-full`); Rune puts it in the
-//!   overlay layer anchored to the trigger
-//!   (`Placement::BottomStart`, 4pt gap) with a dismissal scrim, the
-//!   same mechanism the kit `Select` uses. The panel also closes on
-//!   Escape / an outside press, where React only toggles on the
-//!   trigger press.
-//! * **Chips do not wrap.** React's selected-option chips wrap
-//!   (`flex-wrap`); Rune rows do not wrap, so the chips sit in one
-//!   row (the same documented limit as the Data Sync summary row).
-//! * **The indeterminate progress bar does not pulse.** React shows
-//!   a `w-1/3 animate-pulse` bar while backing with no progress
-//!   yet; Rune has no CSS pulse, so the bar sits static at 1/3.
-//! * **The progress log is the `ProgressLog` component (T076-S2).**
-//!   Rows are virtualized at 20pt through `El::virtual_rows` inside
-//!   the same `backup-progress-log` scroll box. An empty log is still
-//!   the `backup-progress-log-spacer` (no copy button), which is the
-//!   T026 contract the window tests pin. Auto-scroll is
-//!   `stick_bottom`, taken from [`BackupWindow::log_auto_scroll`]
-//!   (default pinned). The host writes
-//!   [`super::progress_log_state::ProgressLogState::on_scroll`];
-//!   `on_scroll_offset` cannot update that state by itself.
-//! * **The chrome is always drawn.** React's `WindowChromeSlot`
-//!   renders nothing when no chrome is registered (web) and the
-//!   desktop `TitleBar` when registered; the Rune window always
-//!   draws its own 40pt title band (like the main app's L3
-//!   titlebar), with the slot's title as the label.
-//! * **The hard-drive icon is amber, not orange-400.** React paints
-//!   the group header's `HardDrive` icon `text-orange-400`; the
-//!   kit has no orange token, so the warning tone stands in (no new
-//!   oklch literals, per the migration discipline).
 
-// The production consumer is the detached Backup window host
-// (app/native_backup_window.rs); the component tests remain the direct
-// callers for the port's own suite, so the dead-code lint stays silenced
-// here rather than in a crate-wide allow.
 
 use crate::ui::prelude::*;
 use std::rc::Rc;
@@ -173,11 +18,6 @@ use super::backup_progress::backup_progress_ratio;
 use super::backup_window_state::{BackupConnection, BackupWindowVm, DatabaseInfo};
 use super::progress_log::ProgressLog;
 
-/// The `TextEdit`s behind the window's three text fields. Rune edits
-/// text through `TextEdit`; the Vm keeps the `String` model, so the
-/// host owns one of these next to the Vm and keeps the two in sync
-/// (see the module docs: the builder borrows the search text during
-/// rendering, the host syncs before reading).
 #[derive(Clone, Debug, Default)]
 pub struct BackupWindowEdits {
     pub file_name: TextEdit,
@@ -186,8 +26,6 @@ pub struct BackupWindowEdits {
 }
 
 impl BackupWindowEdits {
-    /// Fresh edits from the Vm's current text (`"untitled"` and two
-    /// empty searches on a fresh Vm).
     pub fn new(vm: &BackupWindowVm) -> Self {
         Self {
             file_name: TextEdit::new(vm.file_name.clone()),
@@ -196,32 +34,24 @@ impl BackupWindowEdits {
         }
     }
 
-    /// The file-name field's edit binding.
     pub fn file_name_edit(&mut self) -> &mut TextEdit {
         &mut self.file_name
     }
 
-    /// The connection-search field's edit binding.
     pub fn search_conn_edit(&mut self) -> &mut TextEdit {
         &mut self.search_conn
     }
 
-    /// The database-search field's edit binding.
     pub fn search_db_edit(&mut self) -> &mut TextEdit {
         &mut self.search_db
     }
 
-    /// Copy the edits' current text into the Vm. The host calls this
-    /// before reading a Vm text field (see the module docs).
     pub fn sync_into_vm(&self, vm: &mut BackupWindowVm) {
         vm.file_name = self.file_name.text.clone();
         vm.search_conn = self.search_conn.text.clone();
         vm.search_db = self.search_db.text.clone();
     }
 
-    /// Copy the Vm's current text into the edits. The host calls
-    /// this after a host-driven reset of a Vm text field, so the
-    /// field shows the new value instead of the last typed one.
     pub fn reset_from_vm(&mut self, vm: &BackupWindowVm) {
         self.file_name.replace_text(vm.file_name.clone());
         self.search_conn.replace_text(vm.search_conn.clone());
@@ -229,11 +59,6 @@ impl BackupWindowEdits {
     }
 }
 
-/// The restore confirm dialog's content, as `useConfirmDialog`
-/// hands it to `ConfirmDialog` (`kind: 'warning'`, default labels).
-/// `epoch` is the [`ConfirmDialog::open_epoch`] generation: the host bumps
-/// it every time the dialog opens, so a reopened dialog starts at
-/// the top.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RestoreConfirm {
     pub title: String,
@@ -242,16 +67,8 @@ pub struct RestoreConfirm {
     pub overwrite: bool,
 }
 
-// T063 moved the driver-meta table and the tone-fill projection to
-// their canonical home, `components::db_type_badge`; re-exported here
-// so the Backup window's existing `views::backup::db_badge_meta` path
-// keeps working.
 pub use crate::components::db_type_badge::{badge_tone_fill, db_badge_meta};
 
-/// React `DbTypeBadge`'s letter-tile fallback (`components/
-/// DbTypeBadge.tsx`): a `size` square, `rounded-lg`, the short label
-/// in bold white on the tone fill. The font is 9pt at size 20
-/// (`badgeFontSize`), matching the window's `size={20}` use.
 pub fn db_type_badge(key: impl Into<String>, db_type: &str, size: f32, dark: bool) -> El {
     let (label, tone) = db_badge_meta(db_type);
     row()
@@ -268,8 +85,6 @@ pub fn db_type_badge(key: impl Into<String>, db_type: &str, size: f32, dark: boo
         ))
 }
 
-/// The Backup window. `S` is the host state that owns the Vm, the
-/// edits, and the async middle; every press calls back into it.
 pub struct BackupWindow<'a, S: 'static> {
     vm: &'a BackupWindowVm,
     edits: &'a BackupWindowEdits,
@@ -277,10 +92,7 @@ pub struct BackupWindow<'a, S: 'static> {
     restore_confirm: Option<RestoreConfirm>,
     on_start_restore: Option<Rc<dyn Fn(&mut S, &mut Tx)>>,
     on_copy_log: Option<Rc<dyn Fn(&mut S, &mut Tx)>>,
-    /// React `copied` on the log's copy button. Default `false`.
     log_copied: bool,
-    /// React `shouldAutoScroll`, rendered as the log's `stick_bottom`.
-    /// Default `true`.
     log_auto_scroll: bool,
     on_confirm_restore: Option<Rc<dyn Fn(&mut S, &mut Tx)>>,
     on_cancel_restore: Option<Rc<dyn Fn(&mut S, &mut Tx)>>,
@@ -305,40 +117,17 @@ fn no_op_connection<S: 'static>() -> Rc<dyn Fn(&mut S, BackupConnection)> {
 
 crate::ui::callback_group! {
     Callbacks<S> for BackupWindow<'_, S> {
-        /// React `handleSelectConnection`: the host runs
-        /// `begin_select_connection`, connects, and feeds the session
-        /// back (see the module docs for the `default_database` rule).
         on_select_connection(&mut S, BackupConnection);
-        /// React `setSelectedDb`: the database row's press.
         on_select_database(&mut S, String);
-        /// React `toggleGroup`: the group header's press.
         on_toggle_group(&mut S, String);
-        /// React `toggleOption`: an option checkbox's or chip's press.
         on_toggle_option(&mut S, String);
-        /// React `setOptionDropdownOpen(!open)`: the dropdown trigger's
-        /// press.
         on_toggle_dropdown(&mut S);
-        /// The dropdown's dismissal (scrim / Escape): closes it.
         on_close_dropdown(&mut S);
-        /// React `setCompressGzip`: the gzip checkbox's press.
         on_toggle_compress(&mut S);
-        /// React `handleBackup`: the start button's press in backup
-        /// mode (see [`super::backup_run`]). The callback carries the `Tx`
-        /// because the host's async middle starts with the save dialog.
         on_start_backup(&mut S, &mut Tx);
         on_toggle_restore_overwrite(&mut S, u64);
-        /// The file-name field's edit binding. Unlike the action
-        /// callbacks (which default to no-ops), this one must be wired:
-        /// a `TextField` without `on_edit` has no edit binding, so it
-        /// cannot take focus (the kit debug-asserts in `build`).
         on_file_name_edit<'b>(&'b mut S) -> &'b mut TextEdit;
-        /// The connection-search field's edit binding. Must be wired,
-        /// like [`Self::on_file_name_edit`]: an unwired field cannot
-        /// take focus.
         on_search_conn_edit<'b>(&'b mut S) -> &'b mut TextEdit;
-        /// The database-search field's edit binding. Must be wired,
-        /// like [`Self::on_file_name_edit`]: an unwired field cannot
-        /// take focus.
         on_search_db_edit<'b>(&'b mut S) -> &'b mut TextEdit;
     }
 }
@@ -361,54 +150,35 @@ impl<'a, S: 'static> BackupWindow<'a, S> {
     }
 
     crate::ui::setters! {
-        /// The restore confirm dialog to render in the layer, if the
-        /// host's restore flow is waiting on it.
         pub restore_confirm: RestoreConfirm => Some;
     }
 
     crate::ui::tx_callbacks! {
-        /// React `handleRestore`: the start button's press in restore
-        /// mode (see [`super::backup_run`]).
         on_start_restore()
         pub on_start_restore_tx;
     }
 
     crate::ui::callbacks! {
-        /// The log copy button's press: the host copies the joined log and
-        /// arms the feedback timer.
         on_copy_log(&mut S, &mut Tx);
     }
 
     crate::ui::setters! {
-        /// Whether the log copy button shows `backup.logCopied`. The host
-        /// sets this from [`super::progress_log_state::ProgressLogState::copied`].
         pub log_copied: bool;
-        /// Whether the log stays pinned to the bottom. The host sets this
-        /// from [`super::progress_log_state::ProgressLogState::auto_scroll`].
         pub log_auto_scroll: bool;
     }
 
     crate::ui::tx_callbacks! {
-        /// The restore confirm dialog's confirm button: the host
-        /// resumes the restore with the `overwrite` option.
         on_confirm_restore()
         pub on_confirm_restore_tx;
-        /// The restore confirm dialog's cancel / close / Escape: the
-        /// host aborts the restore before executing.
         on_cancel_restore()
         pub on_cancel_restore_tx;
     }
 
-    /// The window on its own, exactly as the probes mount it.
     pub fn build(self, dark: bool) -> El {
         let (root, layer) = self.build_inner(dark);
         rune_kit::root(root, layer)
     }
 
-    /// The same window without its kit root: the window element plus
-    /// the overlay layer (option dropdown, restore confirm dialog).
-    /// The Backup window host calls this once and roots the whole
-    /// window once.
     pub fn build_inner(mut self, dark: bool) -> (El, Vec<El>) {
         self.dark = dark;
         let k = kit(dark);
@@ -428,8 +198,6 @@ impl<'a, S: 'static> BackupWindow<'a, S> {
         (root, layer)
     }
 
-    /// React `<WindowChromeSlot title={…} />`: the 40pt title band
-    /// (the main app's L3 titlebar shape), with the slot's title.
     fn chrome(&self, vm: &BackupWindowVm) -> El {
         let c = colors(self.dark);
         let title = if vm.is_restore {
@@ -458,8 +226,6 @@ impl<'a, S: 'static> BackupWindow<'a, S> {
             )
     }
 
-    /// The file-name row, backup mode only: the `backup.fileName`
-    /// label, the 192pt field, and the hint.
     fn file_name_row(&self, k: &Kit) -> El {
         let mut field = TextField::standard("backup-file-name", &self.edits.file_name)
             .width(192.0)
@@ -485,7 +251,6 @@ impl<'a, S: 'static> BackupWindow<'a, S> {
             )
     }
 
-    /// Column 1 (200pt): the connection search and the grouped list.
     fn connections_column(&self, vm: &BackupWindowVm, k: &Kit) -> El {
         let mut search = TextField::standard("backup-search-connection", &self.edits.search_conn)
             .placeholder(t("backup.searchConnection").to_owned());
@@ -510,8 +275,6 @@ impl<'a, S: 'static> BackupWindow<'a, S> {
             .child(list)
     }
 
-    /// One `grouped` row: the header (chevron + hard-drive icon +
-    /// label) and, when expanded, its connection rows.
     fn group_block(&self, group: &ConnectionGroup, vm: &BackupWindowVm, k: &Kit) -> El {
         let expanded = vm.expanded_groups.contains(&group.group);
         let key = if group.group.is_empty() {
@@ -554,11 +317,6 @@ impl<'a, S: 'static> BackupWindow<'a, S> {
         block
     }
 
-    /// One connection row: the type badge, the name (with the
-    /// `(database)` suffix when one is set), and the `host :
-    /// database` address. Selected rows take the accent wash and
-    /// accent name; types without backup support render at 50%
-    /// opacity.
     fn connection_row(&self, conn: &BackupConnection, vm: &BackupWindowVm, k: &Kit) -> El {
         let selected = vm.selected_conn_id.as_deref() == Some(conn.id.as_str());
         let can_backup = db_supports_backup(&conn.database_type);
@@ -618,9 +376,6 @@ impl<'a, S: 'static> BackupWindow<'a, S> {
             )
     }
 
-    /// Column 2 (200pt): the database search and the filtered list,
-    /// with the empty states React renders when nothing is loaded or
-    /// nothing is selected.
     fn databases_column(&self, vm: &BackupWindowVm, k: &Kit) -> El {
         let mut search = TextField::standard("backup-search-database", &self.edits.search_db)
             .placeholder(t("backup.searchDatabase").to_owned());
@@ -669,8 +424,6 @@ impl<'a, S: 'static> BackupWindow<'a, S> {
             .child(list)
     }
 
-    /// One database row: the database icon and the name; the selected
-    /// database takes the accent wash and accent name.
     fn database_row(&self, db: &DatabaseInfo, vm: &BackupWindowVm, k: &Kit) -> El {
         let selected = vm.selected_db.as_deref() == Some(db.name.as_str());
         let select = self
@@ -704,9 +457,6 @@ impl<'a, S: 'static> BackupWindow<'a, S> {
             )
     }
 
-    /// Column 3 (flex): the type/version box, the option controls
-    /// (backup mode only), the status block, the progress log, and
-    /// the start button.
     fn options_column(&self, vm: &BackupWindowVm, k: &Kit, layer: &mut Vec<El>) -> El {
         let mut column = layout::split_column("backup-options")
             .min_h(0.0)
@@ -733,8 +483,6 @@ impl<'a, S: 'static> BackupWindow<'a, S> {
         column
     }
 
-    /// The "add option" trigger: the `backup.addOption` label and a
-    /// chevron, full width, 32pt.
     fn option_dropdown_trigger(&self, k: &Kit) -> El {
         let toggle = self
             .callbacks
@@ -753,10 +501,6 @@ impl<'a, S: 'static> BackupWindow<'a, S> {
             .child(icon(&ICON_CHEVRON_DOWN, 12.0).color(k.c.text_faint))
     }
 
-    /// The open dropdown panel, anchored under the trigger in the
-    /// overlay layer with a dismissal scrim: one checkbox per
-    /// dialect option, in dialect order. Closed when
-    /// `option_dropdown_open` is false.
     fn option_dropdown_panel(&self, vm: &BackupWindowVm, k: &Kit, layer: &mut Vec<El>) {
         if !vm.option_dropdown_open {
             return;
@@ -793,11 +537,6 @@ impl<'a, S: 'static> BackupWindow<'a, S> {
         ));
     }
 
-    /// The selected-option chips, in dialect order
-    /// (`backup_options` filtered by `enabled_options` — the S1
-    /// deviation: React shows toggle-insertion order, the Rust sets
-    /// iterate sorted). Each chip carries its label and a remove
-    /// press.
     fn option_chips(&self, vm: &BackupWindowVm, k: &Kit) -> El {
         let mut chips = layout::full_row("backup-option-chips").mb(12.0).gap(4.0);
         for opt in vm.backup_options() {
@@ -833,7 +572,6 @@ impl<'a, S: 'static> BackupWindow<'a, S> {
         chips
     }
 
-    /// The gzip checkbox (`backup.compressGzip`).
     fn compress_checkbox(&self, vm: &BackupWindowVm, k: &Kit) -> El {
         let toggle = self
             .callbacks
@@ -847,7 +585,6 @@ impl<'a, S: 'static> BackupWindow<'a, S> {
             .mb(16.0)
     }
 
-    /// Keep the running indicator compact and show the full restore result.
     fn status_block(&self, vm: &BackupWindowVm, k: &Kit) -> El {
         let message = k
             .muted_text(vm.status_message.clone(), k.ty.text_xsmall.lh(20.0))
@@ -869,10 +606,6 @@ impl<'a, S: 'static> BackupWindow<'a, S> {
         block
     }
 
-    /// The progress bar: a 6pt track with an accent fill whose
-    /// share is [`backup_progress_ratio`]; while backing with no
-    /// payload yet the fill sits static at 1/3 (see the module
-    /// docs: no pulse in Rune).
     fn progress_bar(&self, vm: &BackupWindowVm, k: &Kit) -> El {
         let ratio = match &vm.progress {
             Some(payload) => backup_progress_ratio(payload),
@@ -895,9 +628,6 @@ impl<'a, S: 'static> BackupWindow<'a, S> {
             .child(col().grow(1.0 - ratio))
     }
 
-    /// The progress log: [`ProgressLog`] (T076-S2). An empty log is the
-    /// spacer; a non-empty log is the header, the copy button and the
-    /// virtualized body. Keys match the T026 window tests.
     fn progress_log_area(&self, vm: &BackupWindowVm, k: &Kit) -> El {
         let mut log = ProgressLog::<S>::new(&vm.progress_log)
             .copied(self.log_copied)
@@ -908,9 +638,6 @@ impl<'a, S: 'static> BackupWindow<'a, S> {
         log.build(k)
     }
 
-    /// The start button: disabled exactly when `!can_start()`, and
-    /// labelled for the run state (in-progress / start, backup /
-    /// restore).
     fn start_button(&self, vm: &BackupWindowVm) -> El {
         let label = if vm.backing {
             if vm.is_restore {

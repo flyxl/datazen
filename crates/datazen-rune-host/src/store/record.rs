@@ -3,13 +3,9 @@ use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
 pub(super) const PASSWORD_FORMAT: &str = "aes-256-gcm-v1";
-// Persisted v1 key. A profile edit invalidates visits on every platform.
 const KV_RECENT_FIELD: &str = "_nativeRedisRecentV1";
 const FORMAT_FIELD: &str = "passwordFormat";
 
-/// Read through the driver API's validated config, write the original JSON
-/// object. Older sparse configs and nested fields from newer clients survive
-/// updates to individual connection properties.
 #[derive(Clone, Serialize)]
 #[serde(transparent)]
 pub(super) struct StoredConnection {
@@ -94,8 +90,6 @@ impl StoredConnection {
         self.config.last_connected_at = Some(timestamp);
     }
 
-    /// Caller checked the current raw shape and revision under the sidecar;
-    /// replace exactly one leaf without passing through the credential path.
     #[cfg(unix)]
     pub(super) fn set_saved_object_filter(
         &mut self,
@@ -168,8 +162,6 @@ impl StoredConnection {
         let before = config_json(&self.config)?;
         let after = config_json(&config)?;
         apply_changes(&mut self.raw, &before, &after);
-        // Whole-profile saves and shared import overwrite do not prove continuity.
-        // Dedicated repository rename/reorder operations do not enter this path.
         self.invalidate_kv_recent();
         self.config = config;
         Ok(())
@@ -184,8 +176,6 @@ fn config_json(config: &ConnectionConfig) -> Result<Value, ConnectionRepositoryE
     })
 }
 
-/// Apply the caller's changes to known fields. Preserve missing defaults and
-/// unknown fields at every object depth, including nested tunnel settings.
 fn apply_changes(raw: &mut Value, before: &Value, after: &Value) {
     if before == after {
         return;

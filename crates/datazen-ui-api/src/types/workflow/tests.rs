@@ -117,11 +117,9 @@ fn a_step_keeps_its_flat_keyword_wire() {
         limit: None,
     };
     let wire = encode(&step);
-    // The TS/SQL keywords keep their exact wire keys.
     assert_eq!(wire["type"], "condition");
     assert_eq!(wire["if"], "rows > 0");
     assert_eq!(wire["thenSteps"][0]["limit"], 10);
-    // Plain `?:` legs stay absent.
     assert!(wire.get("sql").is_none());
     assert!(wire.get("asVar").is_none());
     let back: WorkflowStep = decode(wire);
@@ -139,7 +137,6 @@ fn the_schedule_reads_both_wire_spellings_and_reemits_the_snake_key() {
     assert!(wire.get("intervalSecs").is_none());
     let back: WorkflowSchedule = decode(wire);
     assert_eq!(back, schedule);
-    // The legacy camel key decodes into the same field.
     let legacy: WorkflowSchedule =
         decode(serde_json::json!({ "enabled": false, "intervalSecs": 30 }));
     assert_eq!(legacy.interval_secs, Some(30));
@@ -220,7 +217,6 @@ fn a_definition_round_trips_its_blocks_and_output() {
 
 #[test]
 fn the_request_bags_keep_their_verbatim_field_names() {
-    // `WorkflowSaveRequest` nests the definition under `workflow`.
     let save = WorkflowSaveRequest {
         workflow: WorkflowDefinition {
             id: "wf-2".into(),
@@ -242,13 +238,11 @@ fn the_request_bags_keep_their_verbatim_field_names() {
     };
     assert_eq!(encode(&save)["workflow"]["name"], "Empty");
 
-    // `WorkflowRunGetRequest` keeps the desktop bag's `historyId`.
     let get = WorkflowRunGetRequest {
         history_id: "h-1".into(),
     };
     assert_eq!(encode(&get)["historyId"], "h-1");
 
-    // `WorkflowRunsListRequest`'s null/omission equivalence.
     let null_filter: WorkflowRunsListRequest = decode(serde_json::json!({ "workflowId": null }));
     assert_eq!(null_filter.workflow_id, None);
     let absent: WorkflowRunsListRequest = decode(serde_json::json!({}));
@@ -279,7 +273,6 @@ fn a_run_record_carries_the_store_result_shape() {
         }),
         created_at: "2026-11-20T04:00:00Z".into(),
     };
-    // Read and write the pre-existing bytes without a wrapper or alias in JSON.
     let stored = concat!(
         r#"{"id":"r-1","workflowId":"wf-1","workflowName":"Nightly rollup","#,
         r#""variables":{"date":"2026-11-20"},"result":{"success":true,"finalOutput":"ok","#,
@@ -297,7 +290,6 @@ fn a_run_record_carries_the_store_result_shape() {
     let back: WorkflowRunRecord = decode(wire);
     assert_eq!(back, record);
 
-    // The list projection stays payload-free.
     let item = WorkflowRunListItem {
         id: "r-1".into(),
         workflow_id: "wf-1".into(),

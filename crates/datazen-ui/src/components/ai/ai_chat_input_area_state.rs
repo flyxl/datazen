@@ -1,25 +1,10 @@
-//! Input-area state — T009-S5 (`AiChatPanel.tsx:777–949`).
-//!
-//! The view-model placeholder for the `aiStore` slice (T088, not done):
-//! the draft input, the streaming flag, the auto-context snapshot, the
-//! loaded skills, the injection snapshot, the KV context key, the pending
-//! draft conflict, and the egress fields the `AiEgressNotice` (T105)
-//! reads. The builder lives in `ai_chat_input_area.rs`; the split keeps
-//! each file under the 800-line cap. See that module's docs for the key
-//! convention and the deliberate boundaries.
 
-// The panel view (a later T009 slice) is the production consumer; until it
-// lands the component tests are the only callers, so the dead-code lint is
-// silenced here rather than in a crate-wide allow.
 
 use rune::TextEdit;
 
 use super::ai_chat_panel::{has_snapshot_content, AiChatContextSnapshot};
 use crate::i18n::t;
 
-/// One loaded skill (`AiLoadedSkill`, `types/ai.ts`): the chip shows the
-/// name; the key is `skill.id ?? skill.name`, exactly as React keys the
-/// chip (`AiChatPanel.tsx:793`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AiLoadedSkill {
     pub id: Option<String>,
@@ -38,16 +23,11 @@ impl AiLoadedSkill {
         pub id: impl Into<String> => Into::into => Some;
     }
 
-    /// React's chip key: `skill.id ?? skill.name`.
     pub fn key(&self) -> &str {
         self.id.as_deref().unwrap_or(&self.name)
     }
 }
 
-/// React's `AiChatInjectionSnapshot` (`types/ai.ts:472`): the frozen
-/// template / notes / global-instructions facts the panel shows as
-/// read-only chips. Only the presence flags and the template name render;
-/// `templateId` / `templateHash` never display.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct AiInjection {
     pub template_name: Option<String>,
@@ -56,9 +36,6 @@ pub struct AiInjection {
 }
 
 impl AiInjection {
-    /// React's injection-row gate (`AiChatPanel.tsx:845–848`): any of the
-    /// template name, the connection-notes flag, or the global-
-    /// instructions flag shows the row.
     pub fn shows_row(&self) -> bool {
         self.template_name
             .as_deref()
@@ -67,8 +44,6 @@ impl AiInjection {
             || self.has_global_instructions
     }
 
-    /// React's priority-chip gate (`AiChatPanel.tsx:869–871`): global
-    /// instructions show the priority chip only together with a template.
     pub fn shows_priority(&self) -> bool {
         self.has_global_instructions
             && self
@@ -78,11 +53,6 @@ impl AiInjection {
     }
 }
 
-/// One pending draft-conflict request (`AiChatDraftRequest`,
-/// `windows/connection/query/aiDraftBridge.ts:20`): the draft that arrived
-/// while the input already held text. Only the request id (for the
-/// `onDraftConsumed` ack, owned by the panel slice) and the content (what
-/// replace / append prefills) render here.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AiPendingDraft {
     pub request_id: String,
@@ -98,22 +68,12 @@ impl AiPendingDraft {
     }
 }
 
-/// React's `resolveConflict` strategy (`AiChatPanel.tsx:269–289`):
-/// `replace` swaps the input for the draft, `append` joins it after the
-/// `chat.draft.appendSeparator` separator.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ConflictResolution {
     Replace,
     Append,
 }
 
-/// The mutable state behind an [`AiChatInputArea`]: the view-model
-/// placeholder for the `aiStore` slice (T088, not done). The caller owns
-/// one of these (in `AppState` once the panel lands; in the probe state in
-/// tests) and hands `&state` to the builder each frame; presses call back
-/// into the caller, which drives the state machine. Defaults mirror
-/// React's initials: an empty input, nothing streaming, no snapshot, no
-/// skills, no injection, no KV key, no pending conflict, no egress.
 #[derive(Clone, Debug, Default)]
 pub struct AiChatInputAreaState {
     input: TextEdit,
@@ -128,10 +88,7 @@ pub struct AiChatInputAreaState {
     egress_relaxed: bool,
     egress_has_context_files: bool,
     context_items_count: usize,
-    /// `AiInput`'s `dbSessionId` prop (T139). Stored only until that slice
-    /// lands; the placeholder field never reads it.
     db_session_id: Option<String>,
-    /// `AiInput`'s `database` prop (T139). Stored only, as above.
     database: Option<String>,
 }
 
@@ -141,7 +98,6 @@ impl AiChatInputAreaState {
     }
 
     crate::state_macros::getters! {
-        /// The draft buffer, for the input field's edit binding.
         pub input: &TextEdit => borrow;
         pub is_streaming: bool;
         pub snapshot: Option<&AiChatContextSnapshot> => as_ref;
@@ -158,57 +114,36 @@ impl AiChatInputAreaState {
         pub database: Option<&str> => as_deref;
     }
 
-    /// React's `AiInput` send gate (`AiInput.tsx:70`): non-blank input
-    /// while not streaming. `handleSend` (`AiChatPanel.tsx:325`) guards
-    /// the same way, so the state machine — not the caller — owns it.
     pub fn can_send(&self) -> bool {
         !self.input.text.trim().is_empty() && !self.is_streaming
     }
 
-    /// The edit accessor the input field binds: returns the draft buffer.
     pub fn input_edit(&mut self) -> &mut TextEdit {
         &mut self.input
     }
 
-    /// React's loaded-skills gate (`AiChatPanel.tsx:782`): any skill
-    /// shows the row. `normalizeLoadedSkills` already drops nameless
-    /// entries, so the VM stores only displayable skills.
     pub fn show_loaded_skills(&self) -> bool {
         !self.loaded_skills.is_empty()
     }
 
-    /// React's auto-context gate (`AiChatPanel.tsx:805`): S1's
-    /// [`has_snapshot_content`] on the snapshot.
     pub fn show_auto_context(&self) -> bool {
         has_snapshot_content(self.snapshot.as_ref())
     }
 
-    /// React's injection gate (`AiChatPanel.tsx:845–848`).
     pub fn show_injection(&self) -> bool {
         self.injection.as_ref().is_some_and(AiInjection::shows_row)
     }
 
-    /// React's KV-chip gate (`AiChatPanel.tsx:885`): `kvContext` is
-    /// non-null only when a key is selected
-    /// (`lib/kvAiContext.ts:64` returns `null` for an empty key), so the
-    /// VM shows the chip only for a non-blank key name.
     pub fn show_kv_chip(&self) -> bool {
         self.kv_key_name
             .as_deref()
             .is_some_and(|name| !name.trim().is_empty())
     }
 
-    /// React's conflict-bar gate (`AiChatPanel.tsx:898`): a pending draft
-    /// conflict is showing.
     pub fn show_conflict_bar(&self) -> bool {
         self.pending_conflict.is_some()
     }
 
-    /// `AiEgressNotice`'s show gate (`AiEgressNotice.tsx:26`): the
-    /// notice renders when strict egress is relaxed, when context files
-    /// are attached, or when a summary arrived. A database label alone
-    /// does not show it — React checks the database only inside the
-    /// rendered notice.
     pub fn show_egress_notice(&self) -> bool {
         self.egress_relaxed
             || self.egress_has_context_files
@@ -218,8 +153,6 @@ impl AiChatInputAreaState {
                 .is_some_and(|summary| !summary.trim().is_empty())
     }
 
-    /// `AiEgressNotice`'s summary line (`AiEgressNotice.tsx:17`): the
-    /// trimmed summary, when non-empty.
     pub fn egress_summary_text(&self) -> Option<&str> {
         self.egress_summary
             .as_deref()
@@ -227,8 +160,6 @@ impl AiChatInputAreaState {
             .filter(|summary| !summary.is_empty())
     }
 
-    /// `AiEgressNotice`'s database line (`AiEgressNotice.tsx:21`): the
-    /// trimmed database label, when non-empty.
     pub fn egress_database_label(&self) -> Option<String> {
         let database = self.egress_database.as_deref().map(str::trim)?;
         if database.is_empty() {
@@ -237,9 +168,6 @@ impl AiChatInputAreaState {
         Some(t("chat.egressDatabase").replacen("{database}", database, 1))
     }
 
-    /// `AiEgressNotice`'s relaxed / context messages, in React's order
-    /// (`AiEgressNotice.tsx:29–35`): the relaxed-egress note first, then
-    /// the attached-context note.
     pub fn egress_messages(&self) -> Vec<String> {
         let mut messages = Vec::new();
         if self.egress_relaxed {
@@ -251,12 +179,6 @@ impl AiChatInputAreaState {
         messages
     }
 
-    /// React's `AiInput` placeholder rule (`AiInput.tsx:162–164`): the
-    /// panel's `chat.placeholder` shows only while no context tokens are
-    /// attached — with tokens the placeholder is suppressed, and the
-    /// field's own empty state is what shows. The text field only
-    /// displays a placeholder while empty, so the count is the only
-    /// extra condition the builder needs.
     pub fn input_placeholder(&self) -> Option<&str> {
         if self.context_items_count == 0 {
             Some(t("chat.placeholder"))
@@ -265,12 +187,6 @@ impl AiChatInputAreaState {
         }
     }
 
-    /// React's `handleSend` guard + `setInput('')`
-    /// (`AiChatPanel.tsx:325,352`): take the trimmed draft and clear the
-    /// field, or `None` when [`AiChatInputAreaState::can_send`] is false.
-    /// The send itself — `composeKvAiMessage`, the snapshot attach, the
-    /// context split, clearing `contextItems` — is the panel slice's job;
-    /// this only owns the draft.
     pub fn submit(&mut self) -> Option<String> {
         if !self.can_send() {
             return None;
@@ -282,12 +198,6 @@ impl AiChatInputAreaState {
         Some(content)
     }
 
-    /// React's `resolveConflict` (`AiChatPanel.tsx:269–289`): clear the
-    /// pending draft, then replace the input with the draft content, or
-    /// append it after the `chat.draft.appendSeparator` separator. The
-    /// `onDraftConsumed` ack and the tab switch / focus are the panel
-    /// slice's job; the request id is returned so the caller can ack it.
-    /// Returns `None` when no conflict is pending.
     pub fn resolve_conflict(&mut self, strategy: ConflictResolution) -> Option<String> {
         let draft = self.pending_conflict.take()?;
         match strategy {
@@ -303,17 +213,10 @@ impl AiChatInputAreaState {
         Some(draft.request_id)
     }
 
-    /// React's `dismissConflict` (`AiChatPanel.tsx:291–293`): drop the
-    /// pending draft, leaving the input untouched.
     pub fn dismiss_conflict(&mut self) {
         self.pending_conflict = None;
     }
 
-    /// React's `removeSnapshotField` (`AiChatPanel.tsx:159–165`): delete
-    /// one field; when nothing with content is left the snapshot itself
-    /// goes `null`. Unknown field names are a no-op. Field names are
-    /// React's `keyof AiChatContextSnapshot`: `editorSql`, `selection`,
-    /// `lastError`, `resultPreview`.
     pub fn remove_snapshot_field(&mut self, field: &str) {
         let Some(snapshot) = self.snapshot.as_mut() else {
             return;
@@ -330,9 +233,6 @@ impl AiChatInputAreaState {
         }
     }
 
-    // -- VM seeding: the store writes the panel slice will make once T088
-    // lands. Until then tests (and the panel slice's placeholder) drive
-    // these directly. --
 
     pub fn set_input(&mut self, input: impl Into<String>) {
         self.input = TextEdit::new(input.into());
@@ -362,12 +262,6 @@ impl AiChatInputAreaState {
         self.pending_conflict = draft;
     }
 
-    /// Seed the egress fields the `AiEgressNotice` (T105) reads: the host
-    /// summary, the database label, whether strict egress is relaxed
-    /// (`aiStrictEgress === false` in the settings store), and whether any
-    /// attached context item is a file or directory. The VM carries the
-    /// values because the settings store and the context-item split live
-    /// outside this slice.
     pub fn set_egress(
         &mut self,
         summary: Option<String>,
@@ -385,12 +279,10 @@ impl AiChatInputAreaState {
         self.context_items_count = count;
     }
 
-    /// `AiInput`'s `dbSessionId` prop (T139). Stored only.
     pub fn set_db_session_id(&mut self, db_session_id: Option<String>) {
         self.db_session_id = db_session_id;
     }
 
-    /// `AiInput`'s `database` prop (T139). Stored only.
     pub fn set_database(&mut self, database: Option<String>) {
         self.database = database;
     }

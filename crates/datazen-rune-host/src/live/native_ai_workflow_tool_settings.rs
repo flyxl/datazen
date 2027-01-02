@@ -1,4 +1,3 @@
-//! Host-owned persistence for the explicit AI plugin and workflow allowlists.
 
 use datazen_ui_api::{
     native_ai_profiles::NativeAiToolBridgeSettings,

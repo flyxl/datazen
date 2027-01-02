@@ -1,5 +1,3 @@
-//! Application profile backups. Restore is queued by Rune and installed before
-//! the next Native process opens the profile or constructs a live adapter.
 
 mod format;
 mod restore;
@@ -36,8 +34,6 @@ impl ProfileArchive {
         } else {
             None
         };
-        // Rune may drop the adapter before an asynchronous writer and the old
-        // process have exited. Retain the lock for the process lifetime.
         PROCESS_LOCK
             .set((lock, uuid::Uuid::new_v4().to_string()))
             .map_err(|_| io::Error::other("profile already open"))?;
@@ -45,7 +41,6 @@ impl ProfileArchive {
     }
 }
 
-/// The password-maintenance CLI writes profile files but does not apply an import.
 pub fn lock_profile(connection_path: &Path) -> io::Result<File> {
     acquire_lock(&profile_root(connection_path)?)
 }
@@ -191,7 +186,6 @@ fn invalid(_: impl std::fmt::Display) -> Failure {
     Failure::InvalidArchive
 }
 
-/// Reject inherited symlinks along an owned path. An absent path is ordinary.
 fn checked_metadata(root: &Path, relative: &Path) -> io::Result<Option<fs::Metadata>> {
     let mut target = root.to_path_buf();
     let mut parts = relative.components().peekable();

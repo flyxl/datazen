@@ -1,20 +1,3 @@
-//! Port of `windows/connection/result-workspace/ResultFindBar.tsx` (DB-14).
-//!
-//! React's find bar owns the inputs and the cursor of a "replace next" walk:
-//! a needle field, a column select, an operator select, a match-case toggle,
-//! the matched/total count, a close button, and — when the result is writable —
-//! a replacement field, plan count, replace-next / replace-all buttons and an
-//! error line. Safe Mode keeps the find row but replaces the write row with a
-//! reason. The Rune port preserves every test id and hands every change and
-//! replacement request to an injected host port; the filtering rules and the
-//! grid write stay with the host, so no fake IPC, promise or timer runs here.
-//!
-//! Rune has no native `Select`, so column/operator are inline keyed dropdowns
-//! (the same stand-in used by the other toolbar ports). The registry has no
-//! `CaseSensitive` / `ReplaceAll` glyphs; registered `ICON_FILTER` / `ICON_COPY`
-//! / `ICON_X` / `ICON_SEARCH` stand in.
-//!
-//! The native result workspace owns filtering and commits accepted replacements.
 use crate::ui::prelude::*;
 use std::rc::Rc;
 
@@ -49,13 +32,10 @@ impl FindOperator {
             Prefix => ("prefix", "resultFind.operator.prefix"),
             Suffix => ("suffix", "resultFind.operator.suffix"),
         }
-        /// React `ORDER = Object.keys(operatorLabel)` (insertion order).
         pub const ALL: [Self; 4];
     }
 }
 
-/// React `ResultReplacePlanItem`, reduced to the statement coordinates and the
-/// value a replacement would write. The host owns the real write path.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PlanItemVm {
     pub row: usize,
@@ -64,7 +44,6 @@ pub struct PlanItemVm {
 }
 
 crate::state_macros::state_with_defaults! {
-    /// React `ResultFindBarProps` as a cloneable VM.
     #[derive(Clone, Debug, PartialEq, Eq)]
     pub struct ResultFindBarVm {
         pub columns: Vec<String>,
@@ -75,33 +54,25 @@ crate::state_macros::state_with_defaults! {
         pub plan: Vec<PlanItemVm>,
         pub can_replace: bool,
         pub replace_reason: Option<String>,
-        /// Whether a replace write is in flight (disables the write row, React's
-        /// local `busy`).
         pub busy: bool,
         pub error: Option<String>,
-        /// Rune-only dropdown state for the two selects.
         pub column_open: bool,
         pub operator_open: bool,
     }
 }
 
 impl ResultFindBarVm {
-    /// React `t('resultFind.matchCount', { matched, total })`.
-    // pure helper; pinned by the find-bar tests.
     pub fn match_count_text(&self) -> String {
         t("resultFind.matchCount")
             .replace("{matched}", &self.matched_rows.to_string())
             .replace("{total}", &self.total_rows.to_string())
     }
 
-    /// React `t('resultFind.planCount', { count })`.
-    // pure helper; pinned by the find-bar tests.
     pub fn plan_count_text(&self) -> String {
         t("resultFind.planCount").replace("{count}", &self.plan.len().to_string())
     }
 }
 
-/// Every host intent the find bar can emit.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FindAction {
     SetNeedle(String),
@@ -117,7 +88,6 @@ pub enum FindAction {
 }
 
 crate::state_macros::state_with_defaults! {
-    /// Injected host port: actions plus the two text accessors the fields edit.
     pub struct FindHostPort<S> {
         pub on_action: Option<Rc<dyn Fn(&mut S, FindAction, &mut Tx) + 'static>>,
         pub needle_edit: Option<Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut TextEdit + 'static>>,
@@ -137,7 +107,6 @@ fn emit<S: 'static>(
     }
 }
 
-/// A keyed dropdown row that emits one action when chosen.
 fn option_row<S: 'static>(
     key: &str,
     label: String,
@@ -169,8 +138,6 @@ fn option_row<S: 'static>(
     el
 }
 
-/// Build the find bar. All inputs are bound through `host` accessors; every
-/// change and replacement is a [`FindAction`], never a direct host call.
 pub fn build<S: 'static>(vm: &ResultFindBarVm, dark: bool, host: &FindHostPort<S>) -> El {
     let needle = TextEdit::new(vm.query.needle.clone());
     build_with_input(vm, dark, host, &needle, None, |_, _| {}, None)
@@ -192,12 +159,9 @@ pub(crate) fn build_with_input<S: 'static>(
         .fill(k.c.layer_02)
         .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base);
 
-    // ── Find row ────────────────────────────────────────────────────────────
     let mut find_row = crate::ui::layout::flexible_aligned_row("result-find-find-row", 6.0);
     find_row = find_row.child(icon(&ICON_SEARCH, 14.0).color(k.c.text_muted));
 
-    // Needle field: edits the bound TextEdit; Escape closes, Enter walks to the
-    // replacement when one is available (React's onKeyDown).
     let mut needle_field = TextField::standard(NEEDLE_KEY, needle)
         .height(24.0)
         .width(176.0)
@@ -245,7 +209,6 @@ pub(crate) fn build_with_input<S: 'static>(
     }
     find_row = find_row.child(needle_field.build(dark));
 
-    // Column select trigger + optional dropdown.
     let column_label = vm
         .query
         .column
@@ -267,7 +230,6 @@ pub(crate) fn build_with_input<S: 'static>(
     column_trigger = column_trigger.on_press(emit(host, FindAction::ToggleColumnOptions));
     find_row = find_row.child(column_trigger);
 
-    // Operator select trigger + optional dropdown.
     let op_label = t(vm.query.operator.label_key()).to_owned();
     let mut operator_trigger = row()
         .key(OPERATOR_KEY)
@@ -285,7 +247,6 @@ pub(crate) fn build_with_input<S: 'static>(
     operator_trigger = operator_trigger.on_press(emit(host, FindAction::ToggleOperatorOptions));
     find_row = find_row.child(operator_trigger);
 
-    // Match case toggle: aria-pressed in React, shown by accent fill here.
     let mut match_case = row()
         .key(MATCH_CASE_KEY)
         .radius(crate::ui::BUTTON_RADIUS)
@@ -396,7 +357,6 @@ pub(crate) fn build_with_input<S: 'static>(
         }
     }
 
-    // ── Replace row (only when writable) ───────────────────────────────────
     if vm.can_replace {
         let mut replace_row =
             crate::ui::layout::flexible_aligned_row("result-find-replace-row", 6.0);

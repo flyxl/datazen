@@ -1,6 +1,3 @@
-//! Navigator dialogs' remaining host component coverage. The obsolete
-//! unmounted object-search prop/callback fixtures were replaced by mounted
-//! Native owner, ordering, clear and geometry checks in native_object_search.
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -56,7 +53,6 @@ fn assert_inside<S>(rt: &Runtime<S>, size: (f32, f32), label: &str) {
     assert!(outside.is_empty(), "{label}: {} node(s) outside {size:?}: {outside:?}", outside.len());
 }
 
-// --- NavigatorDialogs ---------------------------------------------------------
 
 #[derive(Clone)]
 struct DialogScene {
@@ -173,7 +169,6 @@ fn closed_dialogs_mount_no_navigator_overlays() {
     assert!(!has_key(&rt, "object-filter-dialog"), "filter closed");
 }
 
-// --- Geometry -----------------------------------------------------------------
 
 #[test]
 fn dialog_surfaces_fit_both_sizes_in_both_themes() {
@@ -190,7 +185,3 @@ fn dialog_surfaces_fit_both_sizes_in_both_themes() {
         }
     }
 }
-
-// Reverse verification: dropping the trim in the new-group OK action made
-// new_group_dialog_trims_the_name_and_routes_add_then_close fail on
-// "trimmed name added".

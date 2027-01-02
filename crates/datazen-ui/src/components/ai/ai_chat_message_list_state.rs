@@ -1,31 +1,12 @@
-//! Message-list state — T009-S4 (`AiChatPanel.tsx:642–790`).
-//!
-//! The view-model placeholder for the `aiStore` slice (T088, not done):
-//! messages, streaming fields, the session memory, both notices and the
-//! scroll position. The builder lives in `ai_chat_message_list.rs`; the
-//! split keeps each file under the 800-line cap. See that module's docs
-//! for the key convention and the deliberate boundaries.
 
-// The panel view (a later T009 slice) is the production consumer; until it
-// lands the component tests are the only callers, so the dead-code lint is
-// silenced here rather than in a crate-wide allow.
 
 use super::ai_chat_panel::{format_mcp_tool_display_name, QuestionBlockState};
 use super::chat_bubble::{AiChatMessage, AiChatRole, AiMemoryReference, ChatBubbleState};
 use crate::i18n::t;
 
-/// `useAutoScroll`'s default threshold: within 120pt of the bottom counts
-/// as at the bottom (`hooks/useAutoScroll.ts`).
 pub const AUTO_SCROLL_THRESHOLD: f32 = 120.0;
 
 crate::state_macros::state_with_defaults! {
-    /// The mutable state behind an [`AiChatMessageList`]: the view-model
-    /// placeholder for the `aiStore` slice (T088, not done). The caller owns
-    /// one of these (in `AppState` once the panel lands; in the probe state in
-    /// tests) and hands `&state` to the builder each frame; presses call back
-    /// into the caller, which drives the state machine. Defaults mirror
-    /// React's initials: a session exists, nothing streaming, at the bottom,
-    /// no unread, no notices.
     #[derive(Clone, Debug)]
     pub struct AiChatMessageListState {
         has_session: bool = true,
@@ -43,14 +24,9 @@ crate::state_macros::state_with_defaults! {
         session_memory_used: Vec<AiMemoryReference>,
         memory_candidate_count: Option<u32>,
         remember_notice: Option<String>,
-        // `useAutoScroll`: `useState(true)`.
         at_bottom: bool = true,
         viewport_reported: bool,
         unread_count: u32,
-        /// The dialect the code-block slots seed from (T167): React's
-        /// `sqlDialect` prop, kept here because a slot seeds when its message
-        /// arrives (React's `useState(sqlDialect)`), not when the block
-        /// renders.
         sql_dialect: String = "postgresql".to_string(),
     }
 }
@@ -69,38 +45,22 @@ impl AiChatMessageListState {
         pub unread_count: u32;
     }
 
-    /// React's empty-state gate: a session exists, no messages, not
-    /// streaming (`AiChatPanel.tsx:688`).
     pub fn show_empty(&self) -> bool {
         self.has_session && self.messages.is_empty() && !self.is_streaming
     }
 
-    /// React's jump-to-bottom gate: away from the bottom with unread
-    /// messages (`AiChatPanel.tsx:759`). See the module docs: this is a
-    /// dead gate in React as shipped (`unread_count` starts 0 and
-    /// nothing increments it until the panel slice wires
-    /// [`AiChatMessageListState::note_new_messages`]).
     pub fn show_jump_to_bottom(&self) -> bool {
         !self.at_bottom && self.unread_count > 0
     }
 
-    /// React's streaming-bubble gate: streaming with content or reasoning
-    /// already arrived (`AiChatPanel.tsx:727–728`). JS truthiness — a
-    /// whitespace-only string is truthy — so `is_empty()` only, no trim.
     pub fn show_streaming_bubble(&self) -> bool {
         self.is_streaming && (!self.stream_content.is_empty() || !self.stream_reasoning.is_empty())
     }
 
-    /// React's thinking-row gate: streaming with neither content nor
-    /// reasoning yet (`AiChatPanel.tsx:741–743`).
     pub fn show_thinking_row(&self) -> bool {
         self.is_streaming && self.stream_content.is_empty() && self.stream_reasoning.is_empty()
     }
 
-    /// React's message effective-memory rule (`AiChatPanel.tsx:696–702`):
-    /// the last assistant message inherits the session memory when it
-    /// carries none of its own. See the module docs for the `[]`-vs-
-    /// absent divergence this cannot express.
     pub fn effective_message(&self, index: usize) -> Option<AiChatMessage> {
         let message = self.messages.get(index)?.clone();
         let is_last = index + 1 == self.messages.len();
@@ -117,9 +77,6 @@ impl AiChatMessageListState {
         }
     }
 
-    /// React's streaming bubble message (`AiChatPanel.tsx:730–735`):
-    /// assistant role, the streamed content / reasoning, memory from the
-    /// stream falling back to the session.
     pub fn streaming_message(&self) -> AiChatMessage {
         let mut message = AiChatMessage::new(AiChatRole::Assistant, self.stream_content.clone());
         if !self.stream_reasoning.is_empty() {
@@ -133,9 +90,6 @@ impl AiChatMessageListState {
         message
     }
 
-    /// The thinking-row label (`AiChatPanel.tsx:746–750`): the MCP tool
-    /// name, display-formatted, while a tool call is in flight, else
-    /// `chat.thinking`.
     pub fn thinking_label(&self) -> String {
         match &self.stream_mcp_tool_name {
             Some(name) => {
@@ -145,9 +99,6 @@ impl AiChatMessageListState {
         }
     }
 
-    /// The bubble state for message `index`; the fallback when the caller
-    /// drives an index `set_messages` never sized (see
-    /// [`AiChatMessageListState::set_messages`]).
     pub fn bubble_state(&self, index: usize) -> &ChatBubbleState {
         self.bubble_states
             .get(index)
@@ -161,8 +112,6 @@ impl AiChatMessageListState {
         }
     }
 
-    /// The questions state for message `index`; same fallback rule as
-    /// [`AiChatMessageListState::bubble_state`].
     pub fn question_state(&self, index: usize) -> &QuestionBlockState {
         self.question_states
             .get(index)
@@ -184,18 +133,11 @@ impl AiChatMessageListState {
         &mut self.streaming_bubble_state
     }
 
-    // -- VM seeding: the store writes the panel slice will make once T088
-    // lands. Until then tests (and the panel slice's placeholder) drive
-    // these directly. --
 
     pub fn set_has_session(&mut self, has_session: bool) {
         self.has_session = has_session;
     }
 
-    /// Seed the message list. Per-message bubble and question states are
-    /// (re)created to match — answers do not survive a re-seed, so the
-    /// panel slice seeds once per session, not per frame. Code-block
-    /// slots seed with the recorded `sql_dialect` (T167).
     pub fn set_messages(&mut self, messages: Vec<AiChatMessage>) {
         let dialect = self.sql_dialect.clone();
         self.bubble_states = messages
@@ -213,9 +155,6 @@ impl AiChatMessageListState {
         self.messages = messages;
     }
 
-    /// The dialect new code-block slots seed from (T167). A change only
-    /// affects slots that arrive after it, as React's `useState`
-    /// `sqlDialect` seed does.
     pub fn set_sql_dialect(&mut self, dialect: impl Into<String>) {
         self.sql_dialect = dialect.into();
     }
@@ -226,8 +165,6 @@ impl AiChatMessageListState {
 
     pub fn set_stream_content(&mut self, content: impl Into<String>) {
         let content = content.into();
-        // Streaming code blocks arrive as they close: the slot count
-        // follows the closed-fence count (T167), keeping existing slots.
         self.streaming_bubble_state
             .sync_code_blocks(&content, &self.sql_dialect.clone());
         self.stream_content = content;
@@ -253,8 +190,6 @@ impl AiChatMessageListState {
         self.memory_candidate_count = count;
     }
 
-    /// React's `dismissMemoryCandidateNotice`: the store clears the
-    /// notice; here the VM clears its count.
     pub fn dismiss_memory_candidate(&mut self) {
         self.memory_candidate_count = None;
     }
@@ -263,14 +198,10 @@ impl AiChatMessageListState {
         self.remember_notice = notice;
     }
 
-    /// React's `setRememberNotice(null)` on the remember toast's dismiss.
     pub fn dismiss_remember_notice(&mut self) {
         self.remember_notice = None;
     }
 
-    /// React's `useAutoScroll` `checkAtBottom`: the distance from the
-    /// bottom decides, and reaching the bottom clears the unread count.
-    /// The threshold is the hook's 120pt default.
     pub fn on_scroll(&mut self, distance_from_bottom: f32) {
         self.at_bottom = distance_from_bottom <= AUTO_SCROLL_THRESHOLD;
         if self.at_bottom {
@@ -278,8 +209,6 @@ impl AiChatMessageListState {
         }
     }
 
-    /// Rune reports the initial layout even without scrolling. It must not
-    /// acknowledge restored unread messages before the user sees the panel.
     pub(super) fn report_viewport(&mut self, at_bottom: bool) {
         let first = !std::mem::replace(&mut self.viewport_reported, true);
         if !first || !self.show_jump_to_bottom() {
@@ -287,8 +216,6 @@ impl AiChatMessageListState {
         }
     }
 
-    /// The viewport's `on_at_bottom` report: same state transition as
-    /// [`AiChatMessageListState::on_scroll`] at the boundary.
     pub fn set_at_bottom(&mut self, at_bottom: bool) {
         self.at_bottom = at_bottom;
         if at_bottom {
@@ -296,19 +223,12 @@ impl AiChatMessageListState {
         }
     }
 
-    /// `useTrackUnread` (`hooks/useAutoScroll.ts`): new messages add to
-    /// the unread count only while away from the bottom. React's panel
-    /// never calls this helper — the seam exists so the panel slice can
-    /// wire it when the store reports arrivals.
     pub fn note_new_messages(&mut self, count: u32) {
         if !self.at_bottom {
             self.unread_count = self.unread_count.saturating_add(count);
         }
     }
 
-    /// React's `jumpToBottom`: scroll to the end (the caller issues
-    /// `Tx::scroll_to_bottom` on `ai-chat-message-list-viewport`) and
-    /// reset the scroll state.
     pub fn jump_to_bottom(&mut self) {
         self.at_bottom = true;
         self.unread_count = 0;

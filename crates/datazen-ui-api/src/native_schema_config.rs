@@ -1,4 +1,3 @@
-//! Portable Schema Compare setup understood by the React and Rune clients.
 
 use crate::native_schema_deploy::SchemaObject;
 use crate::native_transfer::TransferCatalog;
@@ -112,9 +111,6 @@ fn valid_objects(objects: &[SchemaObject]) -> bool {
     })
 }
 
-/// Match the config identifier against the exact catalog already authorized
-/// by the host. Accept React's schema-qualified spelling without guessing
-/// the schema of a table in a different scope.
 pub fn catalog_table<'a>(catalog: &'a TransferCatalog, name: &str) -> Option<&'a str> {
     let scoped = catalog
         .sql_scope

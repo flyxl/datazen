@@ -41,7 +41,6 @@ fn rejects_unknown_extensions_credentials_and_multi_row_exports() {
     assert!(ImportPreview::inspect(&plain, "").is_err());
     fs::write(&plain, serde_json::to_vec(&credentialed).unwrap()).unwrap();
     assert!(ImportPreview::inspect(&plain, "").is_err());
-    // A wrong extension is rejected outright, before any parsing.
     let wrong = fixture.join("export.xml");
     fs::write(&wrong, serde_json::to_vec(&two_rows).unwrap()).unwrap();
     assert!(ImportPreview::inspect(&wrong, "").is_err());
@@ -95,8 +94,6 @@ fn a_datazen_export_with_credentials_stays_outside_the_first_run_scope() {
         let db = rusqlite::Connection::open(&source).unwrap();
         db.execute_batch("CREATE TABLE fixture(x INT);").unwrap();
     }
-    // Plaintext DataZen JSON whose single row carries a username — the
-    // parser accepts it, the first-run row gate does not.
     let payload = serde_json::json!({
         "app":"DataZen",
         "connections":[{"id":"a","name":"One","database_type":"sqlite",

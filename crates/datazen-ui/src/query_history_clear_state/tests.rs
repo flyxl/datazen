@@ -80,8 +80,6 @@ fn fake_worker_sees_only_explicit_confirm_once_and_never_a_stale_scope() {
     let selection = state.sql.selection().clone();
     jobs.borrow_mut().clear();
 
-    // The real header menu is only a pointer-anchored review entry. It
-    // neither submits work on open nor can use a stale owner/scope/epoch.
     let point = rune::PointerPress { x: 10.0, y: 20.0 };
     state.open_toolbar_history_clear_header_menu(point);
     let old_menu = state.toolbar_history_clear_header_menu().unwrap().0;
@@ -158,7 +156,6 @@ fn fake_worker_sees_only_explicit_confirm_once_and_never_a_stale_scope() {
     state.review_toolbar_history_clear();
     let retired = state.toolbar_history_clear.epoch;
     state.deliver_toolbar_history_clear(retired, reviewed());
-    // Legacy close/reopen with the same owner must not resurrect a ticket.
     state.close_query_sidebar();
     state.select_query_sidebar(QuerySidebarPanel::History);
     state.deliver_toolbar_history_clear(retired, reviewed());

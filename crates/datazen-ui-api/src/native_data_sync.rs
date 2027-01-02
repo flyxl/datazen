@@ -1,4 +1,3 @@
-//! Window-local Data Sync review. Row IDs refer to immutable host-owned changes.
 
 use std::collections::BTreeMap;
 
@@ -10,8 +9,6 @@ use crate::{
     native_transfer_scope::SourceSelection,
 };
 
-// The real native review's operation and row contracts; the old root paths
-// remain available to Host and shared Rune consumers.
 wire_enum! {
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub enum DataSyncOperation {
@@ -34,9 +31,6 @@ pub struct DataSyncRowChange {
     pub selected: bool,
 }
 
-// The real mapping selection and rendered review grid also consume these
-// original root helpers. Retain their exact semantics, without the unused
-// React diff-detail state/paging implementation.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct SyncOptions {
     pub insert: bool,
@@ -68,8 +62,6 @@ pub const PAGE_SIZE: usize = 500;
 
 pub use datazen_sql::sync::{MappingInspection, TableMappingStatus, TablePair};
 
-/// A user-selected namespace for read-only recovery. Unlike a table
-/// transfer, recovery does not invent or require a selected table.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RecoveryEndpoint {
     pub explicit_scope: bool,
@@ -117,7 +109,6 @@ pub enum Request {
         source: TransferEndpoint,
         target: TransferEndpoint,
         tables: Vec<TablePair>,
-        /// Structured scopes are keyed by source table in `tables`.
         scopes: BTreeMap<String, SourceSelection>,
         options: MigrationOptions,
     },
@@ -253,8 +244,6 @@ impl JobRecoveryVerdict {
     }
 }
 
-/// A manual-review verdict may record a fresh endpoint check or a failed
-/// verification. Neither establishes whether the earlier row effects occurred.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RecoveryEvidence {
     ScopeReauthorized,
@@ -266,12 +255,8 @@ pub struct ApplyJobReceipt {
     pub id: String,
     pub kind: String,
     pub state: crate::JobState,
-    /// A confirmed count in its native integer representation. Missing evidence
-    /// must remain distinct from a confirmed zero.
     pub committed: Option<u64>,
     pub cancel_requested: bool,
-    /// Terminal details carry the exact durable CAS version. Live progress
-    /// alone does not claim a recovery snapshot.
     pub state_version: Option<u64>,
     pub recovery_verdict: Option<JobRecoveryVerdict>,
     pub recovery_evidence: Option<RecoveryEvidence>,

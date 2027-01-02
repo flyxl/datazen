@@ -1,5 +1,3 @@
-//! The actual relation-open search dialog, without the never-mounted React
-//! projection for standalone objects, columns and fake SQL action callbacks.
 use std::rc::Rc;
 
 use datazen_ui_api::NativeRelationKind;
@@ -104,7 +102,6 @@ fn result_row(
     open: impl Fn(&mut AppState) + 'static,
 ) -> El {
     let k = kit(dark);
-    // Identical lowercase byte encoding, including non-ASCII/slash names.
     const HEX: &[u8; 16] = b"0123456789abcdef";
     let mut identity = String::with_capacity(relation.name.len().saturating_mul(2));
     for byte in relation.name.bytes() {

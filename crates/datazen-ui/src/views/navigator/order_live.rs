@@ -1,5 +1,3 @@
-//! Mounted connection drag and pin actions. Drawn rects follow the scroll
-//! viewport, while the shared drag machine decides the intended move.
 
 use super::navigator_tree_row::DropMarker;
 use super::types::NavigatorRow;
@@ -116,8 +114,6 @@ impl Targets {
         if !can_drag(state) || entries(state).is_empty() {
             return None;
         }
-        // Keep Rune's drawn rect bindings alive across commits during the drag.
-        // A reordered tree must get fresh bindings, never another row's bounds.
         if let Some(gesture) = &state.navigator_order_drag.gesture {
             let targets = &gesture.targets;
             if targets.rows.len() == rows.len()
@@ -222,8 +218,6 @@ impl Targets {
         machine.set_group_drop_target(None);
         match target {
             Some((Target::Row { id, section }, [_, top, _, height])) => {
-                // Search flattens the render. Retain the anchor's actual
-                // storage group when the user drops on a search result.
                 let group = if gesture.query.trim().is_empty() {
                     section.as_str()
                 } else {
@@ -257,7 +251,6 @@ impl Targets {
         };
         let edit = effects.and_then(|effects| move_edit(gesture, effects));
         let inventory = gesture.inventory.clone();
-        // Rune can also send a press for a drag released inside its source.
         let suppress_press = self.rows[index]
             .as_ref()
             .filter(|(_, handle)| contains(handle.get(), point))

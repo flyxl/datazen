@@ -1,14 +1,9 @@
-//! Resolve bare table names in the loaded catalog. Bound targets carry their
-//! own identity and never use this fallback.
 use datazen_ui_api::Catalog;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum TableMatch {
-    /// Repeated mentions inside the same schema denote one location.
     OneSchema,
-    /// Exactly one table entry, regardless of views.
     OneTable,
-    /// Exactly one table and no view of the same name.
     OnlyRelation,
 }
 

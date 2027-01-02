@@ -1,8 +1,3 @@
-//! T260 independent audit: `ObjectFilterDialog` + `SaveTunnelDialog` + `shared`.
-//!
-//! Probes branches the coder's suite does not: Escape exit, reopen reseeding,
-//! the host `busy` flag, error-actionability, host-port source guards and a
-//! long-value geometry stress. Observations are from the rendered tree / state.
 
 use rune::{col, Cx, El, Env, Key, KeyEvent, Mods, Runtime, TextEdit};
 use rune_kit::root;
@@ -117,7 +112,6 @@ fn type_into(rt: &mut Runtime<Probe>, key: &str, text: &str) {
     rt.frame(1.0 / 60.0);
 }
 
-/// Both dialogs wire the host `on_close` on Escape, like React's Dialog.
 #[test]
 fn escape_closes_both_dialogs() {
     let mut p = probe();
@@ -139,7 +133,6 @@ fn escape_closes_both_dialogs() {
     );
 }
 
-/// Reopening the object filter reseeds from the newly supplied saved prefs.
 #[test]
 fn object_filter_reopen_reseeds_from_new_saved_prefs() {
     let mut p = probe();
@@ -164,8 +157,6 @@ fn object_filter_reopen_reseeds_from_new_saved_prefs() {
     assert!(!rt.state.object.hide_system_schemas);
 }
 
-/// React's `busy` prop alone (without local `submitting`) must disable both
-/// actions and show the in-flight label.
 #[test]
 fn save_tunnel_busy_prop_disables_actions_and_shows_label() {
     let mut p = probe();
@@ -180,8 +171,6 @@ fn save_tunnel_busy_prop_disables_actions_and_shows_label() {
     );
 }
 
-/// With an error banner shown, React keeps the name field usable so the error
-/// is actionable. The port must not disable the field while `error` is set.
 #[test]
 fn save_tunnel_name_editable_while_error_shown() {
     let mut p = probe();
@@ -196,7 +185,6 @@ fn save_tunnel_name_editable_while_error_shown() {
     );
 }
 
-/// Neither dialog may fabricate IPC; all commands go through the host callback.
 #[test]
 fn no_fake_ipc_in_either_dialog() {
     for src in [
@@ -214,8 +202,6 @@ fn no_fake_ipc_in_either_dialog() {
     }
 }
 
-/// Long pattern values and a long error must stay inside both windows in both
-/// palettes (rect-based observation).
 #[test]
 fn long_values_fit_both_windows_both_palettes() {
     for dark in [true, false] {

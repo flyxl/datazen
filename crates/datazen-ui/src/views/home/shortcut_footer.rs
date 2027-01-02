@@ -1,7 +1,3 @@
-//! Port of `packages/frontend/src/windows/connection/home/ShortcutFooter.tsx`.
-//!
-//! The landing page supplies the active native editor bindings. The footer
-//! preserves the same candidate actions, order, and display rules as React.
 
 use std::collections::BTreeMap;
 
@@ -12,7 +8,6 @@ pub const REACT_KEY: &str = "home-shortcut-footer";
 
 pub use datazen_ui_api::{format_shortcut_for_display, KeymapAction, KeymapPreset};
 
-/// Resolve a settings snapshot through the shared keymap rules.
 pub fn get_action_shortcut(
     action: KeymapAction,
     preset: KeymapPreset,
@@ -21,11 +16,9 @@ pub fn get_action_shortcut(
     datazen_ui_api::get_action_shortcut(action, preset.as_str(), custom)
 }
 
-/// Keymap snapshot from the settings store.
 #[derive(Clone, Debug, Default)]
 pub struct ShortcutFooterVm {
     pub preset: KeymapPreset,
-    /// Custom bindings keyed by `KeymapAction::as_str()`.
     pub custom: BTreeMap<String, String>,
 }
 
@@ -35,7 +28,6 @@ pub fn shortcut_footer(vm: &ShortcutFooterVm, dark: bool, is_mac: bool) -> Optio
     })
 }
 
-/// Mount the registered editor shortcut hints in React's order.
 pub(crate) fn resolved_shortcut_footer(
     dark: bool,
     is_mac: bool,

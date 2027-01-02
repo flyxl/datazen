@@ -1,21 +1,3 @@
-//! Table import form based on `packages/frontend/src/windows/connection/ImportDialog.tsx`.
-//!
-//! React is a wizard with five surfaces in one dialog: file/format options,
-//! target table + column mapping, a preview with diagnostics, conflict/commit
-//! settings, and a batched execution report. The Rune port keeps that whole
-//! structure as a host-owned [`ImportDialogVm`] and emits [`ImportAction`]s;
-//! the host picks files, parses them, loads target columns and runs the import
-//! through its own ports, then feeds the results back into the VM. The native
-//! Navigator uses this form with the bounded SQLite CSV worker.
-//!
-//! ## Keys
-//!
-//! T223's pinned slot keys stay intact: `content-view-import-dialog` with
-//! `-title`, `-body`, `-close`, `-cancel`, `-confirm`, plus React's
-//! `import-mapping-table`, `import-summary`, `import-conflict-warning`,
-//! `import-duplicate-warning`, `import-preview`, `import-progress`,
-//! `import-result`. Added keys are prefixed `import-` and documented at each
-//! builder.
 
 use crate::ui::prelude::*;
 use std::rc::Rc;
@@ -33,15 +15,12 @@ mod steps;
 
 pub use mapping::{mapping_is_executable, plan_import_mapping};
 
-/// React `PREVIEW_ROWS` / `SAMPLE_ROWS`.
 pub const PREVIEW_ROWS: usize = 100;
 pub const SAMPLE_ROWS: usize = 5;
-/// React `max-w-3xl` (768pt), kept a little narrower for the 960pt window.
 pub const DIALOG_WIDTH: f32 = 720.0;
 pub const ROOT: &str = "content-view-import-dialog";
 
 crate::state_macros::named_enum! {
-    /// React `detectImportFormat`: the file extension drives the format cluster.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub enum ImportFormat {
         #[default]
@@ -67,8 +46,6 @@ impl ImportFormat {
     }
 }
 
-/// One parsed cell. React stores `unknown`; the renderer only distinguishes
-/// null (italic `NULL`), JSON object/array (`JSON.stringify`) and scalar text.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CellValue {
     Null,
@@ -89,7 +66,6 @@ impl CellValue {
     }
 }
 
-/// React `ImportDiagnostic` (only the two kinds the wizard renders).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ImportDiagnostic {
     pub kind: DiagnosticKind,
@@ -103,8 +79,6 @@ pub enum DiagnosticKind {
     RaggedRow,
 }
 
-/// React `ImportParseResult` plus XLSX `sheetNames`. Rows are stored in column
-/// order so a cell is `rows[r][c]` → `columns[c]`; the host feeds them that way.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ImportParseResult {
     pub columns: Vec<String>,
@@ -115,7 +89,6 @@ pub struct ImportParseResult {
 }
 
 impl ImportParseResult {
-    /// React `parsed.rows.slice(0, SAMPLE_ROWS).map(row[source]).find(non-null)`.
     pub fn sample(&self, column: usize) -> String {
         self.rows
             .iter()
@@ -127,7 +100,6 @@ impl ImportParseResult {
     }
 }
 
-/// React `TargetColumnsState`; `error` is empty when there is no error.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct TargetColumnsState {
     pub columns: Option<Vec<TargetColumn>>,
@@ -141,8 +113,6 @@ pub struct TargetColumn {
     pub data_type: String,
 }
 
-// Display order and the wire representation share the same exhaustive list.
-// Unrecognized selections fall back to the documented default of each enum.
 macro_rules! import_choices {
     ($name:ident, $size:literal, { $($options:tt)* }) => {
         impl $name {
@@ -164,7 +134,6 @@ macro_rules! import_choices {
     };
 }
 
-/// React `ImportMappingMode`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum MappingMode {
     #[default]
@@ -209,8 +178,6 @@ impl MappingPlan {
     }
 }
 
-/// A target-table option: React's `{ value, label }`, where PG families show
-/// `schema.name` in the label.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TableOption {
     pub value: String,
@@ -259,7 +226,6 @@ pub enum CommitMode {
     Autocommit,
 }
 
-/// React `WizardPhase`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum WizardPhase {
     #[default]
@@ -311,8 +277,6 @@ pub struct ImportRunResult {
     pub stopped_by: Option<StopInfo>,
 }
 
-/// Which Select currently owns the popup. React keeps that state inside each
-/// `Select`; Rune needs it from the caller, so the host stores one open id.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub enum OpenSelect {
     #[default]
@@ -328,10 +292,8 @@ pub enum OpenSelect {
 }
 
 crate::state_macros::state_with_defaults! {
-    /// The full view snapshot the host fills each frame.
     #[derive(Clone, Debug, PartialEq)]
     pub struct ImportDialogVm {
-        /// Use the native table-import worker and its live result counts.
         pub native_table_import: bool,
         pub total_rows: Option<usize>,
         pub cancelling: bool,
@@ -348,7 +310,6 @@ crate::state_macros::state_with_defaults! {
         pub local_error: String,
         pub targets: TargetColumnsState = TargetColumnsState::default(),
         pub target_table: String,
-        /// Bound to the fallback text input when the host has no table options.
         pub target_table_edit: TextEdit = TextEdit::new(String::new()),
         pub table_options: Vec<TableOption>,
         pub mapping_mode: MappingMode = MappingMode::Auto,
@@ -364,14 +325,12 @@ crate::state_macros::state_with_defaults! {
 }
 
 impl ImportDialogVm {
-    /// React `detectImportFormat(file.name)`.
     pub fn format(&self) -> Option<ImportFormat> {
         self.file
             .as_ref()
             .and_then(|file| ImportFormat::detect(&file.name))
     }
 
-    /// React `duplicates` / `ragged` diagnostics.
     pub fn duplicates(&self) -> Vec<&ImportDiagnostic> {
         self.parsed
             .iter()
@@ -388,12 +347,10 @@ impl ImportDialogVm {
             .collect()
     }
 
-    /// A duplicate source column is a hard stop: mapping is keyed by name.
     pub fn blocked_by_duplicates(&self) -> bool {
         !self.duplicates().is_empty()
     }
 
-    /// React `planImportMapping` memo. The host supplies parsed/target data.
     pub fn mapping_plan(&self) -> Option<MappingPlan> {
         let parsed = self.parsed.as_ref()?;
         if parsed.columns.is_empty() {
@@ -409,7 +366,6 @@ impl ImportDialogVm {
         ))
     }
 
-    /// React `mappedPairs` (source, target) for every executable pair.
     pub fn mapped_pairs(&self) -> Vec<(String, String)> {
         self.mapping_plan()
             .map(|plan| {
@@ -421,7 +377,6 @@ impl ImportDialogVm {
             .unwrap_or_default()
     }
 
-    /// Whether this source has an override; `None` inside means "don't import".
     pub fn override_target(&self, source: &str) -> Option<Option<String>> {
         self.overrides
             .iter()
@@ -434,7 +389,6 @@ impl ImportDialogVm {
             .unwrap_or_else(|| self.parsed.as_ref().map_or(0, |parsed| parsed.rows.len()))
     }
 
-    /// React `canStart` — the single gate for the primary footer button.
     pub fn can_start(&self) -> bool {
         let plan = self.mapping_plan();
         self.phase == WizardPhase::Config
@@ -452,8 +406,6 @@ impl ImportDialogVm {
     }
 }
 
-/// Discrete interactions the dialog asks the host to apply to `S`. The host
-/// owns every command (file open, schema read, import run) — none is faked.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ImportAction {
     Close,
@@ -475,17 +427,12 @@ pub enum ImportAction {
     Start,
     CancelImport,
     ResetForAnother,
-    /// Rune-only: the host owns each Select's open state.
     SetOpenSelect(OpenSelect),
 }
 
 pub type ImportActionFn<S> = Rc<dyn Fn(&mut S, ImportAction) + 'static>;
-/// Accessor for the host-owned VM (needed by the fallback target name input).
 pub type ImportVmFn<S> = Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut ImportDialogVm + 'static>;
 
-/// Build one of the wizard's selects. Rune's Select needs the open state and
-/// an option label/value pair from the caller; the kit matches `current`
-/// against labels, so the matching label is derived from the wire value.
 pub fn make_select<S: 'static>(
     key: &str,
     labels: &[String],
@@ -528,8 +475,6 @@ pub fn make_select<S: 'static>(
     select.build(kit(dark), layer)
 }
 
-/// Render the import dialog into `layer`. The Dialog base supplies the
-/// full-window scrim/layer (T223 pattern), header and scrolling body.
 pub fn build<S: 'static>(
     vm: &ImportDialogVm,
     on_action: Option<ImportActionFn<S>>,
@@ -559,9 +504,6 @@ pub(crate) fn build_with_close<S: 'static>(
     layer: &mut Vec<El>,
 ) {
     let k = kit(dark);
-    // React passes a no-op onClose while running: the modal cannot be dismissed
-    // mid-flight. Rune needs a close handler to mount, so it simply emits no
-    // action in that phase. Copy the phase so the handler is 'static.
     let phase = vm.phase;
     let dismiss = move |s: &mut S, tx: &mut rune::Tx| {
         if phase != WizardPhase::Running {
@@ -603,8 +545,6 @@ pub(crate) fn build_with_close<S: 'static>(
             .a11y_hidden()
     });
 
-    // React's two error channels: parse failure (with a file) and file-open
-    // failure (without one). Both are copyable error rows with the same style.
     body.push_if(!vm.parse_error_message.is_empty(), || {
         CopyableError::new(
             format!("{ROOT}-parse-error"),
@@ -678,7 +618,6 @@ pub(crate) fn build_with_close<S: 'static>(
         }
     };
 
-    // Footer mirrors React's three phases while keeping T223's stable keys.
     match vm.phase {
         WizardPhase::Running => {
             let key = format!("{ROOT}-cancel");
@@ -727,6 +666,5 @@ pub(crate) fn build_with_close<S: 'static>(
     dialog
         .on_close_tx_with_focused_enter::<S>(dismiss)
         .build(&dialog_kit, layer);
-    // Rune resolves anchors against preceding elements in the render tree.
     layer.extend(popovers);
 }

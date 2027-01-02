@@ -1,52 +1,3 @@
-//! T137: the AI input — port of
-//! `packages/frontend/src/components/ai/AiInput.tsx` (295 lines).
-//!
-//! The chat/NL2SQL input: `@`-context chips sharing one wrapping line with
-//! the text, the send / stop control, and the `@` picker trigger state.
-//! The React component is controlled (`value` / `onChange` props); the port
-//! keeps the same split — the host owns an [`AiInputState`] (the draft
-//! `TextEdit`, the context items, the picker flags), renders through
-//! [`AiInput`], and mutates through the callbacks. A single
-//! [`AiInput::state_access`] wire installs the field's edit binding, the
-//! post-edit picker sync (React's `handleChange`) and the Backspace token
-//! pop (React's `handleKeyDown`) in one call.
-//!
-//! ## Keys
-//!
-//! | part | key |
-//! |------|-----|
-//! | root | `ai-input` |
-//! | field box | `ai-input-field` (React `data-testid`) |
-//! | one chip | `context-token-<kind>:<id>` (React `data-testid="context-token"`, React key `<kind>:<id>`) |
-//! | chip icon | `context-token-<kind>:<id>-icon` |
-//! | chip name | `context-token-<kind>:<id>-name` |
-//! | text field | `ai-input-text` |
-//! | send | `ai-input-submit` |
-//! | stop | `ai-input-stop` |
-//!
-//! These are the keys the T009-S5 placeholder documented, so swapping the
-//! placeholder for this component keeps the tree stable.
-//!
-//! ## Deliberate deviations from the React source
-//!
-//! * The `@` query and open flag live here ([`AiInputState`]); the host mounts
-//!   the shared ContextPicker beside the input and forwards navigation keys
-//!   through [`AiInput::on_picker_key`], matching React's BUG-06 behavior.
-//! * **The send / stop control is a trailing sibling**, not absolutely
-//!   positioned at the field's bottom-right corner (rune has no absolute
-//!   layout); it sits right of the wrapping line, vertically centered, the
-//!   same slot the T009-S5 placeholder uses.
-//! * **`rows` collapses to the single kit line.** The kit text input is
-//!   single-line; React's `rows` / `min-h` textarea growth has no rune
-//!   surface yet. The chip wrapping line itself wraps exactly like React's.
-//! * **The gap is uniform 6pt** where React splits `gap-x-1.5 gap-y-1`
-//!   (6 / 4); rune's `gap` is one number. Horizontal matches exactly.
-//! * `focus-within:border-accent` has no rune surface; the kit field owns
-//!   its focus ring. The chip hit-keeping (`onMouseDown` re-focus) is
-//!   unnecessary in rune: the chips are not inputs that steal focus.
-//! * `lucide-react`'s `Table2` / `Folder` / `File` map to the registry's
-//!   `ICON_TABLE` / `ICON_FOLDER` / `ICON_FILE` (12pt, React's `h-3 w-3`,
-//!   0.8 opacity); `Square` / `ArrowUp` to `ICON_SQUARE` / `ICON_ARROW_UP`.
 
 use crate::ui::field::FieldFrame;
 use std::rc::Rc;
@@ -57,15 +8,10 @@ use rune::{Key, KeyEvent, TextEdit};
 use super::ai_egress_notice::{ContextItem, ContextKind};
 use crate::icons::{ICON_FILE, ICON_FOLDER, ICON_TABLE};
 
-/// React's `itemKey`: `<kind>:<id>`.
 pub fn item_key(item: &ContextItem) -> String {
     format!("{:?}:{}", item.kind, item.id)
 }
 
-/// React's `@([^\s@]*)$` at the caret: the picker query, when the text
-/// just before the caret ends in an `@`-word. `caret` is a byte offset into
-/// `text` (rune's `TextEdit::focus`). A bare trailing `@` matches too — the
-/// capture is empty, the picker opens on the unfiltered list.
 pub fn at_query(text: &str, caret: usize) -> Option<String> {
     let head = &text[..caret.min(text.len())];
     let mut word = String::new();
@@ -74,20 +20,17 @@ pub fn at_query(text: &str, caret: usize) -> Option<String> {
             return Some(word);
         }
         if ch.is_whitespace() {
-            return None; // the segment ended before an '@': no trigger
+            return None;
         }
         word.insert(0, ch);
     }
-    None // ran out of text without an '@'
+    None
 }
 
-/// The state the host owns for one input (the React local state plus the
-/// controlled value): the draft, the context chips, and the `@` picker flags.
 #[derive(Clone, Debug, Default)]
 pub struct AiInputState {
     input: TextEdit,
     items: Vec<ContextItem>,
-    /// Whether the `@` picker is open (React's `showPicker`).
     picker_open: bool,
 }
 
@@ -96,78 +39,59 @@ impl AiInputState {
         Self::default()
     }
 
-    /// The draft buffer, for the field's edit binding.
     pub fn input(&self) -> &TextEdit {
         &self.input
     }
 
-    /// The draft buffer, mutable, for the edit accessor.
     pub fn input_edit(&mut self) -> &mut TextEdit {
         &mut self.input
     }
 
-    /// The draft text (React's `value`).
     pub fn text(&self) -> &str {
         &self.input.text
     }
 
-    /// Replace the draft (React's controlled value write).
     pub fn set_text(&mut self, value: impl Into<String>) {
         self.input = TextEdit::new(value.into());
     }
 
-    /// Place the caret (React's `selectionStart`): an empty selection at the
-    /// byte offset. The `@` trigger reads it.
     pub fn set_caret(&mut self, byte: usize) {
         self.input.anchor = byte;
         self.input.focus = byte;
     }
 
-    /// The context chips (React's `contextItems`).
     pub fn items(&self) -> &[ContextItem] {
         &self.items
     }
 
-    /// React's `onContextItemsChange` write end: replace the chips.
     pub fn set_items(&mut self, items: Vec<ContextItem>) {
         self.items = items;
     }
 
-    /// React's `showPicker`.
     pub fn picker_open(&self) -> bool {
         self.picker_open
     }
 
-    /// The active `@` query for the mounted picker.
     pub fn picker_query(&self) -> Option<String> {
         self.picker_open
             .then(|| at_query(&self.input.text, self.input.focus))
             .flatten()
     }
 
-    /// React's `setShowPicker(false)` (a pick, an Escape, a click-away).
     pub fn close_picker(&mut self) {
         self.picker_open = false;
     }
 
-    /// React's `handleChange` picker arm: the `@` query at the caret, or
-    /// None — which also closes the picker, exactly as the React else-branch
-    /// (`setShowPicker(false); setPickerQuery('')`) does.
     pub fn sync_picker(&mut self) -> Option<String> {
         let query = at_query(&self.input.text, self.input.focus);
         self.picker_open = query.is_some();
         query
     }
 
-    /// React's Backspace token pop: with the caret at 0 (selection empty)
-    /// and chips present, Backspace (or Delete on an empty draft) drops the
-    /// last chip instead of touching the text. Answers whether a pop
-    /// happened; the caller (the field's key handler) consumes the key.
     pub fn pop_token_conditions(&self) -> bool {
         !self.items.is_empty() && self.input.anchor == 0 && self.input.focus == 0
     }
 
-    /// Drop the last chip (React's `contextItems.slice(0, -1)`).
     pub fn pop_token(&mut self) -> Option<Vec<ContextItem>> {
         if self.items.is_empty() {
             return None;
@@ -176,10 +100,6 @@ impl AiInputState {
         Some(self.items.clone())
     }
 
-    /// React's `handleSelect`: append the picked item when it is new, then
-    /// rewrite the draft so the `@`-word that opened the picker disappears
-    /// (the text before the last `@` joins the text after the caret with its
-    /// leading blanks stripped; an all-blank result becomes empty).
     pub fn apply_pick(&mut self, item: ContextItem) {
         if !self
             .items
@@ -205,8 +125,6 @@ impl AiInputState {
     }
 }
 
-/// The input. Renders the state; every interaction is a callback that
-/// mutates `S`.
 pub struct AiInput<'a, S: 'static> {
     state: &'a AiInputState,
     placeholder: Option<String>,
@@ -237,21 +155,12 @@ impl<'a, S: 'static> AiInput<'a, S> {
     }
 
     crate::ui::setters! {
-        /// React's `placeholder` prop.
         pub placeholder: impl Into<String> => Into::into => Some;
-        /// React's `disabled` prop.
         pub disabled: bool;
-        /// React's `isLoading` prop.
         pub loading: bool;
-        /// React's `hideSubmit` prop.
         pub hide_submit: bool;
     }
 
-    /// The one wire that binds the field to the host's `AiInputState`: it
-    /// installs the edit binding (the draft `TextEdit`), the post-edit
-    /// picker sync (React's `handleChange`), and the Backspace token pop
-    /// (React's `handleKeyDown` — the `@` picker's keyboard forwarding
-    /// arrives with T217).
     pub fn state_access(
         mut self,
         access: impl for<'b> Fn(&'b mut S) -> &'b mut AiInputState + Clone + 'static,
@@ -261,27 +170,16 @@ impl<'a, S: 'static> AiInput<'a, S> {
     }
 
     crate::ui::callbacks! {
-        /// React's `onSubmit`.
         on_submit(&mut S);
-        /// React's `onStop`.
         on_stop(&mut S);
-        /// React's `onContextItemsChange`: present means the `@` machinery is
-        /// live (React's `hasContext`).
         on_items_change(&mut S, Vec<ContextItem>);
-        /// Forward navigation keys from the focused input to its mounted picker.
         on_picker_key(&mut S, &KeyEvent) -> bool;
     }
 
-    /// React's `canSend`: a non-blank draft on a live run state.
     fn can_send(&self) -> bool {
         !self.state.text().trim().is_empty() && !self.loading
     }
 
-    /// React's placeholder ternary: shown while no chips and no text, the
-    /// caller's text first, else the `@` hint when the context machinery is
-    /// live. (The kit keeps the drawn hint inside its text-input state, out
-    /// of the elements API, so tests assert the ternary here.)
-    // asserted by tests; the drawn hint itself is not observable
     pub fn placeholder_text(&self) -> Option<String> {
         let has_context = self.on_items_change.is_some();
         if !self.state.items.is_empty() || !self.state.text().is_empty() {
@@ -294,7 +192,6 @@ impl<'a, S: 'static> AiInput<'a, S> {
         }
     }
 
-    /// The input, mounted (React renders it unconditionally).
     pub fn build(self, dark: bool) -> El {
         let k = kit(dark);
         let state = self.state;
@@ -302,7 +199,6 @@ impl<'a, S: 'static> AiInput<'a, S> {
             .placeholder_text()
             .unwrap_or_else(|| t("ai.input.label").to_owned());
 
-        // The chips + text on one wrapping line.
         let mut wrap = row()
             .key("ai-input-wrap")
             .flex_wrap()
@@ -314,10 +210,6 @@ impl<'a, S: 'static> AiInput<'a, S> {
             wrap = wrap.child(chip(item, &k));
         }
 
-        // React's `value` / `onChange` are required props: without the state
-        // access wire the draft has no edit source, so the field renders
-        // inert (the kit's rule: a bound field needs on_edit, a disabled one
-        // needs none) — the same "dead control" React never produces.
         let inert = self.disabled || self.state_access.is_none();
         let mut field_text = TextField::new("ai-input-text", state.input())
             .grow()
@@ -328,16 +220,12 @@ impl<'a, S: 'static> AiInput<'a, S> {
             field_text = field_text.placeholder(placeholder);
         }
         if let Some(access) = self.state_access.clone() {
-            // The edit binding: the kit asks for the draft's TextEdit.
             let edit_access = Rc::clone(&access);
             field_text = field_text.on_edit(move |s: &mut S| edit_access(s).input_edit());
-            // React's handleChange picker arm, after each committed edit.
             let sync_access = Rc::clone(&access);
             field_text = field_text.on_change(move |s: &mut S, _tx: &mut Tx| {
                 sync_access(s).sync_picker();
             });
-            // React's handleKeyDown token pop: Backspace (or Delete on an
-            // empty draft) at caret 0 with chips present drops the last chip.
             let on_items_change = self.on_items_change.clone();
             let on_picker_key = self.on_picker_key.clone();
             let empty_draft = state.text().is_empty();
@@ -361,12 +249,11 @@ impl<'a, S: 'static> AiInput<'a, S> {
                         on_items_change(s, popped);
                     }
                 }
-                true // React's preventDefault: the key is consumed.
+                true
             });
         }
         wrap = wrap.child(field_text.build(dark));
 
-        // The field box: the React border/surface wrapper.
         let mut field = crate::ui::layout::flexible_row("ai-input-field")
             .center_y()
             .gap(6.0)
@@ -378,8 +265,6 @@ impl<'a, S: 'static> AiInput<'a, S> {
             field = field.opacity(0.5);
         }
 
-        // The send / stop control (a trailing sibling of the wrapping line;
-        // see the deviations).
         field.push_if(!self.hide_submit, || {
             super::chat_actions::send_or_stop(
                 k,
@@ -394,7 +279,6 @@ impl<'a, S: 'static> AiInput<'a, S> {
     }
 }
 
-/// One context chip: the kind icon next to `@<name>`, on the accent wash.
 fn chip(item: &ContextItem, k: &rune_kit::Kit) -> El {
     let key = format!("context-token-{}", item_key(item));
     let source = match item.kind {

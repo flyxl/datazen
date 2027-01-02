@@ -1,5 +1,3 @@
-//! T063: `components/export/ExportColumnPicker.tsx` port — display order,
-//! selection, toggles, bulk actions, and the mounted picker.
 
 use rune::{col, Cx, El, Env, Runtime};
 
@@ -136,7 +134,6 @@ fn row_keys<S>(rt: &Runtime<S>) -> Vec<String> {
         .collect()
 }
 
-// ---- pure model: the column builder ----
 
 #[test]
 fn the_column_builder_defaults_to_no_type_and_no_pk() {
@@ -164,7 +161,6 @@ fn every_picker_key_resolves() {
     }
 }
 
-// ---- mounted picker: order, labels, selection ----
 
 #[test]
 fn the_columns_render_in_display_order_with_type_labels_and_a_pk_chip() {
@@ -178,9 +174,6 @@ fn the_columns_render_in_display_order_with_type_labels_and_a_pk_chip() {
         text_of(&rt, &format!("{PREFIX}-label")),
         t("export.selectColumns")
     );
-    // Row order is the caller's display order (the export writes in
-    // this order); each row carries its name, type, and — for the key
-    // column — the PK chip.
     assert_eq!(
         row_keys(&rt),
         vec![
@@ -230,7 +223,6 @@ fn the_columns_render_in_display_order_with_type_labels_and_a_pk_chip() {
         "varchar"
     );
     assert!(!has_key(&rt, &format!("{PREFIX}-column-name-pk")));
-    // The type label paints with its data-type family colour.
     assert_eq!(
         element(&rt, &format!("{PREFIX}-column-id-type")).text_color,
         Some(data_type_color(Some("integer"), None, true))
@@ -243,8 +235,6 @@ fn the_columns_render_in_display_order_with_type_labels_and_a_pk_chip() {
 
 #[test]
 fn exactly_the_selected_columns_are_checked() {
-    // One column per scene: the kit's check-mark key is unprefixed, so
-    // the mark opacity only pins a single checkbox at a time.
     let rt = mount(
         Scene::with(vec![ExportColumnPickerColumn::new("name")], &["name"]),
         (800.0, 600.0),

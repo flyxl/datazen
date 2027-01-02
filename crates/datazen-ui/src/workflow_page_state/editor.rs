@@ -1,4 +1,3 @@
-//! Workflow edit-tab lifecycle and the host's saved/create document contract.
 
 use crate::i18n::t;
 use crate::sql_editor::SqlEditor;
@@ -180,13 +179,11 @@ impl AppState {
         )
     }
 
-    /// The form's infallible read slot; a standalone form has no tab.
     pub fn workflow_draft(&self) -> &WorkflowDraft {
         self.active_workflow_edit()
             .map_or(&self.compact_workflow_draft, |edit| &edit.document.draft)
     }
 
-    /// The form's write slot follows the same owner as its read slot.
     pub fn workflow_draft_mut(&mut self) -> &mut WorkflowDraft {
         active_edit_mut(
             &mut self.workflow_panels,
@@ -197,7 +194,6 @@ impl AppState {
         })
     }
 
-    /// There is no YAML document outside an edit tab.
     pub fn workflow_yaml(&self) -> Option<&SqlEditor> {
         self.active_workflow_edit().map(|edit| &edit.document.yaml)
     }
@@ -212,7 +208,6 @@ impl AppState {
         }
     }
 
-    /// Window-level input fallback belongs only to a visible, editable YAML tab.
     pub(crate) fn focused_workflow_yaml_mut(&mut self) -> Option<&mut SqlEditor> {
         if self.active != Section::Workflows {
             return None;
@@ -229,9 +224,6 @@ impl AppState {
         self.saved_edit_feedback = status;
     }
 
-    /// React's `handleEdit` press — the registry lookup (`workflowGet`) then
-    /// `openEditPanel(editingId, workflowDefinitionToDraft(workflow))`. The
-    /// lookup's miss is React's catch branch (the feedback line).
     pub fn edit_workflow_from_list(&mut self, workflow_id: &str) {
         if self.desktop.workflow_read_only() { return; }
         let workflows = match self.host_workflows() {
@@ -249,7 +241,6 @@ impl AppState {
         self.open_workflow_edit_panel_with(Some(workflow_id), draft);
     }
 
-    /// The list's saved ID, not its display title, owns this edit.
     pub(crate) fn edit_saved_workflow_from_list(&mut self, saved_id: &str) {
         if self.desktop.workflow_read_only() { return; }
         if self.active != Section::Workflows
@@ -286,12 +277,10 @@ impl AppState {
         self.set_saved_edit_feedback(None);
     }
 
-    /// React's `handleCreate` press — the create flow over `emptyDraft()`.
     pub fn open_workflow_edit_panel(&mut self, editing_id: Option<&str>) {
         self.open_workflow_edit_panel_with(editing_id, WorkflowDraft::empty());
     }
 
-    /// React's `openEditPanel`: reactivate that exact draft or create a new one.
     fn open_workflow_edit_panel_with(&mut self, editing_id: Option<&str>, draft: WorkflowDraft) {
         if self.desktop.workflow_read_only() { return; }
         if let Some(existing) = self.workflow_panels.iter().find(
@@ -300,8 +289,6 @@ impl AppState {
             self.activate_workflow_panel(Some(existing.id().to_owned()));
             return;
         }
-        // A live host's list can fail (e.g. corrupt storage). Only the explicit
-        // not-implemented adapter can select the legacy create route.
         let native_create = editing_id.is_none()
             && !matches!(self.desktop.native_workflow_list(),
             Err(ref error) if error == datazen_ui_api::DESKTOP_NOT_IMPLEMENTED);
@@ -346,8 +333,6 @@ impl AppState {
         self.activate_workflow_panel(Some(id));
     }
 
-    /// Preview the conversion in the owning editor; a rejected preview keeps
-    /// its mode, document, and any unsaved fields.
     pub fn set_workflow_editor_mode(&mut self, mode: WorkflowEditorMode) {
         let Some(edit) = self.active_workflow_edit() else {
             return;
@@ -417,7 +402,6 @@ impl AppState {
         }
     }
 
-    /// Save only the active edit owner.
     pub fn save_workflow_edit_panel(&mut self) {
         let Some(edit) = self.active_workflow_edit() else {
             return;
@@ -480,7 +464,6 @@ impl AppState {
         }
     }
 
-    /// React's shared action bar's Cancel (`onCancel` → `closePanel`).
     pub fn close_edit_panel(&mut self) {
         if let Some(id) = self.active_workflow_edit().map(|edit| edit.id.clone()) {
             self.close_workflow_panel(&id);

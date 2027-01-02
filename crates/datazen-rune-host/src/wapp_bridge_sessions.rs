@@ -1,7 +1,3 @@
-//! Stateful Wapp session bridge for the native host.
-//!
-//! Session identifiers and runtime handles stay in this worker. Opening a
-//! database session always waits for a page-scoped host approval first.
 
 use super::{
     NativeWappBridgeDependencies, NativeWappBridgeOutput, PendingSessionApproval, WappPageIdentity,

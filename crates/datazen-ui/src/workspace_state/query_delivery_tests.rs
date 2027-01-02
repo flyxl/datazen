@@ -402,8 +402,6 @@ fn chart_receipts_match_the_export_kind_and_only_finish_a_pending_save() {
 
 #[test]
 fn hosted_declined_query_keeps_the_previous_result_and_reports_refusal() {
-    // A restricted but real host can decline RunQuery without advertising
-    // Native Stop or a catalog target. No adapter result still means no query.
     let mut state = AppState::without_demo_data();
     let editor = state.open_query_tab("Hosted").unwrap();
     let previous = state.add_query_result_tab(None);

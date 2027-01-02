@@ -1,10 +1,3 @@
-//! Remaining pure reference contracts for the old content drawer.
-//!
-//! The real workspace renders Detail and AI from their owned state. AI
-//! context now uses the live editor and the canonical bounded snapshot;
-//! the synthetic drawer projection is no longer needed. The legacy
-//! focused-pane and write-back reference contracts remain until their
-//! actual result-owner equivalents have been verified.
 
 use std::collections::HashMap;
 
@@ -12,21 +5,17 @@ use serde_json::Value;
 
 pub use crate::pane_keys::{pane_key, resolve_focused_pane_id, DEFAULT_PANE_ID};
 
-/// A result column's name and driver type declaration.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ColumnMeta {
     pub name: String,
     pub data_type: String,
 }
 
-/// The narrow write-back fact shipped by the backend for one result.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ResultSource {
-    /// `source.writableMapping === 'verified'`.
     pub writable_mapping_verified: bool,
 }
 
-/// Remaining legacy statement-result reference contract.
 #[derive(Clone, Debug, Default)]
 pub struct StatementResult {
     pub columns: Vec<ColumnMeta>,
@@ -35,7 +24,6 @@ pub struct StatementResult {
     pub has_runtime_binding: bool,
 }
 
-/// Remaining legacy focused-pane reference contract.
 #[derive(Clone, Debug, Default)]
 pub struct QueryExec {
     pub results: Vec<StatementResult>,
@@ -44,26 +32,20 @@ pub struct QueryExec {
 }
 
 impl QueryExec {
-    /// React `activeQueryResult`.
     pub fn active_result(&self) -> Option<&StatementResult> {
         self.results.get(self.active_result_idx)
     }
 }
 
-/// Which panel kind is active — the drawer's derivations branch on this.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PanelKind {
-    // consumer: panel-store wiring (not landed); remove when the real active panel feeds the drawer.
     Table,
-    // consumer: panel-store wiring (not landed); remove when the real active panel feeds the drawer.
     View,
     Query,
-    /// KV panel or anything else: no row-detail derivation.
     Other,
 }
 
 crate::state_macros::named_enum! {
-    /// Why a result cannot be written back (`GridReadOnlyReason`).
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub enum ReadOnlyReason {
         UnknownOrigin => "unknownOrigin",
@@ -81,20 +63,15 @@ crate::state_macros::named_enum! {
         DuplicateIdentity => "duplicateIdentity",
         RowNotFound => "rowNotFound",
     }
-    /// The `query.gridReadOnly.<reason>` i18n suffix.
     pub fn as_str;
 }
 
 impl ReadOnlyReason {
-    /// React `gridReadOnlyMessageKey(reason)`.
     pub fn message_key(self) -> String {
         format!("query.gridReadOnly.{}", self.as_str())
     }
 }
 
-/// Parse one reason from the backend's snake/camel wire word. Unknown words
-/// fall back to `unknownOrigin`, exactly the default the drawer uses while a
-/// verdict is still unresolved.
 pub fn parse_reason(raw: Option<&str>) -> Option<ReadOnlyReason> {
     let raw = raw?;
     let reason = match raw {
@@ -117,7 +94,6 @@ pub fn parse_reason(raw: Option<&str>) -> Option<ReadOnlyReason> {
     Some(reason)
 }
 
-/// React `UNJUDGED`: a result nobody judged yet is read-only.
 pub fn unjudged() -> ServerEditability {
     ServerEditability {
         writable: false,
@@ -127,19 +103,14 @@ pub fn unjudged() -> ServerEditability {
     }
 }
 
-/// React `ServerEditability` (identity/editable columns reduced to names).
 #[derive(Clone, Debug, Default)]
 pub struct ServerEditability {
     pub writable: bool,
     pub identity_columns: Vec<String>,
-    // consumer: the origin-channel column guard (not landed); remove when that channel opens.
     pub editable_columns: Vec<String>,
     pub reason: Option<ReadOnlyReason>,
 }
 
-/// React `resolveResultWriteBack`. The origin channel is closed in this build,
-/// so only the narrow `verified` mapping or an explicit session-read-only
-/// refusal can decide the verdict.
 pub fn resolve_result_write_back(legacy_verified: bool, server: &ServerEditability) -> bool {
     if !server.writable && server.reason == Some(ReadOnlyReason::SessionReadOnly) {
         return false;
@@ -147,11 +118,9 @@ pub fn resolve_result_write_back(legacy_verified: bool, server: &ServerEditabili
     if legacy_verified {
         return true;
     }
-    false // originChannelWritable is permanently false (release channel closed)
+    false
 }
 
-/// React `resolveRowAddressability`: a NULL key or a duplicate identity on the
-/// page makes the row unaddressable, whatever channel granted the write.
 pub fn resolve_row_addressability(
     identity_columns: &[String],
     rows: &[Vec<Value>],
@@ -167,8 +136,6 @@ pub fn resolve_row_addressability(
     let row = &rows[row_index];
     let mut values: Vec<&Value> = Vec::with_capacity(identity_columns.len());
     for identity in identity_columns {
-        // React returns 'rowNotFound' when the identity column is not in the
-        // result, and 'keyValueNull' when the row's value is missing/null.
         let Some(index) = columns.iter().position(|column| column.name == *identity) else {
             return Some(ReadOnlyReason::RowNotFound);
         };
@@ -201,8 +168,6 @@ pub fn resolve_row_addressability(
     None
 }
 
-/// React `queryResultEditable`: non-query panels are always editable here; a
-/// query result needs a granted write-back verdict.
 pub fn query_result_editable(
     kind: PanelKind,
     result: Option<&StatementResult>,
@@ -222,7 +187,6 @@ pub fn query_result_editable(
     )
 }
 
-/// React `queryReadOnlyReason` — the reason belongs to the drawer on this row.
 pub fn query_read_only_reason(
     kind: PanelKind,
     result: Option<&StatementResult>,
@@ -245,9 +209,6 @@ pub fn query_read_only_reason(
     )
 }
 
-/// Resolve the exec the drawer must judge: exactly the focused pane's entry.
-/// React reads only `paneKey(activePanel.id, resolveFocusedPaneId(...))` — a
-/// missing entry means no row, never the default pane's row.
 pub fn resolve_active_exec<'a>(
     panel_id: &str,
     focused_pane: Option<&str>,
@@ -257,7 +218,6 @@ pub fn resolve_active_exec<'a>(
     panes.get(&key)
 }
 
-/// React `useResizable` bounds for the AI sidebar.
 pub fn clamp_sidebar_width(width: f32) -> f32 {
     width.clamp(240.0, 600.0)
 }

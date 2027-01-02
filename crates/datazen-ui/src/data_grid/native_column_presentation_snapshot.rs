@@ -1,4 +1,3 @@
-//! Build the migrated dialog's snapshot from Native's stored presentation data.
 
 use std::rc::Rc;
 

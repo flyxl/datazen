@@ -1,26 +1,3 @@
-//! T180 independent audit: the `lib/chart/transform.ts` port
-//! (`components/chart/transform.rs`), written against the React source,
-//! not against the coder's inline tests.
-//!
-//! What is pinned here, from the React behaviour:
-//!
-//! * the record walk: missing columns read as `undefined` (empty string on
-//!   the x side, `null` on the y side), numeric x values stay numbers
-//!   (`formatAxisValue`'s passthrough).
-//! * the aggregate table's honest edges: `count` counts the group's rows
-//!   (nulls included), `distinct_count` distinguishes `Text("1")` from
-//!   `Number(1)` the way JS's `Set` does, `avg` divides, and every numeric
-//!   reducer of a numeric-less group is `null`.
-//! * the category walk: a null x groups under the literal `"__null__"`
-//!   category, group nulls under `"__null__"` in the composite key, and the
-//!   index axis (`__index`) is the x key when no x column is chosen.
-//! * the pivot walk: series keys in first-appearance group order (a `g2`
-//!   that appears before `g1`), the `g·y` composite key only under a
-//!   multi-y config, the absent group leaving no key on the pivot row
-//!   (React's `undefined`), and the pivot over the index axis.
-//! * the sort walk: y sorts treat a missing value as `0`, and the pipeline
-//!   with no x axis and no group-by still returns the y axes as the series
-//!   keys.
 
 use datazen_ui::components::chart::chart_canvas::{
     AggregationType, ChartConfig, ChartSort, ChartType, ChartValue,
@@ -71,14 +48,12 @@ fn display(point: &datazen_ui::components::chart::chart_canvas::ChartDataPoint, 
     }
 }
 
-// ---- the record walk ----------------------------------------------------------
 
 #[test]
 fn numeric_x_stays_a_number_and_missing_columns_stringify_empty() {
     let res = result(
         &["x", "y", "unused"],
         vec![
-            // x numeric, y missing (short row).
             vec![num(7.0)],
         ],
     );
@@ -91,8 +66,6 @@ fn numeric_x_stays_a_number_and_missing_columns_stringify_empty() {
         "toNumber(undefined) is null on the y side"
     );
 
-    // A text x stringifies; an unknown x column reads as undefined -> the
-    // empty string (React `String(v ?? '')`).
     let res = result(&["x", "y"], vec![vec![text("a"), num(1.0)]]);
     let cfg = config(Some("missing"), &["y"], AggregationType::None);
     let out = transform_data(&res, &cfg);
@@ -111,15 +84,12 @@ fn group_label_null_reads_as_the_empty_string() {
     let mut cfg = config(Some("x"), &["y"], AggregationType::None);
     cfg.group_by = Some("g".to_owned());
     let out = transform_data(&res, &cfg);
-    // Two groups: '' (the null label) and 'g1'; both are pivot series over
-    // the single x category 'a'.
     assert_eq!(out.series_keys.len(), 2);
     assert_eq!(out.series_keys[0], "");
     assert_eq!(out.data[0].get(""), Some(&ChartValue::Number(1.0)));
     assert_eq!(out.data[0].get("g1"), Some(&ChartValue::Number(2.0)));
 }
 
-// ---- the aggregate walk -------------------------------------------------------
 
 #[test]
 fn distinct_count_distinguishes_text_and_number_like_the_js_set() {
@@ -134,7 +104,6 @@ fn distinct_count_distinguishes_text_and_number_like_the_js_set() {
     );
     let cfg = config(Some("x"), &["y"], AggregationType::DistinctCount);
     let out = transform_data(&res, &cfg);
-    // JS Set: "1", 1, null -> three distinct members.
     assert_eq!(out.data[0].get("y"), Some(&ChartValue::Number(3.0)));
 }
 
@@ -160,7 +129,6 @@ fn avg_divides_and_count_keeps_null_members() {
         "count is the group's row count, nulls included"
     );
 
-    // The same group through min/max: the null member is simply skipped.
     let cfg = config(Some("x"), &["y"], AggregationType::Min);
     let out = transform_data(&res, &cfg);
     assert_eq!(out.data[0].get("y"), Some(&ChartValue::Number(1.0)));
@@ -196,8 +164,6 @@ fn aggregation_without_an_x_axis_is_empty_but_keeps_series_keys() {
     assert!(out.data.is_empty());
     assert_eq!(out.series_keys, vec!["y".to_owned()]);
 
-    // With a group-by on top: the pivot of nothing is nothing, with no
-    // series keys (no group was ever seen).
     let mut cfg = config(None, &["y"], AggregationType::Sum);
     cfg.group_by = Some("g".to_owned());
     let out = transform_data(&res, &cfg);
@@ -205,7 +171,6 @@ fn aggregation_without_an_x_axis_is_empty_but_keeps_series_keys() {
     assert!(out.series_keys.is_empty());
 }
 
-// ---- the pivot walk -----------------------------------------------------------
 
 #[test]
 fn series_keys_follow_first_appearance_not_alphabetical() {
@@ -258,7 +223,6 @@ fn pivot_over_the_index_axis_when_no_x_is_chosen() {
     let mut cfg = config(None, &["y"], AggregationType::None);
     cfg.group_by = Some("g".to_owned());
     let out = transform_data(&res, &cfg);
-    // One pivot row per __index value ("0", "1"), series by group.
     assert_eq!(out.data.len(), 2);
     assert_eq!(out.series_keys, vec!["g1".to_owned(), "g2".to_owned()]);
     assert_eq!(out.data[0].get("g1"), Some(&ChartValue::Number(1.0)));
@@ -277,20 +241,17 @@ fn aggregated_composite_null_group_reads_as_the_null_category() {
     let mut cfg = config(Some("x"), &["y"], AggregationType::Sum);
     cfg.group_by = Some("g".to_owned());
     let out = transform_data(&res, &cfg);
-    // The flat pass grouped (a, __null__) and summed to 3; the pivot
-    // spreads it under the "__null__" series key.
     assert_eq!(out.series_keys, vec!["__null__".to_owned()]);
     assert_eq!(out.data[0].get("__null__"), Some(&ChartValue::Number(3.0)));
 }
 
-// ---- the sort walk ------------------------------------------------------------
 
 #[test]
 fn y_sorts_treat_missing_values_as_zero() {
     let res = result(
         &["x", "y"],
         vec![
-            vec![text("a"), text("abc")], // null (unparsable)
+            vec![text("a"), text("abc")],
             vec![text("b"), num(5.0)],
             vec![text("c"), num(3.0)],
         ],
@@ -323,7 +284,6 @@ fn sort_none_keeps_arrival_order() {
     assert_eq!(order, vec!["c", "a", "b"]);
 }
 
-// ---- the scatter --------------------------------------------------------------
 
 #[test]
 fn scatter_is_the_only_chart_type_indexing_a_null_x() {

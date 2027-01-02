@@ -1,4 +1,3 @@
-//! Own the column statistics dialog by its live table tab and exact read.
 use crate::support::catalog::TableMatch;
 use datazen_ui_api::{native_column_stats::NativeColumnStats, AdapterJob, NativeStructureTarget};
 use rune::{El, Tx};

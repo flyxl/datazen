@@ -1,6 +1,3 @@
-//! Mount the actual workspace Indexes route and answer its own typed ports.
-//! The test fixture supplies metadata and worker receipts, never paints an
-//! alternative Indexes list or executes a database command.
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::rc::Rc;

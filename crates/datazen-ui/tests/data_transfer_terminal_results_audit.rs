@@ -5,8 +5,6 @@ use datazen_ui::views::{derive_migration_job_verdict, JobState, MigrationJobVerd
 
 #[test]
 fn an_errored_restore_with_proof_of_no_writes_is_a_known_failure() {
-    // The derived verdict on this fresh vector: rolledBack + notExecuted
-    // + noCommittedWrites is a clean failed severity (no uncertainty).
     let verdict = derive_migration_job_verdict(&MigrationJobVerdictInput {
         state: JobState::Failed,
         effect_outcome: Some("rolledBack"),

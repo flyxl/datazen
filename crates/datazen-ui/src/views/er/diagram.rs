@@ -1,4 +1,3 @@
-//! Resolve the current ER schema once for the screen and export checks.
 use super::frame_timing::{FrameTiming, Phase};
 use crate::graph_canvas::{
     GraphAnchor, GraphColumn, GraphEdge, GraphMetrics, GraphNode, GraphPoint, GraphView,
@@ -126,8 +125,6 @@ pub(super) fn er_graph(
             let Some(target) = target else {
                 continue;
             };
-            // A composite FK retains one edge. Anchor to its first actual
-            // pairing; do not fabricate lines when either named endpoint is absent.
             let Some((from, to)) = fk
                 .columns
                 .first()
@@ -166,15 +163,10 @@ pub(super) fn er_graph(
             });
         }
     }
-    // Focus is the induced graph of one exact relation and its direct
-    // parent/child tables. Use the complete qualified catalog, not display
-    // names or a transitive traversal. Header counts remain database-wide.
     let drawable_relationships = edges.len();
     let prediction = (!loading && !unavailable)
         .then(|| super::metadata::prediction(state))
         .flatten();
-    // A large tie can crowd out the whole graph. Keep the real relationships
-    // and confident predictions within the layout engine's input budget.
     let omit_ambiguous = prediction.is_some_and(|(_, relations)| {
         drawable_relationships.saturating_add(relations.len()) > datazen_er_layout::MAX_EDGES
     });
@@ -232,8 +224,6 @@ pub(super) fn er_graph(
         edges.retain(|edge| visible.contains(&edge.from.node) && visible.contains(&edge.to.node));
     }
     timing.checkpoint(Phase::CatalogDto);
-    // Don't repeatedly solve partially loaded diagrams. Once all catalog
-    // reads resolve, use the same exact cache for every presentation repaint.
     let placed = (!loading && !unavailable).then(|| {
         super::metadata::timing(state, "layout_and_routes", nodes.len(), || {
             super::mounted_layered::place(
@@ -249,21 +239,15 @@ pub(super) fn er_graph(
     let layout_unavailable = placed.as_ref().is_some_and(Result::is_err);
     let routes = placed.and_then(Result::ok).unwrap_or_default();
     if loading || unavailable || layout_unavailable {
-        // Keep status/table count, but do not present a partial diagram or
-        // silently switch algorithms. Readiness requires all actual nodes.
         nodes.clear();
         edges.clear();
     }
     timing.checkpoint(Phase::LayoutRoutes);
-    // Label placement uses the final node positions. Keep the first match
-    // when a catalog supplies duplicate names.
     let mut positions = std::collections::HashMap::with_capacity(nodes.len());
     for node in &nodes {
         positions.entry(node.id.as_str()).or_insert(node.position.x);
     }
     for edge in &mut edges {
-        // React fits authentic captions to the live horizontal clearance and
-        // shows them even with no selection/hover. Self loops have no gap.
         if edge.from.node == edge.to.node {
             continue;
         }

@@ -1,20 +1,3 @@
-//! Port of `packages/frontend/src/windows/connection/ServerStatusView.tsx`.
-//!
-//! React is a data-driven server dashboard: a header (connection/version, last
-//! updated, auto-refresh select, manual refresh), three view tabs (dashboard /
-//! variables / details), and four mutually exclusive bodies (loading, error,
-//! empty, loaded). The Rune port keeps every test id, i18n key, card/chart/table
-//! row, state and action: the snapshot load, tab change and refresh period are
-//! [`ServerStatusAction`]s dispatched through an injected host port — no fake
-//! IPC, interval or timer lives in the view.
-//!
-//! ## Keys
-//!
-//! `server-status-last-updated`, `server-dashboard-refresh` and the three
-//! `server-view-tab-*` handles are React's test ids, kept verbatim (the tab
-//! strip uses the `Tabs` base with key `server-view`). The `server-status-*`
-//! keys name Rune-side handles for cards, charts and table rows. Navigator owns
-//! the snapshot and polling, and supplies the stateful Rune chart renderers.
 
 use crate::ui::bind_action as emit;
 use crate::ui::prelude::*;
@@ -53,7 +36,6 @@ pub const LOADING_KEY: &str = "server-status-loading";
 pub const ERROR_KEY: &str = "server-status-error";
 pub const EMPTY_KEY: &str = "server-status-empty";
 
-/// React `StatusRecord` value: string | number | boolean | null.
 #[derive(Clone, Debug, PartialEq)]
 pub enum StatusValue {
     Str(String),
@@ -69,7 +51,6 @@ impl Default for StatusValue {
 }
 
 impl StatusValue {
-    /// React `value == null || value === ''` — rendered as an em dash.
     pub fn is_absent(&self) -> bool {
         match self {
             Self::Null => true,
@@ -78,7 +59,6 @@ impl StatusValue {
         }
     }
 
-    /// React `String(value)` for display.
     pub fn display(&self) -> String {
         match self {
             Self::Str(value) => value.clone(),
@@ -95,7 +75,6 @@ impl StatusValue {
     }
 }
 
-/// React `StatusVariable` / `TrendPoint`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StatusVariableVm {
     pub name: String,
@@ -109,7 +88,6 @@ pub struct TrendPointVm {
 }
 
 crate::state_macros::named_enum! {
-    /// React `viewTab` union.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub enum ViewTab {
         #[default]
@@ -118,20 +96,15 @@ crate::state_macros::named_enum! {
         Details => "details",
     }
     pub fn as_str;
-    /// Narrow React's bare `Tabs` string through `SUB_TABS.find(...)`.
     pub fn from_id;
 }
 
-/// The full view snapshot the host fills each frame.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ServerStatusVm {
     pub db_session_id: String,
     pub connection_name: String,
-    /// Whether `initialData.status` was present (React's `!initialData?.status`
-    /// guard on the loading body).
     pub has_initial_status: bool,
     pub loading: bool,
-    /// Only the manual refresh spins the button (React `buttonLoading`).
     pub button_loading: bool,
     pub last_updated_at: Option<i64>,
     pub error: String,
@@ -139,20 +112,16 @@ pub struct ServerStatusVm {
     pub variables: Vec<StatusVariableVm>,
     pub history: BTreeMap<String, Vec<TrendPointVm>>,
     pub auto_refresh: u64,
-    /// Rune-only dropdown state for the auto-refresh select.
     pub auto_refresh_open: bool,
     pub view_tab: ViewTab,
 }
 
-/// Every host intent the view can emit.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ServerStatusAction {
-    /// Initial/session load and auto poll (`manual = false`).
     Load {
         db_session_id: String,
         manual: bool,
     },
-    /// Manual refresh from the toolbar button.
     Refresh {
         db_session_id: String,
     },
@@ -164,7 +133,6 @@ pub enum ServerStatusAction {
 
 type ActionFn<S> = Rc<dyn Fn(&mut S, ServerStatusAction) + 'static>;
 
-/// Build the view into one `El`.
 pub fn build<S: 'static>(vm: &ServerStatusVm, on_action: Option<ActionFn<S>>, dark: bool) -> El {
     build_with_charts(vm, on_action, &BTreeMap::new(), dark)
 }
@@ -175,7 +143,6 @@ pub(crate) fn build_with_charts<S: 'static>(
     charts: &BTreeMap<&'static str, crate::components::chart::renderers::NativeChartRenderers>,
     dark: bool,
 ) -> El {
-    // The three guard bodies are mutually exclusive, matching React's order.
     if vm.loading && vm.status.is_none() && !vm.has_initial_status {
         return loading_body(dark);
     }
@@ -190,7 +157,6 @@ pub(crate) fn build_with_charts<S: 'static>(
     let k = kit(dark);
     let mut root = layout::full_column(ROOT).fit_height().gap(0.0);
 
-    // ── Header ──────────────────────────────────────────────────────────────
     let mut header = layout::full_row("server-status-header")
         .h(46.0)
         .shrink()
@@ -245,7 +211,6 @@ pub(crate) fn build_with_charts<S: 'static>(
     header = header.child(refresh_button(vm, &on_action, dark));
     root = root.child(header);
 
-    // ── Tabs (bar-only, same three test ids) ────────────────────────────────
     let items = vec![
         TabItem::new("dashboard", t("serverStatus.dashboardTitle")),
         TabItem::new("variables", t("serverStatus.statusVarsTitle")),
@@ -265,7 +230,6 @@ pub(crate) fn build_with_charts<S: 'static>(
             .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base),
     );
 
-    // ── Active body ─────────────────────────────────────────────────────────
     let body = match vm.view_tab {
         ViewTab::Dashboard => build_dashboard::<S>(vm, charts, dark),
         ViewTab::Variables => variables(vm, dark),

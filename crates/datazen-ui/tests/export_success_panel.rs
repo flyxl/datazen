@@ -1,6 +1,3 @@
-//! T014: the export success panel renders React's centred green check
-//! over the caller's message, at the same geometry as the batch dialog's
-//! inline twin, in both themes.
 
 use rune::{col, Cx, El, Env, Runtime};
 
@@ -57,8 +54,6 @@ fn the_panel_keeps_the_react_geometry_in_both_themes() {
         let icon = element(&rt, "export-success-panel-icon");
         let message = element(&rt, "export-success-panel-message");
 
-        // React: `py-6` (24pt) above and below, `gap-2` (8pt) between the
-        // 48pt circle and the message; the column is `items-center`.
         assert_eq!(root.rect[0], PAD, "the panel spans the page width");
         assert_eq!(root.rect[2], DESIGN.0 - 2.0 * PAD, "w_full inside the pad");
         assert_eq!(icon.rect[2], 48.0, "React h-12 w-12 circle width");
@@ -96,7 +91,6 @@ fn the_panel_keeps_the_react_geometry_in_both_themes() {
             root.rect
         );
 
-        // The check itself: 24pt, inside the circle, in the success ink.
         let k = kit(dark);
         let icon_path = format!("{}/icon", icon.path);
         let check = rt
@@ -140,8 +134,6 @@ fn the_panel_keeps_the_react_geometry_in_both_themes() {
 
 #[test]
 fn the_panel_shows_the_message_it_is_given() {
-    // The panel takes a resolved string, not a key: both React callers pass
-    // `t('export.success')`, and any other message must render as-is.
     assert!(
         has("export.success"),
         "the callers' key exists in the locale"

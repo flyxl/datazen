@@ -1,7 +1,3 @@
-//! T134: the query execution status strip — coder tests.
-//! Mounted runtime probes over the view-model slice: the idle null, the
-//! phase labels, the spinner/stop-button gating, the count fields, the
-//! capability note and the cancel press path.
 
 use rune::{col, Cx, El, Env, Runtime};
 
@@ -76,7 +72,7 @@ fn text_of<S: 'static>(rt: &Runtime<S>, key: &str) -> String {
 #[test]
 fn idle_renders_nothing() {
     let mut scene = Scene::default();
-    scene.vm = QueryExecutionStatusVm::default(); // phase: Idle
+    scene.vm = QueryExecutionStatusVm::default();
     let rt = runtime(scene, DESIGN, true);
     assert!(!has(&rt, "query-execution-status"), "React's null return");
     assert!(has(&rt, "empty"), "the caller's null-arm placeholder shows");
@@ -94,7 +90,6 @@ fn every_non_idle_phase_paints_its_label() {
     ] {
         let mut scene = Scene::default();
         scene.vm.phase = phase;
-        // Terminal phases with no counts: strip down to the label itself.
         scene.vm.elapsed_ms = None;
         scene.vm.row_count = None;
         scene.vm.affected_rows = None;
@@ -146,7 +141,6 @@ fn the_count_fields_render_with_their_units() {
         format!("3 {}", t("query.affectedRows"))
     );
 
-    // A run that reported nothing paints no count fields at all.
     let mut scene = Scene::default();
     scene.vm.elapsed_ms = None;
     scene.vm.row_count = None;
@@ -159,7 +153,6 @@ fn the_count_fields_render_with_their_units() {
 
 #[test]
 fn the_stop_button_answers_only_when_the_cancel_is_available() {
-    // available: enabled and pressable — the press reaches the host.
     let mut rt = runtime(Scene::default(), DESIGN, true);
     assert!(element(&rt, "editor-stop-button").focusable);
     let (x, y) = rt.find("editor-stop-button").unwrap();
@@ -169,14 +162,12 @@ fn the_stop_button_answers_only_when_the_cancel_is_available() {
     rt.frame(0.0);
     assert_eq!(rt.state.cancels, 1, "the press reached the host");
 
-    // cancel_requested: the strip is winding down — inert.
     let mut scene = Scene::default();
     scene.vm.phase = QueryPhase::CancelRequested;
     scene.vm.cancel_state = CancelActionState::Requested;
     let rt = runtime(scene, DESIGN, true);
     assert!(!element(&rt, "editor-stop-button").focusable);
 
-    // unavailable / failed cancels: inert the same way.
     for state in [CancelActionState::Unavailable, CancelActionState::Failed] {
         let mut scene = Scene::default();
         scene.vm.cancel_state = state;
@@ -215,8 +206,6 @@ fn an_unsupported_or_unknown_driver_paints_the_honest_note() {
     for capability in [CancelCapability::Unknown, CancelCapability::Unsupported] {
         let mut scene = Scene::default();
         scene.vm.cancel_capability = capability;
-        // The React VM derivation answers 'unavailable' for a driver that
-        // cannot cancel (an `available` state implies a supported driver).
         scene.vm.cancel_state = CancelActionState::Unavailable;
         let rt = runtime(scene, DESIGN, true);
         let expected = match capability {
@@ -228,11 +217,9 @@ fn an_unsupported_or_unknown_driver_paints_the_honest_note() {
             expected,
             "{capability:?}"
         );
-        // The button still shows (active), inert.
         assert!(!element(&rt, "editor-stop-button").focusable);
     }
 
-    // A supported driver paints no note.
     let rt = runtime(Scene::default(), DESIGN, true);
     assert!(!has(&rt, "query-execution-status-cancel-note"));
 }

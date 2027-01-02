@@ -1,4 +1,3 @@
-//! The shared Data Export dialog, mounted from a real table grid or its row detail.
 use crate::ui::button::KeyedButton;
 use std::{
     sync::{atomic::Ordering, mpsc::TryRecvError},
@@ -51,8 +50,6 @@ struct Review {
     detail: Option<u32>,
 }
 
-/// Identity shared by the Grid dialog and the Settings save picker. A zero
-/// row table still has an identity, even when the Grid dialog cannot open.
 pub(crate) fn displayed_page(state: &AppState) -> Option<(Page, u32)> {
     if state.table_loading.is_some()
         || state.table_read_error.is_some()

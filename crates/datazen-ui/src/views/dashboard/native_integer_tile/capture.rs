@@ -1,4 +1,3 @@
-//! Typed captured data remains owned by its single tile/history slot.
 use super::super::{query_result_chart, retained_table};
 use crate::components::chart::{
     chart_empty_state::{ChartEmptyReason, ChartEmptyState},
@@ -81,7 +80,6 @@ impl Capture {
         if empty_rows {
             return empty(ChartEmptyReason::NoData);
         }
-        // Only the chart's display projection needs floating point.
         let rows = match self {
             Self::Integer(table) => plot_rows(&table.rows, |n| {
                 n.map_or(StatementCell::Null, |n| StatementCell::Number(n as f64))

@@ -1,9 +1,3 @@
-//! T281 independent audit: `SshTunnelFields` / `StandardConnectionFields`.
-//!
-//! Probes branches the coder's suite does not: auth-method value mapping, the
-//! `showEnableToggle=false` visibility rule, both path-picker actions, the
-//! no-username standard layout, error transitions, and source guards that no
-//! stand-in or fabricated IPC remains. Observations come from the tree/state.
 
 use datazen_ui::components::connection::tunnel_field_contracts::TunnelFieldChoice;
 use std::rc::Rc;
@@ -136,8 +130,6 @@ fn auth_method_value_mapping_round_trips() {
     }
 }
 
-/// React: `(showEnableToggle ? form.sshEnabled : true)` — hiding the toggle
-/// always shows the panel, even when the local enabled flag is false.
 #[test]
 fn hidden_enable_toggle_always_reveals_the_panel() {
     let mut p = probe();
@@ -148,8 +140,6 @@ fn hidden_enable_toggle_always_reveals_the_panel() {
     assert!(has(&rt, "new-conn-ssh-fields-panel"), "panel shown regardless of enabled");
 }
 
-/// Both key-path browse buttons report the correct boolean to `PickPath`
-/// (false = primary, true = jump host).
 #[test]
 fn both_key_path_browses_dispatch_the_right_pick_path() {
     let mut p = probe();
@@ -166,8 +156,6 @@ fn both_key_path_browses_dispatch_the_right_pick_path() {
     assert_eq!(rt.state.actions.last(), Some(&SshAction::PickPath(true)));
 }
 
-/// React hides the username field when `hasUsername` is false but always shows
-/// the password.
 #[test]
 fn standard_fields_without_username_keep_password() {
     let mut p = probe();
@@ -178,7 +166,6 @@ fn standard_fields_without_username_keep_password() {
     assert!(has(&rt, "new-conn-host"));
 }
 
-/// Validation error nodes appear and disappear with the host error strings.
 #[test]
 fn standard_field_error_nodes_follow_state() {
     let mut p = probe();
@@ -192,8 +179,6 @@ fn standard_field_error_nodes_follow_state() {
     assert!(!has(&rt, "new-conn-host-error"));
 }
 
-/// The form-body source no longer carries the T103 stand-in and neither dialog
-/// fabricates an IPC command.
 #[test]
 fn no_local_stand_in_and_no_fake_ipc() {
     let body = include_str!("../src/components/connection/connection_form_body.rs");
@@ -209,7 +194,6 @@ fn no_local_stand_in_and_no_fake_ipc() {
     }
 }
 
-/// Long host / passphrase / jump values stay inside both windows and palettes.
 #[test]
 fn long_values_stay_inside_both_windows_both_palettes() {
     for dark in [true, false] {

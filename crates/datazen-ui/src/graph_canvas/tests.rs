@@ -91,13 +91,11 @@ fn er_camera_matches_pinned_fit_padding_and_manual_extrema_without_changing_qb()
         GraphViewport::fit_for(er, [10_000.0, 10_000.0], &pair, metrics).zoom,
         10.0
     );
-    // Bare wheel magnifies ER rather than panning; preserve QB behavior.
     assert!(er.wheel(v, false, [0.0, -120.0], at).zoom > 1.0);
     let qb = standard.wheel(v, false, [0.0, -120.0], at);
     assert_eq!(qb.zoom, 1.0);
     assert_eq!(qb.pan_y, 120.0);
 
-    // At 0.1 zoom a 6px pointer drag corresponds to 60 world units.
     let mut route = GraphInteraction::default();
     let event = |phase| GraphEvent {
         owner: 3,
@@ -484,8 +482,6 @@ fn explicit_routes_borrow_exact_points_without_changing_legacy_fallback() {
     assert!(matches!(&points, Cow::Borrowed(_)));
     assert_eq!(points.as_ref(), routes["valid"].as_slice());
     assert!(std::ptr::eq(points.as_ptr(), routes["valid"].as_ptr()));
-    // A present, incomplete route map must not silently fall back to an
-    // invented edge (and must not expose ports for those omitted edges).
     assert!(rendered_edge_points(&graph, &graph.edges[1], &decor).is_none());
     assert!(rendered_edge_points(&graph, &graph.edges[2], &decor).is_none());
     let valid_ports = touched_read_only_ports(&graph, &decor);
@@ -494,8 +490,6 @@ fn explicit_routes_borrow_exact_points_without_changing_legacy_fallback() {
         HashSet::from([&graph.edges[0].from, &graph.edges[0].to])
     );
 
-    // The other shared canvas consumers still compute their original route
-    // from the model when no explicit map exists.
     let fallback = GraphDecorations::default();
     for edge in &graph.edges {
         let legacy = edge_points_with(&graph, edge, fallback.metrics).unwrap();

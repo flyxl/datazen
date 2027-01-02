@@ -19,9 +19,6 @@ fn ssl_mode_keeps_the_react_literals() {
 
 #[test]
 fn database_type_stays_a_plain_string_until_t095_lands() {
-    // generated.ts is a per-build literal union; the alias is the
-    // honest mirror (driver-api's own decision), so any engine id is
-    // legal — including ones this build's registry never listed.
     let engine: DatabaseType = String::from("postgresql");
     let mut config = minimal_connection_config();
     config.database_type = engine;
@@ -33,8 +30,6 @@ fn database_type_stays_a_plain_string_until_t095_lands() {
 
 #[test]
 fn a_minimal_connection_serializes_to_exactly_its_four_required_keys() {
-    // Every `?:` field of the form's shape stays absent — the facade's
-    // optionality rule: absent stays absent.
     let wire = encode(&minimal_connection_config());
     assert_eq!(
         wire,
@@ -118,7 +113,6 @@ fn connection_options_carry_opaque_driver_settings() {
         back.options.as_ref().and_then(|o| o.get("topology")),
         Some(&serde_json::json!({ "mode": "cluster" }))
     );
-    // Absent options stay absent.
     assert!(encode(&minimal_connection_config())
         .get("options")
         .is_none());
@@ -135,9 +129,6 @@ fn server_info_and_driver_capabilities_pin_their_fields() {
         serde_json::json!({ "serverVersion": "16.2", "serverType": "PostgreSQL" })
     );
 
-    // Six required booleans — no optionality anywhere on the surface
-    // (the four-boolean shape was `types/connection.ts`'s lagging copy;
-    // `types/index.ts`, the authoritative pair, carries all six).
     let caps = DriverCapabilities {
         supports_cancel_query: true,
         supports_query_execution_cancel: false,
@@ -157,9 +148,6 @@ fn server_info_and_driver_capabilities_pin_their_fields() {
             "hasSchemaLevel": false,
         })
     );
-    // The kernel's own wire struct carries a seventh boolean
-    // (`hasMultiDatabase`) the frontend view leaves out — decoding it
-    // is a noop, not an error.
     let from_kernel: DriverCapabilities = decode(serde_json::json!({
         "supportsCancelQuery": true,
         "supportsQueryExecutionCancel": false,

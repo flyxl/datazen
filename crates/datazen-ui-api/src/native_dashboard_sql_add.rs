@@ -1,5 +1,3 @@
-//! Add a hidden SQL report through an already-open SQL connection. Saving
-//! the recipe never runs SQL. Dropping/releasing a draft never saves it.
 #[derive(Clone, PartialEq, Eq)]
 pub struct LeaseId(String);
 impl LeaseId {

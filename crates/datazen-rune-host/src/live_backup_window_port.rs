@@ -1,11 +1,3 @@
-//! The Backup window's private, capability-bound lane (T026 host). Like
-//! `live_sync_child`, this port never reuses the main window's reply queue
-//! or SQL session: the window's connects are fresh read-only opens and its
-//! backup jobs go through the shared `HostJobs` lane, which re-verifies the
-//! physical identity before any write.
-//!
-//! The detached window also supports profiles whose runtime provider exposes
-//! streaming SQL backup. File sources keep their physical identity checks.
 
 use datazen_driver_bundle::file as local_db;
 use std::{
@@ -250,8 +242,6 @@ impl datazen_ui_api::ports::BackupPort for BackupPort {
                     options,
                 }));
         }
-        // The job re-verifies the session's identity on its own read-only
-        // handle, so a swapped file is refused even after this check.
         Ok(self.host_jobs.spawn_backup(
             Arc::clone(&self.registry),
             config,

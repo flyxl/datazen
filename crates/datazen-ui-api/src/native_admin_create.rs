@@ -1,4 +1,3 @@
-//! Connection-bound command port for the Native Create Database dialog.
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Field {

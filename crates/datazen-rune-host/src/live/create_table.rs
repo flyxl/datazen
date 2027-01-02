@@ -1,4 +1,3 @@
-//! Review and execute an additive table change on the live database.
 use super::{live_query_command, LiveSession, QueuedSqlAdmission, RuntimeConnectionUseCases};
 use super::{ConnectionId, Counter, ExecutionTarget};
 use datazen::execution::application::ConnectionUseCases;
@@ -306,7 +305,6 @@ pub(super) async fn submit_transaction(
         if receipt.session.config_revision != Counter::new(revision) || !admission.allows(live) {
             return Err(STALE);
         }
-        // Materialize the runtime resource before its transaction state is read.
         execute_on_session(runtime, &handle, "query", "SELECT 1").await?;
         execute_on_session(runtime, &handle, "execute", "BEGIN")
             .await

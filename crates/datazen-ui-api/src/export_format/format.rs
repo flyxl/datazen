@@ -269,7 +269,6 @@ impl Serialize for ProjectedRecord<'_> {
                 .map(|(name, cell)| (name.clone(), cell.clone()))
                 .collect::<Map<_, _>>()
                 .serialize(serializer),
-            // Retained rows preserve projection order and may repeat aliases.
             TextExportLayout::RetainedProjection => serializer.collect_map(cells),
         }
     }
@@ -326,12 +325,9 @@ pub fn tsv_rows(columns: &[String], rows: &[Vec<Value>]) -> String {
     delimited_rows(columns, rows, "\t", escape_tsv_field)
 }
 
-/// Preserve the two existing output contracts while sharing the encoders.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TextExportLayout {
-    /// Historical map-shaped JSON and header terminator for an empty body.
     Options,
-    /// Preserve projection order and repeated aliases in positional rows.
     RetainedProjection,
 }
 
@@ -354,8 +350,6 @@ pub fn render_export_text(
             } else {
                 tsv_rows(cols, rows)
             };
-            // The options-based API separates the header from an empty body.
-            // Native saved pages end at the header when no rows were retained.
             if rows.is_empty() && layout == TextExportLayout::Options {
                 output.push('\n');
             }

@@ -1,4 +1,3 @@
-//! Stage and publish the bundled sample in a directory we own.
 use super::super::fs::{create_directory, missing, verify_directory, StagedDirectory, StagedFile};
 use datazen_driver_bundle::file as local_db;
 use std::{
@@ -21,9 +20,6 @@ pub(in crate::onboarding_sample) fn stage(parent: &StagedDirectory) -> io::Resul
     Ok(directory)
 }
 
-/// The directory descriptor must have been opened by the caller while acquiring
-/// ownership of a fresh private staging directory. Refuse a moved directory,
-/// symlink path, relative path, or any competing/preexisting artifact.
 fn initialize(owned_dir: &File, absolute_dir: &Path) -> io::Result<PathBuf> {
     verify_directory(owned_dir, absolute_dir)?;
     let name = OsStr::new(NAME);

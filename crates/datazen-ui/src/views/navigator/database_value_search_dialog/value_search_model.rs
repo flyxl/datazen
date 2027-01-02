@@ -1,11 +1,9 @@
-//! Pure VMs and rules for the value-search dialog (split from the view).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
 use rune::{TextEdit, Tx};
 
-/// React `ValueSearchMode` + its i18n label key.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ValueSearchMode {
     Contains,
@@ -47,7 +45,6 @@ pub const MODES: [ValueSearchMode; 5] = [
     ValueSearchMode::Suffix,
 ];
 
-/// React `ValueSearchTypeScope`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TypeScope {
     Text,
@@ -79,8 +76,6 @@ pub fn type_scope_from_str(value: &str) -> TypeScope {
 }
 
 pub fn type_scopes_for_driver(driver: Option<&str>) -> Vec<TypeScope> {
-    // React's DB_REGISTRY declaration: MySQL/MariaDB/SQLite can text-match
-    // numbers and datetimes; PostgreSQL (and unknown drivers) declare nothing.
     let extra = matches!(driver, Some("mysql") | Some("mariadb") | Some("sqlite"));
     let mut scopes = vec![TypeScope::Text];
     if extra {
@@ -110,7 +105,6 @@ pub fn cell_types_for_scope(scope: TypeScope) -> BTreeSet<&'static str> {
     types
 }
 
-/// React `Scope`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SearchScope {
     All,
@@ -118,7 +112,6 @@ pub enum SearchScope {
 }
 
 crate::state_macros::named_enum! {
-    /// React `ValueSearchStatus`.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub enum SearchStatus {
         #[default]
@@ -137,8 +130,6 @@ pub struct SearchTarget {
     pub schema: Option<String>,
 }
 
-/// React `targetKey` — the schema-qualified identity.
-// pure rule; pinned by the dialog tests.
 pub fn target_key(target: &SearchTarget) -> String {
     match target.schema.as_deref() {
         Some(schema) if !schema.is_empty() => format!("{schema}.{}", target.table),
@@ -168,7 +159,6 @@ pub fn value_search_targets(tables: &[TableVm]) -> Vec<SearchTarget> {
 pub struct SearchResult {
     pub table: String,
     pub schema: Option<String>,
-    /// `None` means the table could not be searched.
     pub matches: Option<i64>,
     pub columns: Vec<String>,
     pub reason: String,
@@ -194,13 +184,10 @@ pub fn with_hits(results: &[SearchResult]) -> Vec<SearchResult> {
     hits
 }
 
-/// React `rankTables` — the three highest hit counts first.
-// pure rule; pinned by the dialog tests.
 pub fn rank_tables(results: &[SearchResult], limit: usize) -> Vec<SearchResult> {
     with_hits(results).into_iter().take(limit).collect()
 }
 
-/// What a locate click asks the host for: the scan's own question.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LocateIntent {
     pub table: String,
@@ -211,7 +198,6 @@ pub struct LocateIntent {
     pub columns: Vec<String>,
 }
 
-/// A host-executed scan request (the driver + IPC live in the host).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StartRequest {
     pub db_session_id: String,
@@ -242,7 +228,6 @@ crate::state_macros::state_with_defaults! {
 }
 
 crate::state_macros::state_with_defaults! {
-    /// The dialog's observable state (React's `useState` values).
     #[derive(Clone, Debug)]
     pub struct ValueSearchVm {
         pub open: bool,
@@ -257,7 +242,6 @@ crate::state_macros::state_with_defaults! {
         pub picker_filter: TextEdit = TextEdit::new(String::new()),
         pub type_scope: TypeScope = TypeScope::Text,
         pub progress: Option<SearchProgress>,
-        /// The question the last run actually asked (never the editable input).
         pub last_run: Option<(String, ValueSearchMode)>,
         pub select_open_values: BTreeMap<String, bool> = BTreeMap::new(),
         pub zero_expanded: bool,

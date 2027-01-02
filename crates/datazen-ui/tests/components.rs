@@ -54,7 +54,6 @@ fn checkbox_fill_tracks_the_supplied_theme_for_both_states() {
     }
 }
 
-// ---- Select -------------------------------------------------------------------------------
 
 #[derive(Default)]
 struct SelectProbe {
@@ -91,17 +90,8 @@ fn select_probe(state: &SelectProbe, _cx: &mut Cx<SelectProbe>) -> El {
     )
 }
 
-/// Keys and the pointer reach `on_choose` the same way.
-///
-/// `Down, Down, Enter` inside the open listbox chooses the third option, exactly as pressing
-/// the third row does; the value the app stores and the rounds through `on_choose` match. The
-/// kit's first Down on the closed trigger is the press that opens it (and lands on the first
-/// option), so the closed-state pair is covered as well: `Down, Down, Enter` opens, moves to
-/// the second option and chooses it — the same row a press on the second option chooses.
 #[test]
 fn select_chooses_the_same_option_from_the_keyboard_and_the_pointer() {
-    // Open listbox: Down, Down, Enter (the kit's arrows move the highlight) versus a press on
-    // the third row. Both start from the same opened state.
     let mut keys = Runtime::new(SelectProbe::default(), select_probe, (960.0, 640.0), env());
     keys.frame(0.0);
     press(&mut keys, Key::Tab);
@@ -145,8 +135,6 @@ fn select_chooses_the_same_option_from_the_keyboard_and_the_pointer() {
     assert_eq!(pointer.state.chooses, keys.state.chooses);
     assert_eq!(pointer.state.value, keys.state.value);
 
-    // Closed trigger: the first Down is the opening press, so the same three keys choose the
-    // second option.
     let mut closed = Runtime::new(SelectProbe::default(), select_probe, (960.0, 640.0), env());
     closed.frame(0.0);
     press(&mut closed, Key::Tab);
@@ -165,7 +153,6 @@ fn select_chooses_the_same_option_from_the_keyboard_and_the_pointer() {
     assert_eq!(second.state.chooses, closed.state.chooses);
 }
 
-// ---- Checkbox / Switch / RadioGroup -------------------------------------------------------
 
 #[derive(Default)]
 struct ToggleProbe {
@@ -242,8 +229,6 @@ fn switch_rows_are_whole_row_hit_targets_with_a_focus_ring() {
         );
     }
 
-    // The label is part of the row, so pressing it toggles: the box itself is not the only
-    // target.
     click(&mut rt, "probe-check/content/label");
     assert!(rt.state.check, "a press on the checkbox label toggles it");
     assert_eq!(rt.state.checks, 1);
@@ -257,7 +242,6 @@ fn switch_rows_are_whole_row_hit_targets_with_a_focus_ring() {
     );
     assert_eq!(rt.state.selects, 1);
 
-    // Tab reaches each row and gives it the visible keyboard focus the kit paints its ring for.
     let mut ring = Runtime::new(ToggleProbe::default(), toggle_probe, (960.0, 640.0), env());
     ring.frame(0.0);
     press(&mut ring, Key::Tab);
@@ -271,7 +255,6 @@ fn switch_rows_are_whole_row_hit_targets_with_a_focus_ring() {
     assert!(element(&ring, "probe-switch").focus_visible);
 }
 
-// ---- Geometry -----------------------------------------------------------------------------
 
 const SIZES: [(f32, f32); 2] = [(960.0, 640.0), (1440.0, 816.0)];
 

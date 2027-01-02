@@ -1,6 +1,3 @@
-//! Format retained rows for file export. The shared API owns the text
-//! encoders, extension names and MIME types. Native saves use workbook
-//! bytes directly. The base64 variant encodes the same workbook.
 
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 pub use datazen_ui_api::{csv_cell, XLSX_MIME_TYPE};
@@ -11,30 +8,16 @@ use datazen_ui_api::{
 use rust_xlsxwriter::{Workbook, Worksheet, XlsxError};
 use serde_json::Value;
 
-/// Column name from a retained table page or query result.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ProvidedColumn {
     pub name: String,
 }
 
-/// Why the provided-rows formatter refused or failed. Every message is
-/// the TS `Error` message verbatim, except `XlsxFailed`, which carries
-/// the `rust_xlsxwriter` failure (there is no React counterpart — SheetJS
-/// throws its own errors, and the kernel maps the same two limits to
-/// actionable text, which this mirror copies).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ExportFormatError {
-    /// `formatRowsAsText` / `formatRowsAsXlsx` with no columns
-    /// (`'export needs at least one column'`).
     NoColumns,
-    /// `sql_update` with a single-column table: every column is the key,
-    /// so there is nothing to SET (`'sql_update export needs at least
-    /// one non-key column to SET'`).
     SqlUpdateNeedsSetColumn,
-    /// `formatRowsAsText` asked for a binary format
-    /// (`"formatRowsAsText cannot format 'xlsx' as text"`).
     CannotFormatAsText { format: ExportDataFormat },
-    /// The `rust_xlsxwriter` workbook build failed.
     XlsxFailed(String),
 }
 
@@ -55,10 +38,6 @@ impl std::fmt::Display for ExportFormatError {
 
 impl std::error::Error for ExportFormatError {}
 
-/// Map a `rust_xlsxwriter` failure onto the export error envelope,
-/// turning the two limits users can hit into actionable validation
-/// messages instead of library-internal text — the same mapping the
-/// Rust export kernel applies (`crates/datazen/src/export/binary.rs`).
 fn xlsx_error(err: XlsxError) -> ExportFormatError {
     match err {
         XlsxError::MaxStringLengthExceeded => ExportFormatError::XlsxFailed(
@@ -72,18 +51,10 @@ fn xlsx_error(err: XlsxError) -> ExportFormatError {
     }
 }
 
-/// Text result — `TextExportResult` in `exportFormat.ts`.
 pub type TextExportResult = datazen_ui_api::TextExportResult<&'static str>;
 
-/// Binary result — `BinaryExportResult` in `exportFormat.ts`: the
-/// workbook as base64, so the caller can decode it without touching the
-/// backend.
 pub type BinaryExportResult = datazen_ui_api::BinaryExportResult<&'static str>;
 
-/// Format already-loaded rows as text. Row values are the `Value`
-/// positional shape over `columns`; a missing cell reads as `null`, an
-/// over-long row's extras are ignored (`formatRowsAsText` in
-/// `exportFormat.ts`).
 pub fn format_rows_as_text(
     table_name: &str,
     columns: &[ProvidedColumn],
@@ -112,8 +83,6 @@ pub fn format_rows_as_text(
     })
 }
 
-/// Serialize each selected page or retained query with the same binary and
-/// text encoders. The caller decides which formats its scope allows.
 pub fn format_rows_as_bytes(
     table_name: &str,
     columns: &[ProvidedColumn],
@@ -136,11 +105,6 @@ pub fn format_rows_as_bytes(
     .map(|report| report.content.into_bytes())
 }
 
-/// One XLSX cell (`toXlsxCell` in `exportFormat.ts`): numbers / booleans
-/// / strings pass through, `null` stays a blank cell, objects become
-/// their JSON text (as the Rust writer does). Bytes and dates have no
-/// wire form here (see the module docs): a JSON array renders as JSON
-/// text, a timestamp as a string cell.
 fn write_xlsx_cell(
     worksheet: &mut Worksheet,
     row: u32,
@@ -160,7 +124,6 @@ fn write_xlsx_cell(
     written.map(|_| ()).map_err(xlsx_error)
 }
 
-/// A workbook for the native save path, with no base64 round trip.
 pub fn format_rows_as_xlsx_bytes(
     columns: &[ProvidedColumn],
     rows: &[Vec<Value>],
@@ -187,7 +150,6 @@ pub fn format_rows_as_xlsx_bytes(
     workbook.save_to_buffer().map_err(xlsx_error)
 }
 
-/// Encode the same XLSX bytes for text-only callers.
 pub fn format_rows_as_xlsx(
     columns: &[ProvidedColumn],
     rows: &[Vec<Value>],

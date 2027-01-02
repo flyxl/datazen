@@ -1,4 +1,3 @@
-//! Convert the owned Grid edit request to the Core change-set contract.
 
 use std::collections::BTreeMap;
 
@@ -48,7 +47,6 @@ fn pending_row(row: RowEdit) -> PendingRowChange {
     }
     for edit in row.binary_changes {
         let column = edit.column;
-        // Unknown is absent from the original map; a known SQL NULL is present.
         let original = match edit.original {
             BinaryCellOriginal::Null => Some(None),
             BinaryCellOriginal::Bytes(bytes) => Some(Some(Cell::Bytes(bytes.to_vec()))),

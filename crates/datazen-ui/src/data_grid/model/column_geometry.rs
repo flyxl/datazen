@@ -1,6 +1,3 @@
-//! Column widths, projected coordinates and horizontal viewport windows.
-//! Raw identity remains in the display projection; no cell data or edit
-//! state is copied to compute geometry.
 use super::{DataGrid, COL_W, COL_WINDOW, MIN_COL_W};
 
 impl DataGrid {
@@ -16,7 +13,6 @@ impl DataGrid {
         self.table_scroll_y.clone()
     }
 
-    /// A4: width of one data column in points (persisted per table).
     pub fn col_w(&self, col: u32) -> f32 {
         self.col_widths
             .get(col as usize)
@@ -24,7 +20,6 @@ impl DataGrid {
             .unwrap_or(COL_W as u32) as f32
     }
 
-    /// A4: set one column width in points.
     pub fn set_col_w(&mut self, col: u32, width: u32) {
         let width = width.max(MIN_COL_W);
         if self.col_widths.len() < self.cols as usize {
@@ -35,7 +30,6 @@ impl DataGrid {
         }
     }
 
-    /// A4: all column widths in order (length = cols).
     pub fn column_widths(&self) -> Vec<u32> {
         let count = self.cols as usize;
         let mut widths = Vec::with_capacity(count);
@@ -44,7 +38,6 @@ impl DataGrid {
         widths
     }
 
-    /// A4: replace column widths (by index), clamped to cols.
     pub fn set_column_widths(&mut self, mut widths: Vec<u32>) {
         let count = self.cols as usize;
         widths.truncate(count);
@@ -52,8 +45,6 @@ impl DataGrid {
             *width = (*width).max(MIN_COL_W);
         }
         widths.resize(count, COL_W as u32);
-        // Preserve the incoming allocation for real same-schema reloads,
-        // without retaining a grossly oversized discarded preference.
         if widths.capacity() > count.saturating_mul(2) {
             widths.shrink_to_fit();
         }
@@ -64,17 +55,14 @@ impl DataGrid {
         self.table_viewport_width.clone()
     }
 
-    /// A4: x offset of a displayed data column's left edge.
     pub fn x_of_col(&self, col: u32) -> f32 {
         self.span_width(0, col)
     }
 
-    /// A4: total width of all data columns.
     pub fn sheet_data_width(&self) -> f32 {
         self.x_of_col(self.displayed_count())
     }
 
-    /// A4: width of a contiguous span of data columns [from, to).
     pub fn span_width(&self, from: u32, to: u32) -> f32 {
         if to <= from {
             return 0.0;
@@ -90,8 +78,6 @@ impl DataGrid {
             .map_or(0.0, |raw| self.col_w(raw))
     }
 
-    /// Move the column window to the horizontal scroll offset. True when the window changed,
-    /// so the view has to build different cells.
     pub fn sync_scroll(&mut self) -> bool {
         let x = self.scroll_x.get().max(0.0);
         let mut origin = 0u32;
@@ -158,19 +144,14 @@ impl DataGrid {
             None
         }
     }
-    /// Legacy Query/Sync/demo shape: the first column and the existing window.
     pub fn built_columns(&self) -> Vec<u32> {
         self.built_columns_with_pin(1, None)
     }
 
-    /// Sorted union of leading displayed positions and the virtual window.
-    /// The renderer resolves each position to its raw identity before binding.
     pub(in crate::data_grid) fn built_columns_with_pin(&self, pinned: u32, viewport: Option<f32>) -> Vec<u32> {
         let count = self.displayed_count();
         let pinned = pinned.min(count);
         let origin = self.origin_col.min(count.saturating_sub(1));
-        // A measured viewport can fit more than twelve 40pt persisted columns.
-        // Keep the partially visible end plus one column of horizontal overscan.
         let window = viewport.map_or(COL_WINDOW, |width| {
             (((width.max(0.0) / MIN_COL_W as f32).ceil() as u32).saturating_add(2)).max(COL_WINDOW)
         });

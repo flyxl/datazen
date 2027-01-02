@@ -1,10 +1,3 @@
-//! T137 independent audit: the AI input, fresh vectors.
-//!
-//! The coder tests cover one scene per rule; this audit attacks from the
-//! other side: unicode `@` queries, a mid-word caret pick, the Backspace key
-//! path driven through the mounted field (not the state methods), stop
-//! presses counted, the inert field without the state wire, and both
-//! windows' geometry.
 
 use rune::{col, Cx, El, Env, KeyEvent, Key, Mods, Runtime};
 
@@ -86,8 +79,6 @@ fn press_key(rt: &mut Runtime<Scene>, key: Key) {
 
 fn focus_field(rt: &mut Runtime<Scene>) {
     click(rt, "ai-input-text");
-    // The focusable element is the kit's inner "input" child; the wrapper
-    // is the hit target.
     for _ in 0..5 {
         if element(rt, "input").focused {
             return;
@@ -102,36 +93,27 @@ fn focus_field(rt: &mut Runtime<Scene>) {
 
 #[test]
 fn at_query_survives_unicode_and_symbol_carets() {
-    // A CJK draft: the capture is the word before the caret, byte-safe.
     let text = "查询 @客户表";
     let caret = text.len();
     assert_eq!(at_query(text, caret).as_deref(), Some("客户表"));
-    // Caret in the middle of the word: only the head counts.
     let head_cut = "查询 @客户".len();
     assert_eq!(at_query(text, head_cut).as_deref(), Some("客户"));
-    // Symbols are ordinary capture characters, like React's `[^\s@]`.
     assert_eq!(at_query("@a.b-c_d", 8).as_deref(), Some("a.b-c_d"));
-    // Consecutive `@`: the last one owns the capture.
     assert_eq!(at_query("@@x", 3).as_deref(), Some("x"));
-    // A trailing space kills the trigger.
     assert_eq!(at_query("@x ", 3), None);
-    // An empty head never triggers.
     assert_eq!(at_query("", 0), None);
 }
 
 #[test]
 fn a_pick_with_a_mid_word_caret_strips_only_the_at_word() {
     let mut state = AiInputState::new();
-    // The caret sits inside `@users`: `join @us|ers more`.
     state.set_text("join @users more");
     state.set_caret("join @us".len());
 
     state.apply_pick(item(ContextKind::Table, "t-users", "users"));
 
-    // Before-the-@ + from-the-caret, blanks stripped: `join ers more`.
     assert_eq!(state.text(), "join ers more");
     assert_eq!(state.items().len(), 1);
-    // The chip answers the React key shape.
     assert_eq!(item_key(&state.items()[0]), "Table:t-users");
 }
 
@@ -142,23 +124,19 @@ fn backspace_through_the_mounted_field_pops_the_last_chip() {
         item(ContextKind::Dir, "d1", "docs"),
         item(ContextKind::File, "f1", "notes.txt"),
     ]);
-    // Caret 0 on an empty draft, both chips live.
     let mut rt = runtime(scene, DESIGN, true);
     focus_field(&mut rt);
 
     press_key(&mut rt, Key::Backspace);
 
-    // The host's write arrived: one chip survives.
     assert_eq!(rt.state.items_writes.len(), 1);
     assert_eq!(rt.state.items_writes[0].len(), 1);
     assert_eq!(rt.state.input.items().len(), 1);
 
-    // A second Backspace pops the last chip too.
     press_key(&mut rt, Key::Backspace);
     assert_eq!(rt.state.input.items().len(), 0);
     assert_eq!(rt.state.items_writes.len(), 2);
 
-    // With no chips left, Backspace is an ordinary key: nothing is written.
     press_key(&mut rt, Key::Backspace);
     assert_eq!(rt.state.items_writes.len(), 2);
 }
@@ -190,8 +168,6 @@ fn the_stop_button_presses_reach_the_host() {
 
 #[test]
 fn a_field_without_the_state_wire_is_inert() {
-    // React's controlled value / onChange are required; the port renders
-    // the same dead control inert rather than focusable-but-dead.
     let empty = AiInputState::new();
     let mut rt = Runtime::new(
         (empty, false),

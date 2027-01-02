@@ -1,4 +1,3 @@
-//! Test inputs for the actual shared refresh button, not a second state model.
 use datazen_ui::views::query::toolbar::refresh_completion_button::{
     build, RefreshCompletionState, BUTTON_KEY,
 };

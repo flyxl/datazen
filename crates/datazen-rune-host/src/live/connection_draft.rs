@@ -1,5 +1,3 @@
-//! Build saved and new connection records without leaking inactive fields.
-//! Connection tests keep the chosen route alive until the driver returns.
 use datazen::execution::runtime::driver_registry::DriverRegistry;
 use datazen_driver_api::{ConnectionConfig, DriverError, SslMode};
 use datazen_ui_api::{ConnectionDraft, ConnectionProbeError};
@@ -37,7 +35,6 @@ pub(super) async fn probe_connection(
     .await
     {
         Ok(Ok(_)) => Ok(()),
-        // This form distinguishes our deadline from a failed driver call.
         Ok(Err(_)) if matches!(route, ProbeRoute::DirectKv) => Err(Error::CannotConnect),
         Ok(Err(DriverError::AuthenticationFailed(_))) => Err(Error::AuthenticationFailed),
         Ok(Err(DriverError::ConnectionTimeout)) | Err(_) => Err(Error::TimedOut),
@@ -51,8 +48,6 @@ pub(super) fn probe_draft(
     supported_tcp: bool,
 ) -> Result<ConnectionConfig, ConnectionProbeError> {
     let engine = draft.engine.trim();
-    // Only linked TCP engines. A file-driver test could create a database,
-    // and key-value profiles need their topology and TLS options first.
     if datazen_driver_api::driver_is_key_value(engine) || !supported_tcp {
         return Err(ConnectionProbeError::Unavailable);
     }

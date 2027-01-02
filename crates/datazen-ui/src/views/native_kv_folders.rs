@@ -1,4 +1,3 @@
-//! Server-paged namespace browser. Local Flat/Tree layouts remain available.
 use std::collections::BTreeSet;
 
 use rune::{col, row, text, tok::Theme, El};

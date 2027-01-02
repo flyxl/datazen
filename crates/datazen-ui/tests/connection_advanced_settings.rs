@@ -1,9 +1,3 @@
-//! T007: `ConnectionAdvancedSettings` — real interaction and geometry probes.
-//!
-//! Everything below drives the rendered element tree through `Runtime`: chevron
-//! expansion/collapse, kit `Select` choices, the read-only checkbox, conditional
-//! ErrorBanner/alert rendering, the open-settings callback and i18n key echo.
-//! Geometry is checked at both window sizes in both themes.
 
 use rune::{col, Cx, El, Env, Key, KeyEvent, Mods, Runtime};
 
@@ -23,7 +17,6 @@ fn env(dark: bool) -> Env {
     }
 }
 
-/// The app state: the VM plus a log of every dispatched action.
 #[derive(Default)]
 struct Probe {
     vm: AdvancedSettingsVm,
@@ -38,7 +31,6 @@ impl Probe {
         }
     }
 
-    /// Apply an action the way the real host would, so a second render shows it.
     fn apply(&mut self, a: AdvancedAction) {
         match a.clone() {
             AdvancedAction::ToggleAdvanced => self.vm.show_advanced = !self.vm.show_advanced,
@@ -81,8 +73,6 @@ fn key(k: &str) -> String {
 }
 
 fn has_key<S>(rt: &Runtime<S>, k: &str) -> bool {
-    // Rune retains a removed node for a frame or two with `exiting: true`
-    // (presence animation); a collapsed panel must not count as present.
     rt.elements()
         .iter()
         .any(|e| e.key.as_deref() == Some(k) && !e.exiting)
@@ -120,20 +110,17 @@ fn expanded_vm() -> AdvancedSettingsVm {
     vm
 }
 
-// ---- Section expansion / collapse via the chevron ------------------------------------------
 
 #[test]
 fn the_advanced_section_expands_and_collapses_through_its_chevron() {
     let mut rt = runtime(AdvancedSettingsVm::default(), true, (960.0, 640.0));
 
-    // Starts collapsed: right chevron, no panel.
     let toggle = key("advanced-toggle");
     let chevron = key("advanced-toggle-chevron");
     assert_eq!(element(&rt, &toggle).expanded, Some(false));
     assert!(!has_key(&rt, &key("advanced-panel")), "panel not mounted");
     assert!(has_key(&rt, &chevron));
 
-    // Click the chevron child (the press bubbles to the toggle row).
     click(&mut rt, &chevron);
     assert_eq!(
         rt.state.vm.show_advanced, true,
@@ -177,7 +164,6 @@ fn the_tunnel_badge_appears_only_with_an_effective_kind() {
     assert!(!has_key(&mut plain, &badge), "no badge without a kind");
 }
 
-// ---- Select interactivity -------------------------------------------------------------------
 
 #[test]
 fn the_ssl_select_opens_by_pointer_and_a_row_choice_writes_the_value() {
@@ -206,7 +192,6 @@ fn the_group_select_accepts_a_keyboard_choice() {
     click(&mut rt, &key("group-field-trigger"));
     assert_eq!(rt.state.vm.open, Some(SelectKind::Group));
 
-    // Pointer open leaves the highlight invisible; two Downs reveal then move it.
     for _ in 0..2 {
         rt.key(KeyEvent {
             key: Key::Down,
@@ -228,7 +213,6 @@ fn the_tunnel_source_and_kind_selects_write_their_enums() {
     let vm = expanded_vm();
     let mut rt = runtime(vm, true, (960.0, 640.0));
 
-    // With no saved tunnels the disabled "saved" row is left out: none + inline.
     click(&mut rt, &key("tunnel-source-field-trigger"));
     assert!(has_key(&rt, "option1"), "two options only");
     assert!(!has_key(&rt, "option2"), "no saved-tunnel row");
@@ -236,7 +220,6 @@ fn the_tunnel_source_and_kind_selects_write_their_enums() {
     assert_eq!(rt.state.vm.tunnel_source, TunnelSource::Inline);
     assert!(has_key(&rt, &key("inline-tunnel")), "inline branch renders");
 
-    // Kind options: SSH, HTTP proxy, WebSocket (supports_ssh is true).
     click(&mut rt, &key("tunnel-kind-field-trigger"));
     assert!(has_key(&rt, "option2"));
     click(&mut rt, "option2");
@@ -261,7 +244,6 @@ fn the_read_only_checkbox_is_interactive_and_a_locked_driver_disables_it() {
     assert!(!locked.state.vm.read_only, "a disabled checkbox never flips");
 }
 
-// ---- Conditional rendering ------------------------------------------------------------------
 
 #[test]
 fn the_error_banner_renders_only_with_a_tunnel_error() {
@@ -358,7 +340,6 @@ fn colour_swatches_are_distinct_keys_and_report_their_value() {
     assert_eq!(rt.state.vm.color_tag, COLOR_TAGS[3].0, "swatch reports its hex value");
 }
 
-// ---- i18n ----------------------------------------------------------------------------------
 
 #[test]
 fn every_key_used_renders_chinese_and_no_key_is_echoed() {
@@ -422,7 +403,6 @@ fn every_key_used_renders_chinese_and_no_key_is_echoed() {
     );
 }
 
-// ---- Geometry at both windows in both themes ----------------------------------------------
 
 fn assert_inside_window<S>(rt: &Runtime<S>, w: f32, h: f32, label: &str) {
     let mut outside = Vec::new();
@@ -443,7 +423,6 @@ fn assert_inside_window<S>(rt: &Runtime<S>, w: f32, h: f32, label: &str) {
 fn every_branch_fits_both_windows_in_dark_and_light() {
     for dark in [true, false] {
         for (w, h) in [(960.0, 640.0), (1440.0, 816.0)] {
-            // Collapsed: just the two toggles.
             let collapsed = runtime(AdvancedSettingsVm::default(), dark, (w, h));
             assert_inside_window(
                 &collapsed,
@@ -452,7 +431,6 @@ fn every_branch_fits_both_windows_in_dark_and_light() {
                 &format!("collapsed dark={dark} {w}x{h}"),
             );
 
-            // Advanced section expanded, all selects closed.
             let mut advanced = AdvancedSettingsVm::default();
             advanced.show_advanced = true;
             advanced.group_options = Some(vec![
@@ -461,14 +439,12 @@ fn every_branch_fits_both_windows_in_dark_and_light() {
             let adv = runtime(advanced, dark, (w, h));
             assert_inside_window(&adv, w, h, &format!("advanced dark={dark} {w}x{h}"));
 
-            // Tunnel section expanded with the empty state and badge.
             let mut tunnel = AdvancedSettingsVm::default();
             tunnel.show_tunnel = true;
             tunnel.effective_tunnel_kind = Some(TunnelKind::HttpProxy);
             let tun = runtime(tunnel, dark, (w, h));
             assert_inside_window(&tun, w, h, &format!("tunnel dark={dark} {w}x{h}"));
 
-            // Saved branch with summary, error banner and missing alert.
             let mut saved = expanded_vm();
             saved.tunnel_source = TunnelSource::Saved;
             saved.saved_tunnels = vec![SavedTunnel {
@@ -483,7 +459,6 @@ fn every_branch_fits_both_windows_in_dark_and_light() {
             let sv = runtime(saved, dark, (w, h));
             assert_inside_window(&sv, w, h, &format!("saved dark={dark} {w}x{h}"));
 
-            // Inline branch with its error banner.
             let mut inline = expanded_vm();
             inline.tunnel_source = TunnelSource::Inline;
             inline.tunnel_error = "another long inline error message".to_owned();
@@ -495,8 +470,6 @@ fn every_branch_fits_both_windows_in_dark_and_light() {
 
 #[test]
 fn no_element_wraps_into_a_second_row_when_expanded_at_minimum_width() {
-    // A focused check that root children never exceed the window even with both
-    // panels open and a long group label (the regression this port guards).
     let mut vm = expanded_vm();
     vm.group_options = Some(vec![(
         "g1".to_owned(),

@@ -1,4 +1,3 @@
-//! DataZen's compact SQL line-number gutter, composed around Rune's public CodeEditor.
 
 use crate::ui::typography::KitText;
 use std::fmt::Write as _;
@@ -20,7 +19,6 @@ pub(super) struct GutterPlan {
     visual_rows: usize,
 }
 
-/// Measured once per view build, shared by the input, gutter and find overlay.
 pub(super) type Line = (Range<usize>, f32);
 
 impl GutterPlan {

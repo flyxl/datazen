@@ -1,4 +1,3 @@
-//! Compose one admitted exact board readback and its visible overlays.
 use super::*;
 
 use super::expanded_view::{expanded_chart, expanded_retained};
@@ -189,9 +188,6 @@ pub(in crate::views) fn page(
                         .widgets
                         .iter()
                         .find(|widget| open.matches_tile(id, widget))?;
-                    // Use only normal tile readback, never issue a separate capture
-                    // request from the expansion callback, view, or poll. The chart
-                    // API has no native capture revision to detect identical replacement.
                     if expanded_has_terminal {
                         return None;
                     }
@@ -209,8 +205,6 @@ pub(in crate::views) fn page(
         super::super::native_query_history::overlay(state, &readback.board.id, &readback.widgets, dark, k);
     let edit =
         super::super::native_widget_edit::overlay(state, &readback.board.id, dark, k, body_overlays);
-    // The same selected readback authorizes Expand; just place the resulting
-    // modal in the Dashboard body layer. Drawers still belong to this page.
     body_overlays.extend(expanded);
     super::super::native_basic_sql_draft::overlay(state, id, dark, body_overlays);
     super::super::native_stock_create::overlay(state, dark, body_overlays);

@@ -1,4 +1,3 @@
-//! Per-draft viewport restoration and explicit caret reveals.
 
 use std::{cell::Cell, rc::Rc};
 
@@ -18,8 +17,6 @@ impl QueryEditorViewport {
     }
 
     pub(super) fn track(&self, scroller: El, wrap: bool) -> El {
-        // CodeEditor owns the horizontal scroller. Its code-pane is nested
-        // inside scroll-x, so read both by key within this draft only.
         let offset = self.offset.clone();
         if !wrap {
             let left = |key| rune::memo::window_layout_in_with(&self.anchor, key, |r| r[0]);
@@ -34,7 +31,6 @@ impl QueryEditorViewport {
             })
     }
 
-    // Restoring a viewport must not reveal a caret the user scrolled away from.
     pub(crate) fn restore(self, tx: &mut Tx, wrap: bool) {
         let [x, y] = self.offset.get();
         if !wrap {
@@ -63,8 +59,6 @@ pub(crate) fn reveal_query_byte(state: &AppState, tx: &mut Tx, byte: usize, cent
     };
     let revision = state.sql.document_revision;
     let selection = state.sql.selection().clone();
-    // The command may have just changed the text or closed a dock. Request
-    // the shaped line and viewport together after that change is laid out.
     tx.read_layout(owner.anchor.clone(), move |s: &mut AppState, _, tx| {
         if !owner.owns_current_query(s) || s.sql.document_revision != revision {
             return;

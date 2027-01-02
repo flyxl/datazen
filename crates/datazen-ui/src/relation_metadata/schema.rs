@@ -30,7 +30,6 @@ pub struct ForeignKeyInfo {
     pub deferrability: Option<Deferrability>,
 }
 
-/// The schema used to initialize a structure editor draft.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct TableSchema {
     pub table_name: String,

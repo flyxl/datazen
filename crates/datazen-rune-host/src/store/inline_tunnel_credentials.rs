@@ -1,4 +1,3 @@
-//! Native's versioned encryption for credentials within a connection's inline tunnel.
 use super::{
     ConnectionConfig, ConnectionRepositoryError, FileConnectionRepository, StoreFile,
     StoredConnection,

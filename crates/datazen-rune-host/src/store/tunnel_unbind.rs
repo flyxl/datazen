@@ -1,4 +1,3 @@
-//! Review and clear exact saved tunnel references without reading credentials.
 use std::{collections::HashSet, fs, io::ErrorKind, path::Path};
 
 use datazen_ui_api::NativeTunnelDeleteError as Error;
@@ -140,8 +139,6 @@ impl FileConnectionRepository {
         Snapshot::read(&self.path)?.references(tunnel)
     }
 
-    /// Unbind every reviewed reference with one atomic profile-store write.
-    /// Keep the profile lock while the caller commits the tunnel removal.
     pub(crate) fn unbind_tunnel_then(
         &self,
         tunnel: &str,

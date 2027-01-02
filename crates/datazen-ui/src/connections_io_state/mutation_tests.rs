@@ -200,8 +200,6 @@ fn workflow_form_reuses_real_async_inventory_and_keeps_last_success_on_failure()
     );
     assert_eq!(state.workflow_form_connections[0].name, "Updated");
 
-    // A delivery outside the form refreshes the authoritative inventory, not
-    // a retired workflow form. Re-entering derives from that latest snapshot.
     state.active = Section::Connections;
     state.deliver_host_job(AdapterDelivery::ConnectionsListed(Ok(vec![profile(
         "Later",
@@ -212,7 +210,6 @@ fn workflow_form_reuses_real_async_inventory_and_keeps_last_success_on_failure()
     assert_eq!(port.0.borrow().refresh, 2);
     assert_eq!(state.workflow_form_connections[0].name, "Later");
 
-    // An actual empty inventory is not an unwired demo seed.
     state.deliver_host_job(AdapterDelivery::ConnectionsListed(Ok(Vec::new())));
     assert!(state.desktop_connections.as_ref().unwrap().is_empty());
     assert!(state.workflow_form_connections.is_empty());
@@ -374,7 +371,6 @@ fn async_rename_load_and_save_are_bound_to_the_original_modal() {
 fn late_driver_catalog_respects_a_user_entered_port_and_uses_separate_default_fields() {
     let (mut state, _) = state();
     state.open_connection_dialog();
-    // Represent an initially empty catalog followed by the real capability delivery.
     state.connection_engine = TextEdit::new("");
     state.connection_address = TextEdit::new("");
     state.connection_port = TextEdit::new("6543");
@@ -456,8 +452,6 @@ fn unknown_create_response_refreshes_but_never_submits_again_from_that_dialog() 
     assert_eq!(&port.0.borrow().save[..], &[request_id]);
     assert!(state.workspace.connections().is_empty());
 
-    // Closing and deliberately opening another draft releases the old modal;
-    // a late unknown receipt can refresh inventory but cannot block the new one.
     state.close_connection_dialog();
     fill_form(&mut state, "Different draft");
     state.save_connection_form();

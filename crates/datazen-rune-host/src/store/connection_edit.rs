@@ -1,4 +1,3 @@
-//! Saved profile edits are conditional on the exact stored row reviewed by the editor.
 
 use super::connection_rename::{stamp, unavailable, unique, Stamp};
 use super::credentials::seal;
@@ -105,8 +104,6 @@ fn verify_credential_scope(
         }
         return Ok(());
     }
-    // Stored ciphertext suffices to detect inheritance. No secret is decrypted
-    // for an edit that would send inherited credentials to another authority.
     let mut candidate = edited.clone();
     redact_secrets(&mut candidate);
     candidate.password = replacement_password.map(str::to_owned);

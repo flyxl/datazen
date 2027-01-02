@@ -41,7 +41,6 @@ fn snippets_round_trip_through_the_file() {
         "an unknown name is refused"
     );
 
-    // Through a fresh store over the same file: persistence.
     let store = FileSnippets::open(&path).unwrap();
     let snippets = store.list();
     assert_eq!(snippets.len(), 2);
@@ -70,8 +69,6 @@ fn failed_create_update_and_delete_leave_the_live_and_disk_snapshots_unchanged()
     let original = store.list();
     assert_eq!(original.len(), 1);
 
-    // A directory at the temporary file path blocks the actual write
-    // portably, including under an account that ignores file modes.
     let obstruction = path.with_extension("json.tmp");
     std::fs::create_dir(&obstruction).unwrap();
     let assert_unchanged = || {

@@ -332,8 +332,6 @@ pub(super) fn preview(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
                 AppState::run_database_transfer,
             );
         }
-        // React's preview lists structural DDL here; destructive data write
-        // modes stay in the reviewed write plan and confirmation dialog.
         pane = pane.children(
             review
                 .statements

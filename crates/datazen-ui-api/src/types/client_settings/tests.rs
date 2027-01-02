@@ -142,15 +142,12 @@ fn user_preferences_mix_the_two_optionality_families() {
         workflow_step_result_order: None,
     };
     let wire = encode(&preferences);
-    // `packId` and `sqlSyntaxTheme` keep explicit nulls…
     assert_eq!(wire["theme"]["packId"], serde_json::Value::Null);
     assert_eq!(wire["sqlSyntaxTheme"], serde_json::Value::Null);
-    // …while every plain `?:` leg stays absent.
     assert!(wire.get("keymapPreset").is_none());
     assert!(wire.get("sqlFormatOptions").is_none());
     let back: UserPreferences = decode(wire);
     assert_eq!(back, preferences);
-    // The legacy payload shapes decode too (absent keys → None).
     let legacy: UserPreferences = decode(serde_json::json!({
         "theme": { "mode": "dark", "packId": "nord" },
         "language": "en",

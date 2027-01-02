@@ -4,8 +4,6 @@ fn decode<T: serde::de::DeserializeOwned>(wire: serde_json::Value) -> T {
     serde_json::from_value(wire).unwrap_or_else(|error| panic!("wire decode failed: {error}"))
 }
 
-/// The full proposal round-trips: statements, impact, the optional
-/// diff, and the review flags.
 #[test]
 fn a_write_proposal_round_trips() {
     let wire = serde_json::json!({
@@ -46,7 +44,6 @@ fn a_write_proposal_round_trips() {
     assert_eq!(proposal.diff.as_deref(), Some("--- a\n+++ b\n"));
     assert_eq!(serde_json::to_value(&proposal).ok(), Some(wire));
 
-    // The diff is optional: absent stays absent.
     let bare: AiWriteProposal = decode(serde_json::json!({
         "proposalId": "p-2", "token": "t", "connectionId": "c", "database": "d",
         "sql": "delete from t", "sqlHash": "h",
@@ -62,8 +59,6 @@ fn a_write_proposal_round_trips() {
     assert!(bare.statements.is_empty());
 }
 
-/// The apply receipt keeps `rowCount` as an explicit null (a DELETE on
-/// some drivers reports none) and `result` opaque.
 #[test]
 fn an_apply_receipt_round_trips_its_null_row_count() {
     let wire = serde_json::json!({
@@ -90,9 +85,6 @@ fn an_apply_receipt_round_trips_its_null_row_count() {
     assert_eq!(counted.result, serde_json::Value::Null);
 }
 
-/// The audit decision: the three known spellings round-trip through
-/// the closed enum, any other string through the catch-all — the wire
-/// stays a bare string.
 #[test]
 fn audit_decisions_round_trip_the_open_union() {
     let known = [
@@ -120,7 +112,6 @@ fn audit_decisions_round_trip_the_open_union() {
     );
 }
 
-/// The audit row round-trips with its nullable keys kept present.
 #[test]
 fn an_audit_record_round_trips() {
     let wire = serde_json::json!({
@@ -145,7 +136,6 @@ fn an_audit_record_round_trips() {
     assert_eq!(record.row_count, Some(3));
     assert_eq!(serde_json::to_value(&record).ok(), Some(wire));
 
-    // A denial without a reason omits the key entirely.
     let denied: AiWriteAuditRecord = decode(serde_json::json!({
         "id": "a-2", "organizationId": "org-1", "principalId": "user-1",
         "proposalId": null, "connectionId": null, "databaseName": null,
@@ -161,7 +151,6 @@ fn an_audit_record_round_trips() {
             .and_then(|wire| wire.get("reason").cloned()),
         None
     );
-    // The required-but-nullable keys stay present as nulls.
     assert_eq!(
         denied_wire
             .as_ref()

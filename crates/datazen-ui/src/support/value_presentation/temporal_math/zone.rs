@@ -1,4 +1,3 @@
-//! IANA zone resolution, DST validity/ambiguity and civil/instant conversion.
 use super::{
     epoch_ms_from_utc_parts, InstantParts, InstantToWall, InstantToWallError, InstantToWallResult,
     InstantValidationError, WallComponents, WallToInstantError, WallToInstantResult,
@@ -10,19 +9,11 @@ use chrono_tz::{Tz, TZ_VARIANTS};
 
 const DAY_MS: i64 = 86_400_000;
 
-/// Mathematical modulo, always non-negative: `positive_mod(-1235, 1000) == 765`.
 pub(super) fn positive_mod(value: i64, modulus: i64) -> i64 {
     ((value % modulus) + modulus) % modulus
 }
 
-// ---------------------------------------------------------------------------
-// Zone resolution + Intl readback (chrono-tz)
-// ---------------------------------------------------------------------------
 
-/// Resolve an IANA zone name. Exact `chrono-tz` parse first, then an
-/// ASCII case-insensitive scan over the variant table — ICU accepts and
-/// canonicalizes lowercase zone ids (`asia/shanghai`), and this mirrors that
-/// locked Node behavior. Whitespace-padded / non-IANA names resolve to None.
 pub fn resolve_zone(name: &str) -> Option<Tz> {
     if let Ok(tz) = name.parse::<Tz>() {
         return Some(tz);
@@ -33,14 +24,10 @@ pub fn resolve_zone(name: &str) -> Option<Tz> {
         .copied()
 }
 
-/// Whether the name is a usable IANA zone (React `isValidTimeZoneName`).
 pub fn is_valid_time_zone_name(name: &str) -> bool {
     resolve_zone(name).is_some()
 }
 
-/// Readback wall components of an instant in a zone (civil milliseconds are
-/// `positive_mod(epoch_ms, 1000)` — offsets are whole seconds, so they never
-/// disturb the millisecond field).
 #[derive(Clone, Copy, Debug)]
 struct ReadbackWall {
     year: i32,
@@ -65,17 +52,12 @@ fn read_wall_parts(epoch_ms: i64, zone: Tz) -> Option<ReadbackWall> {
     })
 }
 
-/// The zone's actual UTC offset (seconds) at an instant.
 fn read_offset_seconds_at(epoch_ms: i64, zone: Tz) -> Option<i64> {
     let dt = chrono::DateTime::from_timestamp_millis(epoch_ms)?.with_timezone(&zone);
     Some(i64::from(dt.offset().fix().local_minus_utc()))
 }
 
-// ---------------------------------------------------------------------------
-// Wall clock + zone → instant (DST double-check)
-// ---------------------------------------------------------------------------
 
-/// Runtime guard over [`WallComponents`] (React `checkWallComponents`).
 fn check_wall_components(wall: &WallComponents) -> Option<WallToInstantError> {
     if !(1..=12).contains(&wall.month) {
         return Some(WallToInstantError::InvalidComponents);
@@ -97,14 +79,6 @@ fn check_wall_components(wall: &WallComponents) -> Option<WallToInstantError> {
     None
 }
 
-/// Wall components + IANA zone → exact instant, refusing to guess at DST:
-/// spring-forward gaps are `DstInvalid`, fall-back repeats are
-/// `DstAmbiguous`. The candidate-offset probes at ±24 h cover every current
-/// tzdata zone (including whole-day jumps like 2011 Pacific/Apia).
-///
-/// Precision passthrough: `wall.nanos`' millisecond digits join `epoch_ms`,
-/// the remainder becomes `sub_second_nanos`, and `fraction_digits` passes
-/// through untouched (`None` stays `None` — no invented zeros).
 pub fn wall_clock_to_instant(wall: &WallComponents, time_zone: &str) -> WallToInstantResult {
     if let Some(error) = check_wall_components(wall) {
         return Err(error);
@@ -124,8 +98,6 @@ pub fn wall_clock_to_instant(wall: &WallComponents, time_zone: &str) -> WallToIn
         Some(ms) => ms,
         None => return Err(WallToInstantError::OutOfRange),
     };
-    // Probes may go one day out of range; the final instant is tightened
-    // against the support bounds below.
     if !(MIN_SUPPORTED_EPOCH_MS - DAY_MS..=MAX_SUPPORTED_EPOCH_MS + DAY_MS).contains(&as_utc) {
         return Err(WallToInstantError::OutOfRange);
     }
@@ -175,13 +147,7 @@ pub fn wall_clock_to_instant(wall: &WallComponents, time_zone: &str) -> WallToIn
     }
 }
 
-// ---------------------------------------------------------------------------
-// Instant → wall components
-// ---------------------------------------------------------------------------
 
-/// Runtime guard over [`InstantParts`] (React `validateInstantParts`):
-/// `None` = valid. The JS non-object / non-integer guards are type-level
-/// here (`i64`/`u32`/`Option<u8>` cannot carry them).
 pub fn validate_instant_parts(instant: &InstantParts) -> Option<InstantValidationError> {
     if instant.sub_second_nanos > 999_999 {
         return Some(InstantValidationError::InvalidInstant);
@@ -197,9 +163,6 @@ pub fn validate_instant_parts(instant: &InstantParts) -> Option<InstantValidatio
     None
 }
 
-/// Instant → wall components in a zone + the zone's actual offset.
-/// `sub_second_nanos` is carried into `wall.nanos` (civil milliseconds × 10⁶
-/// + remainder — never a borrow); `fraction_digits` passes through.
 pub fn instant_to_wall_parts(instant: &InstantParts, time_zone: &str) -> InstantToWallResult {
     match validate_instant_parts(instant) {
         Some(InstantValidationError::InvalidInstant) => {
@@ -238,7 +201,6 @@ pub fn instant_to_wall_parts(instant: &InstantParts, time_zone: &str) -> Instant
             fraction_digits: instant.fraction_digits,
         },
         offset_seconds,
-        // i64 division truncates toward zero — Math.trunc's exact behavior.
         offset_minutes: offset_seconds / 60,
     })
 }

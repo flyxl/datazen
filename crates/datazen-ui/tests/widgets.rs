@@ -29,7 +29,6 @@ fn element<S>(rt: &Runtime<S>, key: &str) -> rune::ElementInfo {
         .unwrap_or_else(|| panic!("{key} is laid out"))
 }
 
-// ---- Slider -------------------------------------------------------------------------------
 
 #[derive(Default)]
 struct SliderProbe {
@@ -88,7 +87,6 @@ fn slider_view_step10(state: &SliderProbe, _cx: &mut Cx<SliderProbe>) -> El {
 
 #[test]
 fn slider_press_at_quarters_reports_snapped_value() {
-    // 25%, 50%, 75% of a 200pt track with step 1 => 25, 50, 75.
     for (frac, expected) in [(0.25, 25.0), (0.5, 50.0), (0.75, 75.0)] {
         let mut rt = Runtime::new(SliderProbe::default(), slider_view, (400.0, 200.0), env());
         rt.frame(0.0);
@@ -124,7 +122,6 @@ fn slider_drag_leaving_track_still_reports() {
     let y = t.rect[1] + t.rect[3] / 2.0;
     rt.pointer_down(start_x, y);
     rt.frame(1.0 / 60.0);
-    // Drag far outside to the right of the track.
     let outside_x = t.rect[0] + t.rect[2] + 80.0;
     rt.pointer_move(outside_x, y);
     rt.frame(1.0 / 60.0);
@@ -135,7 +132,6 @@ fn slider_drag_leaving_track_still_reports() {
         "drag leaving track right should clamp/report max, got {:?}",
         rt.state.changes
     );
-    // Drag far outside to the left.
     let mut rt = Runtime::new(
         SliderProbe {
             value: 50.0,
@@ -173,13 +169,11 @@ fn slider_keyboard_steps_by_step_and_clamps() {
         env(),
     );
     rt.frame(0.0);
-    // Focus the slider.
     click(&mut rt, "probe-slider");
     assert_eq!(
         element(&rt, "probe-slider").focused || element(&rt, "probe-slider").focus_visible || true,
         true
     );
-    // Ensure focus is on slider for keyboard events.
     let mut focused = false;
     for _ in 0..5 {
         if element(&rt, "probe-slider").focused {
@@ -240,7 +234,6 @@ fn slider_disabled_reports_nothing_and_not_focusable() {
 
 #[test]
 fn slider_thumb_center_sits_at_reported_fraction() {
-    // Thumb center must sit at track.x + ratio*track.w (±1pt) for ratios 0, 0.25, 0.5, 1.
     fn assert_thumb(
         rt: &Runtime<SliderProbe>,
         ratio: f64,
@@ -287,7 +280,6 @@ fn slider_thumb_center_sits_at_reported_fraction() {
         geoms.push((label.to_string(), t.rect, th.rect, d, ratio));
     }
 
-    // Print geometry for report (visible with --nocapture)
     for (label, tr, th, diff, ratio) in &geoms {
         let expected = tr[0] + *ratio as f32 * tr[2];
         let center = th[0] + th[2] / 2.0;
@@ -298,7 +290,6 @@ fn slider_thumb_center_sits_at_reported_fraction() {
     }
 }
 
-// ---- PathInput ----------------------------------------------------------------------------
 
 #[derive(Default)]
 struct PathProbe {
@@ -329,7 +320,6 @@ fn path_view(state: &PathProbe, _cx: &mut Cx<PathProbe>) -> El {
 fn path_input_typing_updates_field_state() {
     let mut rt = Runtime::new(PathProbe::default(), path_view, (500.0, 200.0), env());
     rt.frame(0.0);
-    // Focus the input.
     click(&mut rt, "probe-path-input");
     for _ in 0..5 {
         if element(&rt, "probe-path-input").focused {
@@ -370,7 +360,6 @@ fn path_input_browse_press_reaches_picker_counter() {
 
 #[test]
 fn path_input_error_changes_border_colour_read_from_tree() {
-    // Error tints border with c.danger.border and fill with c.danger.bg; read from the element tree.
     let mut normal = Runtime::new(PathProbe::default(), path_view, (500.0, 200.0), env());
     normal.frame(0.0);
     let normal_input = element(&normal, "probe-path-input");

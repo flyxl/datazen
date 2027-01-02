@@ -135,22 +135,16 @@ fn the_two_legs_flatten_onto_one_top_level_blob() {
         version: 1,
     });
     let wire = encode(&settings);
-    // The legs' fields sit at the TOP level — TS interface extension's
-    // flat runtime shape.
     assert_eq!(wire["language"], "en");
     assert_eq!(wire["editorCompletionQuotePolicy"], "always");
     assert_eq!(wire["mcpPermissionMode"], "read_only");
     assert_eq!(wire["queryResultLimit"], 1_000);
-    // `sqlSyntaxTheme` is the ONE field both TS interfaces touch — it
-    // lives once, in the flattened leg, with the base's null wire.
     assert_eq!(wire["sqlSyntaxTheme"], serde_json::Value::Null);
-    // This file's own fields ride alongside.
     assert_eq!(wire["logLevel"], "info");
     assert_eq!(wire["mcpHttpPort"], 0);
     assert_eq!(wire["mcpClientServers"][0]["transport"], "stdio");
     assert_eq!(wire["onboarding"]["version"], 1);
     assert_eq!(wire["rowCountEstimateThreshold"], 200_000);
-    // Plain `?:` legs stay absent.
     assert!(wire.get("favoritesRoot").is_none());
     assert!(wire.get("mcpHttpEnabled").is_none());
     let back: AppSettings = decode(wire);
@@ -167,15 +161,11 @@ fn the_db17_grid_quartet_and_row_count_trio_pin_their_wire() {
     assert_eq!(wire["gridAlternatingRows"], true);
     assert_eq!(wire["gridRowNumbers"], true);
     assert_eq!(wire["gridAutoHideScrollbar"], false);
-    // The onboarding wizard's absence stays absent (`undefined` or
-    // `version < 1` → show wizard).
     assert!(wire.get("onboarding").is_none());
 }
 
 #[test]
 fn a_settings_blob_with_only_required_keys_decodes() {
-    // The legs' required fields + this file's required fields; every
-    // optional leg reads as its absence.
     let wire = serde_json::json!({
         "theme": { "mode": "light", "packId": null },
         "language": "zh-CN",
@@ -223,8 +213,6 @@ fn a_settings_blob_with_only_required_keys_decodes() {
     });
     let settings: AppSettings = decode(wire);
     assert_eq!(settings.log_level, LogLevel::Warn);
-    // `sqlSyntaxTheme` is the one narrowed field — read it off the
-    // flattened leg (`?: string` view: Some iff set).
     assert_eq!(
         settings.preferences.sql_syntax_theme.as_deref(),
         Some("nord")

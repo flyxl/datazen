@@ -1,4 +1,3 @@
-//! Adapt the shared validators to the column editor's draft and error types.
 use super::column_presentation_dialog::{ColumnPresentationOverride, TimestampOptions};
 pub use crate::support::value_presentation::contracts::ConfigValidationProblem as ValidationProblem;
 use crate::support::value_presentation::{

@@ -72,7 +72,6 @@ fn selection_reads_original_sparse_typed_blocks_without_retaining_another_copy()
             serde_json::json!({"note":"测试","exact":9_007_199_254_740_994_i64})
         ))
     );
-    // All immutable evidence and digest remain identical across repeated reads.
     assert_eq!(artifact.full.digest, digest);
     assert_eq!(
         artifact_digest(
@@ -103,8 +102,6 @@ fn selection_reads_original_sparse_typed_blocks_without_retaining_another_copy()
             .is_none()
     );
 
-    // Lower bound of the removed selected clone: row bytes and block-array
-    // storage only, excluding JSON/string/nested vector allocations.
     let former_bytes = old.capacity() * std::mem::size_of::<ChangeBlock>()
         + old
             .iter()
@@ -131,8 +128,6 @@ fn selection_preserves_owner_revision_and_rejects_corrupt_indices() {
         let corrupt = fixture(indices.to_vec(), 3);
         assert!(futures_executor::block_on(corrupt.selection("plan-fixture", 1)).is_err());
     }
-    // User-facing Plan::preview already refuses an empty selection; the
-    // internal artifact contract still returns the empty subset unchanged.
     let empty = fixture(Vec::new(), 3);
     assert!(
         futures_executor::block_on(empty.selection("plan-fixture", 1))

@@ -1,7 +1,3 @@
-//! Independent audit for T501: `ExecutionStrategyAskModal` port.
-//!
-//! Fill branch coverage the coder does not drive: preview boundaries, the
-//! missing-current card, and zero statement counts.
 
 use datazen_ui::i18n::t;
 use datazen_ui::views::query::execution_strategy_ask_modal::{
@@ -38,7 +34,6 @@ fn missing_current_statement_yields_an_empty_label() {
         from_line: 7,
         to_line: 9,
     };
-    // An empty SQL preview is still a card; the label uses the line range.
     assert_eq!(
         current_label(Some(&current)),
         t("query.executionStrategy.runCurrent")

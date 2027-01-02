@@ -2,7 +2,6 @@ use super::*;
 use crate::ui::prelude::*;
 
 impl<'a, S: 'static> McpSettingsSection<'a, S> {
-    /// The Cursor/Claude agent config snippet card.
     pub(super) fn snippet_card(&self, k: &Kit, layer: &mut Vec<El>, now: f64) -> El {
         let state = self.state;
         let snippet = build_mcp_agent_snippet(state.agent_target, &self.app_executable_path);
@@ -70,7 +69,6 @@ impl<'a, S: 'static> McpSettingsSection<'a, S> {
         card
     }
 
-    /// The exposed-tools list.
     pub(super) fn tools_block(&self, k: &Kit, layer: &mut Vec<El>, now: f64) -> El {
         let state = self.state;
 
@@ -139,8 +137,6 @@ impl<'a, S: 'static> McpSettingsSection<'a, S> {
         block
     }
 
-    /// The tools block's saved line + save button (also the no-tools
-    /// dirty fallback, verbatim: no disabled rule there).
     pub(super) fn tools_save_row(&self, k: &Kit, now: f64) -> El {
         let state = self.state;
         let mut footer = row().key("mcp-tools-footer").gap(12.0).center_y();
@@ -150,7 +146,7 @@ impl<'a, S: 'static> McpSettingsSection<'a, S> {
         });
         if !state.draft_override {
             let mut save = Button::new(t("common.save"))
-                .variant(ButtonVariant::Submit) // React primary
+                .variant(ButtonVariant::Submit)
                 .control_size(ControlSize::Regular);
             if !state.all_tools.is_empty() && !state.tools_dirty() {
                 save = save.state(State::Disabled).disabled(true);
@@ -162,7 +158,6 @@ impl<'a, S: 'static> McpSettingsSection<'a, S> {
         footer
     }
 
-    /// The audit log block.
     pub(super) fn audit_block(&self, k: &Kit, layer: &mut Vec<El>, dark: bool) -> El {
         let state = self.state;
         let _ = k;
@@ -215,8 +210,6 @@ impl<'a, S: 'static> McpSettingsSection<'a, S> {
         block
     }
 }
-/// One audit row → the table atom's row shape (the same cells React's
-/// `<td>`s print, `—` for the nullables).
 fn audit_row(record: &McpAuditRecordVm) -> Row {
     let connection = match (
         &record.connection_id,

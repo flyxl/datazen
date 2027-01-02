@@ -60,8 +60,6 @@ fn fixture(opaque: bool) -> (tempfile::TempDir, PathBuf, FileDashboardStore) {
             "workflowId":format!("flow-{id}"), "source":source(id),
             "refreshBinding":"a".repeat(64) }));
     }
-    // Older legitimate representation has an explicit empty capture
-    // category. This chart write must not normalize it away.
     let mut document =
         json!({"dashboards":[board], "widgets":widgets, "query_captures":captures});
     if opaque {

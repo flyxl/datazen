@@ -1,4 +1,3 @@
-//! View functions for the DataZen Rune UI.
 
 use super::dashboard::{
     native_delete,
@@ -20,13 +19,9 @@ use rune::ScrollSpec;
 #[cfg(test)]
 mod chart_tests;
 
-// The workflows section arms in `views/workspace.rs` route to the page
-// port (`views/workflow/workflow_page.rs`, T145) — the lite inline editor
-// this module carried until that swap is retired with it.
 #[path = "dashboards_workflows/layout.rs"]
 mod layout;
 
-/// The dashboards page: the widget list. An empty list has its own state.
 pub fn dashboards_page(
     state: &AppState,
     theme: tok::Theme,
@@ -59,7 +54,6 @@ pub fn dashboards_page(
                 super::dashboard::native_selected::new_board_action(state, k, &boards)
             });
         page = page.child(selected_board_marker(board.clone(), k, new_panel));
-        // Only a genuinely unsupported older adapter needs its flat list.
         let widgets = if snapshot.is_some() {
             Vec::new()
         } else {
@@ -164,8 +158,6 @@ pub fn dashboards_page(
                 .selectable(true),
         );
     }
-    // In the real board Add is the final grid cell, including when no
-    // reports exist; opening an inline draft suppresses just that cell.
     if let Some(board) = &board {
         if state.desktop.supports_native_dashboard_widget_title_edit() {
             use super::dashboard::native_widget_edit;
@@ -181,7 +173,6 @@ pub fn dashboards_page(
             .children(history);
     }
     if widgets.is_empty() {
-        // The demo's original widget-empty treatment.
         return page.child(
             crate::ui::layout::pane("dashboard-empty")
                 .center()
@@ -213,7 +204,6 @@ pub fn dashboards_page(
     page.child(list)
 }
 
-/// CSS auto-fill geometry through the existing Native equal-column layout.
 pub(super) fn dashboard_column_geometry(available: Option<f32>) -> (usize, f32) {
     const GAP: f32 = 12.0;
     const MIN: f32 = 420.0;
@@ -259,8 +249,6 @@ fn selected_board_marker(
     k: &rune_kit::Kit,
     new_panel: Option<El>,
 ) -> El {
-    // Keep the legacy report route's 33pt selected-board frame while exposing
-    // the same guarded New Panel action as the exact multi-board route.
     let marker = crate::ui::layout::full_row("dashboard-selected-board")
         .h(33.0)
         .shrink()
@@ -310,8 +298,6 @@ pub(super) fn report_toolbar(
 }
 
 pub(super) fn report_toolbar_layout(title: El, count: usize, k: &rune_kit::Kit) -> El {
-    // React's existing report toolbar is 28pt controls + 6pt vertical insets
-    // + 1pt bottom edge. Keep real count/actions in that space, not filler.
     crate::ui::layout::full_row("dashboard-report-actions")
         .h(41.0)
         .shrink()
@@ -346,7 +332,6 @@ fn native_report_toolbar(
     let mut refresh =
         button::large(t("dashboard.refreshAll"), ButtonVariant::Ghost).icon(&ICON_REFRESH);
     if count == 0 {
-        // No fake action when there is nothing to refresh.
         refresh = refresh.disabled(true);
     } else {
         refresh = refresh.on_press(|state: &mut AppState| {
@@ -549,9 +534,6 @@ fn first_board_view(state: &AppState, k: &rune_kit::Kit) -> El {
     hero
 }
 
-// The existing WidgetBars delivery carries a String. At this one compatibility
-// edge identify only the complete, fixed host messages; never infer a
-// connection failure from a database's own error text or translate its payload.
 fn legacy_basic_report_error(error: &str) -> &str {
     let key = match error {
         "This report has no saved SQL connection. Choose a connection and save the report again." => "dashboard.legacyBasicUnbound",
@@ -631,11 +613,6 @@ mod legacy_basic_locale_tests {
     }
 }
 
-/// A bar chart drawn with color blocks — the port's integers, no chart library.
-/// The zero bar keeps a visible sliver and its label. E2: the bars come
-/// from the widget's cache entry — the render never queries the widget's
-/// data; a read in flight, its failure sentence or the not-loaded hint
-/// each say themselves instead of a phantom empty chart.
 pub(super) fn scheduled_report_chart(
     state: &AppState,
     board: &str,
@@ -746,7 +723,6 @@ pub(super) fn bar_chart_sized(
         )
 }
 
-// A pending or failed read can still hold the previous result.
 fn report_bars(entry: Option<&WidgetBarsState>) -> Result<(u32, &[(String, u32)]), &str> {
     match entry {
         Some(WidgetBarsState { loading: true, .. }) => Err(t("dashboard.legacyReportBusy")),
@@ -775,8 +751,6 @@ fn render_bars(
         .max()
         .unwrap_or(0)
         .max(1);
-    // Labels are display data, not row identity. An ordinal only identifies
-    // a row within this immutable report, never a row across runs.
     let frame = format!("{id}-{revision}");
     let columns = bars.iter().enumerate().map(|(row_index, (label, value))| {
         let height = if *value == 0 {
@@ -806,7 +780,6 @@ fn render_bars(
         .child(row().items_end().gap(8.0).children(columns))
 }
 
-/// The tools page: one switcher, three tools. Sync, compare, transfer.
 pub fn workflow_yaml(name: &str, steps: &[String]) -> String {
     let mut out = format!("name: {name}\nsteps:\n");
     for step in steps {

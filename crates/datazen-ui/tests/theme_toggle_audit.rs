@@ -1,8 +1,3 @@
-//! T282 independent audit: fresh vectors — the un-resolved honest
-//! placeholder (no resolver installed), the three option words
-//! verbatim, both themes mounting the same key set inside the minimum
-//! window, the trigger's icon resolution through the shared resolver
-//! seam, and the open menu's anchored geometry.
 
 use std::rc::Rc;
 
@@ -83,23 +78,17 @@ fn keyed<S>(rt: &Runtime<S>, key: &str) -> Option<rune::ElementInfo> {
         .find(|e| e.key.as_deref() == Some(key) && !e.exiting)
 }
 
-/// Without the shared resolver the default resolver honestly paints
-/// the `?` placeholder — the resolver's construction is T535's seam.
 #[test]
 fn without_a_resolver_the_placeholder_is_honest() {
     let rt = mount(
         Audit { mode: ThemeMode::Dark, with_resolver: false, ..Default::default() },
         (960.0, 640.0),
     );
-    // The trigger's face is the placeholder badge (?), not a lucide
-    // glyph: the ThemedIcon's default resolver degrade.
     let face = keyed(&rt, "theme-toggle-icon");
     assert!(face.is_some(), "the icon mounts even unresolved");
-    // No crash, no missing keys — the honest render.
     assert!(keyed(&rt, "theme-toggle-button").is_some());
 }
 
-/// The three option words are the pack's exact strings.
 #[test]
 fn the_option_words_are_the_packs_exact_strings() {
     let rt = mount(
@@ -117,14 +106,11 @@ fn the_option_words_are_the_packs_exact_strings() {
             "the {value} option's word is exact"
         );
     }
-    // The trigger's tooltip names the current mode.
     let button = keyed(&rt, "theme-toggle-button").expect("the trigger mounts");
     let tooltip = button.help.unwrap_or_default();
     assert!(tooltip.contains("深色"), "the tooltip's current word: {tooltip}");
 }
 
-/// Both themes mount the same key set, and every node stays inside the
-/// minimum window with the menu open.
 #[test]
 fn both_themes_mount_the_same_keys_inside_the_minimum_window() {
     for dark in [true, false] {
@@ -156,30 +142,22 @@ fn both_themes_mount_the_same_keys_inside_the_minimum_window() {
     assert_eq!(dark_keys, light_keys, "the key set is theme-stable");
 }
 
-/// The trigger's icon resolves through the shared resolver seam: the
-/// lucide branch paints the mode's glyph (sun for light).
 #[test]
 fn the_trigger_icon_resolves_through_the_seam() {
-    // Light mode: the trigger's icon is the resolver's sun answer.
     let rt = mount(
         Audit { mode: ThemeMode::Light, with_resolver: true, ..Default::default() },
         (960.0, 640.0),
     );
     let icon = keyed(&rt, "theme-toggle-icon").expect("the trigger's icon mounts");
-    // The icon's element mounts with a non-zero size (the lucide glyph).
     assert!(
         icon.rect[2] > 0.0 && icon.rect[3] > 0.0,
         "the resolved icon paints at a size: {:?}",
         icon.rect
     );
 
-    // The current-option derivation agrees with the resolver's own
-    // mode mapping (system's icon is the resolver's monitor answer).
     assert_eq!(current_option(ThemeMode::System).icon_id, "theme.system");
 }
 
-/// The open menu anchors under the trigger: the panel's top is below
-/// the trigger's bottom.
 #[test]
 fn the_menu_anchors_below_the_trigger() {
     let rt = mount(

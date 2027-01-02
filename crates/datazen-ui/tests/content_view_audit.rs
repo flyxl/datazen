@@ -1,12 +1,3 @@
-//! Independent tester audit for T199 (`ContentView` composition port).
-//!
-//! Precise probes for the gate combinations and source contracts the port's
-//! own tests leave open:
-//! 1. React gates with no active panel suppress both bands, and the
-//!    disconnected workspace cannot invent a drawer;
-//! 2. the AI drawer must not depend on `detail_panel_applicable`;
-//! 3. a source guard: the new view stays under the 800-line cap and carries no
-//!    new `oklch` / bare `unwrap` / `expect` / `todo!()`.
 
 use rune::{col, tok, Cx, El, Env, Runtime};
 
@@ -57,7 +48,6 @@ fn react_gates_with_no_active_panel_suppress_both_bands() {
         react_status_gate: true,
         ..Default::default()
     };
-    // There is no actual active panel or drawer owner.
     let rt = runtime(vm, true, (960.0, 640.0));
     assert!(
         has_key(&rt, "content-toolbar-absent"),
@@ -124,8 +114,6 @@ fn host_does_not_mount_database_status_without_an_active_panel() {
 
 #[test]
 fn new_view_source_respects_the_800_line_cap_and_has_no_bare_panics_or_oklch() {
-    // Only the file introduced by T199 is in scope; pre-existing views such as
-    // connections_home.rs predate this task and are not part of its diff.
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/views");
     let path = root.join("content_view.rs");
     let view_src = std::fs::read_to_string(&path).expect("content_view.rs is readable");
@@ -144,7 +132,6 @@ fn new_view_source_respects_the_800_line_cap_and_has_no_bare_panics_or_oklch() {
             "content_view.rs contains {forbidden}"
         );
     }
-    // Icons used by the new view must come from the registry, never inline SVG.
     assert!(
         view_src.contains("use rune::"),
         "registry/rune imports present"

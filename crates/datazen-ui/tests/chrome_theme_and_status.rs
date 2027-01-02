@@ -1,6 +1,3 @@
-//! The two chrome fixes: the titlebar's React `ThemeToggle` (icon face,
-//! three modes, settings write) and the content status bar's React tokens
-//! in both appearances.
 
 use rune::{Cx, El, Env, Runtime};
 
@@ -52,8 +49,6 @@ fn theme_icons_are_the_react_sun_moon_and_monitor() {
 #[test]
 fn the_titlebar_toggle_starts_on_system_and_writes_the_three_way_setting() {
     let mut rt = runtime();
-    // The memory workspace in the test harness ships a legacy dark Theme
-    // entry; a real fresh host returns no setting, which reads as System.
     rt.state
         .write_ui_setting(Setting::ThemeMode { mode: "system".to_owned() })
         .expect("the memory port writes the setting");
@@ -66,8 +61,6 @@ fn the_titlebar_toggle_starts_on_system_and_writes_the_three_way_setting() {
     assert_eq!(button.label.as_deref(), Some(datazen_ui::i18n::t("theme.system")));
     assert!(!has_key(&rt, "theme-toggle-menu"), "the popover starts closed");
 
-    // Pressing the icon opens all three React options; choosing System writes
-    // the setting and closes the popover.
     click(&mut rt, "theme-toggle-button");
     for key in ["theme-option-light", "theme-option-dark", "theme-option-system"] {
         assert!(has_key(&rt, key), "{key} is in the popover");
@@ -88,8 +81,6 @@ struct BarProbe {
 }
 
 fn bar_view(probe: &BarProbe, _cx: &mut Cx<BarProbe>) -> El {
-    // A root row would be stretched to the whole window by the runtime; give
-    // the footer a column parent, exactly like the real page body.
     rune::col()
         .w_full()
         .h_full()
@@ -143,8 +134,6 @@ fn the_status_bar_uses_react_surface_alt_edge_and_success_tokens() {
         if dark {
             light_fill = Some(footer.fill);
         } else {
-            // The old `control_off` fill was a translucent dark wash and read
-            // as a grey strip in light mode; the two palettes must differ.
             assert_ne!(light_fill, Some(footer.fill));
         }
     }

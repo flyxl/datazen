@@ -159,7 +159,6 @@ fn accepts_owned_0755_profile_without_mutating_parent_or_relaxing_child() {
     let lab = Lab::new();
     fs::set_permissions(&lab.root, fs::Permissions::from_mode(0o755)).unwrap();
     let original = fs::metadata(&lab.root).unwrap();
-    // Default Linux relatime would update an intentionally old atime.
     File::open(&lab.consent)
         .unwrap()
         .set_times(

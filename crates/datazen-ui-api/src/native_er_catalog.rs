@@ -1,5 +1,3 @@
-//! Read-only Native relational ER projection. This data is not a table-structure
-//! cache entry: it has no DDL, writable metadata, index or editor actions.
 use crate::native_navigator_objects::Attachment;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -7,7 +5,6 @@ pub struct Request {
     pub attachment: Attachment,
     pub epoch: u64,
     pub database: String,
-    /// Navigator presentation namespace, distinct from physical driver schema.
     pub display_schema: String,
     pub tables: Vec<String>,
 }
@@ -32,7 +29,6 @@ pub struct ForeignKey {
     pub target_columns: Vec<Option<String>>,
 }
 
-/// Only unconditional, simple-column indexes can establish table-wide identity.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PredictionIndex {
     pub name: String,
@@ -40,15 +36,11 @@ pub struct PredictionIndex {
     pub columns: Vec<String>,
 }
 
-/// Incomplete/unsupported must never be interpreted as known-empty facts.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PredictionMetadata {
     Unsupported,
     Incomplete,
     Complete {
-        /// SQLite: the inverse of table_xinfo.notnull, not an effective
-        /// nullability calculation for INTEGER PRIMARY KEY, STRICT, or
-        /// WITHOUT ROWID tables. This fact is not a prediction score.
         nullable: std::collections::BTreeMap<String, bool>,
         indexes: Vec<PredictionIndex>,
     },

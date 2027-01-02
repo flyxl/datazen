@@ -1,19 +1,13 @@
-//! Shared containers. Callers own the stable key, spacing and
-//! children. A flexible column can shrink inside a horizontal split and a
-//! pane uses the remaining height without forcing the parent to grow.
 use rune::{col, row, El};
 
-/// A column taking the remaining width of a horizontal split.
 pub(crate) fn split_column(key: impl Into<String>) -> El {
     col().key(key.into()).flex_width()
 }
 
-/// A column taking the remaining height of a vertical split.
 pub(crate) fn vertical_pane(key: impl Into<String>) -> El {
     col().key(key.into()).flex_height()
 }
 
-/// A group of controls aligned on the cross axis, with intrinsic width.
 pub(crate) fn control_group(key: impl Into<String>, gap: f32) -> El {
     row().key(key.into()).gap(gap).center_y()
 }
@@ -38,7 +32,6 @@ pub(crate) fn pane(key: impl Into<String>) -> El {
     full_column(key).flex_height()
 }
 
-/// Fill the remaining height and scroll overflowing rows from the top.
 #[track_caller]
 pub(crate) fn scroll_pane(key: impl Into<String>) -> El {
     pane(key).scroll(rune::ScrollSpec::default())
@@ -60,20 +53,12 @@ pub(crate) fn flexible_aligned_row(key: impl Into<String>, gap: f32) -> El {
     flexible_row(key).gap(gap).center_y()
 }
 
-/// Shrinkable content for split views, scroll containers and toolbars.
-/// A grow factor alone leaves Rune's intrinsic minimum size in force.
 pub(crate) trait Flexible {
-    /// Grow in the parent and allow shrinking on both axes.
     fn flex_pane(self) -> Self;
-    /// Share the remaining width even when the content is wider.
     fn flex_width(self) -> Self;
-    /// Share the remaining height even when the content is taller.
     fn flex_height(self) -> Self;
-    /// Use the full parent width without imposing an intrinsic minimum.
     fn fit_width(self) -> Self;
-    /// Fill a parent vertically without imposing an intrinsic minimum.
     fn fit_height(self) -> Self;
-    /// Cover the parent without taking space in its flow.
     fn cover_parent(self) -> Self;
 }
 
@@ -103,8 +88,6 @@ impl Flexible for El {
     }
 }
 
-/// Append optional views in place. Hidden rows must not allocate controls,
-/// register handlers or add overlays to the current layer.
 pub(crate) trait OptionalChildren {
     fn push_if(&mut self, visible: bool, child: impl FnOnce() -> El);
     fn push_some<T>(&mut self, value: Option<T>, child: impl FnOnce(T) -> El);

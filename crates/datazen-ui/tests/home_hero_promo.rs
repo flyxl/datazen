@@ -1,13 +1,3 @@
-//! T418: the standalone React `home/HomeHero.tsx` + `home/McpPromoBar.tsx`
-//! ports. Observation is through `Runtime::elements()` (key / text / a11y
-//! label / rect) and real pointer events — never by reading the VM back.
-//!
-//! Pinned: the `connections-*` keys the A1 home tests rely on, the 1:1 hero
-//! counts and four-badge cap, the exact locale keys, a **real** 2000 ms copy
-//! wake (`Frame::wake_deadline()`), and horizontal containment at both window
-//! sizes in both appearances. Zero-size React testid markers are checked by
-//! key presence only. The runtime state is `AppState` because the copy button
-//! handler is registered for that type.
 
 use rune::{col, tok, Cx, El, Env, Runtime, Tx};
 
@@ -112,7 +102,6 @@ fn refresh(rt: &mut Runtime<AppState>) {
     rt.frame(1.0 / 60.0);
 }
 
-// ---- Hero ---------------------------------------------------------------------------------------
 
 #[test]
 fn hero_copies_the_react_title_counts_and_caps_badges_at_four() {
@@ -167,7 +156,6 @@ fn hero_omits_the_badge_cluster_when_there_are_no_database_types() {
     assert!(line.contains('0'), "the type count is zero: {line:?}");
 }
 
-// ---- MCP promo bar -----------------------------------------------------------------------------
 
 #[test]
 fn mcp_bar_shows_the_exact_icon_title_description_command_and_keys() {
@@ -240,8 +228,6 @@ fn mcp_copy_writes_the_command_and_arms_a_real_2000ms_wake() {
         "the copied label shows inside the feedback window"
     );
 
-    // The app poll reverts precisely at the deadline — not a boolean that
-    // never expires. Poll with the pinned clock, then redraw.
     assert!(app_poll(&mut rt.state, until, &mut Tx::default()));
     refresh(&mut rt);
     assert!(rt.state.home_copied_until.is_none(), "deadline clears the marker");
@@ -252,7 +238,6 @@ fn mcp_copy_writes_the_command_and_arms_a_real_2000ms_wake() {
     );
 }
 
-// ---- Geometry -----------------------------------------------------------------------------------
 
 fn assert_inside<S>(rt: &Runtime<S>, w: f32, h: f32, label: &str) {
     assert!(has(rt, "home-hero-promo-root"), "{label}: probe root is mounted");

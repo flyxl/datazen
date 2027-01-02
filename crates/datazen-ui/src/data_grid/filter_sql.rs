@@ -1,4 +1,3 @@
-//! Preview a fresh SQLite read using the accepted table shape, never an editable draft.
 use super::freeze::{header_lease, HeaderLease};
 use crate::{
     components::filter::filter_sql_preview_dialog::FilterSqlPreviewDialog,
@@ -9,8 +8,6 @@ use datazen_ui_api::{AdapterJob, NativeAppliedTablePlan};
 use rune::El;
 use std::rc::Rc;
 
-/// The plan belongs to the delivered page, not just a page with matching
-/// filter text. Store that provenance at delivery, never lazily on click.
 pub(crate) fn bind_delivery(state: &mut AppState) {
     state.grid.filter_sql_owner = if state.grid.applied_plan.is_some() {
         super::freeze::Owner::loaded(state).map(|o| (o.tab, o.session, state.read_generation))
@@ -167,8 +164,6 @@ impl super::DataGrid {
 mod foreign_key;
 
 impl AppState {
-    /// Normalize inherited connectors only at the request boundary. Both grid
-    /// refreshes and fresh SQL previews consume this exact same applied plan.
     pub(crate) fn effective_structured_filter(&self) -> Vec<FilterCondition> {
         self.effective_structured_rows()
             .map(|(row, connector)| {
@@ -476,8 +471,6 @@ pub(super) fn any_column_expansion(s: &AppState, text: &str) -> datazen_ui_api::
             })
         })
         .collect::<Vec<_>>();
-    // Pinned SQLite driver declaration: LIKE may read numeric and date/time
-    // text representations in addition to text, enums, and unknown types.
     datazen_ui_api::expand_any_column_filter(
         &columns,
         text,
@@ -616,8 +609,6 @@ pub(crate) fn retire_stale(state: &mut AppState, now: f64) -> bool {
 }
 
 pub(super) fn trigger(state: &AppState, dark: bool) -> Option<El> {
-    // A pending read must not leave a stale actionable preview. Bound
-    // tables get only this metadata action; the rest of the toolbar is unchanged.
     if let Some(target) = state.selected_bound_table() {
         if !state.desktop.supports_bound_table_read_preview(target) {
             return None;
@@ -714,7 +705,7 @@ fn enqueue_preview(
     s.grid.filter_sql_menu = Some((lease, epoch));
     s.grid.filter_sql_preview_opener = opener;
     s.grid.filter_sql_result = match s.desktop.begin_job(request) {
-        true => None, // loading, never substitute the preceding read
+        true => None,
         false => Some(Err(crate::i18n::t("tableData.loadFailed").into())),
     };
 }

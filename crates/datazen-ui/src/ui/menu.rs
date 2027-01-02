@@ -1,21 +1,3 @@
-//! Menu and context-menu wrappers over `rune-kit`.
-//!
-//! Thin builders that assemble `rune_kit::Menu` and `rune_kit::MenuItem` so
-//! callers get DataZen's entry point without reimplementing popup positioning,
-//! the keyboard model, or close logic.
-//!
-//! # Key convention
-//! The root `key` is caller-provided and must be unique within a frame. `rune-kit`
-//! derives element keys from it (`{key}-menu`, `{key}-trigger`, `{key}-point`,
-//! `{key}-item{i}`, `sep{i}`, `label{i}`, submenu surfaces as `{key}-item{i}-sub`,
-//! and dismiss scrim `{key}-scrim`). Colliding root keys cause runtime renames
-//! (e.g. `*-menu#dupN`) and should be avoided by callers.
-//!
-//! # Long menus
-//! When the menu is taller than the available viewport, `rune-kit`'s anchored/scroll
-//! fitting may not fully clamp an `at(...)`-anchored menu to the window bounds in all
-//! cases. Callers should split very long menus (more items than fit the visible window)
-//! into submenus.
 
 use std::rc::Rc;
 
@@ -36,7 +18,6 @@ type SelectTxFn<S> = Box<dyn Fn(&mut S, &mut Tx) + 'static>;
 type SubmenuFn<S> = Rc<dyn Fn(&mut S, bool) + 'static>;
 type ScrimPointerMoveFn<S> = Rc<dyn Fn(&mut S, PointerEvent, &mut Tx) + 'static>;
 
-/// Only callbacks and nested entries depend on the final menu key and close policy.
 pub struct Item<S: 'static> {
     inner: rune_kit::MenuItem,
     submenu: Option<(Vec<Entry<S>>, bool)>,
@@ -67,17 +48,14 @@ impl<S: 'static> Item<S> {
         pub danger: bool;
     }
 
-    // Apply disabled last so state(Hover) cannot reactivate a disabled item.
     crate::ui::setters! { pub disabled: bool; }
 
-    /// Make this item a submenu trigger with nested entries.
     pub fn submenu(mut self, entries: Vec<Entry<S>>, open: bool) -> Self {
         self.submenu = Some((entries, open));
         self
     }
 
     crate::ui::callbacks! {
-        /// Update this submenu's open state on hover, press or keyboard activation.
         on_submenu_change(&mut S, bool);
     }
 
@@ -85,7 +63,6 @@ impl<S: 'static> Item<S> {
         self.on_select_tx(move |s, _| f(s))
     }
 
-    /// A leaf action that also asks the runtime to perform a platform operation.
     pub fn on_select_tx(mut self, f: impl Fn(&mut S, &mut Tx) + 'static) -> Self {
         self.on_select = Some(Box::new(f));
         self
@@ -191,7 +168,6 @@ impl<S: 'static> Menu<S> {
     crate::ui::kit_methods! {
         pub trigger: El;
         pub placement: Placement;
-        /// The gap between the anchor and the panel.
         pub gutter: f32;
     }
 
@@ -202,7 +178,6 @@ impl<S: 'static> Menu<S> {
         self
     }
 
-    /// Append items in order. Equivalent to calling `item` repeatedly.
     pub fn items(mut self, items: impl IntoIterator<Item = Item<S>>) -> Self {
         self.entries.extend(items.into_iter().map(Entry::Item));
         self
@@ -220,46 +195,31 @@ impl<S: 'static> Menu<S> {
 
     crate::ui::setters! {
         pub open: bool;
-        /// The older bordered, raised look (the kit's `appearance="standard"`),
-        /// for dropdowns React styles as bordered floating panels. Its default
-        /// `min_width` is 128pt; an explicit `min_width` still wins.
         pub standard: bool;
-        /// When `true` (default), selecting a leaf item runs its `on_select` then the
-        /// close callback once. Set to `false` to keep the menu open after selection.
-        /// Escape and outside presses still close through `on_close`.
         pub close_on_select: bool;
     }
 
-    /// Anchor the menu at a window point (e.g. a secondary press position).
     pub fn at(mut self, x: f32, y: f32) -> Self {
         self.at = Some((x, y));
         self
     }
 
     crate::ui::setters! {
-        /// Keep the menu's modal input scope inside a specific content host.
         pub modal_scope: impl Into<String> => Into::into => Some;
     }
 
-    /// Called when the menu closes via Escape or an outside press, and (by default)
-    /// after a leaf item is selected.
     pub fn on_close(mut self, f: impl Fn(&mut S) + 'static) -> Self {
         self.on_close = Some(Rc::new(f));
         self
     }
 
     crate::ui::callbacks! {
-        /// Observe pointer movement over an open menu's outside-press scrim.
-        /// The menu remains modal; this is useful for allowing sibling triggers
-        /// behind the scrim to react to hover without losing outside dismissal.
         on_scrim_pointer_move(&mut S, PointerEvent, &mut Tx);
     }
 
     pub fn build(self, k: &Kit, layer: &mut Vec<El>) -> El {
         let has_close = self.on_close.is_some();
         let close_for_items = self.on_close.clone().filter(|_| self.close_on_select);
-        // A secondary-press point opens a context menu even if the caller
-        // didn't explicitly set open. A dropdown always obeys its open flag.
         let mut menu = self
             .inner
             .open(self.open || (self.context && self.at.is_some()));
@@ -267,15 +227,12 @@ impl<S: 'static> Menu<S> {
             menu = menu.at(x, y);
         }
 
-        // `standard()` resets the kit's default min_width, so it runs before an
-        // explicit `min_width` override.
         if self.standard {
             menu = menu.standard();
         }
         if let Some(w) = self.min_width {
             menu = menu.min_width(w);
         }
-        // Always wire Esc/outside dismissal to the close callback when provided.
         if let Some(close) = self.on_close {
             menu = menu.on_close(move |s: &mut S| close(s));
         }
@@ -314,8 +271,6 @@ impl<S: 'static> Menu<S> {
     }
 }
 
-/// A menu opened at a secondary-press position. When `point` is `None` the
-/// menu stays closed and only the trigger is mounted.
 pub fn context_menu<S: 'static>(
     key: impl Into<String>,
     trigger: El,

@@ -1,4 +1,3 @@
-//! Live Table Detail and Grid Quick Look ownership, opening, cancellation and staged text writes.
 use super::{eligible, owns, quick_look, FieldOwner, HeaderLease, Source, Ticket};
 use crate::{
     components::data_table::detail_panel::owned_quick_look_key, data_grid::model::QuickLookWrite,
@@ -133,8 +132,6 @@ pub(super) fn save_look(state: &mut AppState, ticket: Ticket, tx: &mut Tx) {
         return;
     };
     state.table_detail.look_field = None;
-    // Nothing intervenes between revalidation and staging. This is the same
-    // local draft map as Inline Edit, never Preview or Commit to the adapter.
     if !state.grid.stage_owned_quick_look_text(
         field.row,
         origin,
@@ -146,8 +143,6 @@ pub(super) fn save_look(state: &mut AppState, ticket: Ticket, tx: &mut Tx) {
         return;
     }
     if changed && matches!(field.source, Source::Detail) {
-        // The original confirmed text is now superseded by a local draft;
-        // its old view-only action may disappear. Keep focus on the opener's drawer.
         tx.focus("content-toolbar-detail-toggle", tx.by_keys());
     } else if let Some(key) = restore.key {
         tx.focus(&key, restore.visible);
@@ -275,9 +270,6 @@ pub(in crate::data_grid) fn open_grid_look(
     }
 }
 
-/// Physical Middle claims the clicked source row from the painted cell,
-/// but never asks the grid to select or edit it. HeaderLease spans the
-/// table/read/projection and the focus owner must still be live.
 pub(in crate::data_grid) fn open_grid_middle(
     state: &mut AppState,
     lease: HeaderLease,
@@ -313,7 +305,6 @@ pub(in crate::data_grid) fn open_grid_middle(
     let Some(live) = quick_look::live(&state.grid, lease, field) else {
         return;
     };
-    // Includes bounded JSON syntax/type checks at the actual event.
     let editable = can_edit(state, field, None);
     if state.table_detail.look.open(live, editable).is_some() {
         state.table_detail.look_field = Some(field);

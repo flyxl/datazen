@@ -1,14 +1,4 @@
-//! T026-S1: connection grouping and search ranking for the Backup window.
-//!
-//! Mirrors `groupConnections` (`stores/connectionStore.ts`) and
-//! `rankConnections` (`lib/connectionLocator.ts`, with the empty usage
-//! state the Backup window passes), plus `formatGroupLabel`
-//! (`lib/connectionGroups.ts`). See `backup_window_state` for the
-//! S1/S2 boundary and the documented deviations.
 
-// The production consumer is the Backup window (T026-S2); until then the
-// component tests are the only callers, so the dead-code lint is silenced
-// here rather than in a crate-wide allow.
 
 use std::cmp::Ordering;
 use std::collections::BTreeSet;
@@ -19,7 +9,6 @@ use crate::support::formatters::connection_timestamp_millis;
 use super::backup_db_meta::db_label;
 use super::backup_window_state::BackupConnection;
 
-/// One `groupConnections` result row: a group key and its connections.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ConnectionGroup {
     pub group: String,
@@ -27,9 +16,6 @@ pub struct ConnectionGroup {
 }
 
 crate::state_macros::named_enum! {
-    /// The `rankConnections` match reason (`connectionLocator.ts:6-17`),
-    /// restricted to the reasons that occur with empty usage state (see
-    /// the module docs).
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub enum MatchReason {
         Name => "name",
@@ -37,11 +23,9 @@ crate::state_macros::named_enum! {
         Database => "database",
         DatabaseType => "database-type",
     }
-    /// The reason string `bestCandidate` sorts on.
     fn as_str;
 }
 
-/// One `rankConnections` match (`ConnectionMatch`, `connectionLocator.ts`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ConnectionMatch {
     pub rank: u32,
@@ -49,8 +33,6 @@ pub struct ConnectionMatch {
     pub context: String,
 }
 
-/// React `formatGroupLabel` (`lib/connectionGroups.ts`): the three
-/// preset keys localize, any other key is returned as-is.
 pub fn format_group_label(key: &str) -> String {
     match key {
         "preset:production" => t("newConn.groupProd").to_owned(),
@@ -60,8 +42,6 @@ pub fn format_group_label(key: &str) -> String {
     }
 }
 
-/// React's group-header label: `''` is `t('main.ungrouped')`, anything
-/// else goes through [`format_group_label`].
 pub fn group_display_label(group: &str) -> String {
     if group.is_empty() {
         t("main.ungrouped").to_owned()
@@ -70,8 +50,6 @@ pub fn group_display_label(group: &str) -> String {
     }
 }
 
-/// React's initial `expandedGroups`: every declared group, the
-/// ungrouped key, and every connection's group — everything expanded.
 pub fn initial_expanded_groups(
     groups: &[String],
     connections: &[BackupConnection],
@@ -87,15 +65,10 @@ pub fn initial_expanded_groups(
     expanded
 }
 
-/// `normalize` (`connectionLocator.ts:60-62`): trim + lowercase.
 fn normalize(value: &str) -> String {
     value.trim().to_lowercase()
 }
 
-/// `matchCandidate` (`connectionLocator.ts:64-77`): a case-insensitive
-/// substring hit, ranked exact (offset) / prefix (offset + 1) /
-/// contains (offset + 2). The context is the raw value, not the
-/// normalized one.
 fn match_candidate(
     value: Option<&str>,
     query: &str,
@@ -120,10 +93,6 @@ fn match_candidate(
     })
 }
 
-/// `connectionCandidates` (`connectionLocator.ts:119-144`) with the
-/// empty usage state the Backup window passes: only the connection's
-/// own fields are scored — name, host, database, database type, and
-/// the type label.
 fn connection_candidates(conn: &BackupConnection, query: &str) -> Vec<ConnectionMatch> {
     let mut out = Vec::new();
     let label = db_label(&conn.database_type);
@@ -146,10 +115,6 @@ fn connection_candidates(conn: &BackupConnection, query: &str) -> Vec<Connection
     out
 }
 
-/// `bestCandidate` (`connectionLocator.ts:195-205`): the lowest rank
-/// wins; ties break on reason, then on context (both compared
-/// case-insensitively, mirroring `localeCompare` with base
-/// sensitivity — see the module docs).
 pub fn connection_match(conn: &BackupConnection, query: &str) -> Option<ConnectionMatch> {
     let normalized = normalize(query);
     if normalized.is_empty() {
@@ -165,15 +130,10 @@ pub fn connection_match(conn: &BackupConnection, query: &str) -> Option<Connecti
     candidates.into_iter().next()
 }
 
-/// `compareStrings` (`connectionLocator.ts:214-216`): `localeCompare`
-/// with base sensitivity, approximated by lowercased byte order.
 fn compare_base(a: &str, b: &str) -> Ordering {
     a.to_lowercase().cmp(&b.to_lowercase())
 }
 
-/// `compareResults` (`connectionLocator.ts:219-242`): match rank
-/// (`null` sorts last), pinned first, `lastConnectedAt` descending
-/// with nulls last, then group, name, and id.
 fn compare_ranked(
     a: &(BackupConnection, Option<ConnectionMatch>),
     b: &(BackupConnection, Option<ConnectionMatch>),
@@ -211,10 +171,6 @@ fn compare_ranked(
     a.0.id.cmp(&b.0.id)
 }
 
-/// `rankConnections` (`connectionLocator.ts:244-262`): dedupe by id
-/// (first wins), keep only matches for a non-empty query, and sort by
-/// [`compare_ranked`]. An empty query returns every connection with a
-/// null match, still sorted.
 pub fn rank_connections(connections: &[BackupConnection], query: &str) -> Vec<BackupConnection> {
     let normalized = normalize(query);
     let mut unique: Vec<&BackupConnection> = Vec::new();
@@ -239,17 +195,10 @@ pub fn rank_connections(connections: &[BackupConnection], query: &str) -> Vec<Ba
     ranked.into_iter().map(|(conn, _)| conn).collect()
 }
 
-/// `sortConnectionsInGroup` (`connectionStore.ts:30-33`): pinned
-/// first, stable — the persisted order is kept otherwise.
 fn sort_connections_in_group(connections: &mut [BackupConnection]) {
     connections.sort_by(|a, b| b.pinned.cmp(&a.pinned));
 }
 
-/// `groupConnections` (`connectionStore.ts:45-77`): group by the
-/// `group` field; declared groups come first in `groups` order (even
-/// when empty), then extra non-empty groups in encounter order, and
-/// the ungrouped (`''`) group last when non-empty. While searching,
-/// the ranked order is kept; otherwise each group is pinned-first.
 pub fn group_connections(
     connections: &[BackupConnection],
     groups: &[String],
@@ -261,8 +210,6 @@ pub fn group_connections(
     } else {
         connections.to_vec()
     };
-    // Insertion-ordered map: declared groups first, then groups met
-    // while bucketing (React's `Map` has the same order).
     let mut map: Vec<(String, Vec<BackupConnection>)> = Vec::new();
     for group in groups {
         if !map.iter().any(|(key, _)| key == group) {

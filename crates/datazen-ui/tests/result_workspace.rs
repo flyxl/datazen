@@ -151,7 +151,6 @@ fn match_count(rt: &Runtime<AppState>, matched: u32, total: u32) {
 }
 
 fn fits(rt: &Runtime<AppState>, key: &str, size: (f32, f32)) {
-    // The live grid may lay out a larger scroll body than its clipped viewport.
     let [x, y, width, height] = element(rt, key).visible;
     assert!(x >= 0.0 && y >= 0.0 && width > 0.0 && height > 0.0);
     assert!(

@@ -1,8 +1,6 @@
-//! Query execution attachments, retained results, edits, and export receipts.
 
 use crate::{native_batch_export, TablePage};
 
-/// Immutable finalized artifacts published by one query execution.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NativePublishedQueryResults {
     pub execution_id: String,
@@ -10,8 +8,6 @@ pub struct NativePublishedQueryResults {
     pub truncated: bool,
 }
 
-/// A successful, retained native query result. It refers to existing published
-/// data; saving this result must not reconnect or run its SQL again.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct NativeQueryArtifact {
@@ -57,12 +53,10 @@ pub struct NativeQueryExportRequest {
     pub source: NativeQueryArtifact,
     pub format: native_batch_export::DataFormat,
     pub columns: Vec<usize>,
-    /// Original artifact row indexes. None means the complete retained result.
     pub rows: Option<Vec<usize>>,
     pub database_type: Option<String>,
 }
 
-/// One ordered statement with its own export receipt.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NativeQueryScriptPage {
     pub page: NativeQueryPage,
@@ -82,8 +76,6 @@ pub struct QueryDatabaseContext {
     pub choices: Vec<String>,
 }
 
-/// Current live editor target reported by the desktop adapter, with no
-/// credentials, driver handle, or inferred schema.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NativeQueryToolTarget {
     pub live_generation: u32,
@@ -92,15 +84,10 @@ pub struct NativeQueryToolTarget {
     pub connection_read_only: bool,
 }
 
-/// A native query result plus the reporting driver's type names in exact
-/// column order. No names are inferred from SQL, labels, or cell strings.
-/// An empty vector means there was no trustworthy header; a blank entry
-/// means the attached header reported no type for that column.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NativeQueryPage {
     pub page: TablePage,
     pub column_types: Vec<String>,
-    /// Row-major SQL NULL provenance for the visible cells.
     pub null_cells: Vec<Vec<bool>>,
 }
 
@@ -114,16 +101,12 @@ impl From<TablePage> for NativeQueryPage {
     }
 }
 
-/// The native single-SELECT publication preference. No configured limit is
-/// not a guarantee of unlimited results: existing engine and transport limits
-/// still apply.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NativeSelectLimit {
     pub explicit: Option<bool>,
     pub effective_rows: Option<u32>,
 }
 
-/// The exact worksheet attachment and verified database selected for SQL file execution.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WorkspaceSqlFileTarget {
     pub connection_id: String,

@@ -49,10 +49,6 @@ fn disconnect_clears_the_tree_and_blocks_editing() {
     assert!(!runtime.state.grid.is_editing());
 }
 
-/// N1's test host: it takes every job and answers each on the poll after
-/// the next one — one frame of work, then the delivery. The canned pages
-/// carry the requesting generation, so one read's answer is tellable
-/// from another's.
 use datazen_ui_api::{
     AdapterDelivery, AdapterJob, Catalog, ColumnFilter, ColumnSort, ConnectionProfile,
     DashboardWidget, DatabaseNode, DesktopAdapter, SchemaNode, TablePage, DESKTOP_NOT_IMPLEMENTED,
@@ -72,8 +68,6 @@ fn an_accepted_read_job_keeps_the_previous_page_until_the_delivery_lands() {
     let before = runtime.state.grid.cell(0, 0).to_owned();
     assert!(runtime.state.grid.pages() > 1, "the demo table pages");
 
-    // The host takes the page turn as a job: the marker shows, the page
-    // the grid already loaded stays exactly as it was.
     runtime.state.desktop = Box::new(JobAdapter::new());
     runtime.state.next_table_page();
     assert!(
@@ -97,7 +91,6 @@ fn an_accepted_read_job_keeps_the_previous_page_until_the_delivery_lands() {
         "still the previous page"
     );
 
-    // The delivery lands on the poll after the next one.
     runtime.frame(0.0);
     assert!(
         runtime.state.table_loading.is_none(),
@@ -124,7 +117,6 @@ fn a_table_open_sends_one_structure_job_and_the_delivery_fills_the_cache() {
     runtime.poll = Some(app_poll);
     runtime.state.desktop = Box::new(JobAdapter::new());
     runtime.state.open_table_tab("events").unwrap();
-    // The job went out; the entry waits on its generation.
     assert_eq!(runtime.state.structure_generation, 1, "the open asked once");
     let entry = runtime
         .state
@@ -134,7 +126,6 @@ fn a_table_open_sends_one_structure_job_and_the_delivery_fills_the_cache() {
     assert!(entry.loading, "the read is in flight");
     assert!(entry.data.is_none(), "nothing landed yet");
 
-    // The delivery lands on the poll after the next one.
     runtime.settle_all();
     runtime.frame(0.0);
     runtime.frame(0.0);
@@ -162,8 +153,6 @@ fn a_late_structure_delivery_for_a_superseded_generation_is_dropped() {
     runtime.poll = Some(app_poll);
     runtime.state.desktop = Box::new(JobAdapter::new());
     runtime.state.open_table_tab("events").unwrap();
-    // The view switch supersedes the open's read: the entry moves to
-    // generation 2 while the generation-1 answer is still in flight.
     runtime.state.set_table_view(TableView::Columns);
     assert_eq!(
         runtime
@@ -175,7 +164,6 @@ fn a_late_structure_delivery_for_a_superseded_generation_is_dropped() {
         "the view switch restarts the read"
     );
 
-    // Both answers arrive on the same poll, the stale one first.
     runtime.settle_all();
     runtime.frame(0.0);
     runtime.frame(0.0);
@@ -207,10 +195,8 @@ fn the_outbound_fk_key_reads_the_cache_and_is_honest_while_it_lands() {
     runtime.settle_all();
     runtime.frame(0.0);
     runtime.frame(0.0);
-    // The grid has its page; the focused column is the job's one.
     assert_eq!(runtime.state.grid.column_name(0), Some("job"));
 
-    // A structure still in flight answers with a sentence, not a no-op.
     runtime.state.structures.insert(
         "events".into(),
         StructureState {
@@ -231,8 +217,6 @@ fn the_outbound_fk_key_reads_the_cache_and_is_honest_while_it_lands() {
         runtime.state.fk_error
     );
 
-    // The landed structure serves the navigation: the key's own pairing
-    // opens the target table filtered on the focused cell.
     runtime.state.structures.insert(
         "events".into(),
         StructureState {
@@ -271,10 +255,6 @@ fn the_outbound_fk_key_reads_the_cache_and_is_honest_while_it_lands() {
     );
 }
 
-/// E1: a host that takes structure jobs must never be asked the four
-/// synchronous structure reads — the render path reads the cache the
-/// job fills. Every sync structure method panics, so any adapter call
-/// on the render path fails the test by failing the process.
 
 #[test]
 fn the_structure_views_render_from_the_cache_and_never_touch_the_adapter() {
@@ -290,8 +270,6 @@ fn the_structure_views_render_from_the_cache_and_never_touch_the_adapter() {
     runtime.settle_all();
     runtime.frame(0.0);
 
-    // The four structure views and the data view render; a synchronous
-    // structure read on the render path would panic inside the host.
     for view in [
         TableView::Data,
         TableView::Columns,
@@ -303,7 +281,6 @@ fn the_structure_views_render_from_the_cache_and_never_touch_the_adapter() {
         runtime.frame(0.0);
     }
 
-    // The ER page renders its boxes from the same cache.
     runtime.state.open_er();
     runtime.settle_all();
     runtime.frame(0.0);
@@ -317,10 +294,6 @@ fn the_structure_views_render_from_the_cache_and_never_touch_the_adapter() {
     );
 }
 
-/// E2: a host with one widget that takes bars jobs. The synchronous
-/// bars read answers nothing — the chart's render must not need it —
-/// and the bars answer on the second poll, so the in-flight state
-/// renders a frame of its own.
 
 #[test]
 fn entering_the_dashboards_page_sends_a_bars_job_and_the_chart_renders_the_answer() {
@@ -330,7 +303,6 @@ fn entering_the_dashboards_page_sends_a_bars_job_and_the_chart_renders_the_answe
     runtime.poll = Some(app_poll);
     runtime.state.desktop = Box::new(DashboardsJobHost::new());
     runtime.state.select(Section::Dashboards);
-    // One widget, one bars job; the chart says the read is in flight.
     assert_eq!(
         runtime.state.widget_bars.len(),
         1,
@@ -350,7 +322,6 @@ fn entering_the_dashboards_page_sends_a_bars_job_and_the_chart_renders_the_answe
         "the in-flight read says so"
     );
 
-    // The delivery lands and the bars draw.
     runtime.frame(0.0);
     let entry = runtime.state.widget_bars.get(&7).expect("the entry stays");
     let generation = entry.generation;
@@ -374,8 +345,6 @@ fn a_late_bars_delivery_for_a_superseded_generation_is_dropped() {
     runtime.poll = Some(app_poll);
     runtime.state.desktop = Box::new(DashboardsJobHost::new());
     runtime.state.select(Section::Dashboards);
-    // The refresh restarts the read: the entry moves to generation 2
-    // while the generation-1 answer is still in flight.
     runtime.state.refresh_widget_bars();
     assert_eq!(
         runtime
@@ -387,7 +356,6 @@ fn a_late_bars_delivery_for_a_superseded_generation_is_dropped() {
         "the refresh restarts the read"
     );
 
-    // Both answers arrive on the same poll, the stale one first.
     runtime.frame(0.0);
     runtime.frame(0.0);
     let entry = runtime.state.widget_bars.get(&7).expect("the entry stays");
@@ -409,7 +377,6 @@ fn the_inbound_list_arrives_as_a_job_and_only_for_the_loaded_table() {
     runtime.settle_all();
     runtime.frame(0.0);
     runtime.frame(0.0);
-    // The grid has its page; the ask goes out as a job (E3).
     runtime.state.load_inbound_refs();
     assert!(
         runtime.state.inbound_loading.is_some(),
@@ -417,7 +384,6 @@ fn the_inbound_list_arrives_as_a_job_and_only_for_the_loaded_table() {
     );
     assert!(runtime.state.inbound_refs.is_none(), "nothing landed yet");
 
-    // The delivery lands: the list describes the loaded table.
     runtime.frame(0.0);
     runtime.frame(0.0);
     assert!(
@@ -433,7 +399,6 @@ fn the_inbound_list_arrives_as_a_job_and_only_for_the_loaded_table() {
         "the delivered list renders"
     );
 
-    // A delivery for another table drops: the grid moved on.
     runtime
         .state
         .deliver_host_job(AdapterDelivery::InboundRefsRead {
@@ -455,7 +420,6 @@ fn the_inbound_list_arrives_as_a_job_and_only_for_the_loaded_table() {
         "a list for another table does not land"
     );
 
-    // A stale generation drops too: a newer ask superseded the old one.
     let stale = runtime.state.inbound_generation;
     runtime.state.load_inbound_refs();
     runtime

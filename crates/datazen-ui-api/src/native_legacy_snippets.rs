@@ -1,4 +1,3 @@
-//! Owned, path-free operations for the stock legacy snippet collection.
 
 use crate::Snippet;
 
@@ -38,8 +37,6 @@ pub enum Request {
 const MAX_DOCUMENT_BYTES: usize = 8 * 1024 * 1024;
 
 impl Request {
-    /// Check the owned payload both before enqueue and in the worker. Host
-    /// storage applies its independent exact-document bound at commit.
     pub fn validate(&self) -> Result<(), Error> {
         fn fields(name: &str, sql: &str, allow_blank_sql: bool) -> Result<(), Error> {
             if name.len().saturating_add(sql.len()) > MAX_DOCUMENT_BYTES {
@@ -74,7 +71,6 @@ impl Request {
             Self::Refresh => Ok(()),
             Self::Add { name, sql } => fields(name, sql, false),
             Self::Edit { expected, sql } => {
-                // A legacy row can contain blank SQL; the new SQL cannot.
                 fields(&expected.name, &expected.sql, true)?;
                 fields(&expected.name, sql, false)
             }

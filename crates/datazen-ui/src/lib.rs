@@ -1,7 +1,3 @@
-//! Shared DataZen UI for native and WebAssembly hosts.
-//!
-//! Hosts provide the ports in [`datazen_ui_api`]. The native host injects
-//! a [`datazen_ui_api::DesktopAdapter`] through [`app_with_adapter`] or [`run_with_adapter`].
 
 pub mod ai_chat_state;
 pub mod ai_write_proposal_state;
@@ -45,7 +41,6 @@ pub mod table_data_filter_utils;
 pub mod types;
 mod worker_reply;
 
-/// Whether the native keyboard consumer can parse this CodeMirror chord.
 pub fn native_format_shortcut_is_recognized(chord: &str) -> bool {
     native_query_format::parse_format_chord(chord).is_some()
 }
@@ -95,8 +90,6 @@ pub use constants::{
 };
 pub use state_def::AppState;
 pub use types::{Section, TableView};
-// T049 (`@datazen/frontend/app` barrel): the shared-app launch surface,
-// kept apart from the light port/contract surface like the React barrel.
 #[cfg(not(target_arch = "wasm32"))]
 pub use app::run_with_adapter;
 pub use app::{

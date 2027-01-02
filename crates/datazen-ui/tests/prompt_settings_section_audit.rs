@@ -1,10 +1,3 @@
-//! T369 audit: the PromptSettingsSection port, verified against the
-//! React source re-read line by line
-//! (`windows/settings/PromptSettingsSection.tsx` — no React test file;
-//! the expectations are re-derived from its JSX and handlers).
-//! Element evidence comes from `Runtime::elements()`, presses go
-//! through real pointer events (the `ai_settings_section_audit`
-//! harness pattern).
 
 use std::rc::Rc;
 
@@ -34,8 +27,6 @@ fn info(scenario: PromptScenario, source: PromptSource, system: &str) -> PromptI
     }
 }
 
-// A component audit supplies a host reply with explicitly authored fixture
-// scopes. No production state infers reset rights from a preview badge.
 fn fixture_view(prompts: Vec<PromptInfo>) -> NativePromptView {
     let resettable = prompts
         .iter()
@@ -80,8 +71,6 @@ fn accept_fixture_reply(
         }
         NativePromptChange::List => panic!("fixture reply requires a save or reset"),
     };
-    // The same real state reducer handles a typed accepted reply. This test
-    // fixture is not a second production save/reset implementation.
     section.accept_delivery(fixture_view(prompts), Some(key), now);
 }
 
@@ -90,13 +79,11 @@ struct AuditState {
     section: PromptSettingsSectionState,
     dark: bool,
     now: f64,
-    // the host's records
     driver_types: Vec<String>,
     edit_begun: Vec<usize>,
     saves: usize,
     resets_begun: Vec<usize>,
     resets_resolved: Vec<bool>,
-    // the seeded system text the host's "typing" produces
     typed_system: String,
 }
 
@@ -151,8 +138,6 @@ fn view(s: &AuditState, _cx: &mut rune::Cx<AuditState>) -> El {
         let _ = s.section.begin_reset(idx);
     })
     .build(&mut layer);
-    // The component no longer mounts a competing dialog; this audit uses the
-    // shared modal host as an outer layer, as the real Settings owner does.
     let id = s.section.confirm.pending_id;
     ConfirmDialogHost::<AuditState>::new(&s.section.confirm)
         .on_resolved(move |s, ok| {
@@ -202,9 +187,7 @@ fn press(rt: &mut Runtime<AuditState>, key: &str) {
     settle(rt);
 }
 
-// ---- the pure rules ----------------------------------------------------------
 
-/// `SCENARIO_VARIABLES`, verbatim.
 #[test]
 fn the_scenario_variables_table_is_verbatim() {
     use PromptScenario as P;
@@ -235,7 +218,6 @@ fn the_scenario_variables_table_is_verbatim() {
     assert_eq!(PROMPT_ALL_DRIVERS, "*");
 }
 
-/// The list request: the `*` sentinel rides as `null`.
 #[test]
 fn the_list_request_maps_the_sentinel_to_null() {
     let state = PromptSettingsSectionState::new();
@@ -257,7 +239,6 @@ fn the_list_request_maps_the_sentinel_to_null() {
     );
 }
 
-/// `handleSave`'s entry build and the 2s feedback window.
 #[test]
 fn the_save_builds_the_entry_and_arms_the_feedback() {
     let mut state = PromptSettingsSectionState::new();
@@ -275,7 +256,6 @@ fn the_save_builds_the_entry_and_arms_the_feedback() {
     assert_eq!(request.driver, "mysql", "the CURRENT filter rides");
     assert_eq!(*scenario, PromptScenario::Nl2sql);
     assert_eq!(system, "my override");
-    // Preserve the old wire oracle independently of the real native request.
     let wire = prompt_set_override_request(&PromptOverrideEntry {
         driver_type: request.driver.clone(),
         scenario: *scenario,
@@ -290,12 +270,9 @@ fn the_save_builds_the_entry_and_arms_the_feedback() {
     assert_eq!(state.feedback_key, Some("settings.prompts.saved"));
     assert_eq!(state.feedback(101.9), Some("settings.prompts.saved"));
     assert_eq!(state.feedback(102.0), None, "the window closes at +2s");
-    // No open edit: nothing saves.
     assert!(state.save_request().is_none());
 }
 
-/// `handleReset`: the confirm gates the removal; a non-user source
-/// never resets.
 #[test]
 fn the_reset_gates_on_the_confirm() {
     let mut state = PromptSettingsSectionState::new();
@@ -307,10 +284,8 @@ fn the_reset_gates_on_the_confirm() {
             info(PromptScenario::Diagnose, PromptSource::Default, "stock"),
         ],
     );
-    // A default source never resets (the button's rule).
     assert!(!state.begin_reset(1));
     assert!(!state.confirm.is_open(), "no dialog for a non-user source");
-    // A user source opens the warning confirm.
     assert!(state.begin_reset(0), "the dialog opens, no request yet");
     assert!(state.confirm.is_open());
     assert_eq!(
@@ -322,16 +297,13 @@ fn the_reset_gates_on_the_confirm() {
             },
         })
     );
-    // A cancelled confirm removes nothing.
     assert!(state
         .answer_reset_plan(state.confirm.pending_id, false)
         .is_none());
     assert!(state.pending_reset.is_none());
     assert!(!state.confirm.is_open());
     assert_eq!(state.feedback(100.5), None, "no feedback on cancel");
-    // A confirmed one proceeds with the removal + the resetDone line.
     assert!(state.begin_reset(0));
-    // The old standalone contract captured scope before confirmation.
     state.set_driver_type("mysql");
     let request = state
         .answer_reset_plan(state.confirm.pending_id, true)
@@ -352,7 +324,6 @@ fn the_reset_gates_on_the_confirm() {
     assert_eq!(state.feedback(200.5), Some("settings.prompts.resetDone"));
 }
 
-/// The load answer closes any open edit.
 #[test]
 fn the_load_answer_closes_the_edit() {
     let mut state = PromptSettingsSectionState::new();
@@ -410,10 +381,7 @@ fn outer_modal_cancel_and_confirm_share_the_typed_reset_plan() {
     assert!(has(&rt, "prompt-settings-feedback"));
 }
 
-// ---- the element evidence ------------------------------------------------------
 
-/// The mount shape: the driver row, the cards with their badges, the
-/// user-only reset button, the preview cut.
 #[test]
 fn mount_renders_the_cards_by_source() {
     let mut scene = AuditState::empty();
@@ -441,18 +409,14 @@ fn mount_renders_the_cards_by_source() {
         assert!(has(&rt, &format!("prompt-card-{scenario}-source")));
         assert!(has(&rt, &format!("prompt-card-{scenario}-preview")));
     }
-    // Only the user source carries the reset button.
     assert!(has(&rt, "prompt-card-chat-reset"));
     assert!(!has(&rt, "prompt-card-nl2sql-reset"));
     assert!(!has(&rt, "prompt-card-explain_analysis-reset"));
-    // Every card has the edit button.
     for scenario in ["nl2sql", "chat", "explain_analysis"] {
         assert!(has(&rt, &format!("prompt-card-{scenario}-edit")));
     }
 }
 
-/// The original card's box includes its border; badges use the translated
-/// label rather than the translation key shown by the old generic badge.
 #[test]
 fn source_pills_are_localized_and_card_border_reserves_layout() {
     let rows = [
@@ -521,7 +485,6 @@ fn source_pills_are_localized_and_card_border_reserves_layout() {
     }
 }
 
-/// The edit flow: pencil → form with the seeded field → save.
 #[test]
 fn the_edit_flow_renders_and_saves() {
     let mut scene = AuditState::empty();
@@ -644,8 +607,6 @@ fn resizing_the_light_prompt_draft_keeps_focus_and_resets_for_the_next_edit() {
     let before = one(&rt, "prompt-edit-system-scroll").rect;
     let save_before = one(&rt, "prompt-edit-save").rect;
     assert_eq!(before[3], 146.0);
-    // Click visible input ink rather than the center of its full hidden
-    // text extent; this is the same target a real user can reach.
     rt.pointer_down(before[0] + 30.0, before[1] + 30.0);
     rt.pointer_up(before[0] + 30.0, before[1] + 30.0);
     settle(&mut rt);

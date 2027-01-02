@@ -1,4 +1,3 @@
-//! Exact retained/legacy expansion lifecycle, focus, revision and chart editing.
 use super::*;
 
 impl AppState {
@@ -16,8 +15,6 @@ impl AppState {
         if self.active != Section::Dashboards || !request.has_current_bars(self) {
             return false;
         }
-        // Mirror the actual page's list admission as well as exact readback;
-        // a list failure hides the entire board even if an old ID still resolves.
         self.listed_dashboard(&request.board)
             .is_some_and(|readback| {
                 readback
@@ -27,8 +24,6 @@ impl AppState {
             })
     }
 
-    // No new wake source. This cheap early return is the entire cost when
-    // collapsed; the stock adapter's readback uses live in-memory snapshots.
     pub(crate) fn retire_invalid_exact_dashboard_chart(&mut self, tx: &mut Tx) -> bool {
         let retired_edit = self.retire_invalid_widget_title_edit();
         let retired_history = self.retire_invalid_query_history();
@@ -47,8 +42,6 @@ impl AppState {
                         k == RETAINED_COLLAPSE || k.starts_with("chart-axis-") || k == open.opener()
                     });
                     let ring = open.opener_ring || tx.by_keys() || tx.focus_visible();
-                    // Expand no longer exists. Retire this one exact modal,
-                    // then return to the still-mounted History of the same tile.
                     Some((
                         owns_focus,
                         format!("dashboard-query-history-open-{}", open.widget.id),
@@ -108,8 +101,6 @@ impl AppState {
         let ring = chart.opener_ring || tx.by_keys() || tx.focus_visible();
         self.retire_exact_dashboard_chart();
         if focus {
-            // Requests only this canonical opener if it is still shown and
-            // focusable in the post-close frame; no neighboring tile fallback.
             tx.focus(opener, ring);
         }
     }
@@ -249,8 +240,6 @@ impl AppState {
                 NativeDashboardQueryChartConfigOutcome::Updated { revision }
                 | NativeDashboardQueryChartConfigOutcome::Unchanged { revision },
             ) => {
-                // The exact host result attests the same retained rows. Adopt
-                // its new revision/config, not a separately fetched artifact.
                 let chart = Arc::make_mut(chart);
                 chart.config_revision = Some(revision);
                 chart.config = next_config;

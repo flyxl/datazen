@@ -1,38 +1,3 @@
-//! T247: `windows/data-sync/DataSyncResultStep.tsx` ported to Rune.
-//!
-//! Last step of the Data Sync wizard: the outcome of the execution and
-//! the comparison that follows it. The outcome derivation is React's own
-//! chain — `lastExecutionResult?.outcome ?? (rolledBack ? 'rolled_back' :
-//! 'committed')` — with the amber/green verdict line (the reason text or
-//! its pack word, the skipped-conflicts aside, and the re-compare button)
-//! above the compare summary strip.
-//!
-//! ## What maps where
-//!
-//! | React | here |
-//! |---|---|
-//! | Native execution result | the authoritative ApplyResult |
-//! | the amber/green class split | the verdict color: warning fg vs the kit success/accent |
-//!
-//! ## Keys
-//!
-//! | part | key |
-//! |---|---|
-//! | root (React test id) | `data-sync-result` |
-//! | verdict row (React test id) | `data-sync-execute-done` |
-//! | verdict span (internal) | `…-verdict` |
-//! | re-compare button (React test id) | `data-sync-re-compare` |
-//! | the compare summary | `CompareSummary`'s own keys |
-//!
-//! ## Deviations
-//!
-//! * `text-amber-700 dark:text-amber-400` vs `text-green-700
-//!   dark:text-green-400` — the kit warning vs the crate's green mapping
-//!   for success text (the job-status panel's committed green
-//!   precedent) — no new color literals.
-//! * `flex-wrap` — the verdict row is a wrapping row with the gaps React
-//!   names; Rune rows do not wrap, so the gaps carry the layout (the
-//!   960pt minimum still fits the row).
 
 use crate::ui::prelude::*;
 
@@ -42,8 +7,6 @@ use crate::views::data_sync::mapping_view::CompareSummaryStats;
 pub use datazen_ui_api::native_data_sync::ApplyResult as DataSyncExecutionResult;
 pub use datazen_ui_api::DataSyncExecutionOutcome;
 
-/// The step builder. `S` is the host state that owns the report and the
-/// explain/re-compare actions.
 pub struct DataSyncResultStep<S: 'static> {
     outcome: DataSyncExecutionOutcome,
     cancelled_rollback: bool,
@@ -54,17 +17,10 @@ pub struct DataSyncResultStep<S: 'static> {
 
 crate::ui::callback_group! {
     Callbacks<S> for DataSyncResultStep<S> {
-        /// `onCopyReport` — passed to the compare summary.
         on_copy_report(&mut S);
-        /// `onCopyReport` for native hosts that need the event transaction to
-        /// write the clipboard.
         on_copy_report_tx(&mut S, &mut Tx);
-        /// `onExplainDiff` — passed to the compare summary.
         on_explain_diff(&mut S);
-        /// `onReCompare`.
         on_re_compare(&mut S);
-        /// `onReCompare` for native hosts that need to restore focus after the
-        /// wizard step changes.
         on_re_compare_tx(&mut S, &mut Tx);
     }
 }
@@ -89,13 +45,11 @@ impl<S: 'static> DataSyncResultStep<S> {
     }
 
     crate::ui::setters! {
-        /// `explainLoading` — the explain button's loading gate.
         pub explain_loading: bool;
     }
 
     pub fn build(self, dark: bool) -> El {
         let k = kit(dark);
-        // Only a confirmed commit earns the successful verdict colour.
         let verdict_color = if self.outcome == DataSyncExecutionOutcome::Committed {
             k.c.success.fg
         } else {

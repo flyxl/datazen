@@ -123,8 +123,6 @@ fn shortcut_display_and_normalize_round_trip() {
     assert_eq!(normalize_shortcut_input("COMMAND-q"), "Mod-q");
     assert_eq!(normalize_shortcut_input("f3"), "F3");
     assert_eq!(normalize_shortcut_input("ctrl-f3"), "Ctrl-F3");
-    // Non-canonical parts keep their spelling (the React
-    // `return part` arm).
     assert_eq!(normalize_shortcut_input("Ctrl-q"), "Ctrl-q");
 }
 

@@ -1,4 +1,3 @@
-//! Read-only review and single-table, insert-only transfer for approved server pairs.
 #[path = "live_sql_transfer/side.rs"]
 mod side;
 use super::transfer_insert::{insert_job, Plan};
@@ -100,8 +99,6 @@ async fn identity(
         .ok_or_else(|| "Could not verify the physical database identity.".into())
 }
 
-// Keep views in the catalog for target name collision checks. The table
-// picker alone narrows the result to physical tables.
 async fn catalog_entries(
     driver: &dyn DatabaseDriver,
     handle: &ConnectionHandle,
@@ -344,8 +341,6 @@ async fn prepare<'a>(
     if datazen_driver_api::driver_server_profile(&target.scope.engine)
         .is_some_and(|server| server.verify_column_modifiers)
     {
-        // If the catalog suppresses type modifiers, validate against the exact
-        // declaration, not an apparently unbounded numeric or varchar.
         let target_types = adapters
             .get_source(&target.scope.engine)
             .ok_or("The target type adapter is unavailable.")?;
@@ -466,7 +461,6 @@ async fn prepare<'a>(
     })
 }
 
-/// The shared Pg target adapter does not yet prove arbitrary narrowing safe.
 pub(super) fn validate_reverse_columns(
     source: &TableSchema,
     target: &TableSchema,
@@ -596,7 +590,6 @@ pub(super) async fn run(
     if request.reviewed_schema.is_none() {
         return Err("Review the transfer before inserting rows.".into());
     }
-    // Recheck on a non-writing connection before opening the writable target.
     review(service, registry, &request).await?;
     with_plan(service, registry, &request, false, async |plan| {
         plan.execute(observation).await

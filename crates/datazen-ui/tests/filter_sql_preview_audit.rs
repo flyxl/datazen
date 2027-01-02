@@ -1,11 +1,3 @@
-//! T135 independent audit (tester, not coder).
-//!
-//! Precise probes of branches the shipped `filter_sql_preview.rs` tests do not
-//! pin: copy-all composition in the no-count case, the count-kind i18n label for
-//! every strategy, the closed-dialog mount rule, React's falsy empty error
-//! string, and an independent rect observation under long SQL at both sizes
-//! and palettes. All assertions read the runtime element tree / memory
-//! clipboard, never a value the component writes for the test.
 
 use rune::{clipboard, col, Cx, El, Env, Runtime, Tx};
 
@@ -80,8 +72,6 @@ fn click<S>(rt: &mut Runtime<S>, key: &str) {
     rt.frame(1.0 / 60.0);
 }
 
-// 1. React composes `-- label\nsql` blocks joined by a blank line. With no
-//    countSql the exact text has exactly two blocks (data + exact count).
 #[test]
 fn copy_all_without_a_count_statement_writes_exactly_two_labelled_blocks() {
     let p = preview_sql(None, CountStrategy::Unsupported);
@@ -110,8 +100,6 @@ fn copy_all_without_a_count_statement_writes_exactly_two_labelled_blocks() {
     assert_eq!(rt.state.copied_calls, 1);
 }
 
-// 2. The count label interpolates `filter.previewSqlKind.<kind>` for every
-//    strategy — the shipped test only pins the `exact` case.
 #[test]
 fn count_label_names_the_i18n_kind_for_every_strategy() {
     for (kind, key) in [
@@ -130,7 +118,6 @@ fn count_label_names_the_i18n_kind_for_every_strategy() {
     }
 }
 
-// 3. React's `<Dialog open={open}>` mounts nothing when closed.
 #[test]
 fn a_closed_dialog_mounts_no_keys_at_all() {
     let rt = runtime(
@@ -153,8 +140,6 @@ fn a_closed_dialog_mounts_no_keys_at_all() {
     }
 }
 
-// 4. React uses `error && ...` (empty string is falsy) and
-//    `!preview && !error` for loading — an empty error shows the placeholder.
 #[test]
 fn an_empty_error_string_is_falsy_and_shows_the_loading_placeholder() {
     let rt = runtime(
@@ -167,9 +152,6 @@ fn an_empty_error_string_is_falsy_and_shows_the_loading_placeholder() {
     assert_eq!(text_of(&rt, "filter-sql-preview-loading"), t("filter.previewSqlLoading"));
 }
 
-// 5. Independent rect observation with deliberately long, unbroken SQL and a
-//    long error, at both sizes and palettes: nothing may cross the window and
-//    the footer must stay inside the panel.
 #[test]
 fn long_sql_and_error_stay_inside_the_window_at_both_sizes_and_palettes() {
     let long = format!("{}x", "SELECT \"id\" FROM \"users\" WHERE \"status\" = 'active' AND ".repeat(12));
@@ -213,9 +195,6 @@ fn long_sql_and_error_stay_inside_the_window_at_both_sizes_and_palettes() {
                     "{name} {size:?} dark={dark}: footer must stay inside the panel"
                 );
                 for e in rt.elements() {
-                    // `visible` is the part of the layout rect its ancestors'
-                    // clips leave on screen — the right channel for a body
-                    // whose long statements legitimately scroll.
                     let [x, y, w, h] = e.visible;
                     assert!(
                         x >= -0.5 && y >= -0.5 && x + w <= size.0 + 0.5 && y + h <= size.1 + 0.5,

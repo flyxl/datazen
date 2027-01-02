@@ -1,5 +1,3 @@
-//! Selection is a preference. Commands requiring a unique catalog entry
-//! must check it before consulting the underlying report or workflow.
 use super::{t, AppState, NativeDashboardBoard, NativeDashboardWidgetIdentity, Selection};
 use datazen_ui_api::{NativeDashboardCatalogError, NativeDashboardReadback, NativeDashboardWidgetSource};
 use crate::types::Section;
@@ -13,8 +11,6 @@ pub(in crate::views) enum DashboardRoute {
 }
 
 impl Selection {
-    /// Only a missing preference defaults to the first listed board. An
-    /// explicit but stale ID must not redirect an operation to another board.
     pub(in crate::views::dashboard) fn selected_id<'a>(
         &'a self,
         boards: &'a [NativeDashboardBoard],
@@ -64,8 +60,6 @@ impl AppState {
             }
             Err(error) => return Error(error),
         };
-        // Keep the singleton layout for the default's old SQL charts, but
-        // draw it from the very snapshot that qualifies this route.
         match self.desktop.read_native_dashboard(&board.id) {
             Ok(Some(readback)) if readback.board.id == board.id => {
                 if readback.widgets.iter().all(|widget| {
@@ -83,8 +77,6 @@ impl AppState {
         }
     }
 
-    /// A saved preference can be shown without reloading the catalog. It
-    /// never grants authority to edit a widget or reuse its saved result.
     pub(in crate::views::dashboard) fn preferred_dashboard_id(&self) -> Option<String> {
         self.native_dashboard_selection.board.clone().or_else(|| {
             Some(
@@ -98,7 +90,6 @@ impl AppState {
         })
     }
 
-    /// Check selection only. The caller must still verify its own scope or ticket.
     pub(in crate::views::dashboard) fn dashboard_selected(&self, id: &str) -> bool {
         self.desktop
             .list_native_dashboard_boards()
@@ -118,7 +109,6 @@ impl AppState {
             .filter(|report| report.board.id == id)
     }
 
-    /// Legacy display and refresh need membership as well as selection.
     pub(in crate::views::dashboard) fn listed_dashboard(
         &self,
         id: &str,
@@ -132,8 +122,6 @@ impl AppState {
         self.dashboard_snapshot(id)
     }
 
-    /// Edits and saved results require an unambiguous board and exactly
-    /// one matching widget. Each caller defines the full identity it owns.
     pub(in crate::views::dashboard) fn owned_dashboard_widget(
         &self,
         id: &str,

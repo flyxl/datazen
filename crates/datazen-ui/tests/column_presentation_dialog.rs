@@ -1,10 +1,3 @@
-//! T054-S1: `ColumnPresentationDialog` 草稿模型 + 纯函数的 coder 测试。
-//!
-//! 只测本片的纯函数（草稿 ↔ 配置映射、两层 JSON 校验、草稿校验与还原、
-//! 全局默认、守卫），不碰 S2 的对话框组件 / 状态 / 渲染。已知性检查
-//! （TS 的 Intl）用桩谓词代替——本 crate 无时区数据库，
-//! `validate_column_presentation_draft` 的 `is_known_time_zone` 参数
-//! 就是留给宿主接线的口，见模块头「依赖盘点」。
 
 use serde_json::{json, Value};
 
@@ -20,7 +13,6 @@ use datazen_ui::components::data_table::column_presentation_dialog::{
     VersionedPresentationConfig, TIMESTAMP_CONTRIBUTION_ID,
 };
 
-/// 桩已知性：测试里只认这三个名，其余一律未知。
 fn known(name: &str) -> bool {
     matches!(name, "UTC" | "Asia/Shanghai" | "Europe/London")
 }
@@ -67,9 +59,6 @@ fn snapshot_with(config: Option<Value>) -> ValuePresentationSnapshot {
     snapshot
 }
 
-// ---------------------------------------------------------------------------
-// is_valid_iana_time_zone_name（格式镜像）
-// ---------------------------------------------------------------------------
 
 #[test]
 fn iana_name_accepts_well_formed_names() {
@@ -83,7 +72,6 @@ fn iana_name_accepts_well_formed_names() {
 #[test]
 fn iana_name_rejects_empty_whitespace_and_illegal_chars() {
     assert!(!is_valid_iana_time_zone_name(""));
-    // 名内空白非法（T07 裁决）；本函数不 trim，空白由调用处先处理。
     assert!(!is_valid_iana_time_zone_name("Asia/Shang hai"));
     assert!(!is_valid_iana_time_zone_name(" Asia/Shanghai"));
     assert!(!is_valid_iana_time_zone_name("Asia/Shanghai "));
@@ -97,9 +85,6 @@ fn iana_name_rejects_over_100_chars() {
     assert!(is_valid_iana_time_zone_name(&"a".repeat(100)));
 }
 
-// ---------------------------------------------------------------------------
-// draft_to_timestamp_options
-// ---------------------------------------------------------------------------
 
 #[test]
 fn draft_options_maps_all_four_interpretations() {
@@ -199,9 +184,6 @@ fn draft_options_json_omits_source_time_zone_when_absent() {
     assert_eq!(json["interpretation"]["kind"], "native");
 }
 
-// ---------------------------------------------------------------------------
-// draft_to_column_override
-// ---------------------------------------------------------------------------
 
 #[test]
 fn draft_override_inherit_and_raw_carry_no_options() {
@@ -249,9 +231,6 @@ fn draft_override_custom_uses_timestamp_renderer() {
     );
 }
 
-// ---------------------------------------------------------------------------
-// validate_timestamp_options（JSON 镜像）
-// ---------------------------------------------------------------------------
 
 #[test]
 fn validate_options_accepts_a_full_valid_config() {
@@ -349,7 +328,6 @@ fn validate_options_rejects_unix_without_a_valid_unit() {
             ["expected \"seconds\" or \"milliseconds\""]
         );
     }
-    // `unit` 缺省与非法值同报。
     let problems = validate_timestamp_options(&json!({
         "interpretation": { "kind": "unix" },
         "format": "iso",
@@ -380,7 +358,6 @@ fn validate_options_rejects_unit_on_native_and_text() {
 
 #[test]
 fn validate_options_rejects_bad_time_zone_specs() {
-    // kind 非法。
     let problems = validate_timestamp_options(&json!({
         "interpretation": { "kind": "native" },
         "format": "iso",
@@ -388,7 +365,6 @@ fn validate_options_rejects_bad_time_zone_specs() {
     }))
     .unwrap_err();
     assert_eq!(paths(&problems), ["displayTimeZone.kind"]);
-    // iana 名含空白（T07 裁决）。
     let problems = validate_timestamp_options(&json!({
         "interpretation": { "kind": "native" },
         "format": "iso",
@@ -400,7 +376,6 @@ fn validate_options_rejects_bad_time_zone_specs() {
         messages(&problems),
         ["expected a non-empty IANA time zone name without whitespace"]
     );
-    // iana 名为空。
     let problems = validate_timestamp_options(&json!({
         "interpretation": { "kind": "native" },
         "format": "iso",
@@ -408,7 +383,6 @@ fn validate_options_rejects_bad_time_zone_specs() {
     }))
     .unwrap_err();
     assert_eq!(paths(&problems), ["displayTimeZone.name"]);
-    // 非 iana 却带 name。
     let problems = validate_timestamp_options(&json!({
         "interpretation": { "kind": "native" },
         "format": "iso",
@@ -420,7 +394,6 @@ fn validate_options_rejects_bad_time_zone_specs() {
         messages(&problems),
         ["unknown field (only \"iana\" carries a name)"]
     );
-    // 时区规约不是对象。
     let problems = validate_timestamp_options(&json!({
         "interpretation": { "kind": "native" },
         "format": "iso",
@@ -473,9 +446,6 @@ fn validate_options_collects_all_problems_without_stopping_early() {
     assert_eq!(problems.len(), 4);
 }
 
-// ---------------------------------------------------------------------------
-// validate_column_presentation_override（JSON 镜像）
-// ---------------------------------------------------------------------------
 
 #[test]
 fn validate_override_accepts_inherit_and_raw() {
@@ -537,7 +507,6 @@ fn validate_override_accepts_a_valid_custom_override() {
 
 #[test]
 fn validate_override_rejects_bad_renderer_ids() {
-    // 非字符串。
     let problems = validate_column_presentation_override(&json!({
         "mode": "custom",
         "rendererId": 7,
@@ -546,7 +515,6 @@ fn validate_override_rejects_bad_renderer_ids() {
     .unwrap_err();
     assert_eq!(paths(&problems), ["rendererId"]);
     assert_eq!(messages(&problems), ["expected a string"]);
-    // 空 / 仅空白。
     for id in ["", "   "] {
         let problems = validate_column_presentation_override(&json!({
             "mode": "custom",
@@ -557,7 +525,6 @@ fn validate_override_rejects_bad_renderer_ids() {
         assert_eq!(paths(&problems), ["rendererId"]);
         assert_eq!(messages(&problems), ["must not be empty"]);
     }
-    // 名内空白非法（T07 裁决）。
     let problems = validate_column_presentation_override(&json!({
         "mode": "custom",
         "rendererId": "datazen .timestamp",
@@ -566,7 +533,6 @@ fn validate_override_rejects_bad_renderer_ids() {
     .unwrap_err();
     assert_eq!(paths(&problems), ["rendererId"]);
     assert_eq!(messages(&problems), ["must not contain whitespace"]);
-    // 未知渲染器：不继续校验 options。
     let problems = validate_column_presentation_override(&json!({
         "mode": "custom",
         "rendererId": "other.clock",
@@ -612,9 +578,6 @@ fn validate_override_rejects_unknown_top_level_fields_on_custom() {
     assert_eq!(paths(&problems), ["extra"]);
 }
 
-// ---------------------------------------------------------------------------
-// validate_column_presentation_draft
-// ---------------------------------------------------------------------------
 
 #[test]
 fn draft_validation_skips_non_custom_modes() {
@@ -649,7 +612,6 @@ fn draft_validation_reports_a_malformed_display_iana_name() {
         messages(&problems),
         ["expected a valid IANA time zone name"]
     );
-    // trim 后为空同样是格式问题。
     d.display_iana_name = "   ".to_owned();
     let problems = validate_column_presentation_draft(&d, &known);
     assert_eq!(paths(&problems), ["displayTimeZone.name"]);
@@ -680,7 +642,6 @@ fn draft_validation_checks_source_zone_only_for_text_and_native() {
         assert_eq!(paths(&problems), ["sourceTimeZone.name"]);
         assert_eq!(messages(&problems), ["unknown time zone name"]);
     }
-    // Unix 不检查源时区（草稿里填了坏名也不报错；保存时直接丢弃）。
     for interpretation in [
         InterpretationChoice::UnixSeconds,
         InterpretationChoice::UnixMilliseconds,
@@ -695,8 +656,6 @@ fn draft_validation_checks_source_zone_only_for_text_and_native() {
 
 #[test]
 fn draft_validation_returns_iana_problems_before_option_problems() {
-    // 展示 IANA 名既过不了草稿层格式检查，也过不了 options 层检查；
-    // 草稿层的问题先返，文案是草稿层的（不是 options 层的）。
     let mut d = draft();
     d.display_time_zone_kind = TimeZoneKindChoice::Iana;
     d.display_iana_name = "Bad Name".to_owned();
@@ -728,9 +687,6 @@ fn draft_validation_reports_both_zone_problems_display_first() {
     );
 }
 
-// ---------------------------------------------------------------------------
-// draft_from_column_override
-// ---------------------------------------------------------------------------
 
 #[test]
 fn draft_from_override_uses_explicit_unix_milliseconds_for_numbers() {
@@ -786,7 +742,6 @@ fn draft_from_override_takes_format_and_display_zone_from_global_options() {
     assert_eq!(draft.format, TimestampOutputFormat::Locale);
     assert_eq!(draft.display_time_zone_kind, TimeZoneKindChoice::Iana);
     assert_eq!(draft.display_iana_name, "Europe/London");
-    // 全局展示时区是 utc 时，IANA 名仍是默认占位。
     let global_utc = TimestampOptions {
         display_time_zone: TimeZoneSpec::Utc,
         ..global
@@ -906,17 +861,12 @@ fn draft_from_override_falls_back_to_base_plus_custom_on_bad_options() {
         };
         let draft =
             draft_from_column_override(&current, Some(&global), PresentationSemanticKind::Number);
-        // 非法 options 回落到 base + custom：全局格式保留，解释回到
-        // number 种的默认 Unix 毫秒。
         assert_eq!(draft.mode, PresentationMode::Custom);
         assert_eq!(draft.interpretation, InterpretationChoice::UnixMilliseconds);
         assert_eq!(draft.format, TimestampOutputFormat::Locale);
     }
 }
 
-// ---------------------------------------------------------------------------
-// global_timestamp_options_from_snapshot
-// ---------------------------------------------------------------------------
 
 #[test]
 fn global_options_from_snapshot_reads_the_timestamp_config() {
@@ -936,10 +886,8 @@ fn global_options_from_snapshot_reads_the_timestamp_config() {
             source_time_zone: None,
         })
     );
-    // 非法配置缺省，不抛错。
     let snapshot = snapshot_with(Some(json!({ "format": "nope" })));
     assert_eq!(global_timestamp_options_from_snapshot(&snapshot), None);
-    // 别的渲染器配置不影响。
     let mut snapshot = ValuePresentationSnapshot::default();
     snapshot.configs.insert(
         "other.clock".to_owned(),
@@ -951,9 +899,6 @@ fn global_options_from_snapshot_reads_the_timestamp_config() {
     assert_eq!(global_timestamp_options_from_snapshot(&snapshot), None);
 }
 
-// ---------------------------------------------------------------------------
-// 小守卫
-// ---------------------------------------------------------------------------
 
 #[test]
 fn guards_accept_only_the_exact_choice_strings() {
@@ -1001,9 +946,6 @@ fn choice_from_str_parses_and_rejects() {
     assert_eq!(TimestampOutputFormat::from_str("nope"), None);
 }
 
-// ---------------------------------------------------------------------------
-// 往返：草稿 → 配置 / 覆盖 → JSON → 校验回同一值
-// ---------------------------------------------------------------------------
 
 #[test]
 fn round_trip_draft_to_options_and_back() {
@@ -1029,7 +971,6 @@ fn round_trip_draft_to_override_and_back() {
 
 #[test]
 fn round_trip_draft_from_override_is_stable() {
-    // custom 草稿 → 覆盖 → 再还原，字段不变。
     let mut d = draft();
     d.interpretation = InterpretationChoice::UnixSeconds;
     d.format = TimestampOutputFormat::Iso;

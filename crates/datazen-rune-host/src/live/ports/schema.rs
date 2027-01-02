@@ -365,18 +365,12 @@ impl datazen_ui_api::ports::SchemaPort for LiveAdapter {
         if navigator_objects::attachment(&session).as_ref() != Some(attachment) {
             return Err(FAILED.into());
         }
-        // Keep the attachment stable across the actual atomic no-clobber
-        // commit. The caller is the same UI event that rechecked the graph.
         let saved = crate::jobs::save_new_bytes(destination, bytes).map_err(|_| FAILED.to_owned());
         drop(session);
         saved
     }
 
     fn table_inbound_references(&self, _table: &str) -> Result<Vec<InboundRef>, String> {
-        // E3: the inbound scan runs as a job over the live session — the
-        // walk of the whole catalog is unbounded IO and never the frame
-        // loop's to wait for. The references button sends the job and the
-        // list renders its delivery; this synchronous path stays closed.
         Err("the inbound scan goes through the inbound job — the references button runs it".into())
     }
 }

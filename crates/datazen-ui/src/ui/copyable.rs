@@ -1,52 +1,3 @@
-//! Copyable error text: a selectable message with an optional copy control.
-//!
-//! This is a reusable base ported from `packages/ui/src/CopyableError.tsx`. No
-//! `views/` caller uses it yet; it exists so later tasks can compose it instead
-//! of re-styling copyable error messages by hand.
-//!
-//! ## What it owns
-//!
-//! - The message body, selectable and wrapping so long errors stay readable.
-//! - A `mono` mode that renders the message in the kit's monospace type (the
-//!   React `<pre>` form).
-//! - An optional copy control that writes the exact message to the clipboard
-//!   (`tx.copy`) when pressed.
-//! - `role="alert"` when the message is not mono (a mono/technical block is not
-//!   announced the same way as an inline alert in the React source).
-//!
-//! Everything visual comes from [`Kit`]: text colour from `c.danger.fg`,
-//! secondary/hover treatment from danger tokens, type from `k.ty.text_xsmall` /
-//! `k.ty.small` / `k.ty.mono`, radii from `k.radius`, and glyphs from
-//! `k.glyph.{copy,check}`. No colour literals live here.
-//!
-//! ## What it leaves out
-//!
-//! - Timed "copied" feedback: the control shows `common.copied` / check glyph
-//!   when [`CopyableError::copied`] is true (caller computes from its state,
-//!   e.g. `copied_until > now`) and reverts when false. On press the control
-//!   copies, schedules `tx.wake_after(1500ms)` so the runtime wakes for a
-//!   redraw, and invokes the caller callback (which should record the deadline
-//!   in state and re-time on repeated presses). Translation uses
-//!   `t("common.copy")` / `t("common.copied")`; the message is owned by the
-//!   caller.
-//!
-//! ## Key convention
-//!
-//! `CopyableError`:
-//!
-//! | part | key             |
-//! |------|-----------------|
-//! | root | `<key>`         |
-//! | text | `<key>-text`    |
-//! | copy | `<key>-copy`    |
-//!
-//! `CopyButton` (kit [`Button`] base; the root keeps the caller's key):
-//!
-//! | part   | key                                        |
-//! |--------|--------------------------------------------|
-//! | root   | `<key>`                                    |
-//! | glyph  | kit-internal `icon` (hidden from AT)       |
-//! | label  | kit-internal `label` (hidden from AT)      |
 
 use crate::ui::button::KeyedButton;
 use crate::ui::layout::Flexible;
@@ -59,21 +10,10 @@ use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
 use crate::i18n;
 use crate::icons::{ICON_CHECK, ICON_COPY};
 
-/// Duration the "copied" feedback stays visible after a copy press.
 const COPIED_FEEDBACK_MS: u64 = 1500;
 
-/// Height of the kit's small push button, in points.
 pub const BUTTON_SM: f32 = 24.0;
 
-/// A copy control with timed "copied" feedback, built on the kit small button.
-///
-/// React's history card used a plain action button, then hand-wired `tx.copy` +
-/// `wake_after(1500ms)` in two identical branches. This base owns that contract:
-/// a press copies [`CopyButton::text`], schedules a
-/// [`COPIED_FEEDBACK_MS`] wake so the caller's state can flip back after the
-/// deadline, then runs the caller callback. `copied` drives `common.copied` +
-/// `ICON_CHECK`; otherwise the caller label (default `common.copy`) +
-/// [`ICON_COPY`].
 #[derive(Default)]
 pub struct CopyButton<'a> {
     key: String,
@@ -107,30 +47,20 @@ impl<'a> CopyButton<'a> {
     }
 
     crate::ui::setters! {
-        /// Glyph shown while not copied. Defaults to [`ICON_COPY`].
         pub icon: &'static Icon => Some;
-        /// Label shown while not copied. Defaults to `common.copy`.
         pub label: &'a str => Some;
-        /// Override the visual label style while retaining the kit button's accessible name.
         pub label_style: TextStyle => Some;
-        /// Tooltip/description text (the React `title` prop).
         pub help: &'a str => Some;
-        /// Button height in points. Defaults to [`BUTTON_SM`].
         pub height: f32;
-        /// Override the kit button's control size.
         pub control_size: ControlSize;
-        /// Show feedback (`common.copied` + check glyph) when true.
         pub copied: bool;
     }
 
-    /// Override the button's horizontal and vertical padding.
     pub fn padding(mut self, horizontal: f32, vertical: f32) -> Self {
         self.padding = Some((horizontal, vertical));
         self
     }
 
-    /// Called after the text is copied and the feedback wake is scheduled (record
-    /// `copied_until = tx.clock() + 1.5` in state).
     pub fn on_copy_tx<S: 'static>(mut self, f: impl Fn(&mut S, &mut Tx) + 'static) -> Self {
         let text = self.text.to_owned();
         self.acts.push(Box::new(move |e: El| {
@@ -143,9 +73,6 @@ impl<'a> CopyButton<'a> {
         self
     }
 
-    /// Bind a guarded copy action. The callback owns validation and writes
-    /// the text itself, so stale dialog actions can be rejected before the
-    /// clipboard changes.
     pub fn on_copy_guarded_tx<S: 'static>(mut self, f: impl Fn(&mut S, &mut Tx) + 'static) -> Self {
         self.acts.push(Box::new(move |e: El| {
             e.on_press(move |state: &mut S, tx: &mut Tx| f(state, tx))
@@ -153,8 +80,6 @@ impl<'a> CopyButton<'a> {
         self
     }
 
-    /// Build the copy control. Without an `on_copy_tx` handler a press still copies
-    /// and schedules the feedback wake.
     pub fn build<S: 'static>(self, dark: bool) -> El {
         let k = crate::ui::kit::kit(dark);
         let label = if self.copied {
@@ -199,7 +124,6 @@ impl<'a> CopyButton<'a> {
 
 type CopyBind = Box<dyn FnOnce(El) -> El>;
 
-/// Selectable, optionally copyable error text.
 pub struct CopyableError {
     key: String,
     message: String,
@@ -224,27 +148,17 @@ impl CopyableError {
     }
 
     crate::ui::setters! {
-        /// Show a copy control beside the message.
         pub copy_button: bool;
-        /// Render in monospace (the React `<pre>` form).
         pub mono: bool;
-        /// Show transient "copied" feedback (`common.copied` + check icon) when true.
-        /// Caller computes this from its state, e.g. `copied_until.map_or(false, |u| now < u)`.
         pub copied: bool;
         pub text_style: TextStyle => Some;
     }
 
-    /// Called when the copy control is pressed. The control also writes the
-    /// exact message to the clipboard and schedules `tx.wake_after(1500ms)` so
-    /// the runtime produces a frame for feedback revert. Handler receives `&mut Tx`
-    /// (e.g. to record `copied_until = Some(tx.clock() + 1.5)` in state).
     pub fn on_copy_tx<S: 'static>(mut self, f: impl Fn(&mut S, &mut Tx) + 'static) -> Self {
         let message = self.message.clone();
         self.on_copy = Some(Box::new(move |e: El| {
             e.on_press(move |state: &mut S, tx: &mut Tx| {
                 tx.copy(message.clone());
-                // Schedule a wake so the runtime produces a frame at/after expiry
-                // for timed feedback revert (caller/state decide visibility).
                 tx.wake_after(Duration::from_millis(COPIED_FEEDBACK_MS));
                 f(state, tx);
             })
@@ -252,15 +166,10 @@ impl CopyableError {
         self
     }
 
-    /// Called when the copy control is pressed, after copying and scheduling wake.
-    /// Backward-compatible variant without `Tx` access.
     pub fn on_copy<S: 'static>(self, f: impl Fn(&mut S) + 'static) -> Self {
         self.on_copy_tx(move |state: &mut S, _tx: &mut Tx| f(state))
     }
 
-    /// Builds the copyable error. `S` is the runtime state type: the copy
-    /// control always needs a typed press handler so it can write to the
-    /// clipboard and schedule the feedback wake.
     pub fn build<S: 'static>(self, k: &Kit) -> El {
         let text_key = format!("{}-text", self.key);
 
@@ -306,8 +215,6 @@ impl CopyableError {
                 let message = self.message.clone();
                 btn = btn.on_press(move |_state: &mut S, tx: &mut Tx| {
                     tx.copy(message.clone());
-                    // Schedule a wake so the runtime produces a frame at/after expiry
-                    // for timed feedback revert (caller/state decide visibility).
                     tx.wake_after(Duration::from_millis(COPIED_FEEDBACK_MS));
                 });
             }

@@ -1,40 +1,9 @@
-//! Tabs: tablist/tab strip with roving focus and optional tabpanel.
-//!
-//! Ported from `packages/ui/src/Tabs.tsx`. Two modes:
-//! - **panel mode** (`panel` set): renders bar + tablist + `role="tabpanel"` body.
-//! - **bar-only mode** (`panel` absent): tablist is the root (no extra wrapper).
-//!
-//! Roving tabindex: active tab is the single Tab stop (`focusable(true)`), others
-//! are not focusable. Left/Right/Home/End move selection (automatic activation)
-//! and invoke `on_change`; the host rebuilds with the new active tab so roving
-//! focus follows the active item. Enter/Space activate the focused tab.
-//!
-//! ## Accessibility
-//!
-//! Tab selection is exposed with `focus_selected(selected)` on each tab (the active
-//! tab reports selected, others unselected) while roving tabindex keeps only the
-//! active tab focusable. In panel mode the tabpanel is associated by name via
-//! `role("tabpanel")` and a label matching the active tab's accessible label; rune
-//! does not currently expose `aria-controls`, so this name-based association is used
-//! until upstream provides it.
-//!
-//! ## Key convention
-//!
-//! | part        | key                |
-//! |-------------|--------------------|
-//! | root        | `<key>`            |
-//! | tablist     | `<key>-tablist`    |
-//! | tab         | `<key>-tab-{id}`   |
-//! | panel       | `<key>-panel`      |
-//!
 
 use crate::ui::layout::Flexible;
 use rune::{col, row, text, Color, El, Key, KeyEvent};
 use rune_kit::list_nav::NavStep;
 use std::rc::Rc;
 
-/// All horizontal tab strips wrap. Their owners decide how to move focus
-/// and which modifiers and activation keys to handle.
 pub(crate) fn tab_target(key: &Key, index: usize, len: usize) -> Option<usize> {
     let step = match key {
         Key::Right => NavStep::Down,
@@ -91,7 +60,6 @@ impl<S: 'static> Tabs<S> {
     }
 
     crate::ui::setters! {
-        /// Panel content for the active tab. If omitted, renders bar-only strip.
         pub panel: El => Some;
     }
 
@@ -140,7 +108,7 @@ impl<S: 'static> Tabs<S> {
             let mut tab = row()
                 .key(format!("{}-tab-{}", self.key, item.id))
                 .role("tab")
-                .focusable(selected) // roving tabindex: only active tab is a Tab stop
+                .focusable(selected)
                 .focus_selected(selected)
                 .h(28.0)
                 .px(10.0)
@@ -227,7 +195,6 @@ impl<S: 'static> Tabs<S> {
                         .child(panel),
                 )
         } else {
-            // Bar-only: root is the tablist container with required root key.
             crate::ui::layout::flexible_row(self.key).child(list.flex_width())
         }
     }

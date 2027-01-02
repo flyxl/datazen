@@ -1,4 +1,3 @@
-//! Single live FIFO, runtime startup, owner pruning, and delivery order.
 use super::worker_resources::WorkerResources;
 use super::*;
 
@@ -89,8 +88,6 @@ pub(super) fn spawn(resources: WorkerResources) -> thread::JoinHandle<()> {
             #[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
             let mut workflow_projection_proof: Option<(workflow_widget_ui::Ticket,
                 QueuedSqlOwner, Arc<datazen_driver_bundle::file::ProjectionMainProof>)> = None;
-            // Independent of the active page; the worker keeps its Tokio
-            // runtime live even while waiting for UI jobs.
             let monitor_engine = monitor_host.as_ref().map(|host| host.start(&runtime));
             while let Some(job) = runtime.block_on(job_rx.recv()) {
                 #[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
@@ -336,7 +333,6 @@ pub(super) fn spawn(resources: WorkerResources) -> thread::JoinHandle<()> {
                             admission: &session,
                             scope: scope.as_ref(),
                         };
-                        // Opens and runs share this FIFO; check before any definition or SQL.
                         let current = worker_session.lock().is_ok_and(|live| attachment.owns(&live));
                         let results = if current {
                             runtime.block_on(run_workflow_engine(
@@ -749,9 +745,6 @@ pub(super) fn spawn(resources: WorkerResources) -> thread::JoinHandle<()> {
                             None
                         };
                         if let Some(error) = error {
-                            // A job refused before submission has no live execution
-                            // to settle. A pending close can finish for this exact
-                            // generation without a synthetic execution receipt.
                             if answer_tx.send(Deliver(AdapterDelivery::QueryTerminal { generation })).is_err() {
                                 break;
                             }
@@ -763,7 +756,6 @@ pub(super) fn spawn(resources: WorkerResources) -> thread::JoinHandle<()> {
                                 }
                             };
                             if answer_tx.send(answer).is_err() { break; }
-                            // An unsubmitted query has no execution history or artifact.
                             continue;
                         }
                         query_execution::run_delivery(

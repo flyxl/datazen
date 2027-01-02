@@ -1,4 +1,3 @@
-//! Exact accepted request provenance for a bound table's read-only SQL preview.
 use crate::AppState;
 use datazen_ui_api::{ColumnFilter, ColumnSort, FilterCondition, NativeStructureTarget, TablePage};
 
@@ -49,8 +48,6 @@ impl AppState {
     pub(crate) fn bound_preview_plan(&self) -> Option<(&NativeStructureTarget, &BoundReadPlan)> {
         let (generation, target, read) = self.bound_table.as_ref()?;
         let plan = read.plan.as_ref()?;
-        // A successful empty-next probe does not publish that page, and a
-        // same-name tab in another namespace cannot use its receipt.
         (read.completed
             && *generation == self.read_generation
             && self.bound_structure_is_current(target)

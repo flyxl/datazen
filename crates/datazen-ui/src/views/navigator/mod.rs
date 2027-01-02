@@ -1,4 +1,3 @@
-//! Connection tree, navigation commands and dialogs.
 
 pub mod build_flat_rows;
 pub(crate) mod connection_export_live;

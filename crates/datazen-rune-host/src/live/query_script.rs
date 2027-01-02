@@ -1,4 +1,3 @@
-//! Native SQL script validation and ordered result collection.
 
 use datazen::execution::domain::sql_guard::{check_sql, sql_main_keyword, tokenize_sql};
 use datazen_driver_api::query_editor::{QueryEditor, ScriptValidation};
@@ -47,7 +46,6 @@ pub(super) fn statements(editor: &QueryEditor, sql: &str) -> Result<Vec<String>,
 #[cfg(test)]
 mod validation_tests;
 
-// The existing native renderer draws one fixed-width integer bar per row.
 const MAX_AUTO_CHART_ROWS: usize = 12;
 
 fn exact_bar_value(cell: Option<&Cell>) -> bool {
@@ -60,8 +58,6 @@ fn exact_bar_value(cell: Option<&Cell>) -> bool {
     }
 }
 
-/// Metadata for a statement is admissible only if every observation agrees.
-/// A contradictory late observation must not repurpose already collected rows.
 #[derive(Default)]
 enum ColumnTypes {
     #[default]
@@ -165,9 +161,6 @@ impl Page {
         {
             return false;
         }
-        // Choose the same first parseable column as the Native bar renderer.
-        // The display strings identify that column, but only the actual typed
-        // wire values can decide eligibility: numeric-looking text is not a bar.
         let value_col = (0..self.columns.len()).find(|&col| {
             self.rows
                 .iter()
@@ -214,7 +207,6 @@ impl ResultPages {
         if output["kind"] == "statementSummary" {
             if let Ok(summary) = serde_json::from_value::<StatementSummary>(output) {
                 if let Some(page) = self.pages.get_mut(summary.statement_index) {
-                    // The statement's final total is not a row-batch increment.
                     page.summary = Some(summary);
                 }
             }
@@ -243,10 +235,6 @@ impl ResultPages {
                 if self.script && names.len() != columns.len() {
                     return Err("Statement metadata has an invalid column name.".into());
                 }
-                // PostgreSQL publishes metadata through the resource stream
-                // and the host emits the completed statement metadata again.
-                // An identical header is idempotent, but disagreement would
-                // make it unsafe to render the rows as belonging to this tab.
                 if self.script && page.has_metadata && page.columns != names {
                     return Err("Conflicting statement metadata.".into());
                 }
@@ -277,9 +265,6 @@ impl ResultPages {
                 Some(_) => {}
             }
         }
-        // Some result providers return a whole artifact chunk. Keep only
-        // the requested prefix regardless of chunk boundaries, but consume
-        // terminal metadata and all completion artifacts normally.
         let available = self.display_limit.map_or(usize::MAX, |limit| {
             (limit as usize).saturating_sub(page.rows.len())
         });
@@ -294,8 +279,6 @@ impl ResultPages {
     pub(super) fn finish(self) -> Result<Vec<CollectedPage>, String> {
         if self.script
             && self.pages.iter().any(|page| {
-                // PostgreSQL has a typed terminal summary even for an empty
-                // SELECT. Never invent a page without metadata and completion.
                 !page.has_metadata
                     || page.columns.is_empty()
                     || !(page.has_rows || page.summary.is_some())

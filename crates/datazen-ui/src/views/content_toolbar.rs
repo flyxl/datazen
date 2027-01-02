@@ -1,19 +1,3 @@
-//! The 48pt content toolbar — 1:1 port of React `ContentToolbar.tsx`.
-//!
-//! The React component is controlled entirely by props; this module keeps that
-//! seam with [`ContentToolbarVm`] and host callbacks instead of reaching into
-//! `AppState`. `views::chrome::content_toolbar` builds the VM from the current
-//! section and wires the actions the Rune host already has; a view track can
-//! enable the remaining flags without touching this component.
-//!
-//! React `data-testid` values are kept as element keys:
-//! `conn-toolbar-new-query`, `content-toolbar-new-table`,
-//! `content-toolbar-er-diagram`, `content-toolbar-objects`,
-//! `content-toolbar-privileges`, `conn-toolbar-export`, `conn-toolbar-ai`,
-//! `conn-toolbar-kv-context-bar`. The pre-existing `toolbar-new-query` key is
-//! kept as a zero-size marker so older probes still find the new-query action.
-//!
-//! `compact` is supplied by the VM or computed from the measured catalog toolbar.
 
 use crate::ui::prelude::*;
 use std::rc::Rc;
@@ -26,15 +10,12 @@ use crate::icons::{
     ICON_TABLE, ICON_TERMINAL,
 };
 
-/// React `ToolbarShell` band height (`h-12 min-h-[48px]`).
 pub const TOOLBAR_HEIGHT: f32 = 48.0;
 
-/// React `useCompactToolbar` constants.
 pub const TOOLBAR_EXPANDED_BUTTON_WIDTH: f32 = 96.0;
 pub const TOOLBAR_GAP: f32 = 8.0;
 pub const TOOLBAR_HORIZONTAL_PADDING: f32 = 32.0;
 
-/// React `estimateExpandedToolbarWidth`.
 pub fn estimate_expanded_toolbar_width(
     expanded_button_count: usize,
     fixed_extra_width: f32,
@@ -46,9 +27,7 @@ pub fn estimate_expanded_toolbar_width(
         + fixed_extra_width
 }
 
-/// React `contentToolbarExpandedMinWidth` — the exact left-button arithmetic.
 pub fn content_toolbar_expanded_min_width(vm: &ContentToolbarVm) -> f32 {
-    // The width estimate budgets two buttons for object browsing and privileges.
     let left_buttons = usize::from(vm.show_new_query)
         + usize::from(vm.show_new_table)
         + usize::from(vm.show_er_diagram)
@@ -63,15 +42,12 @@ pub fn content_toolbar_expanded_min_width(vm: &ContentToolbarVm) -> f32 {
     estimate_expanded_toolbar_width(left_buttons, TOOLBAR_GAP + right_cluster + detail_toggle)
 }
 
-/// The state relay of an active KV panel. Only the selected key matters: an
-/// absent or blank key means the AI button must not be offered.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct KvPanelState {
     pub selected_key: Option<String>,
 }
 
 impl KvPanelState {
-    /// React `hasKvAiFacts({ selectedKey })` — a blank key is no fact.
     pub fn has_ai_facts(&self) -> bool {
         self.selected_key
             .as_deref()
@@ -79,7 +55,6 @@ impl KvPanelState {
     }
 }
 
-/// React `ContentToolbarProps` as a cloneable value.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ContentToolbarVm {
     pub show_new_query: bool,
@@ -90,21 +65,13 @@ pub struct ContentToolbarVm {
     pub ai_chat_open: bool,
     pub detail_panel_applicable: bool,
     pub detail_open: bool,
-    /// A driver contributed a context bar (`contextBarSlot` present).
     pub has_context_bar: bool,
-    /// `undefined` on a relational panel; present on a KV panel.
     pub kv_panel: Option<KvPanelState>,
-    /// `useCompactToolbar` hides labels in narrow bands.
     pub compact: bool,
     pub catalog_view_dark: Option<bool>,
-    /// Resolved `t("common.newQuery")` strings. The T0-03 sweep pins two calls
-    /// to that key in `views/chrome.rs`, so the host supplies both the visible
-    /// label and the accessible label instead of the builder calling `t`.
     pub new_query_label: String,
     pub new_query_aria: String,
-    /// Section title shown at the left edge (existing `content-toolbar-title`).
     pub title: String,
-    /// The host chooses which right-side actions are available.
     pub show_docs: bool,
     pub show_ai: bool,
 }
@@ -114,7 +81,6 @@ impl ContentToolbarVm {
         self.show_batch_export && self.show_new_query
     }
 
-    /// React `showAiChat`: no relay (relational) or a KV panel with a key.
     pub fn show_ai_chat(&self) -> bool {
         self.kv_panel
             .as_ref()
@@ -242,7 +208,6 @@ impl<'a, S: 'static> ContentToolbar<'a, S> {
                 .on_optional_press(&callbacks.on_create_table)
         });
         bar.push_if(vm.show_er_diagram, || {
-            // Keep the separate wrapper and activation keys for keyboard and e2e queries.
             let diagram = command(
                 "content-toolbar-er-diagram-button",
                 "common.erDiagram",
@@ -282,7 +247,6 @@ impl<'a, S: 'static> ContentToolbar<'a, S> {
 
         bar.push_if(!vm.has_context_bar, || row().flex_width());
 
-        // Trailing controls always show icons, including on wide screens.
         let trailing = |key: &str, title: &str, glyph, active| {
             button(&theme, key, title, title, glyph, true, active, None)
         };

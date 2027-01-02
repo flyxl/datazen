@@ -1,4 +1,3 @@
-//! Bind an exact visible Workflow or historical capture to a native Dashboard.
 
 use super::*;
 
@@ -136,9 +135,6 @@ impl FileDashboardStore {
         })
     }
 
-    /// Publish both rows (including a newly created board) at once. Refuse a
-    /// changed or unrecognized document instead of overwriting it from cache.
-    /// The state lock serializes this process; this is not an OS file lock.
     pub(super) fn publish_workflow_binding(
         &self,
         before: &DashboardDocument,

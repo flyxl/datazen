@@ -1,5 +1,3 @@
-//! Exercise the former in-memory report fallback through the real Dashboard
-//! navigation and form. The older-port fixture checks dispatch, not persistence.
 use datazen_ui::{i18n::t, start_shared_app_state, view, AppState};
 use datazen_ui_api::{
     ports::{ConnectionPort, DashboardEditorPort, DashboardPort, TablePort},
@@ -132,8 +130,6 @@ fn assert_draft(rt: &Runtime<AppState>) {
 #[test]
 fn hosted_without_reports_never_shows_memory_rows_or_loses_existing_draft() {
     let mut rt = mount(Some(Box::new(UnimplementedAdapter)));
-    // Even if something populated the demo-only store earlier, no hosted
-    // widget may be read from it or created there.
     let decoy = rt
         .state
         .workspace
@@ -158,8 +154,6 @@ fn hosted_without_reports_never_shows_memory_rows_or_loses_existing_draft() {
     assert!(rt.find(&format!("widget-{decoy}")).is_none());
     assert!(rt.state.widget_bars.is_empty());
 
-    // Cover a draft saved by a previously mounted form before the port
-    // was lost, as well as a queued Save click from that form.
     rt.state.widget_title = rune::TextEdit::new(TITLE);
     rt.state.widget_query = rune::TextEdit::new(QUERY);
     let before = rt.state.workspace.dashboard_widgets();

@@ -1,53 +1,3 @@
-//! Port of `packages/frontend/src/lib/valuePresentation/presentationPlan.ts`
-//! (issue-32 T04) — the host presentation pipeline and per-column plans.
-//!
-//! Pure logic: no state, no Store, no Rune tree. The host builds one
-//! [`ColumnPresentationPlan`] per column at panel-plan time (prepare runs
-//! once per plan, never per row); the grid and aside consume the same
-//! `plan.present(value)`.
-//!
-//! # Decision order (React verbatim)
-//!
-//! 1. Overrides: with a source, look up [`column_override_key`] in
-//!    `snapshot.overrides`; query-result columns (no source) never match.
-//! 2. Override `raw` → status `raw`, prepare never runs.
-//! 3. Override `custom` → validate the options against the target
-//!    contribution's `validate_config` (failure → `invalid-config`);
-//!    an explicit custom override **bypasses the enabled gate** — a
-//!    specific choice beats the global switch.
-//! 4. Rules (overrides > rules > global default): after overrides, before
-//!    the default route. The snapshot's rules are non-empty only while the
-//!    timestamp renderer is enabled (the snapshot builder gates); the
-//!    first matching rule's options become the effective config and the
-//!    plan records `matched_rule_name`. A missing contribution falls to
-//!    the default route (which reports missing-renderer / default).
-//! 5. `inherit` or no match → the default route: temporal semantic kinds
-//!    default to `datazen.timestamp`; the route checks the enabled gate
-//!    (→ `disabled`), contribution presence (→ `missing-renderer`) and
-//!    config presence (→ `missing-config`) in that order.
-//! 6. An effective config whose version differs from the contribution's
-//!    declaration → `invalid-config` without calling prepare.
-//! 7. A panicking `prepare` is isolated into status `error` /
-//!    `plan-error` (React's try/catch, here `catch_unwind`) — the plan
-//!    stays usable and never records raw row values.
-//!
-//! # What maps where
-//!
-//! - The persisted column override identity remains compact JSON, identical
-//!   to React's key. The internal plan memo compares typed metadata directly
-//!   with the equivalent invalidation semantics; no JSON on cache hits.
-//! - `isZonedCellType` / `resolveCellType` come from the already-ported
-//!   `support::cell_types` (T253-256 base layer).
-//! - `resolvePresentationEnvironment`'s `navigator.language` /
-//!   `Intl.DateTimeFormat().resolvedOptions().timeZone` fallbacks become
-//!   `'en-US'` and `iana-time-zone`'s answer: the Rust host has no
-//!   navigator, and callers pass the app locale explicitly in practice.
-//! - The global `valuePresentationRegistry` default parameter becomes an
-//!   explicit `&ValuePresentationRegistry` argument (the Rust host owns
-//!   its registry instance).
-//! - prepare's exception isolation → `catch_unwind` around the
-//!   contribution call (the trait cannot express failure, so isolation is
-//!   the host's job, exactly like React's).
 
 use std::collections::BTreeMap;
 
@@ -70,12 +20,7 @@ use crate::support::value_presentation::value_presentation_rules::{
     find_first_matching_rule, ValuePresentationRule, ValuePresentationRuleContext,
 };
 
-// ---------------------------------------------------------------------------
-// Semantic kinds (via the ported cellTypes layer)
-// ---------------------------------------------------------------------------
 
-/// A column input for plan building (React `PresentationPlanColumn`): the
-/// host's minimal metadata, independent of the grid's column model.
 #[derive(Clone, Copy, Debug)]
 pub struct PresentationPlanColumn<'a> {
     pub name: &'a str,
@@ -84,11 +29,6 @@ pub struct PresentationPlanColumn<'a> {
     pub hints: Option<&'a CellTypeHints>,
 }
 
-/// The semantic-kind mapping table (React's verbatim):
-/// datetime → zoned ? instant : local-datetime; date → date; time → time;
-/// number → number; text / enum / uuid → text; bool / json / bytes /
-/// unknown → other. A missing cellType resolves through
-/// [`resolve_cell_type`].
 pub fn resolve_presentation_semantic_kind(column: &PresentationPlanColumn<'_>) -> SemanticKind {
     let cell_type = column
         .cell_type
@@ -120,7 +60,6 @@ pub(crate) fn semantic_kind(
     }
 }
 
-/// Column input + full source → the column context prepare receives.
 pub fn build_presentation_column_context<'a>(
     column: &PresentationPlanColumn<'a>,
     source: Option<ColumnSource<'a>>,
@@ -133,15 +72,7 @@ pub fn build_presentation_column_context<'a>(
     }
 }
 
-// ---------------------------------------------------------------------------
-// The override key
-// ---------------------------------------------------------------------------
 
-/// The table-column override key:
-/// `JSON.stringify([connectionId, database ?? null, namespace ?? null,
-/// table, column])` — no case folding (driver identifier semantics are
-/// preserved); missing fields are null and empty strings stay distinct
-/// from them (design §6, BUG-004 lesson).
 pub fn column_override_key(source: &ColumnSource<'_>) -> String {
     json!([
         source.connection_id,
@@ -164,11 +95,7 @@ pub(crate) fn explicit_override_for_plan<'a>(
     source.and_then(|source| snapshot.overrides.get(&column_override_key(&source)))
 }
 
-// ---------------------------------------------------------------------------
-// Environment + snapshot
-// ---------------------------------------------------------------------------
 
-/// An owned environment snapshot (React's `PresentationEnvironment`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PresentationEnvironmentSnapshot {
     pub locale: String,
@@ -197,11 +124,6 @@ impl PresentationEnvironmentSnapshot {
     }
 }
 
-/// Environment resolution: an explicit non-empty locale wins; otherwise
-/// 'en-US' (React's navigator.language fallback — the Rust host has no
-/// navigator and passes the app locale explicitly). The local time zone
-/// comes from `iana-time-zone` (React's Intl resolvedOptions), never
-/// empty.
 pub fn resolve_presentation_environment(locale: Option<&str>) -> PresentationEnvironmentSnapshot {
     let locale = match locale {
         Some(locale) if !locale.is_empty() => locale.to_string(),
@@ -216,12 +138,6 @@ pub fn resolve_presentation_environment(locale: Option<&str>) -> PresentationEnv
     PresentationEnvironmentSnapshot::new(locale, local_time_zone)
 }
 
-/// The in-memory presentation snapshot (immutable; revision identifies
-/// the configuration generation). Rules ride the same revision as the
-/// global config (one save bumps one revision — see the cache key).
-/// `PartialEq` is the hook layer's memo key (T158: React's `useMemo`
-/// deps are the base object's identity; equal content is the ownership
-/// world's faithful stand-in — an equal base yields an equal merge).
 #[derive(Clone, Debug, PartialEq)]
 pub struct ValuePresentationSnapshot {
     pub revision: u64,
@@ -233,9 +149,6 @@ pub struct ValuePresentationSnapshot {
 }
 
 impl ValuePresentationSnapshot {
-    /// The default snapshot (revision 0, all collections empty): the
-    /// loading state — temporal columns answer `disabled` and render with
-    /// the default display.
     pub fn default_snapshot(environment: PresentationEnvironmentSnapshot) -> Self {
         Self {
             revision: 0,
@@ -249,17 +162,12 @@ impl ValuePresentationSnapshot {
 }
 
 impl Default for ValuePresentationSnapshot {
-    /// The default environment (`en-US` / `UTC`) with nothing configured.
     fn default() -> Self {
         Self::default_snapshot(PresentationEnvironmentSnapshot::default())
     }
 }
 
-// ---------------------------------------------------------------------------
-// Plans
-// ---------------------------------------------------------------------------
 
-/// A plan's status.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ColumnPresentationStatus {
     Ready,
@@ -272,11 +180,8 @@ pub enum ColumnPresentationStatus {
     Error,
 }
 
-/// The stable present-fallback reason for each non-ready status.
 pub fn fallback_presentation_reason(status: ColumnPresentationStatus) -> &'static str {
     match status {
-        // Ready always carries a prepared presenter; defensive parity with
-        // React's error value.
         ColumnPresentationStatus::Ready => "plan-error",
         ColumnPresentationStatus::Default => "no-renderer",
         ColumnPresentationStatus::Raw => "raw-override",
@@ -288,8 +193,6 @@ pub fn fallback_presentation_reason(status: ColumnPresentationStatus) -> &'stati
     }
 }
 
-/// The plan owns its name and prepared presenter. Metadata is borrowed only
-/// while resolving rules and preparing a presenter, never across a refresh.
 pub struct ColumnPresentationPlan {
     pub column_name: String,
     pub status: ColumnPresentationStatus,
@@ -328,9 +231,6 @@ pub(crate) enum PlanConfig<'a, T> {
     Global,
 }
 
-/// The timestamp rule lookup every plan builder shares: an empty rule
-/// list, a missing contribution, or no match reads as `None` — the plan
-/// falls through to the global config.
 pub(crate) fn timestamp_rule_lookup<'a>(
     snapshot: &'a ValuePresentationSnapshot,
     registry: &ValuePresentationRegistry,
@@ -344,9 +244,6 @@ pub(crate) fn timestamp_rule_lookup<'a>(
     Some((rule.name.as_str(), &rule.options))
 }
 
-/// Both preview and runtime choose exactly one configuration. A renderer
-/// error is final, even for a matching rule. Never fall through to a lower
-/// priority rule, or present a raw override as a timestamp.
 pub(crate) fn resolve_plan<'a, T: 'a>(
     column: PresentationColumnContext<'_>,
     explicit: Option<&'a ColumnPresentationOverride>,
@@ -413,8 +310,6 @@ pub(crate) fn resolve_plan<'a, T: 'a>(
 
 pub struct BuildColumnPresentationPlansInput<'a> {
     pub columns: Vec<PresentationPlanColumn<'a>>,
-    /// The table identity; absent for query-result columns (overrides
-    /// unavailable).
     pub source: Option<ColumnSource<'a>>,
     pub snapshot: &'a ValuePresentationSnapshot,
 }
@@ -479,9 +374,6 @@ pub(crate) fn build_one_column_plan(
     )
 }
 
-/// Build plans for every column, in input order. Empty input → empty
-/// output; duplicate names produce independent plans (no dedup, no
-/// error).
 pub fn build_column_presentation_plans(
     input: &BuildColumnPresentationPlansInput<'_>,
     registry: &ValuePresentationRegistry,
@@ -493,18 +385,13 @@ pub fn build_column_presentation_plans(
         .collect()
 }
 
-// ---------------------------------------------------------------------------
-// Plan cache key
-// ---------------------------------------------------------------------------
 
-/// `columnsRevision` — a number or a string (React's `number | string`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ColumnsRevision {
     Number(u64),
     Text(String),
 }
 
-/// `compute_presentation_plan_cache_key`'s input.
 pub struct PresentationPlanCacheKeyInput<'a> {
     pub source: Option<ColumnSource<'a>>,
     pub columns: Vec<PresentationPlanColumn<'a>>,
@@ -515,9 +402,6 @@ pub struct PresentationPlanCacheKeyInput<'a> {
     pub columns_revision: Option<ColumnsRevision>,
 }
 
-/// The internal cache identity. It keeps the exact factors of the previous
-/// JSON array without producing bytes on every render poll. Persisted override
-/// keys still use the independent four-source-plus-column JSON contract.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PresentationPlanCacheKey {
     source: Option<OwnedColumnSource>,
@@ -533,9 +417,6 @@ struct CacheColumn {
     name: String,
     data_type: String,
     semantic_kind: SemanticKind,
-    // This is a fast-path witness, not part of the logical cache identity.
-    // With no override/type hints, semantic_kind is a deterministic function
-    // of data_type; None and the empty string both resolve to Unknown.
     implicit: bool,
 }
 
@@ -568,9 +449,6 @@ impl CacheColumn {
 }
 
 impl PresentationPlanCacheKey {
-    /// On a cache hit, compare with borrowed live metadata instead of
-    /// constructing a second key or serializing a document. Hinted columns
-    /// still use the canonical semantic resolver whenever needed.
     pub fn matches(&self, input: &PresentationPlanCacheKeyInput<'_>) -> bool {
         self.source.as_ref().map(OwnedColumnSource::base) == input.source.map(ColumnSource::base)
             && self.config_revision == input.config_revision
@@ -587,7 +465,6 @@ impl PresentationPlanCacheKey {
     }
 }
 
-/// Construct the owned memo key only when the borrowed match has failed.
 pub fn compute_presentation_plan_cache_key(
     input: &PresentationPlanCacheKeyInput<'_>,
 ) -> PresentationPlanCacheKey {
@@ -603,9 +480,6 @@ pub fn compute_presentation_plan_cache_key(
     }
 }
 
-/// A registry handle the plan builder can share with callers that also
-/// need to register (kept for API symmetry with React's default-parameter
-/// form).
 pub fn registry_with_timestamp() -> ValuePresentationRegistry {
     let mut registry = ValuePresentationRegistry::new();
     let _ = registry.register(

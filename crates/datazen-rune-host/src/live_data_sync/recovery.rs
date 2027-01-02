@@ -1,5 +1,3 @@
-//! Read-only verification of interrupted Data Sync jobs. A durable receipt
-//! describes the old endpoint scope, not the effects of its SQL.
 use std::sync::{
     atomic::{AtomicBool, Ordering},
     Arc,
@@ -39,9 +37,6 @@ const LEGACY_SCOPE: &str =
     "This older Data Sync receipt cannot prove its original database identities. Compare again.";
 pub(super) const REAUTHORIZED_REASON: &str = "syncEffectsRequireFreshComparison";
 
-/// Retain the existing namespace fingerprint for budget admission, and record
-/// a second digest of the driver's credential-free physical identity for
-/// recovery. Neither an absolute file path nor a server descriptor is stored.
 pub(super) fn target(
     endpoint: &TransferEndpoint,
 ) -> Result<(String, JobRecoveryTarget), &'static str> {
@@ -73,8 +68,6 @@ fn scope_target(
     Ok((scope_id, recovery))
 }
 
-/// The production child-window request enters the same authority check as
-/// direct recovery verification; it cannot re-use an existing apply review.
 pub(super) async fn verify_request(
     session: &super::Session,
     registry: &DriverRegistry,
@@ -178,9 +171,6 @@ pub(super) async fn verify(
         &destination.identity,
         destination.sql_scope.as_ref(),
     )?;
-    // Use newly opened read-only resources, with the same driver identity
-    // check as the existing Data Sync comparison. Never open the writer/admit
-    // or dispatch an apply job. Keep both handles alive until verification ends.
     let source = ReadSide::open_scope(
         connections,
         registry,
@@ -223,8 +213,6 @@ pub(super) async fn verify(
     result
 }
 
-/// A database identity alone does not prove that the selected named schema
-/// is still present. Recheck the actual read-only catalog when one is named.
 async fn ensure_schema(side: &ReadSide) -> Result<(), String> {
     if let Some(schema) = &side.schema {
         let available = side
@@ -257,16 +245,11 @@ impl JobRecoveryVerifier for VerifiedEndpoints {
         _: &RequestContext,
         request: &JobRecoveryRequest,
     ) -> Result<JobRecoveryVerification, PortError> {
-        // The receipt snapshot is covered by the caller's CAS version; its
-        // immutable recovery target must still match the authorized endpoints.
         if request.details.recovery_targets != self.targets {
             return Err(PortError::BackendUnavailable(
                 "Recovery scope changed".into(),
             ));
         }
-        // Endpoint reauthorization alone does not prove row effects. As with
-        // the Server verifier, preserve unknown effects and require a fresh
-        // comparison before any new write.
         Ok(JobRecoveryVerification {
             result: JobRecoveryResult {
                 verdict: JobRecoveryVerdict::RequireManualReview,

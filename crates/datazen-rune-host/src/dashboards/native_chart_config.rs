@@ -1,5 +1,3 @@
-//! Replace only the chart display configuration of one exact retained Query
-//! widget. No workflow/connection path, execution, refresh, or query dispatch.
 use super::{
     native_query::DashboardQueryCapture, DashboardDocument, FileDashboardStore, WidgetRecord,
 };
@@ -214,7 +212,6 @@ impl FileDashboardStore {
         Ok(Outcome::Updated { revision: next })
     }
 
-    /// Presentation only: retain the original workflow and captured data.
     pub(crate) fn edit_retained_presentation(
         &self,
         lease: super::native_widget_edit::TitleLease,
@@ -369,8 +366,6 @@ impl FileDashboardStore {
         let old_json = row.chart_config_json.as_deref().ok_or(Error::Unavailable)?;
         let old: ChartConfig = serde_json::from_str(old_json).map_err(|_| Error::Unavailable)?;
         let changed = old != request.config;
-        // A no-op still checks against the real existing file. It never opens
-        // for writing or stages a replacement.
         let (original, raw, permissions) =
             self.rename_disk_snapshot(changed).map_err(disk_error)?;
         let mut disk = verified_document(&raw, &current)?;
@@ -404,8 +399,6 @@ impl FileDashboardStore {
         candidate_row.chart_config_json = Some(new_json);
         candidate_row.updated_at = updated_at;
         let next = revision(&candidate_row, capture).ok_or(Error::InvalidConfig)?;
-        // Same audited guarded temporary replacement as board rename. It
-        // rechecks the exact bytes/permissions and, on Unix, held inode.
         self.publish_renamed_document(&original, &raw, &permissions, &disk)
             .map_err(disk_error)?;
         current.widgets[index] = candidate_row;
@@ -430,9 +423,6 @@ pub(super) fn verified_document(
     if !super::known_dashboard_document(text, false) {
         return Err(Error::Unavailable);
     }
-    // Compare the known catalog projection, never use it to rewrite disk.
-    // Adjacent known/opaque widget fields, captures, and other raw values
-    // remain exactly from the fresh source file.
     let parsed: DashboardDocument = serde_json::from_str(text).map_err(|_| Error::Unavailable)?;
     let before = serde_json::to_value(expected).map_err(|_| Error::Unavailable)?;
     if serde_json::to_value(parsed).map_err(|_| Error::Unavailable)? != before {
@@ -446,7 +436,6 @@ pub(super) fn validate_config(
     next: &ChartConfig,
     source: &NativeQueryArtifact,
 ) -> Result<(), Error> {
-    // Time-axis display extensions aren't part of these controls.
     if old.time_domain != next.time_domain
         || old.time_ticks != next.time_ticks
         || next.y_axes.len() > 128
@@ -517,8 +506,6 @@ pub(super) fn update_config_json(
     Ok(next)
 }
 
-// Keep each value opaque, but never allow two names to resolve ambiguously
-// at a level where this operation selects or replaces a member.
 pub(super) fn raw_fields(text: &str) -> Result<BTreeMap<String, Box<RawValue>>, serde_json::Error> {
     use serde::{
         de::{Error as _, MapAccess, Visitor},

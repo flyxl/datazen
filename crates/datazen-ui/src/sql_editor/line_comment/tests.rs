@@ -89,7 +89,6 @@ fn blank_single_line_and_unicode_indent_use_real_line_boundaries() {
     let doc = "　select '中文';\r\n select 2;\rselect 3;";
     let mut unicode = editor_with_ranges(doc, &[(0, doc.len())], 0);
     assert!(unicode.toggle_query_line_comments());
-    // The common indentation is zero because the last line is unindented.
     assert_eq!(
         unicode.doc(),
         "-- 　select '中文';\r\n--  select 2;\r-- select 3;"

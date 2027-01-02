@@ -1,6 +1,3 @@
-//! T199: ContentView composition ports — real probes against the rendered
-//! element tree for the toolbar/status gates, live drawers and the
-//! minimum-window geometry in both themes.
 
 use rune::{col, tok, Cx, El, Env, Key, KeyEvent, Mods, PhysicalInput, PhysicalKeyCode, Runtime};
 
@@ -16,9 +13,6 @@ fn env() -> Env {
 }
 
 thread_local! {
-    /// The reused body/toolbar/status views bind handlers to `AppState`, so the
-    /// runtime state must be `AppState`; the controlled VM travels via this
-    /// test-only fixture instead of a custom state type.
     static FIXTURE: std::cell::RefCell<(ContentViewVm, bool)> =
         std::cell::RefCell::new((ContentViewVm::default(), true));
 }
@@ -61,8 +55,6 @@ fn query_view(state: &AppState, cx: &mut Cx<AppState>) -> El {
         .h_full()
         .on_key_preview(datazen_ui::views::content_view::query_detail_key_preview)
         .child(build(state, tok::theme(dark), dark, &vm, &mut layer))
-        // The native navigator splitter is a sibling of ContentView under
-        // `datazen-root`; keep this target outside the child to test routing.
         .child(
             rune::el()
                 .key("query-detail-keyboard-target")
@@ -151,9 +143,6 @@ fn live<S>(rt: &Runtime<S>, key: &str) -> bool {
 }
 
 fn settle(rt: &mut Runtime<AppState>) {
-    // Advance the same animation clock as the native replay. In particular,
-    // opening the AI aside moves the existing Detail action before the next
-    // click; a single 100ms frame is not the settled user-visible position.
     for i in 0..60 {
         let moving = rt.frame(1.0 / 60.0);
         if i >= 2 && !moving {
@@ -171,8 +160,6 @@ fn click(rt: &mut Runtime<AppState>, key: &str) {
         "{key} has no painted hit area: {:?}",
         target.visible
     );
-    // The public Runtime inspection API exposes the clipped box. Aim at
-    // its actual visible center, not the raw drawn center of the old motion.
     let (x, y) = (left + width / 2.0, top + height / 2.0);
     eprintln!(
         "{key}: pointer=({x:.1},{y:.1}) rect={:?} visible={:?}",
@@ -215,9 +202,7 @@ fn content_view_composes_the_react_structure_keys() {
     ] {
         assert!(has_key(&rt, key), "composed key: {key}");
     }
-    // The current standalone content does not mount a second dead dialog host.
     assert!(!has_key(&rt, "content-view-dialogs"));
-    // No drawers are open: React renders only the main body.
     assert!(has_key(&rt, "content-view-drawers-absent"));
     assert!(!has_key(&rt, "content-view-detail"));
     assert!(!has_key(&rt, "content-view-ai"));
@@ -270,7 +255,6 @@ fn live_drawer_actions_close_only_their_own_pane() {
     assert!(live(&rt, "content-view-detail"));
     assert!(!live(&rt, "ai-chat-aside"));
     assert!(!rt.state.ai_chat_open);
-    // A closed query's Detail lease cannot appear in a disconnected section.
     rt.state.active = datazen_ui::types::Section::Connections;
     rt.invalidate();
     settle(&mut rt);
@@ -312,8 +296,6 @@ fn a_new_unsplit_query_does_not_invent_a_secondary_editor_pane() {
     assert!(live(&rt, "content-view-panes"));
     assert!(!live(&rt, "content-view-pane-secondary"));
     assert!(!live(&rt, "content-view-split"));
-    // React's second query editor is a separate outstanding feature; a
-    // divider without any editor state or content was never that feature.
 }
 
 #[test]
@@ -389,11 +371,6 @@ fn live_query_drawers_and_long_values_fit_both_sizes_and_palettes() {
             }
             for e in rt.elements().iter().filter(|e| !e.exiting) {
                 let [x, y, ew, eh] = e.visible;
-                // ElementInfo's clipped intersection has zero width/height
-                // when wholly outside its ancestor clip. The origin can then
-                // remain beyond the viewport (e.g. a hidden scrollbar), but
-                // there are no painted pixels or hit area. Every required
-                // primary control above must independently have positive area.
                 if ew > 0.0 && eh > 0.0 {
                     assert!(
                         x >= -0.5 && y >= -0.5 && x + ew <= w + 0.5 && y + eh <= h + 0.5,

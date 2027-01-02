@@ -371,7 +371,6 @@ fn compact_selected_workflow_uses_one_scoped_job_and_drops_a_retired_reply() {
             }),
         }),
     };
-    // Same profile ID reopened: this is still a different SQL attachment.
     rt.state.navigator_value_search_session_generation = Some(10);
     rt.frame(1.0);
     assert!(rt.find("ai-workflow-run-button").is_none());

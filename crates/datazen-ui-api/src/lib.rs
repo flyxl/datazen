@@ -1,10 +1,4 @@
-//! Ports the Rune UI is allowed to call.
-//!
-//! Hosts provide the [`DesktopAdapter`] implementation. The demo uses
-//! [`MemoryWorkspace`] for its in-memory data.
 
-// Keep each unit variant next to its external spelling. Attributes (including
-// serde aliases and default variants) still belong to their original type.
 macro_rules! wire_enum {
     (
         $(#[$meta:meta])*
@@ -18,7 +12,6 @@ macro_rules! wire_enum {
         }
 
         impl $name {
-            /// The exact wire spelling.
             pub const fn as_str(self) -> &'static str {
                 match self {
                     $(Self::$variant => $value,)+
@@ -105,9 +98,7 @@ mod keymap;
 mod language_pack_runtime;
 pub mod native_er_catalog;
 mod row_count_strategy;
-// T228: the fenced-block splitter and the SQL probe.
 mod ai_memory_patterns;
-// T251: the provider preset table, its PRD order and the backend normalizer.
 mod ai_providers;
 mod any_column_filter;
 pub mod cell_types;
@@ -171,13 +162,6 @@ mod tabs;
 mod theme_editor_colors;
 mod theme_tokens;
 mod wapp_bridge;
-// `pub mod` — the second public module: the T211 types aggregate (the
-// `types/index.ts` port) is the family's ONE import surface, so its module
-// path `datazen_ui_api::types::…` is the Rust twin of React's `'../types'`
-// import path. Its own re-export surface mirrors the React file's export
-// list exactly; the new vocabulary also rides the crate root through the
-// `pub use types::{…}` block below, the family convention (see the module's
-// docs for the full ownership map and the surface law).
 pub mod native_dashboard_delete;
 mod query_error_chat_prompt;
 mod query_error_redaction;
@@ -216,14 +200,10 @@ pub use language_pack_runtime::{
     LanguagePackRuntime, BUILTIN_LOCALES,
 };
 pub use row_count_strategy::{resolve_count_strategy, CountStrategyInput, NativeTableRowCount};
-// T251: the React lib/aiProviders.ts surface — the lookup, the two ordered
-// lists, the const aliases and the three pure helpers.
 pub use ai_providers::{
     is_known_provider_type, is_local_cli_provider, normalize_ai_providers, provider_preset,
     DEEP_SEEK_PROVIDER, LOCAL_CLI_PROVIDER_TYPES, OLLAMA_PROVIDER, PROVIDER_ORDER,
 };
-// T291: the React `lib/anyColumnFilter.ts` surface — the expansion, its
-// options/result and the type-resolution vocabulary it speaks.
 pub use any_column_filter::{
     expand_any_column_filter, AnyColumnExpansion, AnyColumnFilterOptions, ValueSearchTypeGroup,
     ValueSearchTypeScope,
@@ -294,11 +274,6 @@ pub use epoch_time::iso_from_epoch_ms;
 pub use mcp_types::{
     mcp_qualified_name, McpHttpResponse, WebMcpConnectedServer, WebMcpServerConfig, WebMcpToolInfo,
 };
-// The T159 dashboard vocabulary (see `dashboard_types`' docs): every
-// name the React facade re-exports rides the crate root, but the display
-// `DashboardWidget` (the N13 stub above owns the root name) and the
-// module-local serde `ExecutionTarget` family stay module-path only —
-// the mounting note there rules the split.
 pub use dangerous_sql::{
     classify_risk, is_dangerous_write_statement, normalize_fullwidth, scan_sql,
     sql_contains_dangerous_write, SigKind, SigTok, SqlRiskAssessment, SqlRiskClassification,
@@ -320,9 +295,6 @@ pub use data_sync_bars::{
     EXPERIMENTAL_HINT_KEY, EXPERIMENTAL_PAIR_KEY, PATH_DIRECT_KEY, PATH_IR_KEY, PATH_TEST_ID,
     SUPPORTED_CLASS, UNSUPPORTED_CLASS, USE_TRANSFER_HINT_KEY,
 };
-// The T188 filter vocabulary: the aggregate (`types/index`) re-exports
-// everything `types/filters.ts` declares, so the crate root carries the
-// same names.
 pub use data_table_bits::{density_row_height_delta, row_height_for_density, DATA_TABLE_ROW_HEIGHT};
 pub use database_types::{
     default_escape_sql_value, escape_ident, format_connection_addr, get_db_icon, get_db_label,
@@ -551,7 +523,6 @@ pub use wapp_bridge::{
     WAPP_BRIDGE_EVENT_GAP, WAPP_BRIDGE_HANDLER_GAP, WAPP_BRIDGE_IPC_GAP, WAPP_BRIDGE_SURFACE,
     WAPP_COMMAND_DENYLIST,
 };
-// (all names already rooted above)
 pub use query_error_chat_prompt::{
     build_native_query_error_chat_prompt, MAX_PROMPT_ERROR_LENGTH, MAX_PROMPT_SQL_LENGTH,
 };
@@ -561,8 +532,6 @@ pub use query_execution_risk::{
     QUERY_EXECUTION_RISK_GAP,
 };
 
-// Runtime workspace contracts have dedicated domain owners. These explicit
-// exports preserve the established API at the crate root.
 mod workspace_connection;
 pub use workspace_connection::{
     Catalog, ConnectionProbeError, ConnectionProfile, DatabaseNode, NativeValueSearchScope,
@@ -629,8 +598,6 @@ pub mod native_admin_create;
 pub mod native_create_table;
 pub mod native_table_transaction;
 
-// Adjacent optional ports with the same unsupported behavior share one fallback.
-// Keep required methods, custom errors and delegating defaults explicit.
 macro_rules! desktop_fallback {
     ($fallback:expr; $($(#[$doc:meta])* fn $method:ident $params:tt -> $result:ty;)+) => {
         $(
@@ -641,17 +608,6 @@ macro_rules! desktop_fallback {
 }
 
 pub mod ports;
-/// The desktop host's seam into the shared UI. The desktop process wires it
-/// one use case at a time — H3 fills in `list_connections`, H4
-/// `read_table_page`, H5 `commit_cells` — and until a method is wired it
-/// answers with the fixed error, which the UI displays while the memory port
-/// answers instead.
-///
-/// N1 adds the job twin of those use cases: work that can take real time (a
-/// live driver IO) goes through [`DesktopAdapter::begin_job`] and comes back
-/// through [`DesktopAdapter::poll_jobs`], so the UI's frame loop never
-/// blocks. The synchronous methods stay the in-memory world's path; adapters
-/// that answer every request quickly simply leave `begin_job` declined.
 pub use ports::{BackupWindowProfile, BackupWindowSession, DesktopAdapter, NativeBackupSource};
 
 mod adapter_messages;

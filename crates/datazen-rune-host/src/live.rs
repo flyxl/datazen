@@ -1,12 +1,3 @@
-//! The live adapter: the shared UI's seam over real use cases (N3).
-//!
-//! Real IO never runs on the UI frame loop (plan invariant 3): every job
-//! goes to one worker thread that owns a tokio runtime, and the answers
-//! come back through [`DesktopAdapter::poll_jobs`]. N3 wires opening a
-//! connection — resolve the driver through `datazen`'s registry (never a
-//! second registration), connect, read the catalog through the driver's
-//! catalog contract — and the connection list still answers through the
-//! file store's use case, whose futures are always ready.
 
 use datazen::connection::application::ConnectionService;
 use datazen::connection::domain::ConnectionRepository;
@@ -45,7 +36,6 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::thread;
 
-/// Use the linked bundle's factories, including their shared resource providers.
 pub(crate) fn host_registry() -> DriverRegistry {
     DriverRegistry::with_factories(datazen_driver_bundle::factories())
         .expect("the basic driver factories admit at construction")
@@ -257,7 +247,6 @@ use startup_diagnostics_port::StartupDiagnosticsPort;
 #[path = "live/startup_diagnostics_port_tests.rs"]
 mod startup_diagnostics_port_tests;
 
-// Private read-only slice, not connected to stock startup or rendering.
 #[cfg(target_os = "linux")]
 #[allow(dead_code)]
 mod native_locale_refresh;
@@ -357,7 +346,6 @@ pub struct LiveAdapter {
     active_custom_language: Option<Arc<datazen_ui_api::LanguagePackMessages>>,
     drivers: Arc<driver_catalog::DriverCatalog>,
     query_stops: std::collections::HashMap<u32, Arc<std::sync::atomic::AtomicBool>>,
-    /// Jobs to the worker.
     jobs: Mutex<tokio::sync::mpsc::UnboundedSender<HostJob>>,
     saved_delete_supported: bool,
     connected_delete_closing: bool,
@@ -387,7 +375,6 @@ pub struct LiveAdapter {
         datazen_ui_api::native_sql_close::Request,
         std::sync::mpsc::Receiver<datazen_ui_api::native_sql_close::Outcome>,
     )>,
-    /// Answers from the worker, drained on the poll path.
     answers: Mutex<std::sync::mpsc::Receiver<HostAnswer>>,
     #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report"))]
     legacy_report_generation: u64,
@@ -404,16 +391,10 @@ pub struct LiveAdapter {
         Option<legacy_dashboard_report::stock::DisplayGuard>,
     ),
     structure_fk_sidecars: std::collections::HashMap<(u32, String), Option<StructureFkSidecar>>,
-    /// Lists redacted profiles and resolves credentials for the connection worker.
     service: Arc<ConnectionService>,
-    /// The shared live session.
     session: Arc<Mutex<LiveSession>>,
-    /// The host's execution runtime (N5): the use cases the commit, query
-    /// and sync paths run through. Exposed for the job flows that follow.
     runtime: Arc<RuntimeConnectionUseCases>,
     backend: Arc<crate::backend::HostSessionBackend>,
-    /// The settings use case over the settings file (N8), with the document
-    /// cached in memory — reads are memory-speed, writes go through.
     fk_prediction: Mutex<Option<datazen_ui_api::NativeFkPrediction>>,
     settings_document: Arc<Mutex<serde_json::Value>>,
     #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
@@ -436,26 +417,17 @@ pub struct LiveAdapter {
     native_sql_formatter: Option<live_sql_format::LiveSqlFormatter>,
     #[cfg(feature = "native-sql-formatter")]
     workflow_format: Option<crate::native_sql_format::workflow_port::WorkflowFormatPort>,
-    /// The query history use case over the history files (N9): every executed
-    /// statement lands in it, success or failure.
     history: datazen::history::HistoryService,
-    /// Inspect the worker's schema cache from native tests only.
     #[cfg(test)]
     schemas: Arc<Mutex<std::collections::HashMap<String, datazen_driver_api::TableSchema>>>,
-    /// Runtime for synchronous port calls such as command discovery and
-    /// connection admission. Saved workflow execution uses the worker.
     sync_runtime: tokio::runtime::Runtime,
-    /// The static driver registry, for the job flows' driver resolution.
     registry: Arc<DriverRegistry>,
-    /// The export/backup jobs (N11), behind the UI's job vocabulary.
     host_jobs: Arc<crate::jobs::HostJobs>,
-    /// The data directory exports and backups land under (N11).
     data_dir: PathBuf,
     wapp_review: Mutex<crate::wapp_review::ReviewWorker>,
     wapp_listing: Mutex<crate::wapp_listing::WappListing>,
     wapp_action: Mutex<crate::wapp_action::WappActionWorker>,
     tunnels: crate::live_tunnels::NativeTunnelFile,
-    /// The workflow registry use case over the workflow file (N13).
     workflows: Arc<WorkflowRegistry>,
     workflow_edit_store: Arc<crate::dashboards::FileWorkflowStore>,
     ai_profiles: crate::ai_profiles::NativeAiProfileStore,
@@ -463,18 +435,10 @@ pub struct LiveAdapter {
     native_mcp_clients: Arc<crate::native_mcp_client::NativeMcpClientManager>,
     native_ai_chat: Option<native_ai_chat::NativeAiChat>,
     workflow_history: Arc<crate::workflow_run_history::FileWorkflowRunHistory>,
-    /// The snippets' file store (T3): reads answer from the loaded file,
-    /// writes persist atomically.
     snippets: Arc<crate::snippets::FileSnippets>,
-    /// The favorites' file store (T6): the favorites root under the data
-    /// directory, the desktop's `.sql` file format.
     favorites: Arc<crate::favorites::FileFavorites>,
-    /// Parsed connection imports waiting on their confirm (T7): the handle
-    /// in the preview names the entry here.
     import_stash: Mutex<std::collections::HashMap<u64, Vec<datazen_driver_api::ConnectionConfig>>>,
     import_next_handle: std::sync::atomic::AtomicU64,
-    /// The dashboard rows' file store (N13); the widget use case runs over
-    /// it and the registry.
     report_monitor: Option<Arc<report_monitor::Authority>>,
     dashboard_store: Arc<crate::dashboards::FileDashboardStore>,
     #[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
@@ -508,11 +472,7 @@ pub struct LiveAdapter {
         >,
     >,
     query_dashboard: Arc<query_dashboard::QueryDashboard>,
-    /// The profiles handle the runtime was assembled with (N13): the
-    /// workflow and widget query paths carry the same config revision the
-    /// runtime's sessions were opened with.
     profiles: Arc<crate::backend::HostProfiles>,
-    // Last so the adapter's own job senders have already been dropped.
     #[cfg(test)]
     _fixture_worker: fixture_worker::Guard,
 }
@@ -521,10 +481,6 @@ pub struct LiveAdapter {
 #[path = "live/fixture_worker.rs"]
 mod fixture_worker;
 
-// The sync reads' own session over the live connection — deleted with the
-// sync session itself (E3): the reads it served now run on the worker's
-// runtime as jobs (structure, DDL, inbound refs, widget bars), and the
-// adapter answers from the caches those jobs fill.
 
 #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report"))]
 mod legacy_dashboard_report;
@@ -543,7 +499,6 @@ impl LiveAdapter {
         }
     }
 
-    /// Start the optional loopback listener against this window's approval port.
     pub fn with_native_mcp_listener(mut self) -> Self {
         match crate::native_mcp::start(
             self.data_dir.clone(),
@@ -559,18 +514,14 @@ impl LiveAdapter {
         self
     }
 
-    /// The host's execution runtime (N5): open sessions, execute, read
-    /// results back through the use cases over the three host parts.
     pub fn runtime(&self) -> &Arc<RuntimeConnectionUseCases> {
         &self.runtime
     }
 
-    /// The live session, for the hosts that follow (N4 reads, N5 commits).
     pub(crate) fn session(&self) -> &Arc<Mutex<LiveSession>> {
         &self.session
     }
 
-    /// The connection's plaintext config from the file store.
     fn plain_config(
         &self,
         connection: &str,
@@ -642,7 +593,6 @@ mod ports;
 #[cfg(test)]
 mod tests;
 
-/// Test-only helpers shared with the backend module's tests.
 #[cfg(test)]
 pub(crate) mod test_support;
 

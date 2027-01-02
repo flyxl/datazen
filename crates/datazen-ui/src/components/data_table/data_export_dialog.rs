@@ -1,65 +1,3 @@
-//! T132: grid data-export dialog — port of
-//! `packages/frontend/src/components/DataTable/DataExportDialog.tsx`.
-//!
-//! What the header menu's "Export data" opens: the format, the range, the
-//! columns, and the run. The widget renders a [`DataExportVm`] and executes
-//! nothing: the two React execution roads (the streaming `exportSingleTableViaRust`
-//! for entire/filtered scopes, the provided-rows `resolveDataFetcher` for
-//! page/selected scopes) are host concerns here — a press on **Export** hands
-//! the host a complete [`DataExportRequest`] through
-//! [`DataExportDialog::on_export`], and the host writes the run's outcome back
-//! into the VM (`status` / `error` / `cancelling` / `partial_deleted`), the
-//! same projection the batch export dialog uses. The filtered-statement
-//! builder and the cancel handle are likewise the host's: the request carries
-//! the scope, and the host answers a filtered run without a statement by
-//! writing `t("export.filteredScopeUnavailable")` into `vm.error`.
-//!
-//! Structure follows React's JSX top to bottom: the three body states
-//! (`success` / `aborted` / the form, which also stays mounted while
-//! `exporting`) and the matching footer. The form paints, in order: the
-//! locked warning, the format select with the disabled reasons under it, the
-//! range select, the shared [`ExportColumnPicker`], the "will export" summary
-//! and the copyable error.
-//!
-//! ## Keys
-//!
-//! | part | key |
-//! |------|-----|
-//! | panel / title / close / body / footer / scrim / layer | `<key>`, `<key>-title`, `<key>-close`, `<key>-body`, `<key>-footer`, `<key>-scrim`, `<key>-layer` (from [`Dialog`]) |
-//! | locked warning | `<key>-locked-warning` |
-//! | format | `<key>-format-field` (kit trigger `<key>-format-field-trigger`) |
-//! | format disabled reason | `<key>-format-reason-<i>` (React `data-testid="export-format-disabled-reason"`) |
-//! | range | `<key>-range-field` (kit trigger `<key>-range-field-trigger`) |
-//! | column picker | `export-column-picker-*` ([`ExportColumnPicker`]; two pickers need distinct keys, so this port re-keys it `<key>-columns`) |
-//! | summary | `<key>-summary`, `<key>-summary-format` |
-//! | aborted | `<key>-aborted`, `<key>-aborted-text` (React `data-testid="export-aborted-panel"`) |
-//! | success | `<key>-success-*` ([`ExportSuccessPanel`]) |
-//! | error | `<key>-error`, `-error-text`, `-error-copy` (from [`CopyableError`]) |
-//! | footer | `<key>-footer-close`, `<key>-footer-cancel-export`, `<key>-footer-cancel`, `<key>-footer-export` |
-//!
-//! All colours, type and radii come from the kit palette; there are no raw
-//! colour literals here.
-//!
-//! ## Deliberate deviations from the React source
-//!
-//! * **The kit `Select` has no per-option disabled state**, so a disabled
-//!   format or the zero-selection "selected rows" scope cannot be greyed out
-//!   inside the listbox. The pick is refused instead (React's own defensive
-//!   rule for disabled formats arriving from keyboard input on the raw
-//!   select), and the disabled formats' reasons stay on screen below the
-//!   select the whole time the range makes them unavailable — the DBR-06
-//!   behaviour that matters is the reason, not the grey-out.
-//! * **Reset-on-open keeps the format.** React's `useEffect` on `open` resets
-//!   status, error, cancelling, partial-file state, scope and columns — the
-//!   format survives a close/reopen cycle in React, so it survives here.
-//! * **The row projection is the host's.** The request carries both names
-//!   and display column ordinals; the host owns the rows (in its `S`).
-//!   Result aliases may repeat without making the chosen positions ambiguous.
-//! * **Escape during a run closes the dialog**, exactly as React's `onClose`
-//!   does (only the footer's secondary button is disabled while exporting);
-//!   the batch export dialog guards this, the grid dialog does not.
-//! * The summary counts render as plain numbers (React interpolates JS
-//!   numbers with no grouping into `export.willExport`).
 
 use crate::ui::prelude::*;
 use std::rc::Rc;
@@ -80,9 +18,6 @@ use crate::ui::select::Select;
 
 pub use crate::components::export::ExportFormStatus as DataExportStatus;
 
-/// The `ColumnDef` slice the dialog needs: a name, its optional data-type
-/// label, in display order (the export writes the picked columns in exactly
-/// this order).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DataExportColumn {
     pub name: String,
@@ -116,58 +51,30 @@ impl DataExportColumn {
     }
 }
 
-/// Everything the dialog renders. The host keeps this in the app state `S`
-/// and projects it here; every interaction is a callback that mutates `S`.
 #[derive(Clone, Debug)]
 pub struct DataExportVm {
     pub open: bool,
-    /// Bumped on each open so the body's scroll viewport resets (from [`Dialog`]).
     pub open_epoch: u64,
-    /// The table being exported; React's default `'data'` is the "no table"
-    /// placeholder (it suppresses the description and the entire-table scope).
     pub table_name: String,
     pub database_type: Option<String>,
-    /// The connection the streaming scopes run through; `None` on the
-    /// provided-only paths.
     pub db_session_id: Option<String>,
-    /// The server's row count for the entire-table scope's label; unknown
-    /// renders the plain label (React's `total == null`).
     pub total_rows: Option<u64>,
-    /// The table's primary-key column names, when the caller knows them.
     pub primary_key_columns: Vec<String>,
-    /// The grid's columns, in display order.
     pub columns: Vec<DataExportColumn>,
-    /// How many rows the grid has loaded (the page scope's count).
     pub rows_len: usize,
-    /// How many rows the grid has marked selected (the selected scope's
-    /// count; the row set itself stays in the host's `S`).
     pub selected_rows_len: usize,
-    /// The scope the dialog opens with (DB-15: the filter panel's "Export…"
-    /// exit preselects `filtered_table`); `None` opens on the page scope.
     pub initial_scope: Option<ExportScope>,
-    /// Whether the host can build the filtered statement (DB-15: the filtered
-    /// scope exists exactly when its builder does).
     pub has_filtered_builder: bool,
-    /// Driver data-export capability; `none` locks the dialog entirely.
     pub capability: DataExportCapability,
-    /// React's `IS_DESKTOP_BUILD`: the native build is the desktop one, so
-    /// the default is `true` (tests flip it to check the web option sets).
     pub is_desktop: bool,
     pub format: DataFormat,
     pub scope: ExportScope,
-    /// The picked column identities (the name by default, or a host key);
-    /// the export writes them in `columns`' display order.
     pub selected_cols: Vec<String>,
     pub status: DataExportStatus,
-    /// The cancel was asked for; the run is winding down (DBR-06, restored).
     pub cancelling: bool,
-    /// Whether the aborted run's partial file was deleted (reported honestly).
     pub partial_deleted: bool,
     pub error: Option<String>,
-    /// Whether the kit format listbox is open (React's `Select` owns this
-    /// internally).
     pub format_open: bool,
-    /// Whether the kit range listbox is open.
     pub scope_open: bool,
 }
 
@@ -202,9 +109,6 @@ impl Default for DataExportVm {
 }
 
 impl DataExportVm {
-    /// React's `useEffect` on open: clear all run state, take the caller's
-    /// preferred scope, and re-pick every column (DBR-06). The format
-    /// deliberately survives, as in React — the effect does not touch it.
     pub fn reset_on_open(&mut self) {
         self.status = DataExportStatus::Form;
         self.error = None;
@@ -216,8 +120,6 @@ impl DataExportVm {
         self.scope_open = false;
     }
 
-    /// Shared selector state; each real owner still owns the dialog lease
-    /// and validates the export request against the loaded data or artifact.
     pub(crate) fn pick_scope(&mut self, scope: ExportScope) {
         self.scope = scope;
         self.scope_open = false;
@@ -258,13 +160,10 @@ impl DataExportVm {
             .collect();
     }
 
-    /// React's `exportLocked`: the driver allows no data export at all.
     pub fn export_locked(&self) -> bool {
         self.capability == DataExportCapability::None
     }
 
-    /// React's `allowEntire`: an unlocked driver that can pull whole tables,
-    /// over a live session, on a real table (not the `'data'` placeholder).
     pub fn allow_entire(&self) -> bool {
         !self.export_locked()
             && self.capability.supports_full_table()
@@ -272,15 +171,10 @@ impl DataExportVm {
             && self.table_name != "data"
     }
 
-    /// React's `allowFiltered`: the filtered scope exists exactly when its
-    /// statement builder does (DB-15).
     pub fn allow_filtered(&self) -> bool {
         !self.export_locked() && self.db_session_id.is_some() && self.has_filtered_builder
     }
 
-    /// The scope the dialog settles on: React's effect drops an impossible
-    /// preferred value back to the page scope, which every driver serves.
-    /// Derived, so it also covers a capability/session flip mid-dialog.
     pub fn settled_scope(&self) -> ExportScope {
         match self.scope {
             ExportScope::EntireTable if !self.allow_entire() => ExportScope::CurrentPage,
@@ -289,9 +183,6 @@ impl DataExportVm {
         }
     }
 
-    /// The format the dialog settles on: an unavailable format (the scope
-    /// became streaming, or no key column) falls back to CSV instead of
-    /// keeping a disabled selection (DBR-06).
     pub fn settled_format(&self) -> DataFormat {
         if format_availability(
             self.format,
@@ -305,13 +196,10 @@ impl DataExportVm {
         }
     }
 
-    /// React's `hasKeyColumn`: SQL UPDATE needs one for its WHERE.
     pub fn has_key_column(&self) -> bool {
         !self.primary_key_columns.is_empty()
     }
 
-    /// The picked columns, in display order — the order the export writes
-    /// (DBR-06, restored).
     pub fn selected_column_names(&self) -> Vec<String> {
         self.selected_column_indices()
             .into_iter()
@@ -329,9 +217,6 @@ impl DataExportVm {
             .collect()
     }
 
-    /// React's `rowCount` summary: streaming scopes report the server's total
-    /// (or the loaded rows until it answers); the selected scope reports the
-    /// selection; everything else reports the loaded rows.
     pub fn row_count(&self) -> usize {
         let scope = self.settled_scope();
         if scope.is_streaming() {
@@ -343,10 +228,6 @@ impl DataExportVm {
         self.rows_len
     }
 
-    /// React's export-button `disabled`: no double runs, no locked exports, no
-    /// empty row sets on the provided scopes, no empty column selection (an
-    /// empty selection exports nothing; the button says so instead of
-    /// writing a header-only file, DBR-06).
     pub fn export_disabled(&self) -> bool {
         let scope = self.settled_scope();
         self.status == DataExportStatus::Exporting
@@ -357,21 +238,12 @@ impl DataExportVm {
     }
 }
 
-/// The complete argument both React export paths build from: what to export,
-/// in what format, and which columns in which order. The host owns the rows,
-/// the connection state and the save target; it answers the run by writing
-/// the VM's `status` / `error` / `cancelling` / `partial_deleted`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DataExportRequest {
     pub scope: ExportScope,
     pub format: DataFormat,
-    /// The picked column names, in display order — what the export writes and
-    /// the host projects the rows onto.
     pub columns: Vec<String>,
-    /// Chosen display ordinals, independent of duplicate result headers.
     pub column_indices: Vec<usize>,
-    /// React's `primaryKeyColumns?.[0]`: the SQL UPDATE key (None falls back to
-    /// the first column, the old frontend rule).
     pub primary_key: Option<String>,
     pub table_name: String,
     pub database_type: Option<String>,
@@ -383,10 +255,6 @@ pub type ScopeFn<S> = Rc<dyn Fn(&mut S, ExportScope) + 'static>;
 pub type FormatFn<S> = Rc<dyn Fn(&mut S, DataFormat) + 'static>;
 pub type CopyFn<S> = Rc<dyn Fn(&mut S, &mut Tx) + 'static>;
 
-/// Builder for the dialog, generic over the app state `S` that owns the VM.
-/// The picker's three actions and its selection probe are plain function
-/// pointers into `S` (the picker's own API); the select and button callbacks
-/// are `Rc` closures, the same split the batch export dialog uses.
 pub struct DataExportDialog<'a, S: 'static> {
     key: &'a str,
     vm: &'a DataExportVm,
@@ -401,20 +269,14 @@ pub struct DataExportDialog<'a, S: 'static> {
 crate::ui::callback_group! {
     Callbacks<S> for DataExportDialog<'_, S> {
         on_close_tx(&mut S, &mut Tx);
-        /// React's `handleScopeChange` (minus the disabled pick, refused here).
         on_scope_change(&mut S, ExportScope);
-        /// The range listbox's open state (the kit keeps it on the app's `S`).
         on_scope_open(&mut S);
         on_scope_close(&mut S);
-        /// React's `handleFormatChange` (minus the disabled pick, refused here).
         on_format_change(&mut S, DataFormat);
         on_format_open(&mut S);
         on_format_close(&mut S);
         on_export_tx(&mut S, &mut Tx, DataExportRequest);
-        /// React's `handleCancelExport`: the host sets `cancelling` and cancels
-        /// its run handle.
         on_cancel_export(&mut S);
-        /// The error text's copy button.
         on_copy_error(&mut S, &mut Tx);
     }
 }
@@ -438,44 +300,35 @@ impl<'a, S: 'static> DataExportDialog<'a, S> {
         self
     }
 
-    /// React's `handleExport`, projected: the host receives the request and
-    /// runs it (streaming or provided), writing the outcome into the VM.
     pub fn on_export(mut self, f: impl Fn(&mut S, DataExportRequest) + 'static) -> Self {
         self.callbacks.on_export_tx = Some(Rc::new(move |state, _, request| f(state, request)));
         self
     }
 
     crate::ui::setters! {
-        /// The picker's `selected.has(name)` probe into `S`.
         pub picker_is_selected: IsSelectedFn<S> => Some;
     }
 
-    /// The picker's `onToggle(name)`.
     pub fn picker_on_toggle(mut self, f: ToggleColumnFn<S>) -> Self {
         self.picker_toggle = Some(f);
         self
     }
 
-    /// The picker's `onSelectAll`.
     pub fn picker_on_select_all(mut self, f: PickerActionFn<S>) -> Self {
         self.picker_select_all = Some(f);
         self
     }
 
-    /// The picker's `onClearAll`.
     pub fn picker_on_clear_all(mut self, f: PickerActionFn<S>) -> Self {
         self.picker_clear_all = Some(f);
         self
     }
 
-    /// The picker's `onResetDefault`.
     pub fn picker_on_reset_default(mut self, f: PickerActionFn<S>) -> Self {
         self.picker_reset_default = Some(f);
         self
     }
 
-    /// Builds the dialog into the overlay `layer`, mirroring React's JSX.
-    /// Needs `s` only for the picker's per-row selection probe.
     pub fn build(self, s: &S, dark: bool, layer: &mut Vec<El>) {
         let vm = self.vm;
         if !vm.open {
@@ -495,12 +348,10 @@ impl<'a, S: 'static> DataExportDialog<'a, S> {
 
         let mut dialog = Dialog::new(key, t("common.exportData"))
             .open_at(vm.open_epoch)
-            // React's dialog panel: `w-full max-w-xl`.
             .width(576.0)
             .fit()
             .body_max_height(440.0)
             .footer_height(60.0);
-        // React shows the description only for a real table.
         if vm.table_name != "data" {
             dialog = dialog.description(t("export.description").replace("{table}", &vm.table_name));
         }
@@ -512,9 +363,6 @@ impl<'a, S: 'static> DataExportDialog<'a, S> {
             dialog = dialog.child(child);
         }
 
-        // React wires `onClose` straight through: Escape / scrim / header
-        // close all close the dialog even mid-run (only the footer's
-        // secondary button is disabled while exporting).
         let close = self.callbacks.on_close_tx.clone();
         dialog = dialog.on_close_tx_with_focused_enter(move |state: &mut S, tx| {
             if let Some(close) = &close {
@@ -524,9 +372,7 @@ impl<'a, S: 'static> DataExportDialog<'a, S> {
         dialog.build(&appearance, layer);
     }
 
-    // ---- footer ---------------------------------------------------------------
 
-    // reachable only through `build`
     fn footer(&self, k: &Kit, settled: bool, exporting: bool) -> Vec<El> {
         let key = self.key;
         let vm = self.vm;
@@ -543,7 +389,6 @@ impl<'a, S: 'static> DataExportDialog<'a, S> {
         }
 
         let mut buttons = Vec::new();
-        // React offers cancellation of in-flight streaming exports on desktop.
         if vm.settled_scope().is_streaming() && vm.is_desktop {
             let label = if vm.cancelling {
                 t("export.cancelling")
@@ -603,9 +448,7 @@ impl<'a, S: 'static> DataExportDialog<'a, S> {
         buttons
     }
 
-    // ---- body ------------------------------------------------------------------
 
-    // reachable only through `build`
     fn body(&self, s: &S, k: &Kit, dark: bool, settled: bool, layer: &mut Vec<El>) -> Vec<El> {
         let key = self.key;
         let vm = self.vm;
@@ -613,14 +456,11 @@ impl<'a, S: 'static> DataExportDialog<'a, S> {
         if settled {
             let mut body = Vec::new();
             if vm.status == DataExportStatus::Success {
-                // React: <ExportSuccessPanel message={t('export.success')} />
                 body.push(
                     ExportSuccessPanel::new(format!("{key}-success"), t("export.success"))
                         .build(dark),
                 );
             } else {
-                // React: the aborted panel reports what happened to the
-                // partial file, as the backend answered.
                 body.push(
                     el().key(format!("{key}-aborted"))
                         .fit_width()
@@ -645,10 +485,8 @@ impl<'a, S: 'static> DataExportDialog<'a, S> {
             return body;
         }
 
-        // The form (React's `space-y-4`); it stays mounted while exporting.
         let mut form = layout::flexible_stack(format!("{key}-form"), 16.0);
 
-        // The locked warning (React's amber inline notice).
         if vm.export_locked() {
             form = form.child(
                 el().key(format!("{key}-locked-warning"))
@@ -667,20 +505,14 @@ impl<'a, S: 'static> DataExportDialog<'a, S> {
             );
         }
 
-        // The format select with the disabled reasons under it.
         form = form.child(self.format_block(k, layer));
 
-        // The range select.
         form = form.child(self.range_block(k, layer));
 
-        // The column picker (React shares one picker between both export
-        // dialogs; its key sits under this dialog's prefix).
         form.extend_children(self.picker(s, dark));
 
-        // The "will export" summary.
         form = form.child(self.summary(k));
 
-        // The copyable error.
         if let Some(message) = vm.error.clone() {
             let mut error = CopyableError::new(format!("{key}-error"), message).copy_button(true);
             if let Some(cb) = self.callbacks.on_copy_error.clone() {
@@ -692,7 +524,6 @@ impl<'a, S: 'static> DataExportDialog<'a, S> {
         vec![form]
     }
 
-    // reachable only through `build`
     fn format_block(&self, k: &Kit, layer: &mut Vec<El>) -> El {
         let key = self.key;
         let vm = self.vm;
@@ -714,8 +545,6 @@ impl<'a, S: 'static> DataExportDialog<'a, S> {
             let refused = options.clone();
             select = select.on_choose(move |s: &mut S, value: &str, _tx: &mut Tx| {
                 let format = DataFormat::from_value(value);
-                // A disabled option can still arrive from keyboard input on
-                // the raw select — ignore it (React's own guard).
                 if format_option(&refused, format).is_some_and(|o| o.disabled) {
                     return;
                 }
@@ -725,8 +554,6 @@ impl<'a, S: 'static> DataExportDialog<'a, S> {
         let mut block = layout::flexible_stack(format!("{key}-format"), 4.0)
             .child(typography::caption(k, t("export.format")))
             .child(select.build(k, layer));
-        // The disabled formats' reasons, each shown once, on screen the
-        // whole time the range makes them unavailable (DBR-06).
         for (i, reason) in disabled_reason_keys(&options).into_iter().enumerate() {
             block = block.child(
                 typography::faint_caption(k, t(reason))
@@ -738,7 +565,6 @@ impl<'a, S: 'static> DataExportDialog<'a, S> {
         block
     }
 
-    // reachable only through `build`
     fn range_block(&self, k: &Kit, layer: &mut Vec<El>) -> El {
         let key = self.key;
         let vm = self.vm;
@@ -765,8 +591,6 @@ impl<'a, S: 'static> DataExportDialog<'a, S> {
             let refused = options.clone();
             select = select.on_choose(move |s: &mut S, value: &str, _tx: &mut Tx| {
                 let scope = ExportScope::from_value(value);
-                // The zero-selection "selected rows" option is refused, the
-                // same way a disabled format is (see the module docs).
                 if refused.iter().any(|o| o.scope == scope && o.disabled) {
                     return;
                 }
@@ -778,7 +602,6 @@ impl<'a, S: 'static> DataExportDialog<'a, S> {
             .child(select.build(k, layer))
     }
 
-    // reachable only through `build`
     fn picker(&self, s: &S, dark: bool) -> Option<El> {
         let vm = self.vm;
         let is_selected = self.picker_is_selected?;
@@ -822,7 +645,6 @@ impl<'a, S: 'static> DataExportDialog<'a, S> {
         )
     }
 
-    // reachable only through `build`
     fn summary(&self, k: &Kit) -> El {
         let key = self.key;
         let vm = self.vm;

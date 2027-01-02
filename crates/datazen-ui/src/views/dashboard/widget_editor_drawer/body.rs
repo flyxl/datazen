@@ -1,15 +1,3 @@
-//! The body half of the T201 `WidgetEditorDrawer` port
-//! (`packages/frontend/src/windows/dashboard/WidgetEditorDrawer.tsx`, the
-//! `flex-1 space-y-4 overflow-auto p-4` column and everything inside it):
-//! the title field, the hidden-SQL pair (connection select + the SQL
-//! editor seam's border box) or the workflow source (select or read-only
-//! field plus the open-workflow-editor link), the refresh-mode preset
-//! select with the value/unit interval row and the dense-interval warning,
-//! the T146 monitor-schedule authorization card, the enabled checkbox, the
-//! default-view select, the chart-type and y-axes fields under the chart
-//! view, and the alert-rule card. The shared state, view models, geometry
-//! constants and React testid keys it reads are the parent module's
-//! privates.
 
 use crate::ui::prelude::*;
 use std::rc::Rc;
@@ -27,46 +15,31 @@ use super::{
     BODY_PAD, MIN_REFRESH_SEC, REFRESH_WARN_BELOW_SEC, ROOT_KEY,
 };
 
-// ---- Geometry (Tailwind, verbatim) ------------------------------------------
 
-/// React label blocks `space-y-1`.
 const LABEL_GAP: f32 = 4.0;
-/// React `Input` (`packages/ui/src/Input.tsx`): `h-10`.
 const INPUT_H: f32 = 40.0;
-/// React interval value input `w-24` / unit select `w-28`.
 const INTERVAL_VALUE_W: f32 = 96.0;
 const INTERVAL_UNIT_W: f32 = 112.0;
-/// React interval row and checkbox labels `gap-2`.
 const ROW_GAP: f32 = 8.0;
-/// React SQL editor box `h-40`.
 const SQL_BOX_H: f32 = 160.0;
-/// React workflow block `space-y-2`.
 const WF_BLOCK_GAP: f32 = 8.0;
-/// React alert card `space-y-3` / `p-3` (and its fields' `space-y-3`).
 const ALERT_GAP: f32 = 12.0;
 const ALERT_PAD: f32 = 12.0;
-/// React read-only field `px-3` / `rounded-[9px]` (the `Input` shell).
 const READONLY_PX: f32 = 12.0;
 const READONLY_RADIUS: f32 = 9.0;
-/// React hint / warn lines `text-[11px]`.
 const HINT_SIZE: f32 = 11.0;
 
-/// React `Input`'s `font-mono text-[13px]`.
 const MONO_INPUT: TextStyle = TextStyle::new(13.0, 400.0).mono();
-/// The read-only workflow field's `font-mono text-xs`.
 const MONO_READONLY: TextStyle = TextStyle::new(12.0, 400.0).mono();
 
-/// React `text-xs` (12px / 400).
 fn type_xs() -> TextStyle {
     TextStyle::new(12.0, 400.0)
 }
 
-/// React `text-[11px]` (11px / 400).
 fn type_hint() -> TextStyle {
     TextStyle::new(HINT_SIZE, 400.0)
 }
 
-/// React's `CHART_TYPES` (the select's option order).
 const CHART_TYPES: [ChartType; 5] = [
     ChartType::Bar,
     ChartType::Line,
@@ -75,18 +48,12 @@ const CHART_TYPES: [ChartType; 5] = [
     ChartType::Area,
 ];
 
-// ---- Keys -------------------------------------------------------------------
 
-/// The SQL editor box (React `data-testid="dashboard-sql-editor"`).
 const SQL_BOX_KEY: &str = "dashboard-sql-editor";
-/// The open-workflow-editor link (React testid).
 const OPEN_WF_KEY: &str = "widget-open-workflow-editor";
-/// The dense-interval warning (React testid).
 const WARN_KEY: &str = "refresh-sec-warn";
 
 impl<'a, S: 'static> WidgetEditorDrawer<'a, S> {
-    /// A drawer can be replaced between drawing a field and receiving an edit.
-    /// Recheck the owner at both dispatch points, including after IME changes.
     fn input(
         &self,
         key: &str,
@@ -114,17 +81,12 @@ impl<'a, S: 'static> WidgetEditorDrawer<'a, S> {
             })
     }
 
-    // ---- the body -------------------------------------------------------------
 
-    /// React's `flex-1 space-y-4 overflow-auto p-4` form column.
     pub(super) fn body(&self, k: &Kit, dark: bool, layer: &mut Vec<El>) -> El {
-        let mut body = layout::scroll_pane(format!("{ROOT_KEY}-body")) // overflow-auto
+        let mut body = layout::scroll_pane(format!("{ROOT_KEY}-body"))
             .padding(BODY_PAD)
-            .gap(BODY_GAP) // space-y-4
+            .gap(BODY_GAP)
             .child(self.title_block(k, dark));
-        // React's `hiddenSqlProp != null ? (…) : (…)`: the hidden pair are
-        // siblings of the column (the fragment), the workflow branch is its
-        // own `space-y-2` block.
         if self.state.hidden_mode() {
             body = body
                 .child(self.connection_block(k, layer))
@@ -140,7 +102,6 @@ impl<'a, S: 'static> WidgetEditorDrawer<'a, S> {
         body.extend_children(self.monitor_card(dark));
         body = body.child(self.enabled_row(k));
         body.push_if(self.show_view_mode, || self.view_mode_block(k, layer));
-        // React's `draft.viewMode === 'chart' && draft.chartConfig` gate.
         if self.state.draft.view_mode == TileViewMode::Chart {
             if let Some((columns, preview)) = &self.stock_axes {
                 body = body
@@ -158,8 +119,6 @@ impl<'a, S: 'static> WidgetEditorDrawer<'a, S> {
         body.child(self.alert_card(k, dark, layer))
     }
 
-    /// The title field: `<label className="block space-y-1">` with the
-    /// muted caption and the `Input`.
     fn title_block(&self, k: &Kit, dark: bool) -> El {
         label_block(
             "widget-editor-title",
@@ -169,7 +128,6 @@ impl<'a, S: 'static> WidgetEditorDrawer<'a, S> {
         )
     }
 
-    /// The title `Input` — the kit field at React's `h-10` in the mono face.
     fn title_field(&self, dark: bool) -> El {
         let key = if self.edit_modal {
             "dashboard-widget-title-input"
@@ -212,9 +170,7 @@ impl<'a, S: 'static> WidgetEditorDrawer<'a, S> {
         field.build(dark)
     }
 
-    // ---- the hidden-SQL branch -------------------------------------------------
 
-    /// The connection select's label block.
     fn connection_block(&self, k: &Kit, layer: &mut Vec<El>) -> El {
         let mut field = Select::from_pairs(
             "widget-editor-connection-select",
@@ -234,23 +190,17 @@ impl<'a, S: 'static> WidgetEditorDrawer<'a, S> {
         )
     }
 
-    /// The SQL editor's label block: React's `h-40 overflow-hidden
-    /// rounded-md border border-edge` box with the seam's surface inside.
     fn sql_block(&self, k: &Kit) -> El {
         let mut box_el = layout::full_column(SQL_BOX_KEY)
             .h(SQL_BOX_H)
-            .radius(k.radius.md) // rounded-md
-            .border(1.0, k.c.border_base) // border border-edge
-            .clip_soft(0.0); // overflow-hidden (the T069 mapping)
+            .radius(k.radius.md)
+            .border(1.0, k.c.border_base)
+            .clip_soft(0.0);
         box_el.push_some(self.sql_editor.as_ref(), |editor| editor.clone());
         label_block("widget-editor-sql", t("dashboard.sql"), k, box_el)
     }
 
-    // ---- the workflow branch ---------------------------------------------------
 
-    /// The `space-y-2` workflow block: the source field (select while the
-    /// host lists workflows, else the read-only field) and, when the host
-    /// offers the editor and a workflow is bound, the open-editor link.
     fn workflow_block(&self, k: &Kit, layer: &mut Vec<El>) -> El {
         let control = if self.user_workflows.is_empty() {
             self.workflow_readonly_field(k)
@@ -273,22 +223,18 @@ impl<'a, S: 'static> WidgetEditorDrawer<'a, S> {
                 k,
                 control,
             ));
-        // React's `{onOpenWorkflowEditor && draft.workflowId && …}`.
         if self.on_open_workflow_editor.is_some() && !self.state.draft.workflow_id.is_empty() {
             block = block.child(self.open_workflow_editor_button(k));
         }
         block
     }
 
-    /// React's read-only `Input value={draft.workflowId} readOnly
-    /// className="font-mono text-xs"` — a static mono box (Rune fields
-    /// without `on_edit` cannot take a caret).
     fn workflow_readonly_field(&self, k: &Kit) -> El {
         layout::full_row("widget-editor-workflow-readonly")
             .h(INPUT_H)
             .items_center()
             .px(READONLY_PX)
-            .framed(k, READONLY_RADIUS, k.c.surface_weak) // React bg-surface-inset
+            .framed(k, READONLY_RADIUS, k.c.surface_weak)
             .child(
                 k.base_text(
                     self.state.workflow_readonly_edit.text.clone(),
@@ -298,17 +244,13 @@ impl<'a, S: 'static> WidgetEditorDrawer<'a, S> {
             )
     }
 
-    /// The open-workflow-editor link: `variant="ghost" className="h-7 px-2
-    /// text-xs"`, `data-testid="widget-open-workflow-editor"`.
     fn open_workflow_editor_button(&self, k: &Kit) -> El {
-        let mut button = button::large(t("dashboard.openWorkflowEditor"), ButtonVariant::Ghost); // React h-7 (the area mapping)
+        let mut button = button::large(t("dashboard.openWorkflowEditor"), ButtonVariant::Ghost);
         button = button.on_optional_press(&self.on_open_workflow_editor);
         button.build_keyed(k, OPEN_WF_KEY)
     }
 
-    // ---- the refresh policy ----------------------------------------------------
 
-    /// The refresh-mode preset select's label block.
     fn refresh_mode_block(&self, k: &Kit, layer: &mut Vec<El>) -> El {
         let refresh = &self.state.draft.refresh;
         let current = if self.state.force_custom_refresh {
@@ -332,8 +274,6 @@ impl<'a, S: 'static> WidgetEditorDrawer<'a, S> {
         )
     }
 
-    /// The interval block (`space-y-1`): the caption, the value/unit row,
-    /// the minimum hint, and (while the policy warns) the amber line.
     fn interval_block(&self, k: &Kit, dark: bool, layer: &mut Vec<El>) -> El {
         let (unit, _) = self.state.derived_interval();
         let mut block = layout::stack("widget-editor-refresh-interval", LABEL_GAP)
@@ -347,30 +287,26 @@ impl<'a, S: 'static> WidgetEditorDrawer<'a, S> {
                     .child(self.interval_unit_select(unit, k, layer)),
             )
             .child(
-                // t('dashboard.refreshSecHint', { min: MIN_REFRESH_SEC })
                 k.muted_text(
                     t("dashboard.refreshSecHint").replace("{min}", &MIN_REFRESH_SEC.to_string()),
                     type_hint(),
                 )
                 .key("widget-editor-interval-hint"),
             );
-        // React's `{refreshWarn && …}` amber line.
         if should_warn_refresh_sec(&self.state.draft.refresh) {
             block = block.child(
-                // t('dashboard.refreshSecWarn', { sec: REFRESH_WARN_BELOW_SEC })
                 text(
                     t("dashboard.refreshSecWarn")
                         .replace("{sec}", &REFRESH_WARN_BELOW_SEC.to_string()),
                 )
                 .key(WARN_KEY)
                 .font(type_hint())
-                .color(palette::alert_amber(dark)), // React text-amber-500
+                .color(palette::alert_amber(dark)),
             );
         }
         block
     }
 
-    /// The interval value `Input type="number" min={1}` at `w-24`.
     fn interval_value_field(&self, dark: bool) -> El {
         let field = self
             .input(
@@ -383,7 +319,6 @@ impl<'a, S: 'static> WidgetEditorDrawer<'a, S> {
         field.build(dark)
     }
 
-    /// The unit `Select` at `w-28`, over the derived unit.
     fn interval_unit_select(&self, unit: IntervalUnit, k: &Kit, layer: &mut Vec<El>) -> El {
         let field = Select::from_pairs(
             "widget-editor-interval-unit",
@@ -396,14 +331,9 @@ impl<'a, S: 'static> WidgetEditorDrawer<'a, S> {
         self.select_field(WidgetEditorSelect::IntervalUnit, field, k, layer)
     }
 
-    // ---- the monitor card ------------------------------------------------------
 
-    /// The T146 card, mounted under React's gate (the saved widget's
-    /// interval mode; see [`super::WidgetEditorDrawerState::monitor_card_pair`]).
     fn monitor_card(&self, dark: bool) -> Option<El> {
         self.state.monitor_card_pair()?;
-        // Hosts without a monitor authorization port render the saved refresh
-        // policy without an inert authorize/revoke action.
         if self.edit_modal && self.on_monitor_authorize.is_none() {
             return Some(
                 text(t("dashboard.nativeIntervalAuthorizationUnavailable"))
@@ -426,9 +356,7 @@ impl<'a, S: 'static> WidgetEditorDrawer<'a, S> {
         Some(card.build(dark))
     }
 
-    // ---- the rest of the form --------------------------------------------------
 
-    /// The enabled checkbox row: `flex items-center gap-2 text-xs text-fg`.
     fn enabled_row(&self, k: &Kit) -> El {
         let mut checkbox = Checkbox::new("widget-editor-enabled", self.state.draft.enabled)
             .label(t("dashboard.widgetEnabled"));
@@ -443,7 +371,6 @@ impl<'a, S: 'static> WidgetEditorDrawer<'a, S> {
         checkbox.build(k)
     }
 
-    /// The default-view select's label block.
     fn view_mode_block(&self, k: &Kit, layer: &mut Vec<El>) -> El {
         let field = Select::from_pairs(
             "widget-editor-view-mode-select",
@@ -462,8 +389,6 @@ impl<'a, S: 'static> WidgetEditorDrawer<'a, S> {
         )
     }
 
-    /// The chart-type select's label block — the raw React labels
-    /// (`bar` / `line` / …, never localized).
     fn chart_type_block(&self, k: &Kit, layer: &mut Vec<El>) -> El {
         let field = Select::new(
             "widget-editor-chart-type-select",
@@ -520,8 +445,6 @@ impl<'a, S: 'static> WidgetEditorDrawer<'a, S> {
             ))
     }
 
-    /// The y-axes `Input` (placeholder `v, count`) — React's
-    /// `value={yAxes.join(', ')}` over the split/trim/filter parse.
     fn y_axes_block(&self, k: &Kit, dark: bool) -> El {
         let field = self
             .input(
@@ -539,9 +462,6 @@ impl<'a, S: 'static> WidgetEditorDrawer<'a, S> {
         )
     }
 
-    /// The alert card: `space-y-3 rounded-md border border-edge p-3` with
-    /// the enable checkbox and (while a rule is armed) the column /
-    /// operator / threshold fields.
     fn alert_card(&self, k: &Kit, dark: bool, layer: &mut Vec<El>) -> El {
         let mut checkbox = Checkbox::new(
             "widget-editor-alert-enabled",
@@ -556,27 +476,24 @@ impl<'a, S: 'static> WidgetEditorDrawer<'a, S> {
                 }
             });
         }
-        let mut card = layout::stack("widget-editor-alert", ALERT_GAP) // space-y-3
-            .radius(k.radius.md) // rounded-md
-            .border(1.0, k.c.border_base) // border border-edge
-            .padding(ALERT_PAD) // p-3
+        let mut card = layout::stack("widget-editor-alert", ALERT_GAP)
+            .radius(k.radius.md)
+            .border(1.0, k.c.border_base)
+            .padding(ALERT_PAD)
             .child(checkbox.build(k));
-        // React's `{draft.alert && …}` fields block.
         card.push_if(self.state.draft.alert.is_some(), || {
             self.alert_fields(k, dark, layer)
         });
         card
     }
 
-    /// The armed rule's `space-y-3` fields block.
     fn alert_fields(&self, k: &Kit, dark: bool, layer: &mut Vec<El>) -> El {
-        layout::stack("widget-editor-alert-fields", ALERT_GAP) // space-y-3
+        layout::stack("widget-editor-alert-fields", ALERT_GAP)
             .child(self.alert_column_block(k, dark))
             .child(self.alert_operator_block(k, layer))
             .child(self.alert_threshold_block(k, dark))
     }
 
-    /// The alert metric column `Input` (placeholder `v`).
     fn alert_column_block(&self, k: &Kit, dark: bool) -> El {
         let field = self
             .input(
@@ -594,7 +511,6 @@ impl<'a, S: 'static> WidgetEditorDrawer<'a, S> {
         )
     }
 
-    /// The operator select — the raw React labels (`>`, `>=`, …).
     fn alert_operator_block(&self, k: &Kit, layer: &mut Vec<El>) -> El {
         let field = Select::new(
             "widget-editor-alert-operator-select",
@@ -616,7 +532,6 @@ impl<'a, S: 'static> WidgetEditorDrawer<'a, S> {
         )
     }
 
-    /// The threshold `Input type="number"`.
     fn alert_threshold_block(&self, k: &Kit, dark: bool) -> El {
         let field = self.input(
             "widget-editor-alert-threshold-field",
@@ -632,9 +547,7 @@ impl<'a, S: 'static> WidgetEditorDrawer<'a, S> {
         )
     }
 
-    // ---- the shared select -----------------------------------------------------
 
-    /// A choice always updates the same field that owns the listbox.
     fn select_field(
         &self,
         which: WidgetEditorSelect,
@@ -643,8 +556,6 @@ impl<'a, S: 'static> WidgetEditorDrawer<'a, S> {
         layer: &mut Vec<El>,
     ) -> El {
         let mut select = field.open(self.state.open_select == Some(which));
-        // The kit's contract: an enabled select must be able to open (the
-        // handlers no-op without the projection).
         let toggle = self.state_fn.clone();
         select = select.on_toggle(move |s: &mut S| {
             if let Some(form) = toggle.as_ref().and_then(|get| get(s).ok()) {
@@ -667,13 +578,10 @@ impl<'a, S: 'static> WidgetEditorDrawer<'a, S> {
     }
 }
 
-/// React's `<label className="block space-y-1">`: the muted `text-xs`
-/// caption above the control (the caption carries `{key}-label` so audits
-/// can read it).
 fn label_block(key: &str, label: &str, k: &Kit, control: El) -> El {
-    layout::stack(key, LABEL_GAP) // space-y-1
+    layout::stack(key, LABEL_GAP)
         .child(
-            k.muted_text(label, type_xs()).key(format!("{key}-label")), // text-fg-muted
+            k.muted_text(label, type_xs()).key(format!("{key}-label")),
         )
         .child(control)
 }

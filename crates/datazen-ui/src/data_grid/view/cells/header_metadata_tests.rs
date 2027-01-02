@@ -4,8 +4,6 @@ use rune::{Cx, Env, Runtime};
 fn view(state: &crate::AppState, _: &mut Cx<crate::AppState>) -> El {
     let grid = &state.grid;
     let paint = CellPaint::for_slot(state, GridSlot::Table, false);
-    // Deliberately include one inconsistent raw slot to exercise the
-    // missing metadata guard at the actual renderer boundary.
     row()
         .key("probe-headers")
         .child(header_cell(grid, GridSlot::Table, (0, 0), paint, 40.0))
@@ -29,7 +27,7 @@ fn missing_column_metadata_has_no_fabricated_header_while_empty_alias_is_real() 
         primary_key: vec!["id".into()],
         read_only: None,
     });
-    state.grid.cols = 3; // Test-only malformed slot, never a normal page.
+    state.grid.cols = 3;
     state.grid.set_column_widths(vec![140, 120, 160]);
     assert_eq!(state.grid.column_name(1), Some(""));
     assert_eq!(state.grid.column_name(2), None);
@@ -46,8 +44,6 @@ fn missing_column_metadata_has_no_fabricated_header_while_empty_alias_is_real() 
     assert!(!nodes
         .iter()
         .any(|node| node.key.as_deref() == Some("head-2")));
-    // Missing-slot geometry must not collapse the reserved width. Measure
-    // the sibling after all three slots rather than the stretchable parent.
     let first = nodes
         .iter()
         .find(|node| node.key.as_deref() == Some("head-0"))

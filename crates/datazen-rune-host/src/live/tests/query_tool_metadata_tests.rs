@@ -272,9 +272,6 @@ fn qualified_metadata_postgres_keeps_same_name_schemas_and_composite_pk_order() 
         Err(ReadError::UnknownRelation)
     );
 
-    // Existing PostgreSQL compatibility lookup interprets dotted
-    // table names as qualified input. Never send a literal dot name
-    // to it where it might read the same-schema decoy's metadata.
     let dotted = rows
         .iter()
         .find(|row| row.name == "inventory.alias")

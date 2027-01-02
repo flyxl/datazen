@@ -1,6 +1,3 @@
-//! T522: `ResultFindBar` — the exact find ids/copy, match/plan counts, option
-//! dropdowns, match-case toggle, replace/write intents, close, blocked/error
-//! states and rect geometry at both sizes in both palettes.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -334,14 +331,9 @@ fn geometry_fits_both_sizes_in_both_themes() {
     }
 }
 
-// ── T522 independent audit (appended; reuses this module's Scene) ────────
 
 use rune::{Key, KeyEvent, Mods};
 
-/// React gates Replace All with a real `disabled={busy || plan.length === 0}`
-/// on a `<button>` (`ResultFindBar.tsx:224-233`), so a click on it fires nothing.
-/// The port models the gate only with `focusable(!next_disabled)` while still
-/// wiring `on_press` unconditionally — check whether a pointer press is inert.
 #[test]
 fn audit_disabled_replace_all_is_inert_with_empty_plan() {
     let mut empty = vm();
@@ -359,7 +351,6 @@ fn audit_disabled_replace_all_is_inert_with_empty_plan() {
     );
 }
 
-/// Same gate while a write is in flight.
 #[test]
 fn audit_disabled_replace_all_is_inert_while_busy() {
     let mut busy = vm();
@@ -373,9 +364,6 @@ fn audit_disabled_replace_all_is_inert_while_busy() {
     );
 }
 
-/// React's needle onKeyDown does nothing on Enter unless `canReplace &&
-/// plan.length > 0` (`ResultFindBar.tsx:136-147`). The port emits an extra
-/// `SetNeedle` on Enter when there is no replace path — check that divergence.
 #[test]
 fn audit_enter_without_replace_path_emits_no_extra_action() {
     let mut blocked = vm();
@@ -399,8 +387,6 @@ fn audit_enter_without_replace_path_emits_no_extra_action() {
     );
 }
 
-/// Same inertness gate for Replace Next while a write is in flight with a
-/// non-empty plan (React's `disabled={busy || plan.length === 0}`).
 #[test]
 fn audit_disabled_replace_next_is_inert_while_busy() {
     let mut busy = vm();

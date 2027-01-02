@@ -70,7 +70,6 @@ fn missing_cell_or_missing_empty_null_evidence_never_manufactures_a_preview_row(
         assert_eq!(preview.columns, ["a", "b"]);
         assert!(preview.rows.is_empty());
         grid.set_result_nulls(vec![vec![false, true]]);
-        // An actual missing source cell is still missing despite a claimed mask.
         if !grid.source_complete {
             assert!(grid
                 .ai_chat_preview_head(20, 5, 500)

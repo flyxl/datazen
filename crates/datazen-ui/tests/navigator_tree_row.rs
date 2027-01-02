@@ -1,6 +1,3 @@
-//! T470: `NavigatorTreeRow` port — 13 variants, ARIA equivalence, actions and
-//! two-window/two-palette geometry. Observations come from the runtime tree and
-//! from host-recorded actions.
 
 use datazen_ui::views::navigator::{
     build_flat_rows::inputs::{DatabaseObject, TableInfo},
@@ -165,7 +162,6 @@ fn aria_contract_covers_all_thirteen_variants() {
             assert_eq!(aria_level_of(row), row.level_depth() + TREE_TOP_LEVEL);
         }
     }
-    // Leaves own no child list: absent, never Some(false).
     for kind in [
         NavigatorRow::Table {
             depth_pair: (2, 2),
@@ -324,8 +320,6 @@ fn section_enter_and_click_toggle_the_group() {
         },
     );
     rt.frame(0.0);
-    // The row is a tab stop; focus it with a press before sending the key,
-    // mirroring React's tabIndex=0 + onKeyDown on the section header.
     let (x, y) = rt
         .find("nav-tree-section-pinned")
         .unwrap_or_else(|| panic!("section laid out"));
@@ -390,7 +384,6 @@ fn connection_actions_reach_the_host() {
         }),
         "connection rows should not paint a full-height color stripe"
     );
-    // The row owns the click; the status dot is decorative but keyed for lookup.
     let row_x = rt.find("nav-conn-c1").map(|p| p.0).unwrap_or(x);
     let _ = y;
     rt.pointer_down(row_x + 4.0, 12.0);

@@ -1,10 +1,7 @@
-//! Adapt verified native ER facts without changing the shared predictor.
 use super::{DeclaredForeignKey, PredictionColumn, PredictionTable};
 use crate::native_er_catalog::{Identity, PredictionMetadata, Reply, Request};
 use std::collections::{BTreeMap, BTreeSet};
 
-/// The owner supplies its still-current request (attachment and epoch) and
-/// the exact physical namespace it resolved, not the navigator's display label.
 pub fn from_verified_catalog(
     expected: &Request,
     physical_schema: Option<&str>,
@@ -110,7 +107,6 @@ pub fn from_verified_catalog(
                                 .collect()
                         })
                         .unwrap_or_default();
-                    // Preserve declared source suppression even for unknown targets.
                     Some(DeclaredForeignKey {
                         columns: keys(&fk.columns)?,
                         referenced_table: identity(target.map_or(&fk.target, |t| &t.relation)),

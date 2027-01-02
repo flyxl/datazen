@@ -1,30 +1,3 @@
-//! Port of `packages/frontend/src/windows/connection/StructureView.tsx`.
-//!
-//! React is a read-only table-structure panel: a table-name header with an
-//! optional Edit Structure button, a six-column column table (name / type /
-//! nullable / default / key badges / comment) and a summary bar. It loads a
-//! cached schema and highlights a `targetColumn` case-insensitively (with a
-//! timed scroll+fade). The Rune port keeps every test id, i18n key, row and
-//! state: the schema snapshot and highlight are host-fed VM fields, and the
-//! edit intent is a [`StructureViewAction`] on an injected host port — no fake
-//! IPC, timeout or promise lives here.
-//!
-//! ## Keys
-//!
-//! `struct-edit-structure` is React's `data-testid`, kept verbatim. Each row
-//! carries the `struct-col-{name}` key (React's `data-struct-col="{name}"`); the
-//! `struct-view-*` keys name the other Rune-side handles for tests.
-//!
-//! ## Documented deviations
-//!
-//! * `dataTypeTextClass` (per-SQL-type text colour) is reduced to the kit's
-//!   mono text tokens; the type text is still shown verbatim.
-//! * `lucide Pencil` is not in the registry; `ICON_LAYOUT` stands in for it.
-//! * React's 150ms scroll / 1400ms fade are host-owned timers; the port renders
-//!   the `highlighted_col` the host supplies.
-//!
-//! Bound views and connected column lists consume the exact same delivered
-//! TableStructure. Only the transient layout options belong to this view.
 
 use crate::ui::prelude::*;
 use datazen_ui_api::{IndexSpec, StructureColumnDetail, TableStructure};
@@ -40,7 +13,6 @@ pub const SUMMARY_KEY: &str = "structure-view-summary";
 pub const LOADING_KEY: &str = "structure-view-loading";
 pub const ERROR_KEY: &str = "structure-view-error";
 
-/// The driver's explicit primary marker or its primary-index name list wins.
 fn unique_secondary_indexes(schema: &TableStructure) -> impl Iterator<Item = &IndexSpec> {
     schema.indexes.iter().filter(move |index| {
         index.unique
@@ -57,8 +29,6 @@ pub fn unique_index_count(schema: &TableStructure) -> usize {
     unique_secondary_indexes(schema).count()
 }
 
-/// First exact-name detail, matching the prior projection even for incomplete
-/// or repeated metadata. No column or detail strings are cloned.
 pub(super) fn column_detail<'a>(
     schema: &'a TableStructure,
     name: &str,
@@ -69,8 +39,6 @@ pub(super) fn column_detail<'a>(
         .find(|detail| detail.name == name)
 }
 
-/// Borrowed layout options. The delivered TableStructure remains the sole
-/// data authority; selection and the optional edit intent are view concerns.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct StructureViewVm<'a> {
     pub table_name: &'a str,
@@ -79,14 +47,10 @@ pub struct StructureViewVm<'a> {
     pub loading: bool,
     pub error: &'a str,
     pub schema: Option<&'a TableStructure>,
-    /// The host clears the highlight after its fade; never infer it from
-    /// target_column once cleared.
     pub highlighted_col: Option<&'a str>,
 }
 
 impl StructureViewVm<'_> {
-    /// React's target-column match: first column whose lowercased name equals
-    /// the lowercased `targetColumn`.
     pub fn matched_column(&self) -> Option<&str> {
         let target = self.target_column?.to_lowercase();
         let schema = self.schema?;
@@ -97,45 +61,36 @@ impl StructureViewVm<'_> {
             .map(|col| col.name.as_str())
     }
 
-    /// The effective highlight: the host-owned `highlighted_col` is the sole
-    /// source. React clears it after the fade and never re-derives it from
-    /// `targetColumn` (which only seeds it on initial load).
     pub fn effective_highlight(&self) -> Option<&str> {
         self.highlighted_col
     }
 
-    /// React `t('structView.fields', { count })`.
     pub fn fields_text(&self) -> String {
         let count = self.schema.map_or(0, |schema| schema.columns.len());
         t("structView.fields").replace("{count}", &count.to_string())
     }
 
-    /// React `t('structView.primaryKeys', { count })`.
     pub fn primary_keys_text(&self) -> String {
         let count = self.schema.map_or(0, |schema| schema.primary_keys.len());
         t("structView.primaryKeys").replace("{count}", &count.to_string())
     }
 
-    /// React `t('structView.uniqueIndexes', { count })`.
     pub fn unique_indexes_text(&self) -> String {
         let count = self.schema.map_or(0, unique_index_count);
         t("structView.uniqueIndexes").replace("{count}", &count.to_string())
     }
 
-    /// React `t('common.indexCount', { count })`.
     pub fn index_count_text(&self) -> String {
         let count = self.schema.map_or(0, |schema| schema.indexes.len());
         t("common.indexCount").replace("{count}", &count.to_string())
     }
 
-    /// React `t('common.foreignKeyCount', { count })`.
     pub fn foreign_key_count_text(&self) -> String {
         let count = self.schema.map_or(0, |schema| schema.foreign_keys.len());
         t("common.foreignKeyCount").replace("{count}", &count.to_string())
     }
 }
 
-/// The single host intent the view emits.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum StructureViewAction {
     EditStructure { table_name: String },
@@ -161,7 +116,6 @@ pub(super) fn bound_view(state: &crate::AppState, title: &str, dark: bool) -> El
     build::<crate::AppState>(&vm, None, dark)
 }
 
-// Matches the fixed colgroup in React StructureView.
 const COLUMN_SHARES: [f32; 6] = [0.24, 0.17, 0.16, 0.15, 0.12, 0.16];
 const COLUMN_TABLE_MIN_WIDTH: f32 = 600.0;
 
@@ -169,13 +123,11 @@ fn column_cell(cell: El, width: f32) -> El {
     cell.truncate().w(width).min_w(width).px(16.0).py(10.0)
 }
 
-/// Build the view.
 pub fn build<S: 'static>(
     vm: &StructureViewVm<'_>,
     on_action: Option<ActionFn<S>>,
     dark: bool,
 ) -> El {
-    // React's guard order: loading → error → !schema (renders null).
     if vm.loading {
         return loading_body(dark);
     }
@@ -198,7 +150,6 @@ pub fn build<S: 'static>(
 
     let mut root = layout::pane(ROOT);
 
-    // ── Header ──────────────────────────────────────────────────────────────
     let mut header = table_header(vm.table_name, dark);
     if vm.can_edit {
         let mut edit =
@@ -218,7 +169,6 @@ pub fn build<S: 'static>(
     }
     root = root.child(header);
 
-    // ── Column table ────────────────────────────────────────────────────────
     let width = rune::memo::layout_size("structure-view-table-scroll")
         .map_or(COLUMN_TABLE_MIN_WIDTH, |[width, _]| {
             width.max(COLUMN_TABLE_MIN_WIDTH)

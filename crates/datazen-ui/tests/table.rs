@@ -1,5 +1,3 @@
-//! T0-09 table base: geometry, alignment, empty state, sorting, selection,
-//! keyboard and pointer activation, and window-fit at two viewport sizes.
 
 use datazen_ui::ui::table::{CellValue, Column, DataTable};
 use rune::{col, Align, Cx, El, Env, Key, KeyEvent, Mods, Runtime};
@@ -30,9 +28,7 @@ struct Probe {
     activations: Vec<usize>,
     sort: Option<(usize, SortDir)>,
     grow: bool,
-    /// Table wired with `on_activate` only: rows must still be real Tab stops.
     activate_only: bool,
-    /// No handlers at all: nothing in the table may join the tab order.
     no_handlers: bool,
 }
 
@@ -147,7 +143,6 @@ fn keys_starting<S>(rt: &Runtime<S>, prefix: &str) -> Vec<rune::ElementInfo> {
         .collect()
 }
 
-// ---- Geometry -----------------------------------------------------------------------------
 
 #[test]
 fn header_and_rows_take_the_declared_geometry() {
@@ -156,14 +151,11 @@ fn header_and_rows_take_the_declared_geometry() {
     state.grow = true;
     let rt = probe(state, (1440.0, 816.0));
 
-    // Padding 24 on each side: the table body is 1392 wide and 768 tall.
     assert_rect(rect(&rt, "tbl"), [24.0, 24.0, 1392.0, 768.0]);
     assert_rect(rect(&rt, "tbl-head"), [24.0, 24.0, 1392.0, 30.0]);
-    // Fixed 90 + 80 on the right, Name takes the rest.
     assert_rect(rect(&rt, "tbl-col-0"), [24.0, 24.0, 1222.0, 30.0]);
     assert_rect(rect(&rt, "tbl-col-1"), [1246.0, 24.0, 90.0, 30.0]);
     assert_rect(rect(&rt, "tbl-col-2"), [1336.0, 24.0, 80.0, 30.0]);
-    // Rows stack under the 30 pt header at 28 pt each.
     assert_rect(rect(&rt, "tbl-row-0"), [24.0, 54.0, 1392.0, 28.0]);
     assert_rect(rect(&rt, "tbl-row-1"), [24.0, 82.0, 1392.0, 28.0]);
     assert_rect(rect(&rt, "tbl-row-2"), [24.0, 110.0, 1392.0, 28.0]);
@@ -171,7 +163,6 @@ fn header_and_rows_take_the_declared_geometry() {
     assert_rect(rect(&rt, "tbl-cell-2-2"), [1336.0, 110.0, 80.0, 28.0]);
 }
 
-// ---- Alignment ----------------------------------------------------------------------------
 
 #[test]
 fn end_aligned_text_hugs_the_cell_right_edge() {
@@ -199,7 +190,6 @@ fn end_aligned_text_hugs_the_cell_right_edge() {
     );
 }
 
-// ---- Empty state --------------------------------------------------------------------------
 
 #[test]
 fn empty_rows_render_one_empty_state_and_no_rows() {
@@ -209,12 +199,10 @@ fn empty_rows_render_one_empty_state_and_no_rows() {
     let empties = keys_starting(&rt, "tbl-empty");
     assert_eq!(empties.len(), 1, "exactly one empty-state element");
     assert_eq!(empties[0].label.as_deref(), Some("暂无可显示的行"));
-    // The header stays visible so the columns remain legible.
     assert_rect(rect(&rt, "tbl-head"), [24.0, 24.0, 1392.0, 30.0]);
     assert!(rt.presented("tbl-empty").is_some());
 }
 
-// ---- Sorting ------------------------------------------------------------------------------
 
 #[test]
 fn sort_reorders_rows_and_is_numeric_aware() {
@@ -230,7 +218,6 @@ fn sort_reorders_rows_and_is_numeric_aware() {
     assert_eq!(text_of(&rt, "tbl-cell-1-0-text"), "Bravo");
     assert_eq!(text_of(&rt, "tbl-cell-2-0-text"), "Charlie");
 
-    // Numeric ordering: 1, 2, 10 (lexical order would be 1, 10, 2).
     let mut state = Probe::default();
     state.rows = vec![
         vec!["Alpha", "10", "100"],
@@ -244,7 +231,6 @@ fn sort_reorders_rows_and_is_numeric_aware() {
     assert_eq!(text_of(&rt, "tbl-cell-2-1-text"), "1");
 }
 
-// ---- Selection ----------------------------------------------------------------------------
 
 #[test]
 fn selected_row_is_highlighted_differently() {
@@ -263,7 +249,6 @@ fn selected_row_is_highlighted_differently() {
     assert_eq!(normal, normal_again, "unselected rows share one fill");
 }
 
-// ---- Keyboard -----------------------------------------------------------------------------
 
 #[test]
 fn keyboard_moves_focus_and_activates_the_current_row() {
@@ -360,11 +345,9 @@ fn fixed_height_table_does_not_grow() {
     let mut state = Probe::default();
     state.rows = rows3();
     let rt = probe(state, (1440.0, 816.0));
-    // Without `.grow()` the table hugs its 30 pt header and 3 rows.
     assert_rect(rect(&rt, "tbl"), [24.0, 24.0, 1392.0, 30.0 + 3.0 * 28.0]);
 }
 
-// ---- Pointer ------------------------------------------------------------------------------
 
 #[test]
 fn clicking_a_row_selects_and_focuses_it() {
@@ -388,7 +371,6 @@ fn double_pressing_a_row_activates_it() {
     assert_eq!(rt.state.activations, vec![1]);
 }
 
-// ---- Window fit ---------------------------------------------------------------------------
 
 fn assert_no_overflow(size: (f32, f32)) {
     let mut state = Probe::default();

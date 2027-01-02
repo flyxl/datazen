@@ -1,47 +1,3 @@
-//! The wapps management page's card — React's `renderCard` and its
-//! `WappCardIcon` helper (`windows/wapps/WappManagementPage.tsx:51-102,209-316`),
-//! split out of the page module (the file is a `split` task: one card per
-//! installed wapp, rendered by both the flat grid and the "all" view's groups).
-//!
-//! ## React → Rune mapping
-//!
-//! | React | Rune |
-//! |---|---|
-//! | `WappCardIcon`'s `<span>` letter slot (`h-9 w-9 rounded-md bg-surface-raised text-accent`) | [`card_icon_slot`]: the 36pt rounded well with the accent initial |
-//! | the `<img>` branch (`readWappFile` → blob URL) | the honest seam below — the letter always renders |
-//! | the identity block (name, `v{version}` chip, `by {author}`/id) | the same three lines, truncate on the two React truncates |
-//! | the badge row (api mismatch, theme, one per permission) | [`Badge`](crate::ui::badge::Badge) with React's tones |
-//! | the footer row (switch, Open, spacer, uninstall) | kit `Switch` (web track), an Outline sm button, an `IconButton` |
-//!
-//! ## Honest seams (each belongs to its own later task)
-//!
-//! - `readWappFile` — the package-level icon read has no adapter method, so
-//!   the `<img>` branch never materialises: a wapp that declares an icon (and
-//!   is enabled — React's same `!iconPath || !wapp.enabled` gate) still shows
-//!   the letter avatar, which is exactly the fallback React renders when the
-//!   read fails. The icon path rides [`WappSummary::icon`] for the wiring.
-//! - On Unix Native cards can toggle and uninstall packages through the host.
-//!   The Open action stays disabled until the host can mount an isolated Wapp
-//!   page surface; declared package icons still use the initial-letter fallback.
-//!
-//! ## Keys
-//!
-//! React's card testid (`extension-card`) and its `data-wapp-id` become one
-//! namespaced key per card — the single-key runtime has no scoped query, so a
-//! shared `extension-card` key could not tell two cards apart (the same
-//! namespacing the history entries' port chose for React's shared
-//! `global-history-*` testids). The card's per-wapp actions follow the card's
-//! namespace; the rest of the page keeps React's fixed testids where they are
-//! unique.
-//!
-//! | part | key |
-//! |---|---|
-//! | card / icon slot / initial | `extension-card-<wappId>` (the `data-wapp-id` is the suffix), `extension-card-<id>-icon`, `-icon-initial` |
-//! | name / version chip / byline | `extension-card-<id>-name`, `-version`, `-byline` |
-//! | description / badge row | `extension-card-<id>-description`, `-badges` |
-//! | mismatch badge / theme badge / permission badge | `extension-card-<id>-badge-api-mismatch`, `-badge-theme`, `-badge-permission-<perm>` |
-//! | theme hint / footer row | `extension-card-<id>-theme-hint`, `-footer` |
-//! | toggle / open / uninstall | `extension-card-<id>-toggle`, `-open`, `-uninstall` (React's `extension-toggle`/`extension-open`/`extension-uninstall` testids, namespaced) |
 
 use crate::icons::ICON_TRASH;
 use crate::state_def::AppState;
@@ -53,9 +9,6 @@ use crate::views::wapps::wapp_summary::{has_pages, has_themes, WAPP_API_VERSION}
 use datazen_ui_api::types::wapp::WappSummary;
 use rune_kit::{IconButton, IconButtonVariant};
 
-/// One installed wapp's card. `dark` carries the theme the hosting page built
-/// with; the card is a pure function of the wapp row (React's `renderCard`
-/// closes over nothing but the wapp).
 pub fn wapp_card(
     wapp: &WappSummary,
     dark: bool,
@@ -77,13 +30,8 @@ pub fn wapp_card(
         .py(16.0)
         .gap(10.0)
         .framed(k, k.radius.lg, k.c.layer_01)
-        // React: `transition-colors hover:border-accent/50` — the hover
-        // feedback rides the standard hover overlay (the connection cards'
-        // precedent) instead of a border tint.
         .hover(k.c.hover);
 
-    // The identity row: the icon slot beside the name block
-    // (React: `flex items-center gap-2.5`).
     card = card.child(
         layout::aligned_row(format!("{card_key}-identity"), 10.0)
             .child(card_icon_slot(wapp, &k, &card_key))
@@ -95,8 +43,6 @@ pub fn wapp_card(
                             .child(
                                 text(wapp.name.clone())
                                     .key(format!("{card_key}-name"))
-                                    // React: `truncate text-sm font-semibold`
-                                    // (14/600 → the kit's 14/500 medium).
                                     .font(k.ty.body_medium)
                                     .color(k.c.text_base)
                                     .flex_width()
@@ -116,8 +62,6 @@ pub fn wapp_card(
         card = card.child(
             text(description)
                 .key(format!("{card_key}-description"))
-                // React: `line-clamp-2 text-xs leading-relaxed
-                // text-fg-secondary`.
                 .font(k.ty.text_xsmall.lh(19.5))
                 .color(k.c.text_muted)
                 .w_full()
@@ -126,7 +70,6 @@ pub fn wapp_card(
         );
     }
 
-    // The badge row (React: `flex flex-wrap gap-1`).
     let mut badges = layout::full_row(format!("{card_key}-badges"))
         .gap(4.0)
         .flex_wrap();
@@ -141,7 +84,6 @@ pub fn wapp_card(
             )
             .tone(BadgeTone::Warning)
             .build(dark)
-            // React: `title={t('extensions.page.apiMismatchHint', …)}`.
             .help(hint),
         );
     }
@@ -167,7 +109,6 @@ pub fn wapp_card(
         card = card.child(
             text(t("extensions.page.themeHint"))
                 .key(format!("{card_key}-theme-hint"))
-                // React: `text-[11px] text-fg-muted`.
                 .font(k.ty.small)
                 .color(k.c.text_faint)
                 .w_full()
@@ -175,9 +116,6 @@ pub fn wapp_card(
         );
     }
 
-    // React: the footer's `mt-auto` — a filler column pins it to the card's
-    // bottom edge, so a stretched line's shorter cards keep their actions
-    // aligned (the wrap row stretches its children).
     card = card.child(col().key(format!("{card_key}-spacer")).flex_height());
 
     card = card.child(card_footer(
@@ -190,25 +128,13 @@ pub fn wapp_card(
         can_open_pages,
     ));
 
-    // React: `dimmed && 'opacity-60'` — the whole card composites at 60%.
-    // The element's own opacity is the one the a11y tree's opacity channel
-    // reads (a `layer_opacity` paints the same dim but never reports), and
-    // only a fully transparent element stops taking presses — the dimmed
-    // card's uninstall stays live, as React's un-disabled button does.
     if dimmed {
         card = card.opacity(0.6);
     }
     card
 }
 
-/// React's `WappCardIcon` (`WappManagementPage.tsx:51-102`): the 36pt rounded
-/// well with the accent letter, or the package icon image when the wapp
-/// declares one and is enabled. The image branch is the `readWappFile` host
-/// seam (no adapter method), so the letter — React's fallback for a missing
-/// icon, a failed read or a disabled wapp — is what renders.
 fn card_icon_slot(wapp: &WappSummary, k: &Kit, card_key: &str) -> El {
-    // React: `wapp.name.slice(0, 1).toUpperCase()` — the first character,
-    // uppercased (a multi-character uppercase stays whole, as JS's does).
     let initial = wapp
         .name
         .chars()
@@ -217,9 +143,6 @@ fn card_icon_slot(wapp: &WappSummary, k: &Kit, card_key: &str) -> El {
         .unwrap_or_default();
     row()
         .key(format!("{card_key}-icon"))
-        // React: `flex h-9 w-9 shrink-0 items-center justify-center
-        // overflow-hidden rounded-md bg-surface-raised text-base
-        // font-semibold text-accent`.
         .size(36.0, 36.0)
         .shrink()
         .center()
@@ -231,8 +154,6 @@ fn card_icon_slot(wapp: &WappSummary, k: &Kit, card_key: &str) -> El {
         )
 }
 
-/// The `v{version}` chip beside the name (React: `shrink-0 rounded
-/// bg-surface-raised px-1 py-px text-[10px] text-fg-muted`).
 fn version_chip(wapp: &WappSummary, k: &Kit, card_key: &str) -> El {
     row()
         .key(format!("{card_key}-version"))
@@ -248,8 +169,6 @@ fn version_chip(wapp: &WappSummary, k: &Kit, card_key: &str) -> El {
         )
 }
 
-/// `by {author}` when the manifest carries a non-empty author, else the id
-/// (React: `wapp.author ? \`by ${wapp.author}\` : wapp.id`).
 fn card_byline(wapp: &WappSummary, k: &Kit, card_key: &str) -> El {
     let byline = match wapp.author.as_deref() {
         Some(author) if !author.is_empty() => format!("by {author}"),
@@ -257,16 +176,12 @@ fn card_byline(wapp: &WappSummary, k: &Kit, card_key: &str) -> El {
     };
     text(byline)
         .key(format!("{card_key}-byline"))
-        // React: `truncate text-[11px] text-fg-muted`.
         .font(k.ty.small)
         .color(k.c.text_faint)
         .fit_width()
         .truncate()
 }
 
-/// The card's action row (React: `mt-auto flex items-center gap-2 border-t
-/// border-edge pt-2.5`) — the enable switch, the Open action, the spacer and
-/// the uninstall.
 fn card_footer(
     wapp: &WappSummary,
     k: &Kit,
@@ -278,14 +193,8 @@ fn card_footer(
 ) -> El {
     let mut footer = layout::aligned_row(format!("{card_key}-footer"), 8.0)
         .pt(10.0)
-        // React: `border-t border-edge` — the top edge only.
         .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base);
 
-    // React's hand-drawn switch: `role="switch"` with `aria-checked`, the
-    // toggle key as `aria-label`, disabled (with the opacity) on an API
-    // mismatch, and the title swapping to the mismatch label. The kit's web
-    // track (24 × 16) is the closest of its three switch skins to React's
-    // hand-drawn 32 × 18.
     let disabled_help = t("extensions.page.nativeReadOnly");
     let mut toggle = Switch::new(format!("{card_key}-toggle"), wapp.enabled)
         .web()
@@ -303,8 +212,6 @@ fn card_footer(
         t("extensions.page.toggle")
     }));
 
-    // The Open action — only a wapp with pages and no mismatch carries one
-    // (React: `hasPages(wapp) && !apiMismatch`).
     if has_pages(wapp) && !api_mismatch {
         let mut open = button::large(t("extensions.page.open"), ButtonVariant::Outline)
             .disabled(!wapp.enabled || read_only || !can_open_pages);
@@ -321,8 +228,6 @@ fn card_footer(
         footer = footer.child(button);
     }
 
-    // React: `<span className="flex-1" />` between the Open action and the
-    // uninstall.
     footer = footer.child(col().key(format!("{card_key}-footer-spacer")).grow(1.0));
 
     let mut uninstall = IconButton::new(&ICON_TRASH)

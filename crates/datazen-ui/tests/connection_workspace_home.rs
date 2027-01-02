@@ -1,10 +1,3 @@
-//! T144: `windows/connection/ConnectionWorkspaceHome.tsx` — hero counts, card
-//! keys/actions, filter, recent queries, MCP copy feedback with a pinned real
-//! wake deadline, actual saved Redis card and two-window/two-theme geometry.
-//!
-//! Observation is through `Runtime::elements()` (key/text/rect/label) and real
-//! pointer/key events. Zero-size React `data-testid` markers are checked by key
-//! presence, never by `find()` coordinates.
 
 #[path = "common/connection_home.rs"]
 mod home;
@@ -16,7 +9,6 @@ use rune::Tx;
 use datazen_ui::AppState;
 use rune::Runtime;
 
-// ---- Empty state (React State 1) ----------------------------------------------------------------
 
 #[test]
 fn empty_state_keeps_react_keys_and_exact_i18n_text() {
@@ -96,7 +88,6 @@ fn empty_home_uses_original_icon_and_action_geometry_without_duplicate_copy() {
     }
 }
 
-// ---- Hero counts and landing keys ---------------------------------------------------------------
 
 #[test]
 fn hero_renders_live_counts_and_the_react_subtitle_marker() {
@@ -107,7 +98,6 @@ fn hero_renders_live_counts_and_the_react_subtitle_marker() {
     let subtitle = element(&rt, "connections-home-subtitle");
     let line = subtitle.text.as_deref().unwrap_or("");
     assert!(line.contains("5"), "5 connections: {line:?}");
-    // ConnectionProfile has no group metadata yet, so the group count is 0.
     assert!(line.contains("0"), "0 groups: {line:?}");
     for key in [
         "connWin.home.hero.subtitleConnections",
@@ -199,11 +189,9 @@ fn landing_keeps_all_react_section_and_action_keys() {
     }
 }
 
-// ---- Cards, filter and paging -------------------------------------------------------------------
 
 #[test]
 fn card_body_and_arrow_dispatch_open() {
-    // The memory workspace only records a connection after a successful open.
     for target in ["connection-local", "conn-open-local"] {
         let profiles = vec![profile("local", "Local Postgres", "postgres")];
         let mut rt = runtime(true, (1440.0, 816.0), profiles);
@@ -244,7 +232,6 @@ fn filter_matches_name_engine_and_clear_button_restores_all() {
         "clear affordance appears"
     );
 
-    // A no-match query shows the localized empty marker.
     rt.state.connection_search.clear();
     rt.frame(0.0);
     rt.paste("zzz-no-match");
@@ -285,7 +272,6 @@ fn show_all_expands_and_collapses_the_six_card_page() {
     assert_eq!(visible(&rt), 6, "second press collapses again");
 }
 
-// ---- MCP copy feedback: real wake + deadline -----------------------------------------------------
 
 #[test]
 fn mcp_copy_schedules_a_real_2000ms_wake_and_reverts_at_the_deadline() {
@@ -315,8 +301,6 @@ fn mcp_copy_schedules_a_real_2000ms_wake_and_reverts_at_the_deadline() {
         "the copied label is shown inside the window"
     );
 
-    // The app poll reverts the label exactly at the deadline (not a boolean
-    // that never expires). Poll with the pinned time, then redraw.
     assert!(datazen_ui::app::app_poll(
         &mut rt.state,
         until,
@@ -331,7 +315,6 @@ fn mcp_copy_schedules_a_real_2000ms_wake_and_reverts_at_the_deadline() {
     );
 }
 
-// ---- A saved KV profile is still a normal disconnected connection ------------------------------
 
 #[test]
 fn saved_redis_card_does_not_mount_a_driver_workspace_before_connection() {
@@ -354,7 +337,6 @@ fn saved_redis_card_does_not_mount_a_driver_workspace_before_connection() {
     assert!(!has(&rt, "fixture-connection-home"));
 }
 
-// ---- Geometry ------------------------------------------------------------------------------------
 
 #[test]
 fn every_home_state_fits_both_windows_in_dark_and_light() {

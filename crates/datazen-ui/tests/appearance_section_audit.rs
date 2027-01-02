@@ -1,11 +1,3 @@
-//! T222 audit: the AppearanceSection port, verified against the React
-//! source re-read line by line and
-//! `windows/settings/__tests__/AppearanceSection.test.tsx` (every case
-//! mirrored). Element evidence comes from `Runtime::elements()`,
-//! presses go through real pointer events.
-//!
-//! Tester-written: every expectation below is re-derived from the React
-//! files.
 
 use rune::{col, El, Env, Runtime};
 
@@ -81,7 +73,6 @@ fn view(s: &AuditState, _cx: &mut rune::Cx<AuditState>) -> El {
         .error(s.error.as_deref())
         .show_theme_packs(s.pack_adapter_enabled)
         .on_mode_change(|s: &mut AuditState, mode| {
-            // The host's `{...theme, mode}`: the pack is kept.
             s.theme.mode = mode;
             s.mode_writes.push(mode);
         })
@@ -145,15 +136,12 @@ fn press(rt: &mut Runtime<AuditState>, key: &str) {
     settle(rt);
 }
 
-/// A listbox option's row key (the kit select derives `{key}-{value}`
-/// rows; the audit finds them by their visible text instead).
 fn option_text(rt: &Runtime<AuditState>, needle: &str) -> bool {
     rt.elements()
         .into_iter()
         .any(|e| !e.exiting && e.text.as_deref().is_some_and(|text| text == needle))
 }
 
-// ---- the carried pure functions (themePackApply's two) ----------------------
 
 #[test]
 fn pack_ids_encode_and_parse_strictly() {
@@ -163,13 +151,11 @@ fn pack_ids_encode_and_parse_strictly() {
         parse_wapp_theme_pack_id(Some(&encoded)),
         Some(("acme.bill-audit".to_owned(), "midnight-blue".to_owned()))
     );
-    // The strict rejections: absent, no prefix, empty wapp or theme.
     assert_eq!(parse_wapp_theme_pack_id(None), None);
     assert_eq!(parse_wapp_theme_pack_id(Some("acme:x")), None);
     assert_eq!(parse_wapp_theme_pack_id(Some("wapp:nosep")), None);
     assert_eq!(parse_wapp_theme_pack_id(Some("wapp::theme")), None);
     assert_eq!(parse_wapp_theme_pack_id(Some("wapp:wapp:")), None);
-    // A colon inside the wapp id is fine (the FIRST separator splits).
     let nested = encode_wapp_theme_pack_id("a:b", "t");
     assert_eq!(
         parse_wapp_theme_pack_id(Some(&nested)),
@@ -183,7 +169,6 @@ fn pack_ids_encode_and_parse_strictly() {
     );
 }
 
-// ---- collectThemeOptions ----------------------------------------------------
 
 #[test]
 fn only_enabled_wapps_contribute_options() {
@@ -194,7 +179,6 @@ fn only_enabled_wapps_contribute_options() {
     let options = collect_theme_options(&wapps);
     let labels: Vec<&str> = options.iter().map(|o| o.label.as_str()).collect();
     assert_eq!(labels, vec!["Midnight Blue", "Solar"]);
-    // The pack ids are encoded.
     assert_eq!(
         options[0].pack_id,
         encode_wapp_theme_pack_id("acme.bill-audit", "midnight-blue")
@@ -205,7 +189,6 @@ fn only_enabled_wapps_contribute_options() {
     );
 }
 
-// ---- the no-op guard (resolve_pack_choice) -----------------------------------
 
 #[test]
 fn the_pack_guard_collapses_the_sentinel_and_rejects_no_ops() {
@@ -213,9 +196,7 @@ fn the_pack_guard_collapses_the_sentinel_and_rejects_no_ops() {
         mode: ThemeMode::Dark,
         pack_id: None,
     };
-    // Builtin while builtin: nothing to apply.
     assert_eq!(resolve_pack_choice(BUILTIN_PACK_VALUE, &builtin), None);
-    // The sentinel with a pack active: back to builtin.
     assert_eq!(resolve_pack_choice(BUILTIN_PACK_VALUE, &builtin), None);
     let solar = encode_wapp_theme_pack_id("acme.bill-audit", "solar");
     let with_pack = ThemePreference {
@@ -226,32 +207,25 @@ fn the_pack_guard_collapses_the_sentinel_and_rejects_no_ops() {
         resolve_pack_choice(BUILTIN_PACK_VALUE, &with_pack),
         Some(PackChoice::Builtin)
     );
-    // The same pack again: nothing.
     assert_eq!(resolve_pack_choice(&solar, &with_pack), None);
-    // A different pack applies.
     let blue = encode_wapp_theme_pack_id("acme.bill-audit", "midnight-blue");
     assert_eq!(
         resolve_pack_choice(&blue, &with_pack),
         Some(PackChoice::Pack(blue.clone()))
     );
-    // A pack from builtin applies.
     assert_eq!(
         resolve_pack_choice(&blue, &builtin),
         Some(PackChoice::Pack(blue))
     );
 }
 
-// ---- the runtime tree (React tests 1-11) -------------------------------------
 
-/// React test 1: both selects render, the scheme shows the current
-/// mode, the theme shows the built-in default when no pack is active.
 #[test]
 fn mount_shows_both_selects_with_the_builtin_default() {
     let rt = rt(AuditState::scene());
     assert!(has(&rt, "appearance-section"));
     assert!(has(&rt, "appearance-color-scheme-select-trigger"));
     assert!(has(&rt, "appearance-theme-select-trigger"));
-    // Dark is the default mode: its label shows on the trigger.
     assert!(
         option_text(&rt, "深色"),
         "the scheme trigger shows 深色 (theme.dark)"
@@ -371,8 +345,6 @@ fn scheme_popup_uses_the_original_surface_alt_without_repainting_other_selects()
         assert!(bounds(&rt, SCHEME).focused);
         assert_eq!(bounds(&rt, SCHEME).fill.hex(), inset);
 
-        // This test also mounts the genuine Theme Pack chooser with an
-        // adapter; it must retain the existing kit page surface.
         press(&mut rt, PACK);
         assert_eq!(rt.state.open, Some(1));
         assert_eq!(bounds(&rt, PACK_POPUP).fill.hex(), page);
@@ -525,9 +497,6 @@ fn reserved_appearance_help_is_real_and_keeps_the_settings_row_stable() {
     assert!(rt.help_tooltip().is_none());
 }
 
-/// The live native host supports changing mode but does not apply plugin
-/// themes. Its pack row reports what is actually rendered, never offers an
-/// inert chooser, and leaves the scheme's real listbox functional.
 #[test]
 fn builtin_only_host_reports_palette_without_offering_pack_changes() {
     let mut scene = AuditState::scene();
@@ -573,8 +542,6 @@ fn unsupported_pack_is_not_misrepresented_as_the_builtin_palette() {
     assert!(has(&rt, "appearance-color-scheme-select-trigger"));
 }
 
-/// React tests 2-3: the theme select lists enabled wapps' themes;
-/// a disabled wapp's themes never appear.
 #[test]
 fn the_theme_list_holds_enabled_wapps_themes_only() {
     let mut scene = AuditState::scene();
@@ -591,12 +558,11 @@ fn the_theme_list_holds_enabled_wapps_themes_only() {
     );
 }
 
-/// React test 4: applying a plugin theme persists the encoded pack id.
 #[test]
 fn picking_a_theme_writes_the_encoded_pack_id() {
     let mut rt = rt(AuditState::scene());
     press(&mut rt, "appearance-theme-select-trigger");
-    press(&mut rt, "option1"); // Midnight Blue
+    press(&mut rt, "option1");
     let state = rt.state.clone();
     assert_eq!(state.pack_writes.len(), 1);
     match &state.pack_writes[0] {
@@ -608,54 +574,47 @@ fn picking_a_theme_writes_the_encoded_pack_id() {
         }
         other => panic!("a pack pick, not {other:?}"),
     }
-    // The mode rode along untouched (the host kept it).
     assert_eq!(state.theme.mode, ThemeMode::Dark);
 }
 
-/// React test 5: switching back to the built-in default writes null.
 #[test]
 fn picking_the_builtin_writes_none() {
     let mut scene = AuditState::scene();
     scene.theme.pack_id = Some(encode_wapp_theme_pack_id("acme.bill-audit", "solar"));
     let mut rt = rt(scene);
     press(&mut rt, "appearance-theme-select-trigger");
-    press(&mut rt, "option0"); // the builtin sentinel
+    press(&mut rt, "option0");
     let state = rt.state.clone();
     assert_eq!(state.pack_writes, vec![PackChoice::Builtin]);
     assert!(state.theme.pack_id.is_none());
 }
 
-/// React test 6: picking the already-active theme re-applies nothing.
 #[test]
 fn picking_the_active_theme_is_a_no_op() {
     let mut scene = AuditState::scene();
     scene.theme.pack_id = Some(encode_wapp_theme_pack_id("acme.bill-audit", "solar"));
     let mut rt = rt(scene);
     press(&mut rt, "appearance-theme-select-trigger");
-    press(&mut rt, "option2"); // Solar
+    press(&mut rt, "option2");
     assert!(
         rt.state.pack_writes.is_empty(),
         "the guard rejected the no-op"
     );
 }
 
-/// React test 7: the color scheme choice persists the new mode (pack
-/// kept).
 #[test]
 fn picking_a_mode_writes_it() {
     let mut scene = AuditState::scene();
     scene.theme.pack_id = Some(encode_wapp_theme_pack_id("acme.bill-audit", "solar"));
     let mut rt = rt(scene);
     press(&mut rt, "appearance-color-scheme-select-trigger");
-    press(&mut rt, "option2"); // system
+    press(&mut rt, "option2");
     let state = rt.state.clone();
     assert_eq!(state.mode_writes, vec![ThemeMode::System]);
     assert_eq!(state.theme.mode, ThemeMode::System);
-    // The pack was kept ({...theme, mode}).
     assert!(state.theme.pack_id.is_some());
 }
 
-/// React test 8: an apply failure shows the error line.
 #[test]
 fn an_apply_failure_shows_the_error_line() {
     let mut scene = AuditState::scene();
@@ -666,8 +625,6 @@ fn an_apply_failure_shows_the_error_line() {
     assert!(text_of(&errored, "appearance-error").contains("应用主题失败"));
 }
 
-/// React test 9: the orphan hint when the persisted wapp theme is no
-/// longer offered.
 #[test]
 fn the_orphan_hint_shows_for_a_missing_theme() {
     let mut scene = AuditState::scene();
@@ -675,25 +632,16 @@ fn the_orphan_hint_shows_for_a_missing_theme() {
     let orphan = rt(scene);
     assert!(has(&orphan, "appearance-orphan-hint"));
     assert!(!text_of(&orphan, "appearance-orphan-hint").is_empty());
-    // ...and no hint while the pack is offered or builtin.
     let offered = rt(AuditState::scene());
     assert!(!has(&offered, "appearance-orphan-hint"));
 }
 
-/// React test 10's seam: the mount effect's fetch is the host's step
-/// (nothing to render; the empty-theme hint is the visible half —
-/// React test 11).
 #[test]
 fn the_empty_theme_list_hides_the_pack_hint_tooltip() {
-    // The empty hint rides the pack row's "?" tooltip: the trigger
-    // exists when no themes are contributed.
     let mut scene = AuditState::scene();
     scene.wapps = vec![wapp("acme.no-themes", true, &[])];
     let bare = rt(scene);
-    // The empty hint rides a "?" trigger on the pack row (its tooltip
-    // content is hover-gated; the trigger is the mounted half).
     assert!(has(&bare, "appearance-section-pack-row-hint-mark"));
-    // With themes contributed, no "?" mark exists (no hint to show).
     let themed = rt(AuditState::scene());
     assert!(!has(&themed, "appearance-section-pack-row-hint-mark"));
 }

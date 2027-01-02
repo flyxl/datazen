@@ -206,8 +206,6 @@ fn stale_close_and_delete_cannot_consume_the_reopened_saved_row_popup() {
     let mut state = AppState::default();
     state.active = crate::types::Section::Workflows;
     state.workflow_side_tab = WorkflowSideTab::Workflows;
-    // A previously rendered same-row request and its successor carry the
-    // same saved identity, but distinct opening leases.
     let request = || WorkflowContextMenuRequest {
         workflow_id: "Same row".into(),
         saved_id: Some("saved-id".into()),

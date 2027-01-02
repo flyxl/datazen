@@ -1,4 +1,3 @@
-//! Query editor actions for the connected workspace toolbar.
 
 use crate::components::query::query_execution_status::{
     CancelActionState, CancelCapability, QueryExecutionStatus, QueryExecutionStatusVm, QueryPhase,
@@ -45,7 +44,6 @@ pub(super) fn toolbar_button(key: &'static str, label: &str, theme: tok::Theme) 
     crate::ui::toolbar::compact_action(key, theme).child(typography::label(theme, label.to_owned()))
 }
 
-/// An icon does not replace the button's accessible name or visible-on-hover help.
 fn query_toolbar_icon(
     key: &'static str,
     label: &str,
@@ -55,8 +53,6 @@ fn query_toolbar_icon(
     primary: bool,
 ) -> El {
     let colors = crate::ui::theme::colors(dark);
-    // The shared green is bright in both themes; white ink is low-contrast
-    // against it in Light, so use the existing dark foreground there.
     let ink = if primary {
         if dark {
             colors.on_accent
@@ -98,7 +94,6 @@ fn build_query_database_picker(
 
     let (tab, context) = state.query_database_selection()?;
     if state.native_query.is_some() || state.query_loading.is_some() {
-        // Preserve the current value and toolbar geometry while a query owns the target.
         return Some(toolbar_button(
             "query-context-database-current",
             &context.current.database,
@@ -120,8 +115,6 @@ fn build_query_database_picker(
     Some(select.build(kit(dark), layer))
 }
 
-/// The toolbar owns a command press, not the format operation. Keep the
-/// same editor owner and dispatch path as a pointer/context Format action.
 fn query_format_toolbar_button(state: &AppState, theme: tok::Theme, dark: bool) -> El {
     const KEY: &str = "sql-format";
 
@@ -136,8 +129,6 @@ fn query_format_toolbar_button(state: &AppState, theme: tok::Theme, dark: bool) 
     let owner = state
         .query_editor_viewport()
         .filter(|owner| owner.owns_current_query(state) && ready(state));
-    // Only show a valid current native binding. The existing collision policy
-    // already excludes keys owned by New Query / Save Query.
     let hint = owner.as_ref().and_then(|_| {
         let live = state.desktop.native_sql_format_context()?.shortcut?;
         let binding = state.native_home_query_binding(datazen_ui_api::KeymapAction::FormatSql)?;
@@ -145,9 +136,6 @@ fn query_format_toolbar_button(state: &AppState, theme: tok::Theme, dark: bool) 
             return None;
         }
         let chord = crate::native_query_format::parse_format_chord(&live)?;
-        // The focused editor takes Enter for editing or execution before
-        // Format dispatch. When active, the alternate Execute chord takes
-        // priority as well; do not advertise either as a Format binding.
         let alternate_execute =
             rune::Chord::new(rune::ChordKey::Char('r')).with(rune::ChordMod::Primary);
         if chord.key() == rune::ChordKey::Enter
@@ -174,8 +162,6 @@ fn query_format_toolbar_button(state: &AppState, theme: tok::Theme, dark: bool) 
             }
         })
         .on_key(move |s: &mut AppState, event, tx| {
-            // Rune already routes Space to the focused button's press. Only
-            // add Enter here; returning true also stops the editor's newline.
             if event.key != rune::Key::Enter
                 || event.mods != rune::Mods::default()
                 || tx.focused() != Some(KEY)
@@ -363,8 +349,6 @@ fn toolbar(state: &AppState, theme: tok::Theme, dark: bool, database_picker: Opt
                 .a11y_hidden(),
         )
         .child(query_format_toolbar_button(state, theme, dark))
-        // React's query error panel has a separate AI action,
-        // t("query.explainError"); the toolbar's Explain is explain.title.
         .child(
             query_toolbar_icon(
                 "sql-explain",
@@ -379,7 +363,6 @@ fn toolbar(state: &AppState, theme: tok::Theme, dark: bool, database_picker: Opt
             .on_press(|s: &mut AppState| {
                 s.explain_query();
                 if native_explain::selected_owner(s).is_some() {
-                    // The retained grid is not the visible output while Explain is active.
                     s.results.focused = false;
                 }
             }),
@@ -423,8 +406,6 @@ fn toolbar(state: &AppState, theme: tok::Theme, dark: bool, database_picker: Opt
         ));
     }
     bar = transaction_controls(bar, state, running, dark, theme);
-    // CodeMirror finds from its editor shortcut. Keep the same shortcut
-    // reachable from the Native toolbar for users who discover actions by eye.
     let find_label = t("query.nativeFind.open");
     let chord = if cfg!(target_os = "macos") {
         "⌘F"
@@ -459,9 +440,6 @@ fn toolbar(state: &AppState, theme: tok::Theme, dark: bool, database_picker: Opt
                     .color(crate::ui::theme::colors(dark).warning),
             )
     });
-    // Keep the library toggles in the same horizontally scrollable toolbar as
-    // React's History and Favorites actions. Its flexible status section keeps
-    // those controls at the trailing edge on wide windows and scrollable on narrow ones.
     bar = bar
         .children(safe_mode)
         .child(row().key("query-toolbar-spacer").flex_width().a11y_hidden())
@@ -479,8 +457,6 @@ fn toolbar(state: &AppState, theme: tok::Theme, dark: bool, database_picker: Opt
             .key("query-running-shortcut-hint"),
         );
     }
-    // Keep every existing action reachable on narrow panes instead of
-    // clipping trailing controls (same geometry/overflow rule as React).
     row()
         .key("query-toolbar")
         .role("toolbar")

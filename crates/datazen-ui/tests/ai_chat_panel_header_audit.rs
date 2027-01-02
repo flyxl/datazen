@@ -1,14 +1,3 @@
-//! T009-S3 independent audit: AiChatPanel header (`AiChatPanel.tsx:405–644`).
-//!
-//! Fresh vectors, written against the React source and the React zh-CN
-//! locale packs — not against the coder's test file. Where a value can be
-//! pinned without going through the component's own `t()` helper it is
-//! pinned against the literal zh-CN string from
-//! `packages/frontend/src/locales/zh-CN/{ai,core}.ts`, so a wrong table
-//! entry cannot hide behind a self-referential comparison.
-//!
-//! Geometry is asserted on `rt.elements()` rects, which come from the
-//! layout engine and the paint track, not from the code under test.
 
 use rune::{col, Cx, El, Env, Key, KeyEvent, Mods, Runtime, Tx};
 
@@ -189,7 +178,6 @@ fn assert_no_sibling_overlap<S>(rt: &Runtime<S>, label: &str) {
     );
 }
 
-// ---- fixtures ---------------------------------------------------------------
 
 fn templates() -> Vec<AiPromptTemplate> {
     vec![
@@ -295,11 +283,9 @@ fn runtime(probe: AuditProbe, w: f32, h: f32) -> Runtime<AuditProbe> {
     rt
 }
 
-// ---- preset detection: one-field-off vectors different from the coder's ----
 
 #[test]
 fn audit_preset_detection_other_single_field_deviations_are_custom() {
-    // Cloud-strict with the MCP policy loosened.
     assert_eq!(
         detect_safety_preset(&AiSafetyGate::new(
             "strict",
@@ -310,7 +296,6 @@ fn audit_preset_detection_other_single_field_deviations_are_custom() {
         AiSafetyPreset::Custom,
         "cloud_strict with an MCP policy other than disabled is custom"
     );
-    // Enterprise-balanced with the egress level swapped for strict.
     assert_eq!(
         detect_safety_preset(&AiSafetyGate::new(
             "strict",
@@ -321,7 +306,6 @@ fn audit_preset_detection_other_single_field_deviations_are_custom() {
         AiSafetyPreset::Custom,
         "enterprise_balanced with strict egress is custom"
     );
-    // Local-trust with the DB policy tightened.
     assert_eq!(
         detect_safety_preset(&AiSafetyGate::new(
             "unrestricted",
@@ -332,13 +316,10 @@ fn audit_preset_detection_other_single_field_deviations_are_custom() {
         AiSafetyPreset::Custom,
         "local_trust with a read-only DB policy is custom"
     );
-    // All-empty gate: nothing matches.
     assert_eq!(
         detect_safety_preset(&AiSafetyGate::new("", "", "", false)),
         AiSafetyPreset::Custom
     );
-    // The three exact presets still resolve (sanity: the audit agrees on
-    // the positive cases too).
     assert_eq!(
         detect_safety_preset(&AiSafetyGate::cloud_strict()),
         AiSafetyPreset::CloudStrict
@@ -365,7 +346,6 @@ fn audit_shield_preset_returns_custom_enum_for_a_custom_gate() {
         AiSafetyPreset::Custom,
         "the state reports Custom; only the rendered colour falls back to blue"
     );
-    // And the rendered shield for that same gate is the blue one.
     let mut probe = audit_probe();
     probe
         .header
@@ -380,14 +360,11 @@ fn audit_shield_preset_returns_custom_enum_for_a_custom_gate() {
     );
 }
 
-// ---- JS `||` edges: whitespace is truthy in JS -------------------------------
 
 #[test]
 fn audit_whitespace_names_are_truthy_like_js_or() {
-    // JS `template.name || template.id`: a blank-but-non-empty name wins.
     assert_eq!(AiPromptTemplate::new("tpl-blank", " ").label(), " ");
     assert_eq!(AiPromptTemplate::new("tpl-empty", "").label(), "tpl-empty");
-    // JS `p.name || p.model`: same rule for profiles.
     assert_eq!(AiProfile::new("a", " ", "model").display_name(), " ");
     assert_eq!(AiProfile::new("b", "", " ").display_name(), " ");
     assert_eq!(AiProfile::new("c", "", "").display_name(), "");
@@ -419,7 +396,6 @@ fn audit_first_default_wins_when_two_profiles_claim_default() {
     );
 }
 
-// ---- share gating: symmetric -----------------------------------------------
 
 #[test]
 fn audit_set_sharing_off_is_also_blocked_while_sharing_is_impossible() {
@@ -435,7 +411,6 @@ fn audit_set_sharing_off_is_also_blocked_while_sharing_is_impossible() {
     );
 }
 
-// ---- unknown ids fall back ---------------------------------------------------
 
 #[test]
 fn audit_unknown_template_id_falls_back_to_the_auto_label() {
@@ -468,12 +443,9 @@ fn audit_unknown_profile_id_falls_back_to_default_label_and_shield() {
     );
 }
 
-// ---- rendered strings pinned to the React zh-CN packs ------------------------
 
 #[test]
 fn audit_rendered_strings_match_the_react_zh_locale_verbatim() {
-    // Literals copied from packages/frontend/src/locales/zh-CN/{ai,core}.ts,
-    // not from the component's own `t()` table.
     let mut success = rich_audit_probe();
     success.header.set_session_migration_success(3);
     let rt = runtime(success, 960.0, 640.0);
@@ -565,22 +537,9 @@ fn audit_share_strings_match_the_react_zh_locale_verbatim() {
     );
 }
 
-// ---- migration banners: React's `&&` truthiness -----------------------------
 
 #[test]
 fn audit_empty_migration_error_string_renders_an_empty_error_banner() {
-    // AUDIT D1 (non-blocking, pinned behaviour): React's
-    // `{tab === 'chat' && sessionMigrationError && (...)}` treats an
-    // empty string as falsy, so no error banner renders and the success
-    // banner's `!sessionMigrationError` gate passes. The Rune header
-    // treats `Some("")` as present and renders an empty error banner
-    // instead. No React producer emits an empty error string today
-    // (aiStore sets `result.error ?? 'AI session backend write failed'`,
-    // i.e. a non-empty message or null), so this is unreachable from the
-    // real store — the panel slice / T088 wiring should normalise "" to
-    // None at the seam, or the header should filter empty strings.
-    // This test pins the current behaviour so the later fix has a
-    // regression tripwire to flip.
     let mut probe = rich_audit_probe();
     probe
         .header
@@ -604,11 +563,6 @@ fn audit_empty_migration_error_string_renders_an_empty_error_banner() {
 
 #[test]
 fn audit_empty_share_error_string_renders_an_empty_error_span() {
-    // AUDIT D1 (same root cause as the migration banner): React's
-    // `{shareError && (...)}` renders nothing for an empty string, while
-    // the Rune header renders the error span with an empty interpolation.
-    // Unreachable from the real grant flow (it sets a message or null);
-    // pinned here so the later fix has a tripwire to flip.
     let mut probe = rich_audit_probe();
     probe.header.set_share_error(Some(String::new()));
     let rt = runtime(probe, 960.0, 640.0);
@@ -661,7 +615,6 @@ fn audit_success_count_zero_shows_no_banner_and_one_interpolates() {
     );
 }
 
-// ---- selects: the other channel ----------------------------------------------
 
 #[test]
 fn audit_profile_select_keyboard_choose_matches_pointer() {
@@ -690,7 +643,6 @@ fn audit_profile_select_keyboard_choose_matches_pointer() {
 fn audit_template_trigger_shows_the_id_when_the_chosen_name_is_empty() {
     let mut rt = runtime(rich_audit_probe(), 960.0, 640.0);
     click(&mut rt, "ai-template-select-field-trigger");
-    // options: 0 = auto, 1 = tpl-sql, 2 = tpl-blank (" "), 3 = tpl-empty ("").
     click(&mut rt, "option3");
     assert_eq!(rt.state.template_choices, vec!["tpl-empty".to_string()]);
     assert!(
@@ -715,7 +667,6 @@ fn audit_escape_closes_the_template_select_without_choosing() {
     assert_eq!(rt.state.header.template_id(), "");
 }
 
-// ---- share row: both spans together ------------------------------------------
 
 #[test]
 fn audit_share_error_and_unavailable_note_render_together() {
@@ -738,7 +689,6 @@ fn audit_share_error_and_unavailable_note_render_together() {
     );
 }
 
-// ---- clear button: disabled is observable in the a11y tree -------------------
 
 #[test]
 fn audit_clear_button_reports_disabled_without_messages() {
@@ -754,7 +704,6 @@ fn audit_clear_button_reports_disabled_without_messages() {
     );
 }
 
-// ---- dividers -----------------------------------------------------------------
 
 #[test]
 fn audit_dividers_follow_every_rendered_row() {
@@ -781,7 +730,6 @@ fn audit_dividers_follow_every_rendered_row() {
     assert!(has_key(&rt, "ai-agent-mode-divider"));
 }
 
-// ---- icons: registered statics match lucide-react 0.487.0 --------------------
 
 #[test]
 fn audit_new_icons_match_lucide_paths_and_are_distinct() {
@@ -798,7 +746,6 @@ fn audit_new_icons_match_lucide_paths_and_are_distinct() {
         assert_eq!(icon.view, 24.0, "{} is a 24-view icon", icon.name);
         assert!(!icon.body.is_empty(), "{} has a body", icon.name);
     }
-    // Path data copied from the installed lucide-react@0.487.0 files.
     assert!(ICON_MESSAGE_SQUARE
         .body
         .contains("M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"));
@@ -824,12 +771,9 @@ fn audit_new_icons_match_lucide_paths_and_are_distinct() {
     }
 }
 
-// ---- shield hues in the light theme -------------------------------------------
 
 #[test]
 fn audit_shield_hues_are_theme_independent_tailwind_values() {
-    // The palette fns ignore the theme flag: the same Tailwind sRGB value
-    // in both themes, exactly as React's `text-*-400` classes do.
     for dark in [true, false] {
         assert_eq!(
             ai_shield_cloud_strict(dark),
@@ -854,7 +798,6 @@ fn audit_shield_hues_are_theme_independent_tailwind_values() {
     );
 }
 
-// ---- geometry: own vectors -----------------------------------------------------
 
 #[test]
 fn audit_header_geometry_both_windows_both_themes_with_a_wrapping_banner() {
@@ -869,7 +812,6 @@ fn audit_header_geometry_both_windows_both_themes_with_a_wrapping_banner() {
             let rt = runtime(probe, w, h);
             assert_in_window(&rt, w, h, &format!("{w}x{h} dark={dark}"));
             assert_no_sibling_overlap(&rt, &format!("{w}x{h} dark={dark}"));
-            // Rows stack in React order: header, banner, mode, profile, share.
             let header = element(&rt, "ai-chat-header-row").rect;
             let banner = element(&rt, "ai-session-migration-banner").rect;
             let mode = element(&rt, "ai-agent-mode-row").rect;
@@ -882,14 +824,12 @@ fn audit_header_geometry_both_windows_both_themes_with_a_wrapping_banner() {
                     && profile[1] + profile[3] <= share[1] + 0.5,
                 "{w}x{h} dark={dark}: rows stack top to bottom without overlap"
             );
-            // The template select stays at the row's right edge.
             let row = element(&rt, "ai-agent-mode-row").rect;
             let select = element(&rt, "ai-template-select").rect;
             assert!(
                 (select[0] + select[2] - (row[0] + row[2] - 12.0)).abs() <= 1.0,
                 "{w}x{h} dark={dark}: the select ends at the row's right padding"
             );
-            // The profile select (w-44 = 176) also ends at its row's right edge.
             let prow = element(&rt, "ai-profile-row").rect;
             let pselect = element(&rt, "ai-profile-select").rect;
             assert!(
@@ -910,9 +850,6 @@ fn audit_header_geometry_both_windows_both_themes_with_a_wrapping_banner() {
 
 #[test]
 fn audit_i18n_keys_used_by_the_header_exist_in_the_rune_table() {
-    // Independent of the coder's identical list: re-derive it from the
-    // React source (every `t('…')` in AiChatPanel.tsx:405–644 plus the two
-    // header keys the clear button and tabs use).
     for key in [
         "common.aiAssistant",
         "ai.workflows.tab",

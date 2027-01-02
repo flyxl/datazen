@@ -1,5 +1,3 @@
-//! Linux fixed-leaf preparation for an explicit Context directory action.
-//! No mount-time call, path supplied by UI, directory enumeration, or OS launch.
 use std::{fs::File, os::unix::fs::MetadataExt};
 
 use rustix::fs::{mkdirat, openat, Mode, OFlags};
@@ -17,7 +15,6 @@ const DIR_FLAGS: OFlags = OFlags::RDONLY
 pub(crate) fn prepare_for_explicit_open(profile: &ProfileAnchor) -> Option<File> {
     let root = profile.try_clone_current_root()?;
     let directory = prepare_at_verified_root(&root)?;
-    // Retire the request if the eligible profile changed while preparing.
     profile.try_clone_current_root()?;
     Some(directory)
 }

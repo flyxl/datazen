@@ -1,62 +1,35 @@
-//! Operator metadata and applicability in menu order. Driver hints resolve
-//! the column type, then supported operators narrow the available choices.
 use super::filter_types::{FilterCondition, FilterValue};
 use super::filter_values::{to_pair, to_tokens};
 use crate::support::cell_types::{resolve_cell_type, CellType, CellTypeHints};
 
-/// Which control the value of a condition is edited with.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FilterValueInputKind {
-    /// The operator carries no value (`isNull` / `isNotNull` / `isEmpty` /
-    /// `isNotEmpty`); the editor renders no value field at all.
     None,
-    /// One literal.
     Single,
-    /// Two literals (`between` / `notBetween`).
     Pair,
-    /// A list of literals (`in` / `notIn`).
     Tokens,
 }
 
-/// How the operator is grouped in the UI and in the documentation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FilterOperatorGroup {
-    /// Value comparison.
     Compare,
-    /// Text patterns.
     Pattern,
-    /// Membership.
     Set,
-    /// Null checks.
     Null,
-    /// Empty-string checks.
     Empty,
-    /// Only a driver can render these.
     Dialect,
 }
 
-/// One row of the operator table.
 #[derive(Clone, Copy, Debug)]
 pub struct FilterOperatorMeta {
-    /// The operator this entry describes.
     pub id: &'static str,
-    /// Which value control the editor renders for it.
     pub value_input: FilterValueInputKind,
-    /// Only a driver that declares the operator can render it.
     pub dialect: bool,
-    /// UI grouping.
     pub group: FilterOperatorGroup,
-    /// Whether the value is a LIKE **pattern** (the user writes the wildcards)
-    /// or a **literal** (the back end escapes them).
     pub escapes_like_pattern: bool,
 }
 
 impl FilterOperatorMeta {
-    /// The cell types the operator applies to.
-    ///
-    /// React derives this field from the matrix, so the two can never drift
-    /// apart; Rust keeps the same rule as a method rather than a stored copy
-    /// (a `const` table cannot call a function).
     pub fn cell_types(&self) -> Vec<CellType> {
         cell_types_for_operator(self.id)
     }
@@ -192,12 +165,6 @@ pub fn value_input_for(operator: &str) -> FilterValueInputKind {
         .unwrap_or(FilterValueInputKind::Single)
 }
 
-/// The operator a condition falls back to when its current one does not fit the
-/// column any more (the user picked another column, or the driver dropped the
-/// operator).
-///
-/// The value is kept: changing the column is usually "same value, other
-/// column", and throwing the value away would lose the user's work.
 pub fn normalize_operator_for_column(
     current: &'static str,
     data_type: Option<&str>,
@@ -214,7 +181,6 @@ pub fn normalize_operator_for_column(
     allowed.first().copied().unwrap_or(current)
 }
 
-/// The scalar form of a value; React's `asText` answers `''` for an array.
 fn as_text(value: &FilterValue) -> String {
     match value {
         FilterValue::Single(text) => text.clone(),
@@ -222,14 +188,6 @@ fn as_text(value: &FilterValue) -> String {
     }
 }
 
-/// Convert a value when the operator changes and the value control changes with
-/// it.
-///
-/// The conversions keep what the user typed as far as the new control can hold
-/// it: a single value becomes the lower bound of a pair, a pair becomes the
-/// lower bound of a single value, a token list becomes a comma separated text.
-/// Switching to an operator that carries no value keeps the old value, so
-/// switching back restores it.
 pub fn convert_filter_value(
     from: FilterValueInputKind,
     to: FilterValueInputKind,
@@ -280,8 +238,6 @@ pub fn convert_filter_value(
     }
 }
 
-/// The editor may momentarily retain an old value shape while changing the
-/// operator. At submission, validate the stored shape as well as the operator.
 pub fn is_complete_filter(filter: &FilterCondition) -> bool {
     complete(filter, Validation::Editing)
 }

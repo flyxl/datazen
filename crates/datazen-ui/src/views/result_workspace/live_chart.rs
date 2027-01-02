@@ -137,7 +137,6 @@ pub(crate) fn build(
             }
             panel.build(dark, &mut axis_layers.borrow_mut())
         });
-    // Only a one-to-one transform preserves the result row index.
     if config.aggregation == AggregationType::None
         && config.group_by.is_none()
         && config.sort_by == ChartSort::None

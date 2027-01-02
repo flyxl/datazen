@@ -1,11 +1,8 @@
-//! Overview shortcuts open existing database views, without submitting any tool operation.
 use super::{tools, AppState, KvWorkbench};
 use crate::ui::layout::Flexible;
 use rune::{col, row, text, tok, El};
 
 pub(super) fn view(state: &KvWorkbench, theme: tok::Theme, dark: bool) -> Option<El> {
-    // Prefer the current database when still reported. A non-default cluster
-    // database is never valid, even if present in a malformed inventory.
     let db = state
         .db_index
         .into_iter()
@@ -48,8 +45,6 @@ pub(super) fn view(state: &KvWorkbench, theme: tok::Theme, dark: bool) -> Option
             open,
         ));
     }
-    // Opening the existing import/export controls preserves the real chooser,
-    // selection and write-access guards in the database tool panel.
     let open_import_export = {
         let owner = owner.to_owned();
         move |s: &mut AppState, tx: &mut rune::Tx| {

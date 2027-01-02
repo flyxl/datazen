@@ -1,5 +1,3 @@
-//! Filter panel, summary and mode selection. The grid supplies its own
-//! structured rows. Both renderers share the header and text inputs.
 
 mod buttons;
 mod structured;
@@ -23,22 +21,17 @@ use crate::ui::banner::{Banner, BannerVariant};
 pub use super::filter::FilterColumn;
 
 crate::state_macros::named_enum! {
-    /// The pane the panel shows (`FilterPanelMode`): the structured editor,
-    /// Any Column, or Raw SQL.
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub enum FilterPanelMode {
         Structured => "structured",
         AnyColumn => "anyColumn",
         RawSql => "rawSql",
     }
-    /// The tab's key id (`filter-mode-{value}`).
     pub fn id;
 }
 
-/// The API owns the stable order and spelling of the shared operators.
 pub const SHARED_FILTER_OPERATORS: &[&str] = datazen_ui_api::FilterOperator::SHARED_IDS;
 
-/// A new row uses the same operator order and fallback as a column change.
 pub fn default_operator_for_column(
     data_type: Option<&str>,
     hints: Option<&CellTypeHints>,
@@ -46,22 +39,13 @@ pub fn default_operator_for_column(
     super::filter::normalize_operator_for_column("eq", data_type, SHARED_FILTER_OPERATORS, hints)
 }
 
-/// The component-local state React keeps in `useState`/controlled
-/// inputs: the row shown expanded and the two DBR-04 draft fields.
 #[derive(Debug, Default)]
 pub struct FilterEditorState {
-    /// React's `editingIndex`: the condition shown as full inputs (the
-    /// chip's edit action sets it; Apply clears it).
     pub editing_index: Option<usize>,
-    /// The Any Column draft (React's controlled `anyColumnValue`).
     pub any_column_edit: rune::TextEdit,
-    /// The Raw SQL draft (React's controlled `rawWhereValue`).
     pub raw_where_edit: rune::TextEdit,
 }
 
-/// The filter editor. Build it with the props, the host state (for the
-/// editing row), and the callbacks; `build` returns `None` for React's
-/// null return.
 pub struct FilterEditor<'a, S: 'static> {
     columns: &'a [FilterColumn],
     supported_operators: Option<&'a [&'static str]>,
@@ -90,7 +74,6 @@ crate::ui::callback_group! {
     Callbacks<S> for FilterEditor<'_, S> {
         on_open_change(&mut S, bool);
         on_logic_change(&mut S, FilterConnector);
-        /// React's `onChange(index, next)`.
         on_change(&mut S, usize, FilterCondition);
         on_add(&mut S, FilterCondition);
         on_remove(&mut S, usize);
@@ -107,8 +90,6 @@ crate::ui::callback_group! {
 }
 
 impl<'a, S: 'static> FilterEditor<'a, S> {
-    /// The editor over the caller's props: the columns, the applied and
-    /// draft lists, the open flag, and the DBR-04 inputs.
     pub fn new(
         columns: &'a [FilterColumn],
         applied_filters: &'a [FilterCondition],
@@ -148,13 +129,11 @@ impl<'a, S: 'static> FilterEditor<'a, S> {
             .unwrap_or_else(|| EMPTY.get_or_init(FilterEditorState::default))
     }
 
-    /// The host state carrying the expanded row and the draft fields.
     pub fn host_state(mut self, state: &'a FilterEditorState) -> Self {
         self.state = Some(state);
         self
     }
 
-    /// The state accessor, so the chip's edit action records the row.
     pub fn host_mut(mut self, f: impl Fn(&mut S) -> &mut FilterEditorState + 'static) -> Self {
         self.host = Some(Rc::new(f));
         self
@@ -166,10 +145,6 @@ impl<'a, S: 'static> FilterEditor<'a, S> {
         pub mode: FilterPanelMode;
         pub raw_where_supported: bool;
         pub cell_type_hints: Option<&'a CellTypeHints>;
-        /// The operators this database serves (React's `supportedOperators`):
-        /// `None` keeps the shared set. The grid shell (T163) threads the
-        /// driver's declaration through, exactly as React's `filterOperators`
-        /// prop does.
         pub supported_operators: &'a [&'static str] => Some;
     }
 
@@ -184,8 +159,6 @@ impl<'a, S: 'static> FilterEditor<'a, S> {
         self
     }
 
-    /// The Any Column scope counts (the draft itself lives in
-    /// [`FilterEditorState::any_column_edit`]).
     pub fn any_column(mut self, searchable: usize, skipped: usize) -> Self {
         self.any_column_searchable_count = searchable;
         self.any_column_skipped_count = skipped;
@@ -198,16 +171,11 @@ impl<'a, S: 'static> FilterEditor<'a, S> {
         self
     }
 
-    // ---- the model computations (React's useMemo/derived values) ------
 
-    /// The applied raw predicate, when the Raw SQL channel is the applied
-    /// one (`appliedRawWhere != null && !== ''`).
     fn raw_applied(&self) -> bool {
         self.applied_raw_where.is_some_and(|raw| !raw.is_empty())
     }
 
-    /// One applied channel at a time (DBR-04): the badge counts either,
-    /// never both.
     fn badge_count(&self) -> usize {
         if self.raw_applied() {
             1
@@ -216,7 +184,6 @@ impl<'a, S: 'static> FilterEditor<'a, S> {
         }
     }
 
-    /// React's `dirty`: the draft differs from the applied list.
     fn dirty(&self) -> bool {
         !filter_draft_equals_applied(
             self.draft_filters,
@@ -226,14 +193,10 @@ impl<'a, S: 'static> FilterEditor<'a, S> {
         )
     }
 
-    /// The first condition that cannot be sent to the database — it is
-    /// marked in the list and it blocks Apply.
     pub fn incomplete(&self) -> Option<&FilterCondition> {
         self.draft_filters.iter().find(|f| !is_complete_filter(f))
     }
 
-    /// Whether any condition after the first carries a connector of its
-    /// own (the request-wide logic row is then disabled).
     fn per_condition_logic(&self) -> bool {
         self.draft_filters
             .iter()
@@ -241,9 +204,6 @@ impl<'a, S: 'static> FilterEditor<'a, S> {
             .any(|f| f.connector.is_some())
     }
 
-    /// The collapsed summary: the raw predicate summary, the no-active
-    /// placeholder, or the conditions joined with the connector actually
-    /// in effect for each.
     pub fn summary_text(&self) -> String {
         let applied_count = self.applied_filters.len();
         if self.raw_applied() && applied_count == 0 {
@@ -273,15 +233,11 @@ impl<'a, S: 'static> FilterEditor<'a, S> {
             .join(" ")
     }
 
-    /// Whether the mode row is rendered at all: only with someone to
-    /// switch to.
     fn mode_row_visible(&self) -> bool {
         self.callbacks.on_mode_change.is_some()
             && (self.callbacks.on_apply_any_column.is_some() || self.raw_where_supported)
     }
 
-    /// React's `addEmpty`: a new condition on the first column with the
-    /// column's default operator.
     fn add_empty_condition(&self) -> FilterCondition {
         let column = self.columns.first();
         FilterCondition::new(
@@ -294,16 +250,11 @@ impl<'a, S: 'static> FilterEditor<'a, S> {
         )
     }
 
-    // ---- the render -----------------------------------------------------
 
-    /// The editor, or `None` when closed with nothing applied, drafted,
-    /// or raw-applied (React's null return).
     pub fn build(self, dark: bool) -> Option<El> {
         self.build_with_body(dark, None)
     }
 
-    /// Hosts with only one executable predicate can supply its real controls
-    /// without presenting SQL operators or add-row actions they cannot run.
     pub(crate) fn build_with_body(self, dark: bool, body: Option<El>) -> Option<El> {
         if !self.open
             && self.applied_filters.is_empty()
@@ -353,7 +304,6 @@ impl<'a, S: 'static> FilterEditor<'a, S> {
         )
     }
 
-    /// The collapsed summary row: `flex h-8 items-center gap-1.5 px-2`.
     fn header_row(&self, dark: bool) -> El {
         let k = kit(dark);
         let badge_count = self.badge_count();
@@ -363,7 +313,6 @@ impl<'a, S: 'static> FilterEditor<'a, S> {
             .gap(6.0)
             .px(8.0);
 
-        // The summary toggle: chevron + FILTER + badge + dirty + summary.
         let chevron = if self.open {
             &ICON_CHEVRON_DOWN
         } else {
@@ -439,10 +388,7 @@ impl<'a, S: 'static> FilterEditor<'a, S> {
         }
         header = header.child(toggle);
 
-        // The closed add button: open + add-empty in one press (React
-        // calls `onOpenChange(true)` then `addEmpty()`).
         header.push_if(!self.open, || self.add_button(k, "filter-add-closed"));
-        // The clear button, with a badge to clear.
         header.push_if(badge_count > 0, || {
             small_text_button(
                 k,
@@ -457,8 +403,6 @@ impl<'a, S: 'static> FilterEditor<'a, S> {
 }
 
 impl<'a, S: 'static> FilterEditor<'a, S> {
-    /// The open body: `border-t px-2 pb-2 pt-1.5` with the mode row and
-    /// the active pane.
     fn open_body(&self, dark: bool) -> El {
         let k = kit(dark);
         let mut body = layout::full_column("filter-body")
@@ -482,8 +426,6 @@ impl<'a, S: 'static> FilterEditor<'a, S> {
         body
     }
 
-    /// The mode row (`role="tablist"`): the structured tab plus Any
-    /// Column when offered and Raw SQL when supported.
     fn mode_row(&self, dark: bool) -> El {
         let k = kit(dark);
         let mut modes = vec![FilterPanelMode::Structured];

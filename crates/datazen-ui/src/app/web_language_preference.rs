@@ -1,5 +1,3 @@
-//! The Web adapter owns one raw server-confirmed setting and one pending
-//! operation. The mounted shared UI only reads the small status projection.
 
 use datazen_ui_api::{
     ports::{LanguagePreferencePhase as Phase, LanguagePreferenceStatus},
@@ -58,15 +56,13 @@ impl LanguagePreference {
         Some(self.serial)
     }
 
-    /// Ready is the only writeable phase. An unknown/custom stored raw
-    /// locale is still the precise expected value, not the UI fallback.
     pub(super) fn begin_write(&mut self, locale: BuiltinLanguage) -> Option<(u64, &str)> {
         if !matches!(self.state, State::Ready) {
             return None;
         }
         let expected = self.observed.as_deref()?;
         if expected == locale.code() {
-            return None; // a same-value selection must not write
+            return None;
         }
         self.serial = self.serial.checked_add(1)?;
         self.state = State::Saving(locale);

@@ -1,49 +1,3 @@
-//! Port of `packages/frontend/src/windows/wapps/InstallWappDialog.tsx` (T022).
-//!
-//! React installs a workspace app ("wapp") from a local `.zip` package or an
-//! unpacked directory in two steps: a native pick plus a validate-only
-//! inspect (nothing is written), then a review of the inspected manifest —
-//! package label, name, `v{version} · author`, optional description and one
-//! badge per requested permission — before the explicit confirmation
-//! performs the install. Filesystem paths never cross the view: the host
-//! owns the pick, the inspect and the install.
-//!
-//! ## Structure (`InstallWappDialog.tsx:89-198`)
-//!
-//! | React | Rune |
-//! |---|---|
-//! | `<Dialog open title description onClose footer>` | the [`Dialog`] base, mounted from the root modal layer (`views/modals.rs::modal_layer`) — React portals the dialog to `document.body`, so it floats over the whole window whichever page hosts it, and the root layer is that host here |
-//! | `step === 'review' && manifest` → the review body | [`InstallWappStep::Review`] with [`AppState::install_wapp_preview`] |
-//! | otherwise the select body: the prompt + zip/folder buttons | the same two buttons, primary and secondary variants |
-//! | footer `back` / `confirm`, or `cancel` | the same three kit buttons with the same disabled gates |
-//!
-//! ## Honest seams (dependencies this port does not include; each belongs to
-//! its own later task in the migration ledger)
-//!
-//! - The native Unix review path validates a picked ZIP on a bounded
-//!   background worker. It never grants an install token. Registry mutation,
-//!   directory ingestion, and app execution are not available in this host.
-//! - The transient "已复制" feedback on the error's copy control needs the
-//!   caller's clock state (`ui/copyable.rs`'s documented contract); no
-//!   production caller carries one yet (the same residual the batch-export
-//!   dialog's error carries). The copy press itself is real.
-//! - React's `className="text-sm text-red-400"` on `CopyableError` is a
-//!   styling escape hatch the Rune base does not carry as a slot: the base
-//!   owns the danger ink and its own type scale.
-//!
-//! ## Keys
-//!
-//! | part | key |
-//! |---|---|
-//! | panel / title / close / body / footer / scrim / layer | `install-wapp-dialog*` (from the [`Dialog`] base) |
-//! | select body / prompt / pick row | `extension-install-select`, `extension-install-prompt`, `extension-install-picks` |
-//! | zip / folder pick | `extension-install-browse-zip`, `extension-install-browse-folder` |
-//! | review root / package label / identity | `extension-install-review`, `extension-install-package-label`, `extension-install-identity` |
-//! | name / version · author / description | `extension-install-name`, `extension-install-version`, `extension-install-description` |
-//! | permissions label / row / badges | `extension-install-permissions-label`, `extension-install-permissions`, `extension-install-permission-<perm>` |
-//! | empty permissions | `extension-install-no-permissions` |
-//! | error (either step, React's `data-testid`) | `extension-install-error` |
-//! | footer back / confirm / cancel | `extension-install-back`, `extension-install-confirm`, `extension-install-cancel` |
 
 use crate::state_def::AppState;
 use crate::ui::badge::Badge;
@@ -52,7 +6,6 @@ use crate::ui::dialog::Dialog;
 use crate::ui::prelude::*;
 use crate::views::wapps::permission_labels::wapp_permission_label;
 
-/// React's `InstallStep`: `'select' | 'review'`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum InstallWappStep {
     #[default]
@@ -60,8 +13,6 @@ pub enum InstallWappStep {
     Review,
 }
 
-/// React's `WappPackageKind`: `'zip' | 'folder'` — which native picker the
-/// select step's buttons open.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WappPackageKind {
     Zip,
@@ -72,15 +23,9 @@ fn chooser_current(state: &AppState, epoch: u64) -> bool {
     state.install_wapp_open && state.install_wapp_epoch == epoch
 }
 
-/// The install dialog over the window, branch by branch. The root modal
-/// layer (`views/modals.rs::modal_layer`) mounts it while
-/// [`AppState::install_wapp_open`] is set, the way React's portal hosts it
-/// for the management page.
 pub fn install_wapp_dialog(state: &AppState, dark: bool) -> Dialog {
     let epoch = state.install_wapp_epoch;
     let k = kit(dark);
-    // React: `step === 'review' && manifest` — a review without a preview
-    // falls back to the select body, exactly as the JSX condition does.
     let review =
         state.install_wapp_step == InstallWappStep::Review && state.install_wapp_preview.is_some();
 
@@ -99,14 +44,9 @@ pub fn install_wapp_dialog(state: &AppState, dark: bool) -> Dialog {
     } else {
         "extensions.install.description"
     }))
-    // React's panel: `w-full max-w-xl` (576pt), content-sized.
     .width(576.0)
-    // React caps the body at `max-h-[70vh]`; 448 keeps that cap inside
-    // the 640pt minimum window (the import dialog's documented figure
-    // for the same React cap).
     .fit()
     .body_max_height(448.0)
-    // React's footer row: `py-3` (12pt) around the md button (`h-9`).
     .footer_height(60.0);
 
     if review {
@@ -114,8 +54,6 @@ pub fn install_wapp_dialog(state: &AppState, dark: bool) -> Dialog {
         dialog = dialog
             .footer(
                 button::extra_large(t("extensions.install.back"), ButtonVariant::Ghost)
-                    // React: `disabled={installing}` — a back press must not
-                    // drop a package mid-install.
                     .disabled(state.install_wapp_installing)
                     .build_keyed(k, "extension-install-back")
                     .focus_highlight(k.c.hover)
@@ -138,7 +76,6 @@ pub fn install_wapp_dialog(state: &AppState, dark: bool) -> Dialog {
                     },
                     ButtonVariant::Contrast,
                 )
-                // React: `disabled={!manifest || !pickToken || installing}`.
                 .disabled(
                     state
                         .install_wapp_preview
@@ -153,7 +90,6 @@ pub fn install_wapp_dialog(state: &AppState, dark: bool) -> Dialog {
         dialog = dialog.child(install_wapp_select_body(state, dark));
         dialog = dialog.footer(
             button::extra_large(t("common.cancel"), ButtonVariant::Ghost)
-                // React: `disabled={inspecting}` — the picker stays up.
                 .disabled(state.install_wapp_inspecting)
                 .build_keyed(k, "extension-install-cancel")
                 .focus_highlight(k.c.hover)
@@ -176,9 +112,6 @@ pub fn install_wapp_dialog(state: &AppState, dark: bool) -> Dialog {
     })
 }
 
-/// The select step: the prompt and the two pick buttons
-/// (`InstallWappDialog.tsx:165-195`), plus the error branch a failed pick
-/// leaves behind.
 fn install_wapp_select_body(state: &AppState, dark: bool) -> El {
     let epoch = state.install_wapp_epoch;
     let k = kit(dark);
@@ -190,17 +123,13 @@ fn install_wapp_select_body(state: &AppState, dark: bool) -> El {
             "extensions.install.pickPrompt"
         }))
         .key("extension-install-prompt")
-        // React: `text-xs text-fg-secondary`.
         .font(k.ty.text_xsmall)
         .color(k.c.text_muted)
         .wrap(),
     );
-    // React: `flex flex-wrap gap-2` around the two picks.
     let mut picks = layout::full_row("extension-install-picks")
         .gap(8.0)
         .flex_wrap();
-    // React's inspecting label swap: both buttons say they are busy while a
-    // pick is in flight, and neither accepts another press.
     let busy = t("extensions.install.inspecting");
     picks = picks.child(
         button::extra_large(
@@ -253,11 +182,7 @@ fn install_wapp_select_body(state: &AppState, dark: bool) -> El {
     body
 }
 
-/// The review step: the inspected package, branch by branch
-/// (`InstallWappDialog.tsx:123-164`).
 fn install_wapp_review_body(state: &AppState, dark: bool) -> El {
-    // The dialog mounts this branch only with a preview; a review without
-    // one keeps the select body (React's `&& manifest` arm).
     let Some(preview) = state.install_wapp_preview.as_ref() else {
         return install_wapp_select_body(state, dark);
     };
@@ -266,15 +191,11 @@ fn install_wapp_review_body(state: &AppState, dark: bool) -> El {
     body = body.child(
         text(preview.label.clone())
             .key("extension-install-package-label")
-            // React: `text-xs text-fg-muted`.
             .font(k.ty.text_xsmall)
             .color(k.c.text_faint)
             .wrap(),
     );
-    // The identity block: the name over the version · author line
-    // (`mt-0.5` = 2pt between them).
     let version_author = match preview.author.as_deref() {
-        // React's truthiness: an empty author string renders no suffix.
         Some(author) if !author.is_empty() => {
             format!("v{} · {}", preview.version, author)
         }
@@ -285,7 +206,6 @@ fn install_wapp_review_body(state: &AppState, dark: bool) -> El {
             .child(
                 text(preview.name.clone())
                     .key("extension-install-name")
-                    // React: `text-sm font-semibold text-fg`.
                     .font(k.ty.body_medium)
                     .color(k.c.text_base)
                     .wrap(),
@@ -293,27 +213,21 @@ fn install_wapp_review_body(state: &AppState, dark: bool) -> El {
             .child(
                 text(version_author)
                     .key("extension-install-version")
-                    // React: `text-xs text-fg-muted`.
                     .font(k.ty.text_xsmall)
                     .color(k.c.text_faint)
                     .wrap(),
             ),
     );
     if let Some(description) = preview.description.clone() {
-        // React renders the line only when the manifest carries one
-        // (`leading-relaxed` ≈ 1.625 on 12pt ≈ 19.5pt line height).
         body = body.child(
             k.muted_text(description, k.ty.text_xsmall.lh(19.5))
                 .key("extension-install-description")
                 .wrap(),
         );
     }
-    // The permissions block: the label over the badge row
-    // (`flex flex-col gap-1.5`).
     let mut permissions = layout::stack("extension-install-permissions-block", 6.0).child(
         text(t("extensions.install.permissions"))
             .key("extension-install-permissions-label")
-            // React: `text-xs font-medium text-fg-secondary`.
             .font(k.ty.text_xsmall_medium)
             .color(k.c.text_muted),
     );
@@ -324,13 +238,11 @@ fn install_wapp_review_body(state: &AppState, dark: bool) -> El {
         badges = badges.child(
             text(t("extensions.install.noPermissions"))
                 .key("extension-install-no-permissions")
-                // React: `text-xs text-fg-muted`.
                 .font(k.ty.text_xsmall)
                 .color(k.c.text_faint)
                 .wrap(),
         );
     } else {
-        // Preserve the wire token; expose the same description as React.
         for perm in &preview.permissions {
             badges = badges.child(
                 Badge::new(format!("extension-install-permission-{perm}"), perm.clone())
@@ -342,9 +254,6 @@ fn install_wapp_review_body(state: &AppState, dark: bool) -> El {
     permissions = permissions.child(badges);
     body = body.child(permissions);
     if let Some(error) = state.install_wapp_error.clone() {
-        // React carries the same error branch in the review body; no React
-        // path sets an error without leaving the review step, but the JSX
-        // renders it if one ever does.
         body = body.child(
             CopyableError::new("extension-install-error", error)
                 .copy_button(true)

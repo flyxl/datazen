@@ -3,8 +3,6 @@ use datazen_sql::sql_split::{is_comment_only_or_empty, split_sql_statements};
 use super::model::SqlEditor;
 
 impl SqlEditor {
-    /// Split the document into statements at semicolons: each non-empty segment's
-    /// byte range, without its terminating semicolon. Empty segments are skipped.
     pub fn statements(&self) -> Vec<(usize, usize)> {
         let mut out = Vec::new();
         let mut start = 0;
@@ -22,10 +20,6 @@ impl SqlEditor {
         out
     }
 
-    /// The statement the main caret is in: the first statement ending at or after
-    /// the caret. A caret right after a semicolon picks the next statement; a
-    /// caret past the last statement picks the last one. None when the document
-    /// holds no statement.
     pub fn statement_at_cursor(&self) -> Option<String> {
         let head = self.selection.main().head;
         let statements = self.statements();
@@ -40,7 +34,6 @@ impl SqlEditor {
         (&self.identity, self.document_revision)
     }
 
-    /// Blank selected ranges do not supply a SQL execution target.
     pub(crate) fn has_query_execution_selection(&self) -> bool {
         self.selection.ranges().iter().any(|range| {
             !self.document.text[range.from()..range.to()]
@@ -49,9 +42,6 @@ impl SqlEditor {
         })
     }
 
-    /// Explicit nonblank text selection wins over the caret. The live host may supply
-    /// dialect-exact byte ranges; the generic fallback is only used when it
-    /// has not implemented an editor parser for the active connection.
     pub(crate) fn query_execution_text(
         &self,
         resolve: impl FnOnce(&str) -> Option<Result<Vec<std::ops::Range<usize>>, String>>,
@@ -59,9 +49,6 @@ impl SqlEditor {
         self.query_execution_text_with(resolve, |source, range| source[range].trim().to_owned())
     }
 
-    /// Review projection over the verified statement framing.
-    /// Its exclusive range end is the candidate outer separator. Never
-    /// reframe or look past the exact source the resolver was given.
     pub(crate) fn review_execution_text(
         &self,
         resolve: impl FnOnce(&str) -> Result<Vec<std::ops::Range<usize>>, String>,
@@ -120,9 +107,6 @@ impl SqlEditor {
         let ranges = ranges?;
         let head = self.selection.main().head;
         let statement = ranges.iter().find(|range| head <= range.end).or_else(|| {
-            // The editor caret normally sits immediately after a trailing
-            // semicolon typed by the user. Do not jump back across a later
-            // comment or other non-whitespace text.
             ranges.last().filter(|range| {
                 self.document.text[range.end..]
                     .strip_prefix(';')

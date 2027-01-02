@@ -1,5 +1,3 @@
-//! Draw dashed polyline strokes only over their visible span. Preserve the
-//! pattern phase across elbows and across the clipped part of long routes.
 use super::GraphViewport;
 use rune::{Color, Shape};
 

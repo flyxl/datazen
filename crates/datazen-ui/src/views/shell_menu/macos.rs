@@ -63,8 +63,6 @@ fn tools_items(desktop: &dyn DesktopAdapter) -> Vec<MenuItem<AppState>> {
     });
     let mut items = Vec::new();
     for menu in menus {
-        // Rune orders the system menus by their stable English identifiers.
-        // Localizing the identifiers would move File after Edit and Help before Window.
         let name = match menu.id.as_str() {
             "file" => "File",
             "view" => "View",
@@ -120,8 +118,6 @@ fn native_menu_items(
             continue;
         };
         if let Some(shortcut) = shortcut.and_then(|value| value.parse().ok()) {
-            // A focused editor keeps its configured query shortcut before
-            // AppKit falls back to the File menu action.
             native_item_value = native_item_value.key_equivalent(shortcut).keys_first();
         }
         if pending_separator && !items.is_empty() {

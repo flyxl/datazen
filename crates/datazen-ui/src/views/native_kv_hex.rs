@@ -1,5 +1,3 @@
-//! Presentation-only mode on one successfully selected Redis String detail.
-//! Never ask for a second read or derive bytes from a display/edit string.
 use super::{control, AppState, KvDetail, KvWorkbench};
 use crate::ui::binary_viewer::BinaryViewer;
 use crate::ui::layout::Flexible;
@@ -201,8 +199,6 @@ fn complete_bytes(raw: Option<&KvStringHex>) -> Result<&[u8], &'static str> {
 
 fn decode_base64(raw: Option<&KvStringHex>) -> Result<Vec<u8>, &'static str> {
     let stored = complete_bytes(raw)?;
-    // Decode literal stored bytes; do not strip whitespace or use a lossy
-    // conversion. The existing complete-snapshot cap also bounds this output.
     STANDARD
         .decode(stored)
         .map_err(|_| "Stored bytes are not valid standard Base64.")
@@ -244,7 +240,6 @@ fn pretty_json(bytes: &[u8]) -> Result<String, &'static str> {
     if !json_within_depth(&parsed, MAX_JSON_DEPTH) {
         return Err("JSON view supports up to 16 nested containers.");
     }
-    // Input and depth are independently bounded before generating indentation.
     let output =
         serde_json::to_string_pretty(&parsed).map_err(|_| "JSON preview is unavailable.")?;
     if output.len() > MAX_JSON_OUTPUT {

@@ -1,5 +1,3 @@
-//! T522: `ExecutionSummaryCard` — exact pills/labels, copy action + feedback,
-//! absent rows/sql/status slots and rect geometry at both sizes in both themes.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -170,12 +168,7 @@ fn geometry_fits_both_sizes_in_both_themes() {
     }
 }
 
-// ── T522 independent audit (appended; reuses this module's Scene) ────────
 
-/// React renders the SQL block and copies for any truthy `result.sql`
-/// (`ExecutionSummaryCard.tsx:56,20-23`); `"   "` is truthy, so React shows the
-/// copy button and emits the copy. The port's press guard uses `trim()`, so a
-/// whitespace-only SQL copy is silently dropped.
 #[test]
 fn audit_whitespace_sql_copy_matches_react_truthiness() {
     let vm = ExecutionSummaryCardVm {

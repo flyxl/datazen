@@ -1,27 +1,10 @@
-//! Shared value types for the panel slice — T009-S6.
-//!
-//! The `aiStore` call payloads [`AiSentMessage`] and
-//! [`AiMemoryCreateRequest`] plus the two prop enums, kept apart from
-//! [`super::ai_chat_panel_state::AiChatPanelState`] so the state file
-//! stays under the 800-line cap. They are pure data: no store exists
-//! yet (T088), so the panel records these instead of calling through.
 
-// The panel view (S7) is the production consumer. The dead-code lint
-// stays silenced here rather than in a crate-wide allow: the
-// T088/T169-owned surface (store seeders, on_run_code / on_new_query
-// pass-throughs) still has no production caller.
 
 use super::ai_chat_header::AiAgentMode;
 use super::ai_chat_panel::AiChatContextSnapshot;
 
 pub use datazen_ui_api::{AiMemoryMode, AiMemoryScope};
 
-/// One `sendMessage` call the panel would make (`AiChatPanel.tsx:310–
-/// 353` for `handleSend`, `:710–718` for `onAnswerQuestions`).
-/// `content` is the composed message — the KV block appended after
-/// `"\n\n"` while a KV context is in scope
-/// (`composeKvAiMessage`, `lib/kvAiContext.ts:87`) — and `raw_content`
-/// is the draft as typed, which is what the appended user bubble shows.
 #[derive(Clone, Debug, PartialEq)]
 pub struct AiSentMessage {
     pub content: String,
@@ -32,16 +15,9 @@ pub struct AiSentMessage {
     pub memory_scope: AiMemoryScope,
     pub auto_context: Option<AiChatContextSnapshot>,
     pub context_items: usize,
-    /// Always `None`: `claimForSend()` from `useAiEditorGrant` is not
-    /// wired (see the module docs).
     pub target_claim: Option<String>,
 }
 
-/// One `aiCommands.memoryCreate` call the panel would make
-/// (`AiChatPanel.tsx:296–326` for `handleRemember`): a `preference`
-/// memory, `explicit` source, `candidate` status, `normal`
-/// sensitivity, `0.6` confidence, scoped to the connection when one is
-/// in scope and to the user otherwise.
 #[derive(Clone, Debug, PartialEq)]
 pub struct AiMemoryCreateRequest {
     pub scope_type: &'static str,

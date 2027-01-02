@@ -1,4 +1,3 @@
-//! Exact migration counters, ordering, and the common job state.
 use datazen_ui::i18n::{has, t};
 use datazen_ui::views::{JobProgress, JobState};
 
@@ -22,7 +21,6 @@ fn progress_counts_text_joins_five_buckets_in_order() {
     assert_eq!(JobProgress::default().counts(), "— / — / — / — / —");
 }
 
-// ---- pure helpers: state labels, filter, disposition ----
 
 #[test]
 fn job_state_round_trips_its_wire_spelling() {

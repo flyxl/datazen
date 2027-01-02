@@ -1,4 +1,3 @@
-//! Scoped report creation and editing for the native Dashboard.
 use crate::NativeDashboardQueryChartConfigRevision;
 
 pub const MAX_TITLE_BYTES: usize = 256;
@@ -38,7 +37,6 @@ pub enum Outcome {
     Unchanged,
 }
 
-/// Opaque host ticket. It identifies a single opening, not a widget.
 #[derive(Clone, PartialEq, Eq)]
 pub struct LeaseId(String);
 impl LeaseId {
@@ -51,7 +49,6 @@ pub struct Prepared {
     pub lease_id: LeaseId,
     pub title: String,
 }
-/// Source and policy snapshot shown when editing an existing report.
 pub struct EditorDetails {
     pub revision: String,
     pub source: EditorSource,
@@ -78,7 +75,6 @@ pub struct EditReport {
     pub lease: LeaseId,
     pub revision: String,
     pub title: String,
-    /// Baseline from the opening, used to reject a concurrently edited recipe.
     pub original_sql: Option<SqlSource>,
     pub sql: Option<SqlSource>,
     pub refresh: crate::dashboard_types::RefreshPolicy,
@@ -111,8 +107,6 @@ pub struct PreparedReport {
     pub choices: Vec<WorkflowChoice>,
 }
 
-/// Pending reports have never executed. They do not refer to a retained SQL
-/// capture or existing Workflow. Changing SQL advances the recipe revision.
 #[derive(Clone)]
 pub struct PendingTarget {
     pub board: String,

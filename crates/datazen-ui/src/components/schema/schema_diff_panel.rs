@@ -1,35 +1,8 @@
-//! Port of `packages/frontend/src/components/schema/SchemaDiffPanel.tsx`.
-//!
-//! A pure display component: one root column of optional sections, each section
-//! a header plus mono rows (or changed-column cards). No interaction, no state.
-//! React's `text-*` classes map to kit semantic colors (`success`/`danger`/
-//! `warning` for headers, `text_muted`/`text_faint` for secondary copy); every
-//! color comes from `kit(dark)`, so no raw color literal is needed here.
-//!
-//! This port has no production consumer yet; it will be wired by the
-//! schema-diff view track. Reusable API items are kept with per-item
-//! `#[allow(dead_code)]` (not file-level) until wired, like `components/history`.
-//!
-//! ## Keys
-//!
-//! - `schema-diff-panel`: root column
-//! - `schema-diff-target-only-detail`: danger-tinted target-only box (React `data-testid`)
-//! - `schema-diff-section-{missing,extra,changed,check-missing,check-extra,table-options}`
-//! - `schema-diff-header-{...}`: section header text
-//! - `schema-diff-{missing,extra}-row-{name}`: `+`/`-` column rows
-//! - `schema-diff-changed-{name}` and its `-name`/`-source`/`-target`/`-changes` children
-//! - `schema-diff-check-{missing,extra}-row-{name}`: CHECK constraint rows
-//! - `schema-diff-option-row-{change}`: `~ change: target -> source` row
-//! - `schema-diff-identical`: the fallback line when nothing differs
 
 use crate::ui::prelude::*;
 use rune::Color;
 
-// ---------------------------------------------------------------------------
-// View models (mirror the React `TableSchemaDiff` / nested types)
-// ---------------------------------------------------------------------------
 
-/// `ColumnDiffEntry` from `packages/frontend/src/types/index.ts`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ColumnDiffVm {
     pub name: String,
@@ -54,7 +27,6 @@ impl ColumnDiffVm {
     }
 }
 
-/// `ChangedColumnDiff` — one changed-column card.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ChangedColumnDiffVm {
     pub name: String,
@@ -63,15 +35,12 @@ pub struct ChangedColumnDiffVm {
     pub changes: Vec<String>,
 }
 
-/// `CheckConstraintDiffEntry`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct CheckConstraintDiffVm {
     pub name: String,
     pub expression: String,
 }
 
-/// `TableOptionsSnapshot` (driver-sdk): the three option keys React indexes by
-/// `tableOptions.source[change]` / `tableOptions.target[change]`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct TableOptionsSnapshotVm {
     pub comment: Option<String>,
@@ -80,8 +49,6 @@ pub struct TableOptionsSnapshotVm {
 }
 
 impl TableOptionsSnapshotVm {
-    /// React's `snapshot[change as keyof typeof snapshot] ?? ''`. Unknown keys
-    /// (and null/undefined values) become the empty string, as in `String(x ?? '')`.
     fn value(&self, change: &str) -> String {
         let value = match change {
             "comment" => self.comment.as_deref(),
@@ -93,7 +60,6 @@ impl TableOptionsSnapshotVm {
     }
 }
 
-/// `TableOptionsDiff`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct TableOptionsDiffVm {
     pub source: TableOptionsSnapshotVm,
@@ -101,20 +67,13 @@ pub struct TableOptionsDiffVm {
     pub changes: Vec<String>,
 }
 
-/// `TableSchemaDiff` with the legacy aliases the React component falls back to:
-/// `missingOnTarget ?? added` and `extraOnTarget ?? removed`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct TableSchemaDiffVm {
     pub table: String,
-    /// React `targetOnly`: the table exists only on the target.
     pub target_only: bool,
-    /// Preferred source of the `+` column rows.
     pub missing_on_target: Option<Vec<ColumnDiffVm>>,
-    /// Preferred source of the `-` column rows.
     pub extra_on_target: Option<Vec<ColumnDiffVm>>,
-    /// Legacy alias of `missing_on_target`.
     pub added: Vec<ColumnDiffVm>,
-    /// Legacy alias of `extra_on_target`.
     pub removed: Vec<ColumnDiffVm>,
     pub changed: Vec<ChangedColumnDiffVm>,
     pub missing_check_constraints: Option<Vec<CheckConstraintDiffVm>>,
@@ -123,30 +82,24 @@ pub struct TableSchemaDiffVm {
 }
 
 impl TableSchemaDiffVm {
-    /// `diff.missingOnTarget ?? diff.added`.
     pub fn missing(&self) -> &[ColumnDiffVm] {
         self.missing_on_target.as_deref().unwrap_or(&self.added)
     }
 
-    /// `diff.extraOnTarget ?? diff.removed`.
     pub fn extra(&self) -> &[ColumnDiffVm] {
         self.extra_on_target.as_deref().unwrap_or(&self.removed)
     }
 
-    /// `diff.missingCheckConstraints ?? []`.
     pub fn missing_checks(&self) -> &[CheckConstraintDiffVm] {
         self.missing_check_constraints
             .as_deref()
             .unwrap_or_default()
     }
 
-    /// `diff.extraCheckConstraints ?? []`.
     pub fn extra_checks(&self) -> &[CheckConstraintDiffVm] {
         self.extra_check_constraints.as_deref().unwrap_or_default()
     }
 
-    /// The React `identical` expression: no target-only flag, all arrays empty
-    /// and no table-options object at all (`!tableOptions`, not "empty changes").
     pub fn is_identical(&self) -> bool {
         !self.target_only
             && self.missing().is_empty()
@@ -158,12 +111,7 @@ impl TableSchemaDiffVm {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Shared text helpers — the React strings are assembled in exactly one place
-// so the view and the clipboard summary cannot drift apart.
-// ---------------------------------------------------------------------------
 
-/// `, NOT NULL` / `, PK` suffix used by the panel rows (React lines 35-37).
 fn column_suffix(col: &ColumnDiffVm) -> String {
     let mut suffix = String::new();
     if !col.nullable {
@@ -175,8 +123,6 @@ fn column_suffix(col: &ColumnDiffVm) -> String {
     suffix
 }
 
-/// Secondary text (React `text-fg-secondary`): mono, muted, wraps instead of
-/// overflowing at the minimum window width.
 fn mono_row(k: &rune_kit::Kit, key: &str, content: String) -> El {
     typography::muted_code(k, content)
         .key(key)
@@ -207,11 +153,7 @@ fn check_text(sign: &str, constraint: &CheckConstraintDiffVm) -> String {
     )
 }
 
-// ---------------------------------------------------------------------------
-// Plain-text clipboard summary (React `formatSchemaDiffText`)
-// ---------------------------------------------------------------------------
 
-/// Plain-text summary for clipboard / ALTER hints.
 pub fn format_schema_diff_text(diff: &TableSchemaDiffVm) -> String {
     let mut lines: Vec<String> = vec![format!("-- Schema diff: {}", diff.table)];
 
@@ -250,19 +192,12 @@ pub fn format_schema_diff_text(diff: &TableSchemaDiffVm) -> String {
     lines.join("\n")
 }
 
-/// CamelCase alias kept for parity with the React export's name. The Rust
-/// entry point is [`format_schema_diff_text`].
-#[allow(non_snake_case, dead_code)] // React export name; wired by the view track
+#[allow(non_snake_case, dead_code)]
 pub fn formatSchemaDiffText(diff: &TableSchemaDiffVm) -> String {
     format_schema_diff_text(diff)
 }
 
-// ---------------------------------------------------------------------------
-// The view
-// ---------------------------------------------------------------------------
 
-/// `SchemaDiffPanel({ diff })` — a stateless builder; `build(dark)` returns the
-/// root element. `space-y-4` (16pt) separates sections.
 pub struct SchemaDiffPanel {
     diff: TableSchemaDiffVm,
 }
@@ -277,7 +212,6 @@ impl SchemaDiffPanel {
         let diff = self.diff;
         let mut root = layout::flexible_stack("schema-diff-panel", 16.0);
 
-        // `targetOnly` → danger-tinted box with the React data-testid key.
         if diff.target_only {
             root = root.child(
                 typography::error_caption(k, t("schemaDiff.targetOnlyDetail"))
@@ -368,7 +302,6 @@ impl SchemaDiffPanel {
             root = root.child(section(k, id, label, color, rows));
         }
 
-        // A present options object always has a heading, even with no changes.
         if let Some(options) = &diff.table_options {
             let rows = options.changes.iter().map(|change| {
                 mono_row(
@@ -402,7 +335,6 @@ impl SchemaDiffPanel {
     }
 }
 
-/// One changed-column card: name, source line, target line, changes line.
 fn col_block(k: &rune_kit::Kit, base: &str, change: &ChangedColumnDiffVm) -> El {
     let name = k
         .base_text(&change.name, k.ty.text_small_medium)

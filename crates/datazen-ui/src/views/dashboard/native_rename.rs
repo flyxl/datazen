@@ -1,4 +1,3 @@
-//! Inline renaming for the real native Dashboard toolbar.
 use crate::ui::prelude::*;
 use datazen_ui_api::{native_dashboard_board_rename as host, NativeDashboardBoard};
 use rune::{Key, Mods, TextEdit};
@@ -182,8 +181,6 @@ pub(in crate::views) fn title(
                     .unwrap_or(&mut s.detached_input)
             })
             .on_key(move |state: &mut AppState, event, tx| {
-                // TextField routes this callback only from the focused
-                // editable leaf, not the keyed field wrapper.
                 if !tx.by_keys()
                     || event.mods != Mods::default()
                     || !matches!(event.key, Key::Enter | Key::Escape)

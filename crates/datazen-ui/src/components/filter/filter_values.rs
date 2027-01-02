@@ -1,12 +1,9 @@
-//! Value conversion used by both operator changes and summary labels.
 
 use super::filter_types::FilterValue;
 
-/// The value of a set operator (`in` / `notIn`) as a list of strings.
 pub fn to_tokens(value: &FilterValue) -> Vec<String> {
     match value {
         FilterValue::Tokens(tokens) => tokens.clone(),
-        // React treats an array as the list itself, whatever produced it.
         FilterValue::Pair(lower, upper) => vec![lower.clone(), upper.clone()],
         FilterValue::Single(text) => text
             .split(',')
@@ -18,7 +15,6 @@ pub fn to_tokens(value: &FilterValue) -> Vec<String> {
     }
 }
 
-/// The value of a range operator (`between` / `notBetween`) as its two bounds.
 pub fn to_pair(value: &FilterValue) -> (String, String) {
     match value {
         FilterValue::Pair(lower, upper) => (lower.clone(), upper.clone()),

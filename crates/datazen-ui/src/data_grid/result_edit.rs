@@ -1,13 +1,9 @@
-//! Cell editing for retained query results. Coordinates for staged values
-//! always refer to the original rows, even after filtering the grid.
 use crate::state_def::result_edits::display_value;
 use crate::support::cell_types::{is_integer_cell_type, resolve_cell_type, CellType};
 use crate::{i18n::t, AppState};
 use rune::{El, Key, TextEdit, Tx};
 use serde_json::Value;
 const EDITOR: &str = "query-result-cell-input";
-/// Check the selected result again at dispatch. Safe mode, permissions or
-/// a running submission can change between rendering and activation.
 pub(crate) fn editable_type(state: &AppState, column: u32) -> Option<CellType> {
     let grid = state.results.grid.as_ref()?;
     let tab = state.results.selected()?;
@@ -34,7 +30,6 @@ pub(crate) fn start_edit(state: &mut AppState, tx: &mut Tx, row: u32, column: u3
     if editable_type(state, column).is_none() {
         return false;
     }
-    // Enter on a writable column remains handled even if the row was removed.
     let Some(grid) = state.results.grid.as_ref().filter(|grid| row < grid.rows) else {
         return true;
     };
@@ -194,8 +189,6 @@ mod tests {
         for kind in [Unknown, Bytes] {
             assert_eq!(parse_value("1", None, kind), None);
         }
-        // Preserve actual typed parser contracts, not the old detached
-        // Detail VM's coercion of invalid numeric/boolean values to NULL.
         assert_eq!(
             parse_value("9223372036854775807", Some("BIGINT"), Number),
             Some(Value::from(i64::MAX))

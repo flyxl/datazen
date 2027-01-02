@@ -115,8 +115,6 @@ pub(super) async fn run(
         &source,
         format!("Could not reopen the source {NAME} file."),
         async |source| {
-            // Close the read-only target before opening it for writes. A stale review
-            // must leave both the selected file and its journal untouched.
             with_connection(
                 driver,
                 &target,

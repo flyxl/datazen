@@ -1,4 +1,3 @@
-//! Redis-only controls inside the native connection dialog.
 use super::{connection_text_field, field_label, AppState, El};
 use crate::state_def::ProbeState;
 use datazen_ui_api::native_kv::{KvProbeError, KvTopology};

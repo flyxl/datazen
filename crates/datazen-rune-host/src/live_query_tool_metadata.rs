@@ -1,4 +1,3 @@
-//! Live, worker-only reads for the neutral query workspace provider.
 use super::LiveSession;
 use datazen_driver_api::{validate_schema_target, SchemaScope, TableInfo, TableType};
 use datazen_ui_api::native_query_tool_metadata::{

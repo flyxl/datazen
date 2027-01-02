@@ -1,4 +1,3 @@
-//! Data controls for a catalog view opened in the shared table grid.
 use crate::ui::prelude::*;
 use crate::{i18n::t, ui::kit::kit, AppState};
 

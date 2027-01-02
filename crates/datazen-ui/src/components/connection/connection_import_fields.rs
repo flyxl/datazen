@@ -1,38 +1,9 @@
-//! Port of `packages/frontend/src/components/connection/ConnectionImportFields.tsx`.
-//!
-//! The shared body of the connection-import flow: the format hint (file flow),
-//! the app-flow data-path field with its browse-folder / browse-file buttons,
-//! the chosen-file row with its change button, the password field (optional for
-//! plain-text sources) and the inline error banner. The `dialog` and `inline`
-//! variants only change spacing, which is kept as a gap/font flag.
-//!
-//! ## Structural boundary (later tasks)
-//!
-//! React's `ConnectionImportState` (`useConnectionImport`) and the two `lib`
-//! helpers are separate tasks and are not imported here:
-//!
-//! - `ConnectionImportState` → [`ImportVm`], a cloneable projection the owner
-//!   keeps in its `S`. Text inputs bind through
-//!   [`ConnectionImportFields::on_vm`]; button presses go through
-//!   [`ConnectionImportFields::on_action`]. No fake IPC command is invented —
-//!   the host delivers results by applying changes to its own state.
-//! - `importFileDisplayName` / `importFilePasswordPolicy` → local pure helpers
-//!   [`import_file_display_name`] / [`import_file_password_policy`]. Removal
-//!   stage: when `lib/importConnectionFile.ts` is ported, import them and delete
-//!   the local copies.
-//! - `Input` → [`TextField`]; `Button` → kit [`Button`].
-//!
-//! React `data-testid` values are kept verbatim (`import-data-path`,
-//! `import-selected-file`, `connection-import-error`). The password field uses
-//! the existing Rune key `import-password-input` so a later view binding can
-//! reuse it. All colours/types/radii come from `kit(dark)`.
 
 use crate::ui::prelude::*;
 use std::rc::Rc;
 
 use rune::TextEdit;
 
-/// React `importFileDisplayName`: the last `/` or `\` segment of a path.
 pub fn import_file_display_name(path: &str) -> &str {
     for (i, c) in path.char_indices().rev() {
         if c == '/' || c == '\\' {
@@ -42,8 +13,6 @@ pub fn import_file_display_name(path: &str) -> &str {
     path
 }
 
-/// React `importFilePasswordPolicy`: encrypted container extensions need a
-/// password, everything else leaves it optional.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PasswordPolicy {
     Required,
@@ -66,31 +35,23 @@ impl PasswordPolicy {
     }
 }
 
-/// Which browse button was pressed (React `browsePath('folder' | 'file')`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BrowseKind {
     Folder,
     File,
 }
 
-/// The view model: a cloneable projection of `ConnectionImportState` plus the
-/// `variant` prop. The owner keeps the real values in its `S`.
 #[derive(Clone, Debug)]
 pub struct ImportVm {
     pub password: TextEdit,
     pub data_path: TextEdit,
     pub path_found: bool,
-    /// React `source !== 'file'` (app import vs the two-step file flow).
     pub app_import: bool,
-    /// `submitting || detecting`: disables the data-path field and browse buttons.
     pub busy: bool,
-    /// Disables the change-file button and the password field.
     pub submitting: bool,
     pub local_error: String,
     pub selected_file: Option<String>,
-    /// `importFilePasswordPolicy(selectedFile) === 'required'`.
     pub password_required: bool,
-    /// React `variant === 'inline'`; only spacing changes.
     pub inline: bool,
 }
 
@@ -111,8 +72,6 @@ impl Default for ImportVm {
     }
 }
 
-/// Discrete interactions the widget asks the host to apply to `S`. Text input
-/// is routed through the [`ConnectionImportFields::on_vm`] accessor.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ImportAction {
     BrowsePath(BrowseKind),
@@ -133,8 +92,6 @@ fn field_edit<S: 'static>(
     })
 }
 
-/// The secondary buttons React renders with `variant="secondary"`. kit's
-/// `Neutral` is the matching filled-secondary treatment.
 fn secondary_button<S: 'static>(
     key: &str,
     label: String,
@@ -152,7 +109,6 @@ fn secondary_button<S: 'static>(
     button::activated(button, k, key, activate)
 }
 
-/// Builder for the ported component.
 pub struct ConnectionImportFields<S: 'static> {
     vm: ImportVm,
     on_vm: Option<VmFn<S>>,
@@ -170,8 +126,6 @@ impl<S: 'static> ConnectionImportFields<S> {
         }
     }
 
-    /// Accessor for the mutable VM in `S`. Without it the two password/path
-    /// fields are inert (honest stand-ins, never focusable dead controls).
     pub fn on_vm(mut self, f: impl for<'b> Fn(&'b mut S) -> &'b mut ImportVm + 'static) -> Self {
         self.on_vm = Some(Rc::new(f));
         self
@@ -187,7 +141,6 @@ impl<S: 'static> ConnectionImportFields<S> {
         self
     }
 
-    /// Renders the import body. `dark` selects the kit palette.
     pub fn build(self, dark: bool) -> El {
         let ConnectionImportFields {
             vm,
@@ -196,9 +149,6 @@ impl<S: 'static> ConnectionImportFields<S> {
             on_action,
         } = self;
         let k = kit(dark);
-        // React: `inline ? 'space-y-2.5' : 'space-y-2'` and a 12.5px/12px label.
-        // kit has no 12.5pt type token, so both label sizes map to `text_xsmall`;
-        // only the field gap differs observably.
         let field_gap = if vm.inline { 10.0 } else { 4.0 };
         let label_font = typography::SMALL_MEDIUM;
         let (data_edit, password_edit) = match fields {
@@ -209,10 +159,8 @@ impl<S: 'static> ConnectionImportFields<S> {
             ),
         };
 
-        // React line 32: `space-y-4` on the outer container.
         let mut root = layout::flexible_stack("connection-import-fields", 16.0);
 
-        // React lines 33-35: the file-flow format hint (app flow hides it).
         root.push_if(!vm.app_import, || {
             k.faint_text(
                 t("connShare.importFormatsHint"),
@@ -223,7 +171,6 @@ impl<S: 'static> ConnectionImportFields<S> {
             .wrap()
         });
 
-        // React lines 37-67: the app-flow data path block.
         if vm.app_import {
             let hint = if vm.path_found {
                 t("connShare.dataPathFoundHint")
@@ -246,9 +193,6 @@ impl<S: 'static> ConnectionImportFields<S> {
                 .height(40.0)
                 .pad_x(4.0)
                 .placeholder(t("connShare.dataPathPlaceholder"));
-            // Use the component's own disabled state: it skips the `on_edit`
-            // binding, so a busy field genuinely cannot take a caret (an
-            // outer-only `El::disabled` would leave the kit's inner editor live).
             if vm.busy {
                 path_field = path_field.disabled(true);
             } else {
@@ -285,7 +229,6 @@ impl<S: 'static> ConnectionImportFields<S> {
             root = root.child(block).child(buttons);
         }
 
-        // React lines 69-89: the chosen-file row (file flow only).
         if !vm.app_import {
             if let Some(path) = &vm.selected_file {
                 let mut block = layout::full_column("import-selected-file-block").gap(field_gap);
@@ -322,7 +265,6 @@ impl<S: 'static> ConnectionImportFields<S> {
             }
         }
 
-        // React lines 91-110: the password field (app flow or a chosen file).
         if vm.app_import || vm.selected_file.is_some() {
             let mut label = layout::aligned_row("import-password-label", 4.0)
                 .child(k.muted_text(t("connShare.password"), label_font));
@@ -353,7 +295,6 @@ impl<S: 'static> ConnectionImportFields<S> {
             );
         }
 
-        // React lines 112-119: the inline error banner.
         if !vm.local_error.is_empty() {
             root = root.child(
                 col()
@@ -376,8 +317,3 @@ impl<S: 'static> ConnectionImportFields<S> {
         root
     }
 }
-
-// Leftover L1 (removal stage: when `views/modals.rs` / the onboarding inline
-// import step mount this port): keep `ImportVm` in the owning `AppState`, bind
-// `on_vm` to that slice, and translate `ImportAction` into host adapter calls
-// (the import commands are a later task). No fake command is invented here.

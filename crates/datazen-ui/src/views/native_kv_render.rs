@@ -1,4 +1,3 @@
-//! Native Redis workbench layout and cached detail editor.
 use super::{control, folders, tools, tree, AppState, KvWorkbench, TextField, MAX_KEYS};
 use crate::ui::layout::Flexible;
 use rune::{
@@ -43,7 +42,6 @@ pub(super) fn redis_workbench(
         .database_tabs()
         .find(|(_, _, selected)| *selected)
         .map(|(_, id, _)| id.to_owned());
-    // The existing view generation retires on pane swap, Overview and workspace hide.
     let search_view_epoch = state.tool_view_epoch;
     let tree_toggle = control(
         "native-kv-tree-toggle",
@@ -166,8 +164,6 @@ pub(super) fn redis_workbench(
                                         return true;
                                     }
                                     if event.key == rune::Key::Escape {
-                                        // Clear both the draft and the applied pattern via the
-                                        // ordinary Filter action; leave type and TTL intact.
                                         if s.connect_loading.is_some() || !s.kv_can_leave() {
                                             return true;
                                         }
@@ -245,8 +241,6 @@ pub(super) fn redis_workbench(
     let root = crate::ui::layout::full_column("native-redis-workbench")
         .h_full()
         .color(theme.text);
-    // Keep the shared right column header outside each body scroll. The
-    // Console reuses its existing bottom-pinned input and output viewport.
     let right = col()
         .key(if console {
             "native-kv-console-pane"

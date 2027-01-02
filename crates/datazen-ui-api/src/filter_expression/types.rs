@@ -79,8 +79,6 @@ impl ParseFailure {
     }
 }
 
-/// Syntax errors and valid but nonrepresentable groupings are distinct
-/// user-visible refusals; both leave the previously applied filter alone.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FilterApplicationError {
     Parse(ParseFailure),

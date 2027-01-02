@@ -1,4 +1,3 @@
-//! Key-view marks are an exact bounded in-memory snapshot, never a server-wide selection.
 use crate::ui::layout::Flexible;
 use std::collections::BTreeSet;
 
@@ -93,8 +92,6 @@ fn button(
     )
 }
 
-// Only paired with the actual Key-mode Refresh control by its renderer.
-// No press handler: bootstrap data still cannot become marks.
 pub(super) fn refresh_hint(vm: &KvWorkbench, dark: bool) -> Option<El> {
     if vm.writable
         || !vm.lease_confirmed

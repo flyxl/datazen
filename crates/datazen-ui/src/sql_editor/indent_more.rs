@@ -1,5 +1,3 @@
-//! CodeMirror's Indent More for the focused Query draft. The React editor
-//! mounts the default indentUnit (two spaces); there is no setting to read.
 use std::collections::BTreeSet;
 
 use super::{
@@ -15,7 +13,6 @@ fn selected_line_starts(doc: &str, ranges: &[Sel]) -> Vec<usize> {
         let mut line = line_bounds(doc, sel.from());
         let mut last = line_bounds(doc, sel.to());
         if sel.from() < sel.to() && last.start == sel.to() {
-            // Selecting through a line break does not select the next line.
             last = line_bounds(doc, last.start - 1);
         }
         while line.start <= last.start {
@@ -41,8 +38,6 @@ impl SqlEditor {
         if starts.is_empty() {
             return false;
         }
-        // Both ends associate after an insertion at their own byte, as in
-        // CodeMirror. Keep the range direction and primary range identity.
         let map = |position: usize| {
             position + INDENT.len() * starts.partition_point(|start| *start <= position)
         };

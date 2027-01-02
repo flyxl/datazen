@@ -75,7 +75,6 @@ impl Fixture {
     }
 }
 
-// Compare ordinary identity and contents, never stringify the receipt.
 pub(super) fn identity(path: &Path) -> ((u64, u64), u32, (i64, i64), (i64, i64), Vec<u8>) {
     let m = fs::metadata(path).unwrap();
     (

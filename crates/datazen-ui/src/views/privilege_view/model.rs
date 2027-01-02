@@ -1,11 +1,9 @@
-//! Pure models, tree builders and host port for the privilege view.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
 pub use datazen_ui_api::PrivilegeGrant as PrivilegeGrantVm;
 
-/// React `ViewMode`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ViewMode {
     #[default]
@@ -13,25 +11,17 @@ pub enum ViewMode {
     ByObject,
 }
 
-/// A tree node used by both views: a label at a depth with optional count and
-/// an optional list of privilege leaves.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PrivilegeNode {
     pub key: String,
     pub label: String,
     pub depth: usize,
     pub count: Option<usize>,
-    /// Leaves: (privilege, optional revoke target database/object).
     pub leaves: Vec<(String, Option<String>)>,
     pub children: Vec<PrivilegeNode>,
-    /// Default-open rule from React (`users.length <= 5`, `userEntries <= 3`).
     pub default_open: bool,
 }
 
-/// Sort the authoritative grant fields by the two existing display orders.
-/// Intermediate keys and privilege strings borrow the receipt; the final
-/// render nodes are the only owned string projection. The per-user count
-/// includes every original grant, even when duplicate leaves are folded.
 type LeafGroups<'a> = BTreeMap<&'a str, Vec<&'a str>>;
 type SchemaGroups<'a> = BTreeMap<&'a str, LeafGroups<'a>>;
 type DatabaseGroups<'a> = BTreeMap<&'a str, SchemaGroups<'a>>;
@@ -83,7 +73,6 @@ fn database_label(key: &str) -> String {
     .to_owned()
 }
 
-/// React `buildUserTree` + the sorted user list, folded into render nodes.
 pub fn build_user_tree(grants: &[PrivilegeGrantVm]) -> Vec<PrivilegeNode> {
     let tree = group_grants(grants, true);
     let default_open = tree.len() <= 5;
@@ -180,7 +169,6 @@ fn schema_node(schema: &str, tables: LeafGroups<'_>, depth: usize) -> PrivilegeN
     }
 }
 
-/// React `buildObjectTree`, folded into render nodes.
 pub fn build_object_tree(grants: &[PrivilegeGrantVm]) -> Vec<PrivilegeNode> {
     group_grants(grants, false)
         .into_iter()
@@ -243,7 +231,6 @@ pub fn build_object_tree(grants: &[PrivilegeGrantVm]) -> Vec<PrivilegeNode> {
         .collect()
 }
 
-/// Every host command the privilege view can request.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PrivilegeAction {
     Load,
@@ -279,7 +266,6 @@ impl<S: 'static> PrivilegeHostPort<S> {
 }
 
 crate::state_macros::state_with_defaults! {
-    /// The view's state slice (React's `useState` values).
     #[derive(Clone, Debug)]
     pub struct PrivilegeVm {
         pub database: Option<String>,
@@ -290,7 +276,6 @@ crate::state_macros::state_with_defaults! {
         pub running: bool,
         pub action_error: Option<String>,
         pub show_grant: bool,
-        /// Whether the connection declares the `drop_user` command.
         pub supports_drop_user: bool,
         pub revoke_table_privilege: bool,
         pub expanded: BTreeSet<Vec<String>> = BTreeSet::new(),
@@ -326,8 +311,6 @@ impl PrivilegeVm {
         defaults(&nodes, &mut Vec::new(), &mut self.expanded);
     }
 
-    /// React `uniqueGrantees` — sorted distinct grantees for the grant dialog.
-    // pure rule; pinned by the privilege tests.
     pub fn unique_grantees(&self) -> Vec<String> {
         let mut users: Vec<String> = self.grants.iter().map(|g| g.grantee.clone()).collect();
         users.sort();

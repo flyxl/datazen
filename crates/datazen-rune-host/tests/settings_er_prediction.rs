@@ -1,4 +1,3 @@
-//! A real read-only SQLite attachment and the same Settings and ER views as the native app.
 use datazen::connection::{ConnectionRepository, ConnectionScope};
 use datazen_driver_api::ConnectionConfig;
 use datazen_rune_host::{FileConnectionRepository, LiveAdapter};

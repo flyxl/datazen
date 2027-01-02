@@ -1,35 +1,12 @@
-//! Port of `packages/frontend/src/components/sql-editor/snippets/types.ts`
-//! (T370).
-//!
-//! SQL snippet template contracts. Templates use CodeMirror's native
-//! snippet syntax: `${1:defaultText}` marks an ordered tabstop whose
-//! default text is selected on arrival. The type is the wire the
-//! builtin library (`builtinSnippets.ts`, T347) fills, the completion
-//! source (`snippetCompletionSource.ts`, T359) matches, and the
-//! settings card imports/exports — one shape, no second mirror.
-//!
-//! The four fields are the React interface's verbatim; `Object.freeze`
-//! on the library is a JS immutability gesture with no Rust
-//! counterpart (a `Vec<SqlSnippetItem>` shared by reference is already
-//! immutable to its readers).
-//!
-//! Known deltas: none.
 
 use serde::{Deserialize, Serialize};
 
-/// `SqlSnippetItem`: one SQL snippet template.
-// consumers: the builtin library and the completion source (T347/T359,
-// this crate); delete this allow when they land.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SqlSnippetItem {
-    /// Stable identity, also used as the import/export key.
     pub id: String,
-    /// Typed prefix that expands the template (e.g. `sel*`).
     pub prefix: String,
-    /// i18n key for the human-readable description.
     pub description_key: String,
-    /// CodeMirror snippet template with `${n:default}` tabstops.
     pub template: String,
 }
 
@@ -61,8 +38,6 @@ mod tests {
 
     #[test]
     fn the_wire_shape_is_the_import_export_contract() {
-        // The settings card's import/export key is the id; a foreign
-        // JSON that misses any of the four fields must not decode.
         let full = serde_json::json!({
             "id": "x", "prefix": "p", "descriptionKey": "k", "template": "t"
         });

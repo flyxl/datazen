@@ -1,4 +1,3 @@
-//! Live CSV mapping, review and explicit append inside Settings.
 use crate::state_def::AppState;
 use crate::ui::field::TextField;
 use rune::tok::{self};

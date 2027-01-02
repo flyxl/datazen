@@ -1,22 +1,3 @@
-//! Port of `windows/connection/navigator/NavigatorToolbar.tsx`.
-//!
-//! React renders a 48pt title row (database label + icon buttons) followed by
-//! a search row (input + optional value-search entry). Every callback is a
-//! prop; this port keeps that seam with [`NavigatorToolbarHostPort`] and an
-//! optional [`QueryEditFn`] accessor for the controlled search input. No fake
-//! IPC, timer or thread: a missing callback mounts an inert button exactly as
-//! React omits an optional prop's button.
-//!
-//! ## Keys
-//!
-//! React `data-testid`s are kept verbatim: `navigator-title-row`,
-//! `new-connection-button`, `navigator-refresh`, `connection-search-input` and
-//! `navigator-search-values`. The remaining buttons carry Rune observation
-//! keys named after their React element (`navigator-export`, `navigator-import`,
-//! `navigator-new-group`, `navigator-collapse-all`, `navigator-collapse-sidebar`).
-//! React's test also pins that no `global-object-search-toggle` is rendered
-//! here — that key belongs to `GlobalObjectSearch`, not this toolbar.
-//!
 use crate::ui::layout::Flexible;
 use std::rc::Rc;
 
@@ -29,9 +10,7 @@ use crate::icons::{
 };
 use crate::ui::field::TextField;
 
-/// React `h-12 min-h-[48px]` on the title row.
 pub const TITLE_ROW_HEIGHT: f32 = 48.0;
-/// Measured from the React search row, including its bottom border.
 pub const SEARCH_ROW_HEIGHT: f32 = 35.0;
 
 pub const TITLE_ROW_KEY: &str = "navigator-title-row";
@@ -40,14 +19,12 @@ pub const REFRESH_KEY: &str = "navigator-refresh";
 pub const SEARCH_INPUT_KEY: &str = "connection-search-input";
 pub const SEARCH_VALUES_KEY: &str = "navigator-search-values";
 
-/// React's controlled `searchQuery` value.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct NavigatorToolbarVm {
     pub search_query: TextEdit,
 }
 
 impl NavigatorToolbarVm {
-    /// React's `searchQuery` string (trimmed-free, exactly as typed).
     pub fn search_text(&self) -> &str {
         &self.search_query.text
     }
@@ -57,9 +34,6 @@ type Press<S> = Rc<dyn Fn(&mut S) + 'static>;
 pub type QueryEditFn<S> = Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut TextEdit + 'static>;
 
 crate::state_macros::state_with_defaults! {
-    /// Every React prop callback, kept as an injected host port. `new_connection`,
-    /// `new_group` and `collapse_all` are required in React (always rendered,
-    /// inert when unwired here); the rest are optional (mounted only when present).
     pub struct NavigatorToolbarHostPort<S> {
         pub on_new_connection: Option<Press<S>>,
         pub on_new_group: Option<Press<S>>,
@@ -72,8 +46,6 @@ crate::state_macros::state_with_defaults! {
     }
 }
 
-/// A 24×24 icon button: React's `h-6 w-6 rounded-md text-fg-muted
-/// hover:bg-surface-raised hover:text-fg`.
 fn tool_button<S: 'static>(
     key: &str,
     title: &str,
@@ -109,7 +81,6 @@ fn tool_button<S: 'static>(
     button
 }
 
-/// Build the two React sibling rows into `layer`.
 pub fn build<S: 'static>(
     vm: &NavigatorToolbarVm,
     host: &NavigatorToolbarHostPort<S>,
@@ -155,7 +126,6 @@ fn build_rows<S: 'static>(
         NEW_CONNECTION_KEY
     };
 
-    // ── Title row ────────────────────────────────────────────────────
     let mut buttons = row().key("navigator-toolbar-buttons").gap(2.0).center_y();
     if let Some(press) = host.on_export.clone() {
         buttons = buttons.child(tool_button::<S>(
@@ -243,7 +213,6 @@ fn build_rows<S: 'static>(
             ),
     );
 
-    // ── Search row ───────────────────────────────────────────────────
     let mut field = TextField::standard(search_key, &vm.search_query)
         .height(24.0)
         .grow()

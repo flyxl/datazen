@@ -230,7 +230,6 @@ steps:
         .read_native_workflow_widget_terminal("b", &widget, "wf", uuid::Uuid::new_v4())
         .is_none());
     assert_eq!(std::fs::read(&database).unwrap(), before);
-    // Reopen from the actual stores and session, not a cached receipt.
     drop(adapter);
     let anchor = ProfileAnchor::capture(DefaultProfile {
         connections: &connections,
@@ -266,8 +265,6 @@ steps:
         adapter.read_native_workflow_widget_terminal("b", &widget, "wf", execution),
         Some(vec![0, 1, 2])
     );
-    // A valid UI Check must not authorize a later Run when the physical
-    // file was substituted while the profile/session IDs remained stable.
     assert!(adapter.begin_native_dashboard_workflow_widget(&target, Operation::Check));
     let Outcome::Qualified(ticket2) = delivered(&mut adapter, &target, Operation::Check) else {
         panic!("original file should qualify before substitution")
@@ -306,8 +303,6 @@ steps:
     assert!(adapter
         .request_native_workflow_widget_run("b", &widget, "wf")
         .is_none());
-    // Restore the original definition but replace the SQLite file
-    // behind the same saved path. A new session must not inherit the result.
     drop(adapter);
     workflow[0]["definitionYaml"] = yaml.into();
     std::fs::write(
@@ -396,8 +391,6 @@ fn ordinary_widget_uses_its_saved_source_not_the_active_other_profile() {
     let dir = scratch.path();
     let db_a = dir.join("first.db");
     let db_b = dir.join("second.db");
-    // Identical table and SELECT in two databases. Without the new
-    // constraint each widget would return the other source's data.
     for (file, label, number) in [(&db_a, "A-actual", 11), (&db_b, "B-actual", 77)] {
         let db = rusqlite::Connection::open(file).unwrap();
         db.execute("CREATE TABLE chart (label TEXT,value INTEGER)", [])
@@ -486,7 +479,6 @@ fn ordinary_widget_source_mounted_light_explicit_refusals_and_recovery() {
         }
     }
     fn dashboard(rt: &mut Runtime<AppState>) {
-        // Saved reports use manual refresh by default.
         for key in ["rail-dashboards", "widget-refresh"] {
             wait(rt, |r| r.find(key).is_some(), key);
             let (x, y) = rt.find(key).unwrap();
@@ -551,8 +543,6 @@ fn ordinary_widget_source_mounted_light_explicit_refusals_and_recovery() {
             .unwrap()
             .widgets;
         drop(setup);
-        // Historical reports stored a connection without a database. Current
-        // reports have both and refresh their saved target independently.
         let workflows = dir.join("workflows.json");
         let mut records: serde_json::Value =
             serde_json::from_slice(&std::fs::read(&workflows).unwrap()).unwrap();

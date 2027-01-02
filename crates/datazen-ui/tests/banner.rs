@@ -76,7 +76,6 @@ fn dismiss_view(_state: &Probe, _cx: &mut Cx<Probe>) -> El {
 
 fn dismiss_disconnected_view(_state: &Probe, _cx: &mut Cx<Probe>) -> El {
     let k = datazen_ui::ui::kit::kit(true);
-    // No dismiss handler wired: control must not exist / cannot reach probe.
     let banner = Banner::new("probe-banner", "boom")
         .variant(BannerVariant::Boxed)
         .build(k)
@@ -86,7 +85,6 @@ fn dismiss_disconnected_view(_state: &Probe, _cx: &mut Cx<Probe>) -> El {
 
 #[test]
 fn each_variant_is_an_alert_with_its_message_and_boxed_strip_are_taller_and_wide() {
-    // Each variant mounts as alert with its message key.
     for (variant, view) in [
         (
             BannerVariant::Plain,
@@ -121,7 +119,6 @@ fn each_variant_is_an_alert_with_its_message_and_boxed_strip_are_taller_and_wide
         boxed_r[3] > plain_r[3] && strip_r[3] > plain_r[3],
         "boxed/strip should be taller than plain: plain={plain_r:?} boxed={boxed_r:?} strip={strip_r:?}"
     );
-    // Boxed/strip carry chrome and span the width they are given (container width).
     assert!(
         boxed_r[2] >= plain_r[2],
         "boxed spans given width: plain_w={} boxed_w={}",
@@ -153,7 +150,6 @@ fn dismiss_control_is_focusable_labeled_and_reaches_probe_state() {
 
 #[test]
 fn dismiss_reverse_verification_disconnects_handler() {
-    // Reverse: without on_dismiss, no dismiss control is mounted and probe stays unchanged.
     let mut rt = Runtime::new(
         Probe::default(),
         dismiss_disconnected_view,

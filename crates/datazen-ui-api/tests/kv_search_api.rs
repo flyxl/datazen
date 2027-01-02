@@ -1,4 +1,3 @@
-// Exercise the existing root imports as an external consumer.
 use datazen_ui_api::{
     NativeKvAllMatchOrigin, NativeKvAllSearchAction, NativeKvAllSearchBatch,
     NativeKvAllSearchDelivery, NativeKvAllSearchHit, NativeKvAllSearchReply,

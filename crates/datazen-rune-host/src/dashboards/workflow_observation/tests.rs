@@ -97,7 +97,6 @@ fn stable_pair_projects_exact_ids_without_changing_synthetic_documents() {
     let other = project_links(stable_pair(&root).unwrap(), "other").unwrap();
     assert_eq!(require_same_revision(&result, &other), Err(Error::Changed));
 
-    // Same selected references and different exact durable bytes still conflict.
     let mut changed_bytes = bytes;
     changed_bytes.push(b' ');
     fs::write(&dashboards, changed_bytes).unwrap();
@@ -221,7 +220,6 @@ fn real_profile_anchor_and_intent_revalidate_then_refuse_changed_bytes() {
     assert_eq!(fs::read(&workflows).unwrap().as_slice(), workflow_bytes);
     assert_eq!(fs::read(&dashboards).unwrap(), dashboard_bytes);
 
-    // Deliberately emulate a nonparticipating legacy writer in this private fixture.
     let mut changed = dashboard_bytes;
     changed.push(b' ');
     fs::write(&dashboards, &changed).unwrap();

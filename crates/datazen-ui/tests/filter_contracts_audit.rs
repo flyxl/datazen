@@ -1,14 +1,9 @@
-//! Shared filter values, labels and the mounted editor's column type.
 
 use datazen_ui::components::filter::{
     condition_summary, op_label, to_pair, to_tokens, FilterColumn, FilterCondition, FilterValue,
 };
 use datazen_ui::i18n::t;
 
-/// React `formatCell` on an array is `JSON.stringify` (`["a","b"]`), while a
-/// string is rendered unchanged. A legacy draft can hold an array under a
-/// single-value operator (`eq`), which React's `conditionSummary` renders via
-/// `formatCell(f.value)`.
 #[test]
 fn condition_summary_single_kind_with_array_value_uses_format_cell() {
     let tokens = FilterCondition::new(
@@ -32,8 +27,6 @@ fn condition_summary_single_kind_with_array_value_uses_format_cell() {
     assert_eq!(condition_summary(&pair), expected_pair);
 }
 
-/// `toPair` splits on the FIRST comma only and keeps an unsplit scalar whole
-/// without trimming (React `String(value)`).
 #[test]
 fn to_pair_preserves_react_scalar_and_first_comma_rules() {
     assert_eq!(
@@ -50,8 +43,6 @@ fn to_pair_preserves_react_scalar_and_first_comma_rules() {
     );
 }
 
-/// React's array path keeps every entry (including empty strings); the comma
-/// string path trims and drops empties.
 #[test]
 fn to_tokens_keeps_array_entries_and_splits_strings() {
     assert_eq!(
@@ -72,7 +63,6 @@ fn to_tokens_keeps_array_entries_and_splits_strings() {
     );
 }
 
-/// A `none`-kind operator ignores its value entirely (React returns early).
 #[test]
 fn none_kind_ignores_the_value_shape() {
     let with_tokens =
@@ -92,8 +82,6 @@ fn none_kind_ignores_the_value_shape() {
     );
 }
 
-/// The typed literal `NULL` is a value the user typed and is not elided; only
-/// the empty string becomes an ellipsis.
 #[test]
 fn literal_null_text_is_not_elided() {
     let value = FilterCondition::new("name", "eq", FilterValue::Single("NULL".to_owned()));
@@ -105,7 +93,6 @@ fn literal_null_text_is_not_elided() {
     assert!(condition_summary(&empty).ends_with('…'));
 }
 
-/// Unknown operators echo the exact i18n key, including unusual characters.
 #[test]
 fn op_label_builds_the_exact_key_without_invention() {
     assert_eq!(op_label("legacy/op"), "filter.legacy/op");
@@ -113,7 +100,6 @@ fn op_label_builds_the_exact_key_without_invention() {
     assert_eq!(FilterColumn::new("c", None).data_type, None);
 }
 
-/// Check the mounted shell and the shared helpers that it consumes.
 #[test]
 fn no_duplicate_definitions_and_prior_tests_intact() {
     let chip = include_str!("../src/components/filter/filter_condition_chip.rs");
@@ -163,8 +149,6 @@ fn editing_and_submission_share_input_rules_but_handle_stale_shapes_separately()
     ] {
         assert_eq!(value_input_for(op), table::value_input_for(op));
     }
-    // A column change can leave an old control's value in an editing draft.
-    // Check both public entry points on that same draft before and after repair.
     for (op, value) in [
         ("eq", FilterValue::Tokens(Vec::new())),
         ("in", FilterValue::Pair(String::new(), String::new())),

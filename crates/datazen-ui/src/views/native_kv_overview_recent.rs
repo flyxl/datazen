@@ -1,4 +1,3 @@
-//! Redis Overview history, with a session-only fallback. Never records values, errors or regular key selection.
 use std::{
     collections::VecDeque,
     time::{SystemTime, UNIX_EPOCH},
@@ -52,8 +51,6 @@ pub(super) struct State {
 }
 
 impl State {
-    /// Arm only after explicit Overview navigation has activated the exact DB tab.
-    /// Caller retains the ordinary connection, generation and pane ownership checks.
     pub(super) fn begin(&mut self, request: &KvRead) {
         self.cancel();
         if request.db_index.is_some()
@@ -64,7 +61,6 @@ impl State {
         }
     }
 
-    /// Called only from the accepted foreground detail path; `None` denotes failure.
     pub(super) fn finish(&mut self, request: &KvRead, detail: Option<&KvDetail>, now: u64) -> bool {
         if self.pending.as_ref() != Some(request) {
             return false;
@@ -165,7 +161,6 @@ impl State {
             (Op::Load, Reply::SessionOnly) => self.mode = Mode::SessionOnly,
             (Op::Load, _) => self.mode = Mode::Unavailable,
             (Op::Clear, Reply::Cleared) => self.clear(),
-            // Do not report a successful durable Clear on storage errors.
             (Op::Clear, _) => {
                 self.notice = Some("Saved recently browsed keys could not be cleared. Try again.")
             }
@@ -174,9 +169,6 @@ impl State {
     }
 
     fn merge_load(&mut self, entries: Vec<KvOverviewRecentEntry>) {
-        // Keep only visits completed after this load began, ahead of the
-        // authoritative snapshot. In particular, a Clear during suspension
-        // cannot be undone by rows left in this workbench's RAM.
         let fresh: Vec<_> = self
             .entries
             .drain(..)
@@ -188,7 +180,6 @@ impl State {
         }
     }
 
-    /// Cancel whenever the foreground pane/explicit target changes before completion.
     pub(super) fn cancel(&mut self) {
         self.pending = None;
     }
@@ -197,10 +188,8 @@ impl State {
         self.cancel();
         self.entries.clear();
         self.notice = None;
-        // Keep the sequence: a callback rendered before Clear cannot alias a new row.
     }
 
-    /// Resolve within the current visible list, never in a stale captured key payload.
     pub(super) fn target(&self, id: u64) -> Option<(u32, &str)> {
         self.entries
             .iter()
@@ -238,8 +227,6 @@ fn current_overview<'a>(app: &'a AppState, owner: (&str, u32)) -> Option<&'a sup
 }
 
 impl AppState {
-    /// Shared exact-key jump from Overview Big Keys or Recently browsed keys.
-    /// Never called by the regular key-browser selection or a background read.
     pub(super) fn kv_jump_overview_key(
         &mut self,
         owner: (&str, u32),
@@ -339,8 +326,6 @@ fn elapsed_label(now: u64, visited: u64) -> String {
     }
 }
 
-/// Row and Clear handlers must revalidate the mounted Overview/connection owner.
-/// An opaque row ID permits lookup after validation without copying a key into a callback.
 pub(super) fn view(
     state: &State,
     theme: tok::Theme,

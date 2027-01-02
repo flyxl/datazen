@@ -1,48 +1,3 @@
-//! Port of `packages/frontend/src/lib/valuePresentation/timestampContribution.ts`
-//! (issue-32 T03).
-//!
-//! The first presentation contribution, `datazen.timestamp`: assembles the
-//! T02/T08 pure core (temporalMath / timestampConfig / timestampFormat)
-//! into a [`ValuePresentationContribution`] the host pipeline consumes at
-//! plan-build time via `prepare`.
-//!
-//! # What maps where (the module's six adjudications, kept verbatim)
-//!
-//! 1. Resolution order: configVersion → global-config validity → column
-//!    override. An invalid global config is always `invalid-config` (even
-//!    with a `raw` override); a version mismatch is always
-//!    `unsupported-config-version` (the config body is not inspected).
-//! 2. `local` time zones resolve **in prepare** from the environment
-//!    snapshot (`environment.localTimeZone`), never from the runtime
-//!    machine zone (design §8.7); the locale likewise comes from
-//!    `environment.locale`.
-//! 3. `time`-only text anchors to 1970-01-01 (the epoch day); `date`-only
-//!    text takes that day's midnight. Never "today" — no clock dependence.
-//! 4. Native-fallback reason codes pass the underlying T02 codes through
-//!    verbatim; the present layer only adds its own codes
-//!    (`raw-override`, `override-target-mismatch`,
-//!    `missing-source-time-zone`, `not-applicable`, `null`).
-//! 5. BigInt values go through `String(value)` into the exact string
-//!    parse. That route lives on the driver transport; the Rust host's
-//!    `PresentationValue` is `serde_json::Value`, whose numbers are f64
-//!    at the JSON boundary — so non-safe integers answer
-//!    `not-safe-integer` exactly like a JSON-transported React number
-//!    would, and the (transport-only) BigInt route is documented as
-//!    unreachable here.
-//! 6. The semantic-kind gate runs before value interpretation: `other`
-//!    columns and non-unix interpretations on `number` columns fall back
-//!    *before* the null check (null on an `other` column is
-//!    `not-applicable`, not `null`).
-//!
-//! # Known deltas (type-level)
-//!
-//! React's try/catch defenses (`present` never throws; `prepare` falls
-//!    back on malformed snapshots) have nothing to catch here — the trait
-//!    input is well-typed and the pipeline returns results instead of
-//!    panicking. The `unexpected-error` code is therefore unreachable in
-//!    the Rust port (kept in the React test mapping as documentation).
-//!    JSON-unrepresentable values (NaN, Infinity, Symbol, functions) from
-//!    the never-throws battery are likewise unconstructible.
 
 use std::rc::Rc;
 
@@ -63,16 +18,10 @@ use crate::support::value_presentation::timestamp_config::{
 };
 use crate::support::value_presentation::timestamp_format::{format_timestamp_output, TimeZoneSpec};
 
-/// The contribution's unique id (design §2: provider.presenter).
 pub const TIMESTAMP_CONTRIBUTION_ID: &str = "datazen.timestamp";
 
-/// The config schema version (v1: the TimestampOptions JSON shape).
 pub const TIMESTAMP_CONTRIBUTION_CONFIG_VERSION: u32 = 1;
 
-/// Rebuild validated options as a JSON config value (T08 export; the plan
-/// layer passes a matched rule's options to prepare as the effective
-/// config). Only validated fields appear; `sourceTimeZone` is absent when
-/// unset — validateTimestampOptions' canonical shape.
 pub fn timestamp_options_to_config_value(options: &TimestampOptions) -> serde_json::Value {
     json!(options)
 }
@@ -86,8 +35,6 @@ fn validate_timestamp_config(input: &serde_json::Value) -> ConfigValidationResul
     }
 }
 
-/// Resolve a `local` spec against the environment snapshot; other kinds
-/// pass through untouched.
 fn resolve_local_spec(spec: &TimeZoneSpec, local_time_zone: &str) -> TimeZoneSpec {
     match spec {
         TimeZoneSpec::Local => TimeZoneSpec::Iana {
@@ -97,7 +44,6 @@ fn resolve_local_spec(spec: &TimeZoneSpec, local_time_zone: &str) -> TimeZoneSpe
     }
 }
 
-/// A resolved spec → the IANA name wallClockToInstant accepts.
 fn spec_to_zone_name(spec: &TimeZoneSpec) -> String {
     match spec {
         TimeZoneSpec::Iana { name } => name.clone(),
@@ -105,8 +51,6 @@ fn spec_to_zone_name(spec: &TimeZoneSpec) -> String {
     }
 }
 
-/// Wall-text parse → full wall components: datetime verbatim, date-only at
-/// midnight, time-only anchored to 1970-01-01 (adjudication 3).
 fn wall_parse_to_components(parsed: &WallClockTextParse) -> Option<WallComponents> {
     match parsed {
         WallClockTextParse::Datetime(wall) => Some(*wall),
@@ -134,9 +78,6 @@ fn wall_parse_to_components(parsed: &WallClockTextParse) -> Option<WallComponent
     }
 }
 
-/// Wall text → instant in the resolved source zone, passing the underlying
-/// stable reason codes through (parse failure takes the parse code,
-/// conversion failure the conversion code).
 fn wall_text_to_instant(text: &str, source_zone_name: &str) -> Result<InstantParts, String> {
     let parsed = parse_wall_clock_text(text);
     let wall = match &parsed {
@@ -150,7 +91,6 @@ fn wall_text_to_instant(text: &str, source_zone_name: &str) -> Result<InstantPar
     }
 }
 
-/// Format a resolved instant; failures surface the format-layer reason.
 fn format_instant(
     instant: &InstantParts,
     options: &TimestampOptions,
@@ -182,8 +122,6 @@ fn interpretation_kind(interpretation: &TimestampInterpretation) -> &'static str
     }
 }
 
-/// The prepared timestamp presenter: everything present needs was resolved
-/// once in prepare (adjudication 2), present only interprets and formats.
 struct TimestampPrepared {
     options: TimestampOptions,
     semantic_kind: SemanticKind,
@@ -194,9 +132,6 @@ struct TimestampPrepared {
 
 impl PreparedPresentation for TimestampPrepared {
     fn present(&self, value: &serde_json::Value) -> PresentationResult {
-        // Applicability gate first (before interpretation): `other` columns
-        // never apply; `number` columns apply only under unix (native
-        // never auto-interprets numbers, design §5).
         if self.semantic_kind == SemanticKind::Other {
             return PresentationResult::unchanged("not-applicable");
         }
@@ -209,8 +144,6 @@ impl PreparedPresentation for TimestampPrepared {
             return PresentationResult::unchanged("not-applicable");
         }
 
-        // NULL falls back (undefined collapses into JSON null); other
-        // non-temporal values do not apply.
         if value.is_null() {
             return PresentationResult::unchanged("null");
         }
@@ -224,7 +157,6 @@ impl PreparedPresentation for TimestampPrepared {
         match &self.options.interpretation {
             TimestampInterpretation::Native => {
                 let Some(text) = value.as_str() else {
-                    // Native never auto-interprets numbers as Unix.
                     return PresentationResult::unchanged("not-applicable");
                 };
                 match parse_zoned_timestamp(text) {
@@ -235,8 +167,6 @@ impl PreparedPresentation for TimestampPrepared {
                         &self.locale,
                     ),
                     Err(reason) => {
-                        // Zoned parse failed: with a source zone, retry as
-                        // zone-free wall-clock text.
                         let Some(zone) = &self.source_zone_name else {
                             return PresentationResult::unchanged(reason.as_kebab());
                         };
@@ -263,11 +193,6 @@ impl PreparedPresentation for TimestampPrepared {
                         unit,
                     ),
                     serde_json::Value::Number(number) => {
-                        // The JSON number boundary: every JSON number is an
-                        // f64 to the React side, so non-safe integers
-                        // answer `not-safe-integer` (React's BigInt route
-                        // lives on the driver transport, which this host's
-                        // PresentationValue — serde_json — cannot carry).
                         let f64_value = number.as_f64();
                         match f64_value {
                             Some(f64_value)
@@ -325,8 +250,6 @@ impl PreparedPresentation for TimestampPrepared {
     }
 }
 
-/// A fixed-fallback presenter (config/override resolution failed): every
-/// value answers the same reason.
 struct FixedUnchanged {
     reason: String,
 }
@@ -337,8 +260,6 @@ impl PreparedPresentation for FixedUnchanged {
     }
 }
 
-/// Resolve the prepare input into effective options or a fixed fallback
-/// reason (adjudication 1's order).
 fn resolve_effective_options(
     input: &PresentationPrepareInput<'_>,
 ) -> Result<TimestampOptions, &'static str> {
@@ -369,7 +290,6 @@ fn resolve_effective_options(
     }
 }
 
-/// The timestamp presentation contribution `datazen.timestamp`.
 pub struct TimestampContribution;
 
 pub fn timestamp_contribution() -> Rc<dyn ValuePresentationContribution> {
@@ -398,8 +318,6 @@ impl ValuePresentationContribution for TimestampContribution {
                 });
             }
         };
-        // local zones resolve from the environment snapshot here, once —
-        // present never touches the machine zone.
         let PresentationEnvironment {
             locale,
             local_time_zone,
@@ -419,7 +337,6 @@ impl ValuePresentationContribution for TimestampContribution {
     }
 }
 
-/// Helper for hosts assembling a validated config snapshot inline.
 pub fn versioned_config(config: serde_json::Value) -> VersionedPresentationConfig {
     VersionedPresentationConfig {
         config_version: TIMESTAMP_CONTRIBUTION_CONFIG_VERSION,

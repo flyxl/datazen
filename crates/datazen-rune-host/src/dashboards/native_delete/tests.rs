@@ -71,7 +71,6 @@ fn native_dashboard_delete_requires_current_owner_and_target() {
     ));
     assert_eq!(store.confirm_delete(&foreign, &review), Err(Error::Missing));
 
-    // Another window changed the exact visible row without changing its ID.
     initial.widgets[1].title = "New report".into();
     let replaced = serde_json::to_vec(&initial).unwrap();
     fs::write(&path, &replaced).unwrap();

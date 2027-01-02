@@ -1,27 +1,3 @@
-//! Port of `windows/connection/TableColumnFilter.tsx`.
-//!
-//! React is a column-visibility popover on the table toolbar: a toggle button
-//! (with a `n/total` badge when filtered), a popover with select-all / clear-all
-//! / reset, a search field filtering by name or data type, and a checkbox list
-//! of columns with PK badges. Escape and an outside press close the popover,
-//! and opening it focuses the search field. This port keeps that contract;
-//! every change is emitted as a [`TableColumnFilterAction`] through an injected
-//! host port — no fake IPC, clipboard or timer.
-//!
-//! ## Keys
-//!
-//! React `data-testid`s are kept verbatim: `table-column-filter-toggle`,
-//! `column-filter-count-badge`, `table-column-filter-popover`,
-//! `table-column-filter-select-all`, `table-column-filter-clear-all`,
-//! `table-column-filter-reset`, `table-column-filter-search`,
-//! `column-filter-item-{name}` and `column-filter-checkbox-{name}`.
-//!
-//! ## Local stand-ins (removal stage)
-//!
-//! The VM mirrors the props plus the two local `useState` values (`open`,
-//! `searchQuery`); `loading` is a documented stand-in for a host-driven busy
-//! state React does not render. The live host mounts the trigger in the grid
-//! bar and anchors the shared body in the window overlay.
 
 use crate::ui::bind_action as emit;
 use crate::ui::prelude::*;
@@ -40,7 +16,6 @@ pub const CLEAR_ALL_KEY: &str = "table-column-filter-clear-all";
 pub const RESET_KEY: &str = "table-column-filter-reset";
 pub const SEARCH_KEY: &str = "table-column-filter-search";
 
-/// React `ColumnSchema` fields the filter reads.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct FilterColumn {
     pub name: String,
@@ -48,21 +23,16 @@ pub struct FilterColumn {
     pub is_primary_key: bool,
 }
 
-/// Props plus the two local `useState` values.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct TableColumnFilterVm {
     pub columns: Vec<FilterColumn>,
-    /// `null` means "all visible" (React's `visibleColumns`).
     pub visible_columns: Option<Vec<String>>,
     pub disabled: bool,
     pub open: bool,
     pub search_query: TextEdit,
-    /// Stand-in: a host-driven busy state (React renders no such state).
     pub loading: bool,
 }
 
-/// Standalone controls use column names. The grid uses raw indices to
-/// preserve column identity and resolves the current projection at click time.
 pub(crate) fn toggle_visible<T: PartialEq>(
     mut current: Vec<T>,
     selected: T,
@@ -87,14 +57,12 @@ impl TableColumnFilterVm {
             .collect()
     }
 
-    /// React `activeVisible = visibleColumns ?? allColumnNames`.
     pub fn active_visible(&self) -> Vec<String> {
         self.visible_columns
             .clone()
             .unwrap_or_else(|| self.all_column_names())
     }
 
-    /// React `visibleColumns !== null && visibleColumns.length < columns.length`.
     pub fn is_filtered(&self) -> bool {
         self.visible_columns
             .as_ref()
@@ -111,7 +79,6 @@ impl TableColumnFilterVm {
         format!("{}/{}", self.visible_count(), self.columns.len())
     }
 
-    /// React `columns.filter(name/dataType includes the trimmed, lowered query)`.
     pub fn filtered_columns(&self) -> Vec<&FilterColumn> {
         let query = self.search_query.text.trim().to_lowercase();
         self.columns
@@ -124,25 +91,19 @@ impl TableColumnFilterVm {
             .collect()
     }
 
-    /// React `handleToggleColumn`: remove a visible column; add a hidden one,
-    /// collapsing to `None` (all) when the last hidden column is re-added.
     pub fn toggle_column(&self, name: &str) -> Option<Vec<String>> {
         toggle_visible(self.active_visible(), name.to_owned(), self.columns.len())
     }
 
-    /// React's select-all / reset both pass `null`.
     pub fn select_all(&self) -> Option<Vec<String>> {
         None
     }
 
-    /// React's clear-all passes `[]`.
     pub fn clear_all(&self) -> Option<Vec<String>> {
         Some(Vec::new())
     }
 }
 
-/// The interactions the filter emits. `Option<Vec<String>>` is the same
-/// contract as React's `onChange`: `None` = all columns, empty = none.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TableColumnFilterAction {
     ToggleOpen,
@@ -160,7 +121,6 @@ pub enum TableColumnFilterAction {
 pub type TableColumnFilterActionFn<S> = Rc<dyn Fn(&mut S, TableColumnFilterAction) + 'static>;
 pub type SearchEditFn<S> = Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut TextEdit + 'static>;
 
-/// Build the filter into `layer`.
 pub fn build<S: 'static>(
     vm: &TableColumnFilterVm,
     on_action: &Option<TableColumnFilterActionFn<S>>,
@@ -169,10 +129,6 @@ pub fn build<S: 'static>(
     layer: &mut Vec<El>,
 ) {
     let toggle_disabled = vm.disabled || vm.columns.is_empty();
-    // React installs a document mousedown listener that closes the popover on
-    // an outside press. A full-window transparent scrim behind the toggle and
-    // popover carries that intent; the two controls stay above it and keep
-    // their own presses. A disabled filter is inert, so it installs no scrim.
     if vm.open && !toggle_disabled {
         let scrim = row()
             .key("table-column-filter-dismiss")
@@ -188,8 +144,6 @@ pub fn build<S: 'static>(
 
     if vm.open {
         let mut popover = popover(vm, on_action, search_edit, dark);
-        // React's Escape handler closes the popover and returns focus to the
-        // toggle; the popover carries the key handler when focused.
         let close = emit(on_action, TableColumnFilterAction::Close);
         popover =
             popover
@@ -344,7 +298,6 @@ pub(crate) fn popover<S: 'static>(
             .py(16.0)
             .child(typography::secondary(k, t("tableData.noColumnsFound")))
     });
-    // Share one snapshot instead of prebuilding two full projections per row.
     let active = Rc::new(vm.active_visible());
     let visible: std::collections::HashSet<_> = active.iter().collect();
     let total = vm.columns.len();

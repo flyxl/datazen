@@ -291,8 +291,6 @@ pub(crate) fn poll(state: &mut AppState) -> bool {
     if !has_pending(state) {
         return false;
     }
-    // The worker verifies the handle before running. Recheck the current
-    // attachment before publishing any answer back into the UI.
     if state.desktop.native_navigator_objects_attachment().as_ref() != Some(&attachment) {
         clear(state);
         return true;
@@ -488,7 +486,6 @@ fn refresh_definition(state: &mut AppState, id: u32, target: ObjectTarget) {
 }
 
 pub(super) fn open(state: &mut AppState, attachment: &Attachment, target: ObjectTarget) {
-    // These React Navigator leaves expose their names through the context menu.
     if matches!(target.object.kind, SchemaKind::Sequence | SchemaKind::Type)
         || state.navigator_objects.current(state) != Some(attachment)
         || !state.navigator_objects.valid_target(&target)

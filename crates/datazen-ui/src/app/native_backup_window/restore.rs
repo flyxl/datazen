@@ -12,8 +12,6 @@ pub(super) fn choose_restore_file(state: &mut ChildState, tx: &mut Tx) {
         ) else {
             return;
         };
-        // Submission consumes its reviewed target. A retry must review the
-        // same selection again before opening the file picker.
         super::select_connection(state, &connection_id, Some(&database));
     }
     let Some(session) = state.session.clone() else {

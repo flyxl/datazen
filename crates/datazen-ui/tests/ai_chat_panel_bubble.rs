@@ -1,20 +1,3 @@
-//! T009-S2: AiChatPanel `ChatBubble` (`AiChatPanel.tsx:992–1210`).
-//!
-//! Pure-logic tests call the state machine directly; runtime tests render
-//! the bubble in a probe `Runtime` and read back the laid-out element tree
-//! and the accessibility dump — never the component's own report of itself.
-//! Geometry is asserted on `rt.elements()` rects and on the reported
-//! `opacity` / `loop_phase`, which come from the layout engine and the
-//! render clock, not from the code under test.
-//!
-//! The assistant content renders as a plain-text placeholder until
-//! `AiMessageContent` (T169) lands — see `chat_bubble.rs` — so the tests
-//! pin the placeholder key (`chat-bubble-content-placeholder`) and the raw
-//! text, and never claim Markdown / SQL rendering. The citation jump is
-//! pinned through the state transition (`open_memory_citation`) plus its
-//! render effect, because the placeholder has no clickable citation link
-//! yet; the `on_cite_memory` hook itself cannot be exercised until T169
-//! provides the link.
 
 use rune::{col, Cx, El, Env, Key, KeyEvent, Mods, Runtime};
 
@@ -129,10 +112,6 @@ fn key_of(element: &rune::ElementInfo) -> String {
     element.key.clone().unwrap_or_else(|| element.path.clone())
 }
 
-/// Siblings under the same parent path never overlap, except when one rect
-/// contains the other (a child inside its parent's box is layering, not a
-/// collision). Copied from `base_geometry.rs`'s `assert_siblings`, scoped
-/// to the probe page; no allow-list — a collision here is a real defect.
 fn assert_no_sibling_overlap<S>(rt: &Runtime<S>, label: &str) {
     let elements = rt.elements();
     let nodes: Vec<&rune::ElementInfo> = elements
@@ -173,7 +152,6 @@ fn assert_no_sibling_overlap<S>(rt: &Runtime<S>, label: &str) {
     );
 }
 
-// ---- fixtures ---------------------------------------------------------------
 
 fn assistant(content: &str) -> AiChatMessage {
     AiChatMessage::new(AiChatRole::Assistant, content)
@@ -283,7 +261,6 @@ fn runtime(probe: Probe, w: f32, h: f32) -> Runtime<Probe> {
     rt
 }
 
-// ---- ChatBubbleState: pure predicates ----------------------------------------
 
 #[test]
 fn builder_setters_keep_the_message_identity_and_memory_score() {
@@ -420,7 +397,6 @@ fn toggles_flip_each_section_independently() {
     assert!(!state.reasoning_open());
 }
 
-// ---- i18n --------------------------------------------------------------------
 
 #[test]
 fn the_bubble_keys_exist_and_resolve_to_chinese() {
@@ -446,7 +422,6 @@ fn the_bubble_keys_exist_and_resolve_to_chinese() {
     assert_eq!(t("chat.cancelled"), "已停止生成。");
 }
 
-// ---- ICON_BOOK_OPEN ----------------------------------------------------------
 
 #[test]
 fn audit_icon_book_open_is_the_lucide_book_open_glyph() {
@@ -466,7 +441,6 @@ fn audit_icon_book_open_is_the_lucide_book_open_glyph() {
     );
 }
 
-// ---- tool role ---------------------------------------------------------------
 
 #[test]
 fn tool_bubble_starts_collapsed_and_expands_on_toggle() {
@@ -538,7 +512,6 @@ fn tool_toggle_activates_on_enter() {
     );
 }
 
-// ---- content placeholder -----------------------------------------------------
 
 #[test]
 fn assistant_content_renders_as_the_plain_text_placeholder() {
@@ -552,7 +525,6 @@ fn assistant_content_renders_as_the_plain_text_placeholder() {
         texts(&rt).iter().any(|text| text == "SELECT * FROM users;"),
         "the placeholder shows the raw content verbatim"
     );
-    // No SQL rendering is faked: the placeholder carries no code-block key.
     assert!(
         !rt.elements().iter().any(|e| e
             .key
@@ -574,10 +546,6 @@ fn user_content_is_plain_text_with_no_placeholder_wrapper() {
 
 #[test]
 fn whitespace_only_content_still_renders() {
-    // React gates on `message.content` truthiness: a whitespace-only string
-    // is truthy, so it renders. Rune mirrors that with `is_empty()` only —
-    // no `trim()` — so the S1-noted trim divergence (Rust keeps U+FEFF, JS
-    // strips it) cannot change this gate.
     let mut rt = runtime(probe(assistant("   ")), 960.0, 640.0);
     assert!(has_key(&rt, "chat-bubble-content"));
     let feff = runtime(probe(assistant("\u{feff}")), 960.0, 640.0);
@@ -587,13 +555,11 @@ fn whitespace_only_content_still_renders() {
     );
 }
 
-// ---- alignment -----------------------------------------------------------------
 
 #[test]
 fn user_bubble_sits_on_the_right_and_assistant_on_the_left() {
     let user_rt = runtime(probe(user("hi")), 960.0, 640.0);
     let user_body = element(&user_rt, "chat-bubble-body");
-    // Probe page: 16pt padding, so the content box is 16..944.
     assert!(
         (user_body.rect[0] + user_body.rect[2] - 944.0).abs() <= 1.0,
         "user bubble hugs the right edge: {:?}",
@@ -625,8 +591,6 @@ fn long_content_wraps_inside_ninety_percent() {
         let rt = runtime(probe(assistant(long)), w, h);
         assert_in_window(&rt, w, h, "long assistant content");
         let body = element(&rt, "chat-bubble-body");
-        // Content box is the window minus 16pt probe padding on each side;
-        // React caps the bubble at 90% of it.
         let cap = 0.9 * (w - 32.0) + 1.0;
         assert!(
             body.rect[2] <= cap,
@@ -637,7 +601,6 @@ fn long_content_wraps_inside_ninety_percent() {
     }
 }
 
-// ---- reasoning -----------------------------------------------------------------
 
 #[test]
 fn reasoning_starts_closed_and_opens_on_toggle() {
@@ -685,7 +648,6 @@ fn no_reasoning_means_no_reasoning_section() {
     );
 }
 
-// ---- streaming -----------------------------------------------------------------
 
 #[test]
 fn streaming_without_content_shows_the_thinking_spinner() {
@@ -702,7 +664,6 @@ fn streaming_without_content_shows_the_thinking_spinner() {
         !has_key(&rt, "chat-bubble-content"),
         "no content yet, so no content node"
     );
-    // Once content arrives the spinner goes away.
     let mut with_content = probe(assistant("partial").reasoning("working on it"));
     with_content.streaming = true;
     let mut rt2 = runtime(with_content, 960.0, 640.0);
@@ -722,8 +683,6 @@ fn pulsing_bubble_loops_opacity_while_a_settled_one_does_not() {
         body.loop_phase.is_some(),
         "the streaming bubble carries a looping opacity track: {body:?}"
     );
-    // Sample the reported opacity over a full 2s pulse period: it must
-    // actually move (down toward 0.5 and back), not sit at 1.0.
     let mut seen_low = false;
     let mut seen_high = false;
     for _ in 0..120 {
@@ -741,7 +700,6 @@ fn pulsing_bubble_loops_opacity_while_a_settled_one_does_not() {
         "the pulse never moved: opacity stayed at one end for a full period"
     );
 
-    // Control: the same message, settled, has no loop and stays opaque.
     let mut settled = runtime(
         probe(assistant("done").reasoning("working on it")),
         960.0,
@@ -761,7 +719,6 @@ fn pulsing_bubble_loops_opacity_while_a_settled_one_does_not() {
     );
 }
 
-// ---- memory --------------------------------------------------------------------
 
 fn memory_message() -> AiChatMessage {
     assistant("The answer uses [M1] and [M2].").memory_used(vec![
@@ -828,12 +785,6 @@ fn memory_section_is_hidden_for_user_messages_and_empty_lists() {
 
 #[test]
 fn citation_jump_expands_the_list_and_selects_the_item() {
-    // The placeholder content has no clickable citation link yet, so the
-    // jump is driven the way the future AiMessageContent wiring will drive
-    // it: straight into the state machine, then the render is observed.
-    // The poke bypasses the runtime's event handlers, so `settle_all` is
-    // needed to mark the state dirty — `frame` only re-runs the view when
-    // state changed, and a direct mutation does not set that flag.
     let mut rt = runtime(probe(memory_message()), 960.0, 640.0);
     assert!(!has_key(&rt, "ai-memory-expanded"));
     rt.state.bubble.open_memory_citation("M2");
@@ -855,11 +806,9 @@ fn citation_jump_expands_the_list_and_selects_the_item() {
     assert_eq!(other.fill, rune::Color::TRANSPARENT);
 }
 
-// ---- remember ------------------------------------------------------------------
 
 #[test]
 fn remember_button_only_shows_when_every_gate_holds() {
-    // Full gates: shown, and the click reports the message.
     let mut p = probe(assistant("remember me"));
     p.last_assistant = true;
     let mut rt = runtime(p, 960.0, 640.0);
@@ -871,7 +820,6 @@ fn remember_button_only_shows_when_every_gate_holds() {
     click(&mut rt, "ai-memory-remember");
     assert_eq!(rt.state.remembered, vec!["remember me".to_string()]);
 
-    // One missing conjunct each: hidden.
     let mut not_last = probe(assistant("remember me"));
     not_last.last_assistant = false;
     assert!(!has_key(
@@ -930,7 +878,6 @@ fn remember_button_activates_on_enter() {
     assert_eq!(rt.state.remembered, vec!["remember me".to_string()]);
 }
 
-// ---- cancelled -----------------------------------------------------------------
 
 #[test]
 fn cancelled_marker_shows_when_the_run_was_cancelled() {
@@ -947,7 +894,6 @@ fn cancelled_marker_shows_when_the_run_was_cancelled() {
     );
 }
 
-// ---- questions (S1 reuse) ------------------------------------------------------
 
 #[test]
 fn questions_block_renders_under_the_last_assistant_bubble_and_forwards_answers() {
@@ -964,7 +910,6 @@ fn questions_block_renders_under_the_last_assistant_bubble_and_forwards_answers(
         "submit forwards the formatted answers to onAnswerQuestions"
     );
 
-    // Streaming hides the block even for the last assistant message.
     let mut streaming = probe(assistant("Which one?").questions(sample_questions()));
     streaming.last_assistant = true;
     streaming.streaming = true;
@@ -973,7 +918,6 @@ fn questions_block_renders_under_the_last_assistant_bubble_and_forwards_answers(
         "question-block"
     ));
 
-    // Not the last assistant message: hidden.
     let mut not_last = probe(assistant("Which one?").questions(sample_questions()));
     not_last.last_assistant = false;
     assert!(!has_key(
@@ -984,9 +928,6 @@ fn questions_block_renders_under_the_last_assistant_bubble_and_forwards_answers(
 
 #[test]
 fn typing_then_picking_an_option_replaces_the_multi_draft() {
-    // S1's divergence, inherited through the reuse: React would spread the
-    // typed string into a character array (or throw); Rune replaces the
-    // draft with the single selection.
     let questions = vec![AiQuestion::new("q1", "What do you need?")
         .allow_multiple(true)
         .option("a", "Migrate")
@@ -1012,7 +953,6 @@ fn typing_then_picking_an_option_replaces_the_multi_draft() {
     );
 }
 
-// ---- geometry ------------------------------------------------------------------
 
 fn rich_message() -> AiChatMessage {
     assistant(
@@ -1043,7 +983,6 @@ fn bubble_stays_inside_both_window_sizes_in_both_themes_without_sibling_overlap(
             let theme = if dark { "dark" } else { "light" };
             assert_in_window(&rt, w, h, &format!("rich bubble {w}x{h} {theme}"));
             assert_no_sibling_overlap(&rt, &format!("rich bubble {w}x{h} {theme}"));
-            // The expanded memory list and the questions block are both laid out.
             assert!(has_key(&rt, "ai-memory-expanded"));
             assert!(has_key(&rt, "question-block"));
             assert!(has_key(&rt, "ai-memory-remember"));

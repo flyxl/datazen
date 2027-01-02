@@ -190,8 +190,6 @@ impl datazen_ui_api::ports::SqlWorkspacePort for LiveAdapter {
     }
 
     fn snippets(&self) -> Result<Vec<Snippet>, String> {
-        // T3: the snippets' file store — the same vocabulary the memory
-        // port serves in the demo process.
         Ok(self.snippets.list())
     }
 
@@ -227,7 +225,6 @@ impl datazen_ui_api::ports::SqlWorkspacePort for LiveAdapter {
     }
 
     fn favorites(&self) -> Result<Vec<FavoriteSpec>, String> {
-        // T6: the favorites root is the store.
         Ok(self.favorites.list())
     }
 
@@ -254,8 +251,6 @@ impl datazen_ui_api::ports::SqlWorkspacePort for LiveAdapter {
 
     #[cfg(unix)]
     fn supports_native_query_retention(&self) -> bool {
-        // This adapter always constructs the Unix repository and actor. An
-        // unreadable history or a failed actor is a typed error, not fallback.
         true
     }
 

@@ -1,21 +1,3 @@
-//! Port of `windows/connection/result-workspace/ExecutionSummaryCard.tsx`.
-//!
-//! React shows one success card: a check badge, `query.executionSuccess`, a
-//! rows-affected pill (`query.rowsAffectedCount` with `{count}`), an elapsed
-//! pill (`{ms} ms`), the executed SQL and a copy button whose label flips to
-//! the literal `已复制` for 2s. The Rune port keeps the same keys and copy
-//! contract: [`SummaryAction::CopySql`] carries the SQL to the injected host,
-//! which owns the clipboard write and the timed feedback (`vm.copied`).
-//! No clipboard call, timer or promise lives in the view.
-//!
-//! The lucide `CheckCircle2` / `Rows` glyphs are not in the registry; the
-//! registered `ICON_CHECK` and `ICON_TABLE` stand in for them.
-//!
-//! ## Consumer / removal stage
-//!
-//! The native workspace mounts this card for authoritative command totals.
-//! When the owner supplies SQL and handles copy, it also clears `copied`
-//! after 2000ms. The compact native totals don't mount that optional block.
 
 use crate::ui::prelude::*;
 use std::rc::Rc;
@@ -30,10 +12,8 @@ pub const SQL_KEY: &str = "execution-summary-sql";
 pub const COPY_KEY: &str = "execution-summary-copy";
 pub const STATUS_KEY: &str = "execution-summary-status";
 
-/// How long React keeps the `已复制` feedback before reverting to `复制`.
 pub const COPIED_FEEDBACK_MS: u64 = 2000;
 
-/// React `StatementResult`, reduced to the four fields the card reads.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SummaryResultVm {
     pub sql: String,
@@ -41,18 +21,13 @@ pub struct SummaryResultVm {
     pub execution_time_ms: u64,
 }
 
-/// Host-owned copy feedback state.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ExecutionSummaryCardVm {
     pub result: SummaryResultVm,
-    /// React `useCopyFeedback`'s `copied` flag (host clears after 2s).
     pub copied: bool,
 }
 
 impl ExecutionSummaryCardVm {
-    /// React's `rowsAffectedText`: null when the count is absent, else
-    /// `t('query.rowsAffectedCount', { count })`.
-    // pure helper; pinned by the card tests.
     pub fn rows_affected_text(&self) -> Option<String> {
         self.result
             .rows_affected
@@ -60,7 +35,6 @@ impl ExecutionSummaryCardVm {
     }
 }
 
-/// The single host intent the card emits.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SummaryAction {
     CopySql { sql: String },
@@ -68,7 +42,6 @@ pub enum SummaryAction {
 
 type ActionFn<S> = Rc<dyn Fn(&mut S, SummaryAction) + 'static>;
 
-/// Build the card. `status_bar` is React's optional `statusBar` node slot.
 pub fn build<S: 'static>(
     vm: &ExecutionSummaryCardVm,
     status_bar: Option<El>,

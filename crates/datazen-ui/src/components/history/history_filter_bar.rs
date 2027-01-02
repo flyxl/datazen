@@ -1,32 +1,3 @@
-//! Filter row for the global query-history dialog.
-//!
-//! Ported from `packages/frontend/src/components/history/HistoryFilterBar.tsx`.
-//! Purely presentational: owns no state, emits changes via callbacks.
-//!
-//! This component currently has no production consumer; it will be wired by the
-//! query-history dialog/view migration track. Reusable API items are kept with
-//! per-item `#[allow(dead_code)]` (not file-level) until wired.
-//!
-//! Search icon placement: React absolutely positions the icon inside the input.
-//! Rune `TextField` base is reused for the editable input; the search icon is
-//! positioned absolutely inside the search input container with left inset so its
-//! rect falls inside the input rect (icon.x >= input.x, icon.x + icon.w <= input.x + 40),
-//! with `TextField` `pad_x` reserving text space (Rune layout equivalent).
-//!
-//! ## Keys
-//!
-//! - `history-filter-bar`: root column (bottom border + pb-3)
-//! - `history-filter-bar-row`: wrapping row holding search + selects + reset
-//! - `history-filter-bar-search`: search input container (focusable text field inside)
-//! - `history-filter-bar-search-icon`: search icon (inside input bounds)
-//! - `history-filter-bar-search-field`: underlying text field element
-//! - `history-filter-bar-connection-trigger`: connection scope select trigger
-//! - `history-filter-bar-database-trigger`: database select trigger (conditional)
-//! - `history-filter-bar-schema-trigger`: schema select trigger (conditional)
-//! - `history-filter-bar-status-trigger`: status select trigger
-//! - `history-filter-bar-range-trigger`: time range select trigger
-//! - `history-filter-bar-sort-trigger`: sort select trigger
-//! - `history-filter-bar-reset-filters`: reset button (conditional)
 
 use crate::ui::prelude::*;
 use std::rc::Rc;
@@ -36,8 +7,6 @@ use rune::TextEdit;
 use crate::icons::ICON_SEARCH;
 use crate::ui::select::Select;
 
-/// An option's stored value, display label and menu position belong together.
-/// Unknown saved values fall back to the first entry, as in the React bar.
 macro_rules! history_choices {
     ($name:ident, $key:literal, $first:ident => $initial:literal, $label:literal;
         $($variant:ident => $wire:literal, $key_label:literal;)+) => {
@@ -102,7 +71,6 @@ history_choices! {
 }
 
 crate::state_macros::state_with_defaults! {
-    /// Filter/query state. Mirrors frontend `HistoryQueryState`.
     #[derive(Clone, Debug, PartialEq, Eq)]
         pub struct HistoryQueryState {
         pub search: String,
@@ -115,14 +83,12 @@ crate::state_macros::state_with_defaults! {
     }
 }
 
-/// Connection option for scope select.
 #[derive(Clone, Debug)]
 pub struct HistoryConnectionOption {
     pub id: String,
     pub name: String,
 }
 
-/// Which select dropdown is currently open (owned by caller state).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum HistoryFilterOpen {
     #[default]
@@ -135,10 +101,6 @@ pub enum HistoryFilterOpen {
     Sort,
 }
 
-/// Pure-presentational filter bar builder.
-///
-/// Select dropdowns render into `layer` (caller provides overlay layer vector).
-/// `open` indicates which dropdown is open; callers toggle/close via callbacks.
 pub struct HistoryFilterBar<'a, S: 'static> {
     value: HistoryQueryState,
     search_edit: &'a TextEdit,
@@ -180,7 +142,6 @@ fn picker<'a, S: 'static, T: 'static>(
     select
 }
 
-// The connection stores "all" directly. Database and schema use an empty name.
 fn scope_picker<S: 'static>(
     key: &'static str,
     all: &str,
@@ -229,10 +190,6 @@ impl<'a, S: 'static> HistoryFilterBar<'a, S> {
         let k = kit(dark);
         let value = self.value;
 
-        // search: TextField base reused as the editable input. React places icon with
-        // absolute positioning inside the input; Rune here uses an absolutely positioned
-        // icon inside the search container so icon.x >= input.x and icon.x + icon.w <= input.x + 40,
-        // with TextField pad_x leaving visual space (equivalent placement).
         let search_input = if let Some(edit) = self.callbacks.on_search_edit.clone() {
             TextField::standard("history-filter-bar-search-field", self.search_edit)
                 .height(32.0)
@@ -268,8 +225,6 @@ impl<'a, S: 'static> HistoryFilterBar<'a, S> {
                     .absolute(10.0, 8.0),
             );
 
-        // React: `flex flex-wrap items-center gap-2`. Wrapping is what keeps the row
-        // inside a 960pt window once the controls use the React widths.
         let mut bar = crate::ui::layout::full_row("history-filter-bar-row")
             .flex_wrap()
             .items_center()
@@ -345,7 +300,6 @@ impl<'a, S: 'static> HistoryFilterBar<'a, S> {
                 value.sort.picker(handlers.on_set_sort),
             ));
 
-        // reset button (conditional) - kit Button base; key kept for compatibility/tests.
         let def = HistoryQueryState::default();
         let changed = value.search != def.search
             || value.connection_id != def.connection_id
@@ -359,7 +313,6 @@ impl<'a, S: 'static> HistoryFilterBar<'a, S> {
             bar = bar.child(reset.build_keyed(&k, "history-filter-bar-reset-filters"));
         }
 
-        // outer container with bottom border like React (border-b border-edge pb-3)
         crate::ui::layout::full_column("history-filter-bar")
             .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base)
             .border_layout()

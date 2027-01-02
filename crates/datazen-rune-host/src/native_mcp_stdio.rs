@@ -1,5 +1,3 @@
-//! Local opt-in MCP entry. It never opens a profile or accepts SQL, paths,
-//! connection IDs or network addresses. The sole resource describes this host.
 use serde_json::{json, Value};
 use std::io::{self, BufRead, Read, Write};
 

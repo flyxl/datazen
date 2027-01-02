@@ -1,85 +1,3 @@
-//! Port of `packages/frontend/src/windows/workflow/WorkflowForm.tsx` (T070's
-//! split scope: the visual workflow editor form — the draft model it exports,
-//! the field/variable/step editors, the command-input schema editor and the
-//! two footer variants).
-//!
-//! React renders one controlled form over a [`WorkflowDraft`]: every edit
-//! rebuilds the draft and calls `onDraftChange`. In immediate mode the draft
-//! lives in the host's `S` and every control mutates it through
-//! [`WorkflowFormSlots::draft_mut`] — the whole-draft replacement and the
-//! partial mutation are the same single-owner edit.
-//!
-//! # What landed with which task (honest seams)
-//!
-//! - **The page mount** (`WorkflowPage.tsx`) is T147. This task wires the
-//!   state (the edit panel's own draft + the form caches + the slots
-//!   constructor in `schema_workflows_state.rs`) and proves it with probes
-//!   that drive the real `AppState`. The pre-parity lite editor keeps the
-//!   `workflow-form` / `step-up-*` / `step-down-*` keys the workspace-tabs
-//!   tests pin, so this form roots at `workflow-form-root` — T147 swaps the
-//!   whole edit pane and may reclaim the shorter key then.
-//! - **SQL editing**: the query frame binds a plain multiline Native
-//!   text control to the draft. SQL-language tooling and the command
-//!   input frame remain separate from this query editing path.
-//! - **The loaders** React drives through effects — `driverCommands` per
-//!   command connection, `listDatabasesDedicated` per multi-db connection
-//!   (T467), the `aiCommands.workflowGet` hydrate for editing a saved
-//!   workflow — are host-side seams: the host fills
-//!   `workflow_form_commands` / `workflow_form_databases` and the form
-//!   renders them. The pure halves the effects compute live here and are
-//!   tested: [`multi_db_connections`] (the memo) and
-//!   [`auto_fill_single_databases`] (the single-database fill rule).
-//! - **`rememberWorkflowDraft`** (`draftBridge.ts`, T484) is a page-level
-//!   cross-window bridge; not ported.
-//! - **JSON textareas**: kit `TextArea` has no font slot, so the
-//!   `font-mono` typeface of React's JSON boxes is not reproduced (the
-//!   geometry — `min-h-[80px]`, border, radius — is). React's array/object
-//!   textareas are controlled and snap back to the last valid
-//!   serialization on a failed parse; the port keeps the raw text visible
-//!   (like React's own raw fallback textarea) while the *data* path stays
-//!   identical: only JSON that parses lands in the draft's `input`.
-//! - **The step-header selects' `!h-7`** override (28pt) happens to be the
-//!   kit field trigger's own height, so no override is needed; the
-//!   `!h-8` selects (32pt) are set explicitly after the build.
-//! - **The icon-only remove buttons** are unnamed in React; the port names
-//!   them for the screen reader with the existing `common.delete` /
-//!   `workflows.form.removeStep` keys.
-//!
-//! # Immediate-mode state
-//!
-//! React keeps per-row `useState`s; the port's `S` holds: the draft, the one
-//! open listbox ([`WorkflowFormSelect`] — React's `ui/Select` keeps its own
-//! open state, and closing on a choice is the form's handler's job, which
-//! every `on_choose` here reproduces), the command-input text areas
-//! ([`WorkflowFormSlots::input_edits`], keyed `step<i>.<field>` /
-//! `step<i>.raw` — React's `CommandInputEditor` locals, reset by the
-//! command/connection choice and the type switch exactly where React's
-//! `useEffect([definition?.id])` resets them), and the loaded command /
-//! database caches.
-//!
-//! ## Keys (prefix `workflow-form`)
-//!
-//! | part | key |
-//! |------|-----|
-//! | root | `workflow-form-root` |
-//! | compact title | `workflow-form-compact-title` |
-//! | id / name / description fields | `workflow-form-id` / `-name` / `-description` |
-//! | connection select + hint | `workflow-form-connection` / `-connection-hint` |
-//! | database select / loading / hint | `workflow-form-database` / `-database-loading` / `-database-hint` |
-//! | schedule box / checkbox / interval / hint | `workflow-form-schedule` / `-schedule-enabled` / `-schedule-interval` / `-schedule-hint` |
-//! | variables label / add | `workflow-form-variables-label` / `workflow-form-add-variable` |
-//! | variable row parts | `workflow-form-variable-<i>` + `-name` / `-type` / `-description` / `-required` / `-remove` |
-//! | steps label / add | `workflow-form-steps-label` / `workflow-form-add-step` |
-//! | step card / head / id / type / connection / database / remove | `workflow-form-step-<i>` + `-head` / `-id` / `-type` / `-connection` / `-database` / `-remove` |
-//! | command select / description | `workflow-form-step-<i>-command` / `-command-description` |
-//! | command input editor | `workflow-form-step-<i>-input` (+ `-input-<field>`, `-input-raw`) |
-//! | query SQL frame (React `workflow-sql-editor`) | `workflow-form-step-<i>-sql` |
-//! | command SQL frame (React `command-sql-editor`) | `workflow-form-step-<i>-input-sql-editor` |
-//! | AI prompt | `workflow-form-step-<i>-prompt` |
-//! | compact footer | `workflow-form-save` / `workflow-form-cancel` |
-//!
-//! The kit appends `-trigger` to a select's key for its combobox and keys
-//! the listbox rows `option<i>`.
 
 use crate::ui::prelude::*;
 use std::{
@@ -93,30 +11,20 @@ use crate::icons::ICON_TRASH;
 use crate::ui::select::Select;
 use crate::ui::toggle::Checkbox;
 
-// ── geometry constants (Tailwind → points) ─────────────────────────────────
 
-/// The page variant's `space-y-4`.
 const PAGE_GAP: f32 = 16.0;
-/// The compact variant's `space-y-2`.
 const COMPACT_GAP: f32 = 8.0;
-/// `p-3` (compact box, schedule box, step cards).
 const PAD_3: f32 = 12.0;
-/// `px-6` / `pt-6` (page variant).
 const PAGE_PAD_X: f32 = 24.0;
 const PAGE_PAD_TOP: f32 = 24.0;
-/// `max-w-3xl`.
 const PAGE_MAX_W: f32 = 768.0;
-/// The `h-8` text input.
 const INPUT_H: f32 = 32.0;
-/// The SQL frame's `h-36`.
 const SQL_FRAME_H: f32 = 144.0;
 
-/// React's `text-xs` label rows (`text-fg-muted`).
 fn label_style(k: &Kit) -> TextStyle {
     k.ty.text_xsmall
 }
 
-/// React's `text-[11px]` hint lines.
 fn hint_style(k: &Kit) -> TextStyle {
     TextStyle {
         size: 11.0,
@@ -130,9 +38,7 @@ mod rows;
 
 pub use draft::*;
 mod page;
-// ── the form's `S`-side state contract ────────────────────────────────────
 
-/// Only the listbox with this identity may be open. Choosing an item closes it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WorkflowFormSelect {
     Connection,
@@ -144,10 +50,6 @@ pub enum WorkflowFormSelect {
     StepCommand(usize),
 }
 
-/// Where the form's state lives in the host's `S` (function pointers, the
-/// [`crate::views::workflow::execution_result_panel::StepUiSlots`] pattern
-/// scaled to the form's interaction count). `Copy` without an `S` bound —
-/// every field is a function pointer.
 impl<S: 'static> Clone for WorkflowFormSlots<S> {
     fn clone(&self) -> Self {
         *self
@@ -156,23 +58,13 @@ impl<S: 'static> Clone for WorkflowFormSlots<S> {
 impl<S: 'static> Copy for WorkflowFormSlots<S> {}
 
 pub struct WorkflowFormSlots<S: 'static> {
-    /// The controlled draft (React's `draft` prop).
     pub draft: fn(&S) -> &WorkflowDraft,
-    /// Every edit (React's `onDraftChange`).
     pub draft_mut: fn(&mut S) -> &mut WorkflowDraft,
-    /// The one open listbox.
     pub open: fn(&S) -> Option<WorkflowFormSelect>,
     pub set_open: fn(&mut S, Option<WorkflowFormSelect>),
-    /// The command-input text areas' editing state (React's
-    /// `CommandInputEditor` locals), keyed `step<i>.<field>` / `step<i>.raw`
-    /// — the write side (an `entry().or_default()` while editing).
     pub input_edits: fn(&mut S) -> &mut BTreeMap<String, TextEdit>,
-    /// The same map's read side: the render seeds each text area from the
-    /// entry it finds (the build only holds `&S`).
     pub input_edits_read: fn(&S) -> &BTreeMap<String, TextEdit>,
-    /// Borrow the current catalog for the connection, without copying schemas.
     pub commands: for<'a> fn(&'a S, &str) -> &'a [WorkflowCommandDefinition],
-    /// React's `databasesByConn` / `loadingDatabases`.
     pub databases: fn(&S) -> &BTreeMap<String, Vec<String>>,
     pub databases_loading: fn(&S) -> &BTreeSet<String>,
 }
@@ -186,8 +78,6 @@ impl<S: 'static> WorkflowFormSlots<S> {
     }
 }
 
-/// Page actions belong to the window's editor. A compact caller owns its
-/// inline actions and must bind them explicitly.
 pub enum WorkflowFormVariant<S: 'static> {
     Page,
     Compact {
@@ -196,7 +86,6 @@ pub enum WorkflowFormVariant<S: 'static> {
     },
 }
 
-/// Read-only facts from the host review, never a second copy of the draft.
 pub(crate) struct SavedWorkflowRules {
     pub(crate) step_ids: Rc<[String]>,
     pub(crate) variable_count: usize,
@@ -208,7 +97,6 @@ pub(crate) struct SavedWorkflowRules {
     pub(crate) schedule_interval_secs: Option<u64>,
 }
 
-/// The workflow form.
 pub struct WorkflowForm<'a, S: 'static> {
     editing_id: Option<&'a str>,
     native_create: bool,
@@ -222,8 +110,6 @@ pub struct WorkflowForm<'a, S: 'static> {
 }
 
 impl<'a, S: 'static> WorkflowForm<'a, S> {
-    /// The form over `connections` (React's `connections` prop; the draft
-    /// itself is `S`-side via the slots).
     pub fn new(connections: &'a [WorkflowConnectionOption], slots: WorkflowFormSlots<S>) -> Self {
         Self {
             editing_id: None,
@@ -239,10 +125,7 @@ impl<'a, S: 'static> WorkflowForm<'a, S> {
     }
 
     crate::ui::setters! {
-        /// React's `editingId` prop (disables the id field, titles the compact
-        /// header).
         pub editing_id: Option<&'a str>;
-        /// React's `variant` prop.
         pub variant: WorkflowFormVariant<S>;
         pub(super) native_create: bool;
         pub(super) saved_rules: Option<&'a SavedWorkflowRules>;
@@ -265,28 +148,23 @@ impl<'a, S: 'static> WorkflowForm<'a, S> {
         self
     }
 
-    /// Builds a standalone form with its own overlay layer.
     pub fn build(&self, s: &S, dark: bool) -> El {
         let mut layer = Vec::new();
         let form = self.build_into_layer(s, dark, &mut layer);
         rune_kit::root(form, layer)
     }
 
-    /// Builds intrinsic-height form content inside an existing scroll viewport.
-    /// Mount its anchored selects in the caller's layer outside that viewport.
     pub(super) fn build_into_layer(&self, s: &S, dark: bool, layer: &mut Vec<El>) -> El {
         let k = kit(dark);
         let draft = (self.slots.draft)(s);
         let compact = matches!(&self.variant, WorkflowFormVariant::Compact { .. });
         let mut root = if compact {
-            // `space-y-2 border border-edge rounded-md p-3 bg-surface w-full`
             crate::ui::layout::full_column("workflow-form-root")
                 .shrink()
                 .gap(COMPACT_GAP)
                 .framed(k, k.radius.md, k.c.bg_base)
                 .padding(PAD_3)
         } else {
-            // `w-full max-w-3xl mx-auto px-6 pt-6 space-y-4`
             crate::ui::layout::full_column("workflow-form-root")
                 .max_w(PAGE_MAX_W)
                 .gap(PAGE_GAP)
@@ -309,7 +187,6 @@ impl<'a, S: 'static> WorkflowForm<'a, S> {
             );
         }
 
-        // ── id / name (a two-column grid on the page variant) ──
         let slots = self.slots;
         let field = |label: &str, hint: &str, input: TextField<'_>| {
             col()
@@ -347,7 +224,6 @@ impl<'a, S: 'static> WorkflowForm<'a, S> {
         if compact {
             root = root.child(id_field).child(name_field);
         } else {
-            // `grid grid-cols-2 gap-4`
             root = root.child(
                 crate::ui::layout::full_row("workflow-form-id-name")
                     .gap(PAGE_GAP)
@@ -356,7 +232,6 @@ impl<'a, S: 'static> WorkflowForm<'a, S> {
             );
         }
 
-        // ── description ──
         root = root.child(
             col()
                 .gap(4.0)
@@ -406,7 +281,6 @@ impl<'a, S: 'static> WorkflowForm<'a, S> {
         on_save: fn(&mut S),
         on_cancel: fn(&mut S),
     ) -> El {
-        // `flex justify-end gap-2 pt-1` with a small primary + secondary.
         crate::ui::layout::full_row("workflow-form-footer")
             .shrink()
             .justify_end()
@@ -426,15 +300,11 @@ impl<'a, S: 'static> WorkflowForm<'a, S> {
     }
 }
 
-// ── row builders (free functions to keep `impl` thin) ─────────────────────
 
-/// React's label rows: `text-xs text-fg-muted block mb-1`.
 fn muted_label(k: &Kit, label: &str) -> El {
     k.muted_text(label.to_owned(), label_style(k))
 }
 
-/// React's `text-accent text-xs hover:underline` button (an add-variable /
-/// add-step link): a small named button row in the accent ink.
 fn accent_text_button<S: 'static>(
     k: &Kit,
     key: &'static str,
@@ -450,8 +320,6 @@ fn accent_text_button<S: 'static>(
         .px(2.0)
         .on_press(move |s: &mut S| pointer_or_space(s))
         .on_key(move |s: &mut S, event, tx| {
-            // Preserve stock Space/pointer behavior; React buttons also
-            // activate on plain Return when the button itself has focus.
             if event.key != rune::Key::Enter
                 || event.mods != rune::Mods::default()
                 || !tx.by_keys()
@@ -467,8 +335,6 @@ fn accent_text_button<S: 'static>(
         .child(k.accent_text(label.to_owned(), label_style(k)))
 }
 
-/// Keep a new Query editable even when a removed/original row occupied a
-/// positional default such as step3.
 fn new_protected_query_step(
     steps: &[WorkflowStepDraft],
     original_ids: &[String],
@@ -483,8 +349,6 @@ fn new_protected_query_step(
     }
 }
 
-/// The command-input text area at `key`, created empty on first edit (the
-/// build seeds the model from the draft's serialization instead).
 pub(super) fn input_edit_at<'a, S: 'static>(
     s: &'a mut S,
     slots: WorkflowFormSlots<S>,
@@ -495,7 +359,6 @@ pub(super) fn input_edit_at<'a, S: 'static>(
         .or_insert_with(|| TextEdit::new(String::new()))
 }
 
-/// Borrow the live editor. Only a field without a text draft needs a seed.
 pub(super) fn input_edit_view<'a, S: 'static>(
     s: &'a S,
     slots: WorkflowFormSlots<S>,
@@ -519,18 +382,11 @@ pub(super) fn input_edit_text<'a, S: 'static>(
         .unwrap_or_default()
 }
 
-/// Drops the step's input-editor text state — the port's equivalent of the
-/// `useEffect([definition?.id])` reset in React's `CommandInputEditor`,
-/// called wherever React changes the definition the editor shows (command
-/// choice, connection choice, type switch, step removal).
 fn clear_step_input_edits<S: 'static>(s: &mut S, slots: WorkflowFormSlots<S>, i: usize) {
     let prefix = format!("step{i}.");
     (slots.input_edits)(s).retain(|key, _| !key.starts_with(&prefix));
 }
 
-/// The lucide Trash2 remove button (`h-3.5 w-3.5` = 14pt icon): a small
-/// icon-only button named for the screen reader (React leaves it unnamed —
-/// the port names it with the existing remove/delete keys).
 fn trash_button<S: 'static>(
     k: &Kit,
     key: String,
@@ -547,8 +403,6 @@ fn trash_button<S: 'static>(
         .child(icon(&ICON_TRASH, 14.0).color(k.c.danger.fg))
 }
 
-/// Selection snapshot for a point-menu action on the currently mounted
-/// workflow query field. This is a pure guard; no menu is mounted by it.
 pub(crate) struct WorkflowQueryStepOwner {
     mount: WorkflowEditLease,
     step: WorkflowEditLease,

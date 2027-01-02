@@ -21,8 +21,6 @@ pub(super) fn card(dark: bool) -> El {
         .border_layout()
 }
 
-/// Common object-list chrome for both transfer destinations. Each mode owns
-/// its selection policy, labels and callbacks; the rows retain stable keys.
 pub(super) fn transfer_object_list(
     dark: bool,
     tables: &[String],
@@ -49,8 +47,6 @@ pub(super) fn transfer_object_list(
         }))
 }
 
-/// Shared mapping-sidebar frame. The destination mode chooses its width
-/// and title style; row activation and accessibility remain with the caller.
 pub(super) fn mapping_rail(dark: bool, width: f32, title: El) -> El {
     let c = colors(dark);
     col()
@@ -133,8 +129,6 @@ pub(super) fn title_bar(
     let actions_width = rune::memo::layout_with(&actions_key, |rect| rect[2]).unwrap_or(0.0);
     let leading = insets.leading + 12.0;
     let trailing = insets.trailing + 14.0;
-    // Reserve equal space around the title while leaving the actions at the
-    // trailing edge. Native traffic lights and history controls differ in width.
     let title_inset = leading.max(trailing + actions_width);
     crate::ui::layout::full_row(format!("{}-window-chrome", tool.wizard().prefix))
         .h(TITLEBAR_HEIGHT)
@@ -219,7 +213,6 @@ pub(super) fn stepper(tool: NativeTool, current: MigrationStep, dark: bool) -> E
         )
 }
 
-/// A missing action must disable pointer and keyboard activation together.
 pub(super) fn action_button(
     button: Button,
     k: &Kit,

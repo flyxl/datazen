@@ -1,4 +1,3 @@
-//! Export wire names and filename extensions shared with the native dialogs.
 use datazen_ui_api::{format_extension, BatchExportDataFormat as ExportDataFormat};
 
 #[test]

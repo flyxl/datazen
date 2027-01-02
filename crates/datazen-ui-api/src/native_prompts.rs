@@ -1,7 +1,5 @@
-//! Local prompt-settings data; no provider calls or credentials.
 use serde::{Deserialize, Serialize};
 
-/// React `PromptScenario`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum PromptScenario {
     #[serde(rename = "nl2sql")]
@@ -26,7 +24,6 @@ pub enum PromptScenario {
     WorkflowGenerate,
 }
 
-/// React `PromptSource`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum PromptSource {
     #[serde(rename = "default")]
@@ -37,7 +34,6 @@ pub enum PromptSource {
     User,
 }
 
-/// React `PromptInfo`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct PromptInfo {
     pub scenario: PromptScenario,
@@ -48,7 +44,6 @@ pub struct PromptInfo {
     pub default_system: String,
 }
 
-/// React `PromptOverrideEntry`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct PromptOverrideEntry {
     #[serde(rename = "driverType")]
@@ -57,8 +52,6 @@ pub struct PromptOverrideEntry {
     pub system: String,
 }
 
-/// An explicit request to the local prompts worker. The driver is the exact
-/// selected native registry key, or `*` for the global setting.
 #[derive(Clone, Debug, PartialEq)]
 pub struct NativePromptRequest {
     pub driver: String,
@@ -80,7 +73,5 @@ pub enum NativePromptChange {
 #[derive(Clone, Debug, PartialEq)]
 pub struct NativePromptView {
     pub prompts: Vec<PromptInfo>,
-    /// Some user-source previews are inherited from the global override.
-    /// Only the override in the currently selected scope may be reset.
     pub resettable: Vec<PromptScenario>,
 }

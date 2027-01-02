@@ -156,8 +156,6 @@ fn live_formatter_admits_real_read_only_sqlite_and_canonical_preferences_without
     assert_eq!(host.begin_native_sql_format(request(&ctx, 9, sql)), Ok(()));
     let delivery = poll_format(&mut host);
     assert_eq!(delivery.generation, 9);
-    // Exact lower/4-space SQLite witness from pinned sql-formatter
-    // 15.8.2. The adapter returns data, not a DB execution result.
     assert_eq!(
         delivery.result.as_deref(),
         Ok("select\n    'q;z',\n    lower('M')\nwhere\n    true and\n    false;")
@@ -186,8 +184,6 @@ fn live_formatter_drops_changed_settings_or_a_reopened_session_before_delivery()
 
     let settings = root.path().join("settings.json");
     std::fs::write(settings, br#"{"sqlFormatOptions":{"keywordCase":"lower"}}"#).unwrap();
-    // Existing native Settings write rereads and merges the file,
-    // and updates the same authoritative cache on success.
     host.write_native_execute_shortcut(datazen_ui_api::NativeExecuteShortcut::ModR)
         .unwrap();
     let refreshed = host.native_sql_format_context().unwrap();
@@ -200,8 +196,6 @@ fn live_formatter_drops_changed_settings_or_a_reopened_session_before_delivery()
         host.begin_native_sql_format(request(&refreshed, 10, "select 2;")),
         Ok(())
     );
-    // Reopen with even the same public generation and profile; the
-    // actual SQLite pool handle is new and retires the old lease.
     assert!(host.begin_job(AdapterJob::OpenConnection {
         generation: refreshed.session_generation,
         id: "live".into(),
@@ -223,7 +217,6 @@ fn live_formatter_drops_changed_settings_or_a_reopened_session_before_delivery()
 #[test]
 fn live_formatter_uses_linked_alias_metadata_and_refuses_unreadable_preferences() {
     use NativeSqlFormatLanguage::*;
-    // Static registry metadata only. No network or remote DB fixtures.
     let registry = host_registry();
     for (id, wanted) in [
         ("postgresql", Some(PostgreSql)),

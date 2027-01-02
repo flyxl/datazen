@@ -1,8 +1,3 @@
-//! `CopyButton` base and the history filter bar metrics it shares a surface with.
-//!
-//! These are the coder-owned tests for the T029 fix round: the copy control must own
-//! the 1.5s feedback contract (copy + wake + caller hook), keep working without a
-//! caller hook, and the filter bar must use the React widths.
 
 use rune::{col, Cx, El, Env, Runtime, TextEdit, Tx};
 
@@ -46,8 +41,6 @@ fn feedback_view(state: &Probe, _cx: &mut Cx<Probe>) -> El {
     let copy = CopyButton::new("cb", "exact text")
         .copied(copied)
         .label(t("query.historyCopy"))
-        // No `.help()` here: a tooltip keeps its own presentation animation alive, and the
-        // pending animation wake would mask the 1500ms feedback wake under test.
         .on_copy_tx(|s: &mut Probe, tx: &mut Tx| {
             s.copies += 1;
             s.press_clock = Some(tx.clock());
@@ -97,9 +90,6 @@ fn copied_state_switches_label_for_the_1_5s_feedback() {
         "copied state must show the copied label"
     );
 
-    // Before the deadline the feedback stays; at the deadline it reverts. The kit button's
-    // icon flips Copy -> Check on the same `copied` flag, but icon identity is not part of
-    // ElementInfo, so the label is the observable assertion here.
     let until = rt.state.copied_until.expect("copied_until recorded");
     rt.state.now = until - 0.001;
     click(&mut rt, "sync");

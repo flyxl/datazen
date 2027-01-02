@@ -1,4 +1,3 @@
-//! Guarded reads and atomic publication of the native Dashboard document.
 
 use super::*;
 
@@ -33,9 +32,6 @@ impl FileDashboardStore {
             serde_json::from_slice(raw).map_err(|_| Error::InvalidCatalog)?;
         let mut comparison = original.as_object().cloned().ok_or(Error::InvalidCatalog)?;
         let expected = serde_json::to_value(expected).map_err(|_| Error::InvalidCatalog)?;
-        // These two known arrays are omitted by the canonical serializer when
-        // empty. Normalize their encoding ONLY for comparison; everything else,
-        // including unknown nested fields, must still match the live snapshot.
         for key in [
             "workflow_captures",
             "query_captures",
@@ -186,10 +182,6 @@ impl FileDashboardStore {
             .sync_all()
             .map_err(|_| Error::PersistFailed)?;
 
-        // The exact original bytes (not the comparison projection) are the
-        // revision; retain the original fd through the final rename and reject
-        // a different inode even when it has identical bytes. Like the other
-        // publisher, this is not compare-and-swap across processes.
         let (_latest_file, latest_raw, latest_metadata) = self.rename_disk_snapshot(true)?;
         let held = original.metadata().map_err(|_| Error::PersistFailed)?;
         if latest_raw != raw
@@ -236,10 +228,6 @@ impl FileDashboardStore {
         &self,
         document: &DashboardDocument,
     ) -> io::Result<(tempfile::NamedTempFile, bool)> {
-        // Re-read before replacing a previously empty file. A new/modified
-        // store, unknown keys/rows, links and malformed data are not consent
-        // to discard an existing document. This check is process-local, not
-        // a cross-process merge guarantee.
         let permissions = match std::fs::symlink_metadata(&self.path) {
             Ok(meta) if meta.is_file() => {
                 let bytes = std::fs::read_to_string(&self.path)?;

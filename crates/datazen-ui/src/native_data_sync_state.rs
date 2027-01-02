@@ -300,8 +300,6 @@ impl AppState {
                 Err(error) => Some(Err(error)),
             })
             .collect::<Result<BTreeMap<_, _>, _>>();
-        // The new comparison still uses the same inspected mapping, including
-        // when source validation fails. Move it through the normal reset.
         let mapping_inspections = self.native_transfer.formal_sync.mapping_inspections.take();
         let mapping_includes_unmapped = self.native_transfer.formal_sync.mapping_includes_unmapped;
         self.reset_formal_sync();

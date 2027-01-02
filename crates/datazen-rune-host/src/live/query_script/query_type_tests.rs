@@ -29,8 +29,6 @@ fn same_text() -> Vec<Option<Cell>> {
 #[test]
 fn query_metadata_is_ordinal_and_survives_appended_chunks_and_duplicate_headers() {
     let mut collector = ResultPages::new(2, true, None, false);
-    // PG can deliver row batches before statementMetadata, and the host
-    // can subsequently emit the identical metadata from the final receipt.
     collector.push(chunk(0, vec![same_text()])).unwrap();
     collector
         .push(header(

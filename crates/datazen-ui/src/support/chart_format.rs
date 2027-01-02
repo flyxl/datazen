@@ -1,40 +1,11 @@
-//! Number and axis formatting, ported from
-//! `packages/frontend/src/lib/chart/format.ts`.
-//!
-//! ## Deviations
-//!
-//! * **`toLocaleString` is en-US, not the process locale.** React calls
-//!   `toLocaleString()` with no locale. This port groups with `,` and a
-//!   `.` decimal. Integers (including values past `2^53`, and `-0`) take
-//!   the integer path. Other numbers are rounded half-away-from-zero on
-//!   the shortest round-trip decimal to at most 2 fraction digits, which
-//!   is what en-US `Intl` does for `1.005` → `1.01` (not `Number#toFixed`,
-//!   which yields `1.00` for that input).
-//! * **`formatCompact` / `formatPercent` use `Number#toFixed`.** The exact
-//!   binary value is rounded to the requested fraction digits, ties away
-//!   from zero — not `(x * 10^digits).round()`, which turns `9.95` into
-//!   `10.0`. `|x| >= 1e21` follows `String(x)` (`1e+21`). That matches V8
-//!   for `9.9`, `8.9`, `10.0K`, `1.3`, `0.13`, and `-25.6%`. Non-finite
-//!   inputs still use the `formatNumber` words above.
-//! * **Non-finite numbers.** `NaN` → `NaN`, `Infinity` → `∞`,
-//!   `-Infinity` → `-∞` (en-US `toLocaleString`).
-//! * **`formatEpochMs` uses the process local zone**, same as
-//!   `Date#getHours`. The clock string is `HH:mm:ss`.
-//! * **Axis truncation counts Unicode scalars, not UTF-16 code units.**
-//!   An ASCII string past 20 characters keeps 18 and an ellipsis `…`.
-//!   A string whose JS `.length` and scalar count disagree (emoji) can
-//!   truncate at a different point.
 
 use chrono::{Local, TimeZone};
 
 use super::chart_field_inference::ChartValue;
 
-/// `Date.UTC(2000, 0, 1)`.
 pub const EPOCH_MS_MIN: f64 = 946_684_800_000.0;
-/// `Date.UTC(2100, 0, 1)`.
 pub const EPOCH_MS_MAX: f64 = 4_102_444_800_000.0;
 
-/// `formatNumber`.
 pub fn format_number(value: Option<f64>) -> String {
     let Some(value) = value else {
         return String::new();
@@ -54,8 +25,6 @@ pub fn format_number(value: Option<f64>) -> String {
     if abs.fract() == 0.0 {
         return format!("{sign}{}", group_thousands(&abs.to_string()));
     }
-    // Intl rounds the shortest decimal, so 1.005 must become 1.01.
-    // A non-integral f64 is below 2^52. Its hundredths fit in u64.
     let decimal = abs.to_string();
     let fraction = decimal.split_once('.').map_or("", |(_, text)| text);
     let millis = fraction
@@ -73,12 +42,10 @@ pub fn format_number(value: Option<f64>) -> String {
     format!("{sign}{whole}.{}", digits.trim_end_matches('0'))
 }
 
-/// `formatCompact`.
 pub fn format_compact(value: Option<f64>) -> String {
     value.map(|n| compact_with(n, to_fixed)).unwrap_or_default()
 }
 
-/// Unit thresholds are shared. Callers provide the rounding rule for their labels.
 pub(crate) fn compact_with(value: f64, fixed: fn(f64, usize) -> String) -> String {
     let abs = value.abs();
     for (limit, divisor, unit) in [(1e9, 1e9, "B"), (1e6, 1e6, "M"), (1e4, 1e3, "K")] {
@@ -99,7 +66,6 @@ pub(crate) fn compact_with(value: f64, fixed: fn(f64, usize) -> String) -> Strin
     fixed(value, digits)
 }
 
-/// `formatPercent`. `value` is a ratio: `0.5` → `50.0%`.
 pub fn format_percent(value: Option<f64>) -> String {
     let Some(value) = value else {
         return String::new();
@@ -107,12 +73,10 @@ pub fn format_percent(value: Option<f64>) -> String {
     format!("{}%", to_fixed(value * 100.0, 1))
 }
 
-/// `isEpochMs`: inclusive `[2000-01-01, 2100-01-01]` UTC.
 pub fn is_epoch_ms(value: f64) -> bool {
     value >= EPOCH_MS_MIN && value <= EPOCH_MS_MAX
 }
 
-/// `formatEpochMs`: local `HH:mm:ss`.
 pub fn format_epoch_ms(ts: f64) -> String {
     let millis = ts.trunc() as i64;
     match Local.timestamp_millis_opt(millis).single() {
@@ -121,7 +85,6 @@ pub fn format_epoch_ms(ts: f64) -> String {
     }
 }
 
-/// `formatAxisTick`.
 pub fn format_axis_tick(value: &ChartValue) -> String {
     match value {
         ChartValue::Null => String::new(),
@@ -156,10 +119,6 @@ fn group_thousands(digits: &str) -> String {
     out.chars().rev().collect()
 }
 
-/// `Number#toFixed`. The exact value is rounded to `digits` fraction
-/// digits, ties away from zero. `|x| >= 1e21` is `String(x)` (exponential,
-/// exponent signed with `+`). Non-finite values share [`format_number`]'s
-/// words (`∞`, not `Infinity`).
 fn to_fixed(value: f64, digits: usize) -> String {
     if !value.is_finite() {
         return format_number(Some(value));
@@ -170,9 +129,6 @@ fn to_fixed(value: f64, digits: usize) -> String {
         let text = super::chart_field_inference::js_number_text(abs);
         return if negative { format!("-{text}") } else { text };
     }
-    // JS toFixed rounds the exact binary value, including halfway cases.
-    // We request at most two digits and handle values >= 1e21 above.
-    // A scaled 53-bit significand and the rounded result both fit in u128.
     debug_assert!(digits <= 2);
     let scale = 10_u128.pow(digits as u32);
     let bits = abs.to_bits();

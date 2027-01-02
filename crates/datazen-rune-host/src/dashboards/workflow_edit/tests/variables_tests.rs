@@ -197,7 +197,6 @@ steps:
             .native_edit_save("selected", &open.revision, Input::Visual(bad))
             .is_err());
     }
-    // Can't conceal a formerly used binding by rewriting its SQL too.
     let mut rewritten = old.clone();
     rewritten.variables[0].name = "fresh".into();
     rewritten.steps[0].sql = "SELECT {{fresh}}".into();

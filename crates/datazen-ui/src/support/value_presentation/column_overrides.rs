@@ -1,57 +1,3 @@
-//! Port of `packages/frontend/src/lib/valuePresentation/columnOverrides.ts`
-//! (issue-32 T10, design §5/§6, PRD §5/§6 acceptance 6) — table-column
-//! override persistence.
-//!
-//! The stored shape stays version 1 with the optional `columnOverrides`
-//! field (the T08/T10 adjudication: additive optional fields; a version
-//! bump would force un-migrated v2 payloads down the
-//! unknown-version-→-empty-snapshot branch and *lose* configuration).
-//!
-//! - **Keys** are [`column_override_key`] strings: the JSON 5-tuple of
-//!   connectionId / database / namespace / table / column. The key *is*
-//!   the source identity — no panel or session ids, and the stable
-//!   ConnectionConfig.id only (current user/org scoping is the storage
-//!   layer's job, never a client-supplied user id).
-//! - **Case** is never folded; missing fields are null and empty strings
-//!   stay distinct (the BUG-004 lesson).
-//! - **Values** store `raw` / `custom` only — `inherit` means no entry:
-//!   the lenient parse drops inherit entries, and saving inherit deletes
-//!   the column's entry (restore-by-deletion, PRD acceptance 4).
-//! - **Cap**: [`MAX_VALUE_PRESENTATION_COLUMN_OVERRIDES`] entries, first
-//!   come first served; over the cap the save is refused, never silently
-//!   truncated.
-//! - **Unknown top-level versions** are never parsed and never written
-//!   (the original stays in the store).
-//!
-//! ## The save road ([`save_column_override`])
-//!
-//! 1. No source (a query-result column) → `no-source`; the panel's save
-//!    button is already disabled — this is the defensive re-check.
-//! 2. Invalid override → `invalid-override`.
-//! 3. Version ≠ 1 → `unknown-version`.
-//! 4. Over the cap with a new key → `too-many-overrides`.
-//! 5. Optimistic session write (`set_column_override`): a failed persist
-//!    keeps the user's fresh choice; inherit deletes at the session
-//!    layer (nothing to keep — the draft survives, the save is retryable).
-//! 6. Persist the validated single-column edit: the host re-reads the
-//!    authoritative value and applies only this column's override, so
-//!    two windows changing different fields never revert each other. Failure → `save-failed` (the old
-//!    config keeps working, the session entry stays, the panel reports
-//!    in place).
-//! 7. On success (or a no-change save) the same key's session entry is
-//!    cleared so it cannot shadow the persisted value.
-//!
-//! # What maps where
-//!
-//! - The async `persist` callback becomes `FnMut(...) -> Result<(), ()>`
-//!   (the only thing callers can observe is success vs failure).
-//! - React's `next === stored` reference check becomes equality of the
-//!   one affected value; don't clone or compare the full settings.
-//! - The module-level session singleton becomes an explicit
-//!   `&mut ColumnPresentationSession` parameter (ownership replaces the
-//!   global).
-//! - The settings/save *types* this module leans on live in their home
-//!   files as documented skeletons; their own logic lands with T182/T310.
 
 use std::collections::BTreeMap;
 
@@ -64,15 +10,8 @@ use crate::support::value_presentation::contracts::ColumnPresentationOverride;
 use crate::support::value_presentation::presentation_plan::column_override_key;
 use crate::support::value_presentation::settings::StoredValuePresentationSettings;
 
-/// The column-override entry cap (storage-volume guard; over the cap the
-/// save is refused, never silently truncated).
 pub const MAX_VALUE_PRESENTATION_COLUMN_OVERRIDES: usize = 200;
 
-/// The override key's shape check: a JSON array
-/// `[connectionId, database|null, namespace|null, table, column]` with
-/// string members where required. A malformed key is dropped — the key is
-/// source identity, and a misspelled key must never hit the wrong column
-/// after a restart.
 fn is_valid_column_override_key(key: &str) -> bool {
     let Ok(serde_json::Value::Array(parts)) = serde_json::from_str::<serde_json::Value>(key) else {
         return false;
@@ -89,11 +28,6 @@ fn is_valid_column_override_key(key: &str) -> bool {
         && is_string(&parts[4])
 }
 
-/// Lenient parse of a stored overrides record (storage boundary):
-/// non-objects → empty; per entry the key shape and the override value
-/// are validated (invalid keys / invalid overrides / `inherit` entries
-/// drop — the original stays in the store); at most
-/// [`MAX_VALUE_PRESENTATION_COLUMN_OVERRIDES`] valid entries survive.
 pub fn validate_stored_column_overrides(
     input: &serde_json::Value,
 ) -> BTreeMap<String, ColumnPresentationOverride> {
@@ -112,8 +46,6 @@ pub fn validate_stored_column_overrides(
         let ColumnPresentationOverrideValidation::Ok(override_value) = validated else {
             continue;
         };
-        // inherit means no entry: storing one would only mislead the
-        // "this column has an override" checks after a restart.
         if matches!(override_value, ColumnPresentationOverride::Inherit) {
             continue;
         }
@@ -122,8 +54,6 @@ pub fn validate_stored_column_overrides(
     overrides
 }
 
-/// `save_column_override`'s failure reasons (the caller reports them in
-/// place).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SaveColumnOverrideReason {
     NoSource,
@@ -135,23 +65,15 @@ pub enum SaveColumnOverrideReason {
 
 pub type SaveColumnOverrideResult = Result<(), SaveColumnOverrideReason>;
 
-/// `save_column_override`'s input. `persist` is the injected persistence
-/// entry (the settings store's update function); the session is the
-/// optimistic-write layer.
 pub struct SaveColumnOverrideInput<'a> {
     pub stored: &'a StoredValuePresentationSettings,
-    /// The table identity; absent for query-result columns (save denied).
     pub source: Option<ColumnSourceBase<'a>>,
     pub column_name: &'a str,
     pub override_value: &'a ColumnPresentationOverride,
     pub session: &'a mut ColumnPresentationSession,
-    /// The actual validated single-column edit, not a callback that rebuilds the settings document.
     pub persist: &'a mut dyn FnMut(&ColumnPresentationOverride) -> Result<(), ()>,
 }
 
-/// Save one column's override: optimistic session write → persist only
-/// the validated override → clear the session entry on success. Never panics; every
-/// failure path returns its reason (see the module header's road).
 pub fn save_column_override(input: &mut SaveColumnOverrideInput<'_>) -> SaveColumnOverrideResult {
     let Some(source) = input.source else {
         return Err(SaveColumnOverrideReason::NoSource);
@@ -187,8 +109,6 @@ pub fn save_column_override(input: &mut SaveColumnOverrideInput<'_>) -> SaveColu
     {
         return Err(SaveColumnOverrideReason::TooManyOverrides);
     }
-    // Optimistic session write: before persist, so a failure keeps the
-    // user's fresh choice.
     input
         .session
         .set_column_override(source, input.column_name, &validated);
@@ -199,23 +119,14 @@ pub fn save_column_override(input: &mut SaveColumnOverrideInput<'_>) -> SaveColu
         current != Some(&validated)
     };
     if !changed {
-        // No change (identical value, or deleting a missing entry): no
-        // persistence write, but the optimistic session entry must still
-        // be cleared — a residual entry equal to the stored value would
-        // shadow the persisted value and inflate the merged snapshot's
-        // revision (T10-BUG-001).
         input
             .session
             .clear_column_override(source, input.column_name);
         return Ok(());
     }
-    // The host owns the fresh document merge and validates the version/cap
-    // again. The UI passes the single edited field without rebuilding it.
     if (input.persist)(&validated).is_err() {
         return Err(SaveColumnOverrideReason::SaveFailed);
     }
-    // Success: clear the same key's session entry so the session value
-    // cannot shadow the persisted one.
     input
         .session
         .clear_column_override(source, input.column_name);

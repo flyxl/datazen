@@ -64,8 +64,6 @@ fn mixed_caret_and_range_either_apply_as_one_pair_edit_or_not_at_all() {
     assert_eq!(editor.doc(), "one\ntwo", "no partly wrapped document");
     assert!(editor.undo_stack.is_empty());
 
-    // The deliberately stricter multiple-caret rule never skips a literal,
-    // even alongside a real generated closer at the main caret.
     let mut editor = SqlEditor::from_doc(")");
     assert!(editor.type_query_bracket("("));
     editor.add_cursor(2);
@@ -214,7 +212,6 @@ fn generated_closers_are_typed_by_family_even_in_mixed_nested_pairs() {
         "do not skip the generated brace"
     );
     assert_eq!(editor.main_head(), 3);
-    // Just as in app_key, a key declined by pairing is typed normally.
     editor.insert("]");
     assert_eq!(editor.doc(), "([{]}])");
     for key in ["}", "]", ")"] {

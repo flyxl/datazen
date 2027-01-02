@@ -31,8 +31,6 @@ fn wait_take(worker: &GeneralLocaleWorker, request: &GeneralRequest) -> GeneralD
 #[test]
 fn native_general_locale_worker_coalesces_and_retires_a_real_profile_without_rebinding() {
     let fixture = Fixture::new();
-    // Two real adapters: the writer only mutates the synthetic profile;
-    // the reader's old stock cache remains untouched by the worker.
     let a = fixture.adapter();
     let mut b = fixture.adapter();
     b.select_native_custom_language(Some("ja")).unwrap();
@@ -51,15 +49,13 @@ fn native_general_locale_worker_coalesces_and_retires_a_real_profile_without_reb
     let owner = GeneralOwner::new();
     let older = worker.request(&owner).unwrap();
     assert_eq!(observations.recv_timeout(TIMEOUT).unwrap(), older.serial);
-    // Old pack has already been observed by the blocked worker. Replace
-    // only the test bytes without changing the code and display label.
     let bits = fixture.profile.join("language-packs/ja/core.json");
     fixture.replace(&bits, br#"{"common.ok":"other"}"#);
 
     let superseded = worker.request(&owner).unwrap();
     let reentered = GeneralOwner::new();
     let current = worker.request(&reentered).unwrap();
-    worker.leave(&owner); // Old unmount cannot cancel the new General owner.
+    worker.leave(&owner);
     assert!(worker.take(&older).is_none());
     assert!(worker.take(&superseded).is_none());
 
@@ -77,8 +73,6 @@ fn native_general_locale_worker_coalesces_and_retires_a_real_profile_without_reb
     assert!(worker.take(&older).is_none());
     assert!(a.native_active_custom_language().is_none());
 
-    // An ordinary same-bytes atomic connection-store edit replaces the
-    // approved named inode. Refuse it without touching the new file.
     let store = fixture.profile.join("connections.json");
     fixture.replace(&store, &fs::read(&store).unwrap());
     let settings = fixture.profile.join("settings.json");
@@ -128,8 +122,6 @@ fn native_general_locale_entry_port_binds_only_accepted_profile_and_routes_gener
     let mut writer = fixture.adapter();
     writer.select_native_custom_language(Some("ja")).unwrap();
     let mut reader = fixture.adapter();
-    // Onboarding/override/demo-like callers have not been handed a
-    // launch-approved anchor, so this port remains unavailable.
     assert!(!reader.begin_native_general_locale_entry(40));
     assert!(reader.poll_native_general_locale_entry().is_none());
     reader = reader.with_startup_diagnostics(fixture.anchor());
@@ -165,7 +157,6 @@ fn native_general_locale_entry_port_discards_old_delivery_on_invalid_reattachmen
         writer.select_native_custom_language(Some("ja")).unwrap();
         let mut reader = fixture.adapter().with_startup_diagnostics(fixture.anchor());
         assert!(reader.begin_native_general_locale_entry(51));
-        // First binding demonstrably has a reply; don't consume it.
         ready(&reader);
         let rejected = if foreign {
             other.anchor()

@@ -1,4 +1,3 @@
-//! Read-only, server-wide Redis slow log. The controller owns request identity.
 use super::{control, AppState};
 use crate::ui::prelude::*;
 use datazen_ui_api::native_kv::KvSlowLogEntry;
@@ -83,8 +82,6 @@ fn summary(command: &str) -> String {
     s
 }
 
-// At compact widths the Command column must remain visible alongside ID,
-// Time and Duration. Client remains a real, horizontally reachable column.
 fn column_widths(viewport: f32) -> [f32; 5] {
     if viewport >= 620.0 {
         [44.0, 156.0, 84.0, viewport - 434.0, 150.0]

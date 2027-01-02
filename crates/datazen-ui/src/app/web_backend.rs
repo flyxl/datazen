@@ -1,4 +1,3 @@
-//! Browser jobs for the shared Rune connection list, workspace and query editor.
 
 use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::BTreeMap;
@@ -284,7 +283,6 @@ fn profile_argument(draft: &ConnectionDraft, host: &str, port: Option<u16>) -> J
 
 impl datazen_ui_api::ports::ConnectionPort for WebAdapter {
     fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
-        // This port has asynchronous I/O; AppState owns the delivered list.
         Err(datazen_ui_api::DESKTOP_NOT_IMPLEMENTED.into())
     }
 
@@ -359,8 +357,6 @@ impl datazen_ui_api::ports::ConnectionPort for WebAdapter {
                 Some("authenticationFailed") => Err(ConnectionProbeError::AuthenticationFailed),
                 Some("timedOut") => Err(ConnectionProbeError::TimedOut),
                 Some("cannotConnect") => Err(ConnectionProbeError::CannotConnect),
-                // Refused, unknown cleanup, transport failure, or old wire:
-                // never announce success without the completed observation.
                 _ => Err(ConnectionProbeError::Unavailable),
             };
             Some(AdapterDelivery::ConnectionProbed { request_id, result })
@@ -718,8 +714,6 @@ impl DesktopAdapter for WebAdapter {
                     }
                     let decoded = candidate.borrow_mut().take();
                     let catalog = match (decoded, result) {
-                        // JS may report that releasing the rejected candidate
-                        // was not confirmed; do not hide that behind decode failure.
                         (_, Err(error)) | (Some(Err(error)), _) => Err(error),
                         (Some(Ok(parts)), Ok(scope))
                             if scope.as_string().as_deref() == Some(parts.0.routing_scope()) => Ok(parts),
@@ -845,8 +839,6 @@ impl DesktopAdapter for WebAdapter {
             .any(|delivery| matches!(delivery, AdapterDelivery::ConnectionsListed(_)))
             && self.inventory_request.finish()
         {
-            // A later explicit refresh supersedes this snapshot. Keep the
-            // AppState's last successful inventory and all unrelated receipts.
             deliveries
                 .retain(|delivery| !matches!(delivery, AdapterDelivery::ConnectionsListed(_)));
             self.request_connection_inventory(false);
@@ -855,8 +847,6 @@ impl DesktopAdapter for WebAdapter {
     }
 }
 
-/// Read the already-decoded display projection into the existing shared DTO.
-/// Reject malformed FFI values rather than inventing a connection identity.
 fn connection_profiles(reply: JsValue) -> Result<Vec<ConnectionProfile>, String> {
     let invalid = || "The server returned an invalid connection list.".to_owned();
     let rows = reply.dyn_into::<Array>().map_err(|_| invalid())?;
@@ -937,7 +927,6 @@ fn decode_query(reply: JsValue) -> Result<(NativeQueryPage, QueryExecutionStats)
                 read_only: Some("Rune Web query results are read-only.".into()),
             },
             column_types,
-            // The untagged HTTP cells do not prove SQL NULL versus JSON null.
             null_cells: Vec::new(),
         },
         QueryExecutionStats {

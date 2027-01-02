@@ -195,8 +195,6 @@ impl AppState {
             return;
         }
         let dialect = dialect.to_owned();
-        // Starting a catalog read retires the host's old deployment review. Keep
-        // the previous selections until every imported selection has been verified.
         self.invalidate_schema_plan();
         let native = &mut self.native_transfer;
         let source = native.source.reserve_catalog_epoch();

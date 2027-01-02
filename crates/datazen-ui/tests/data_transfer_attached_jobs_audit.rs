@@ -1,4 +1,3 @@
-//! The native DTO supplies exact integers; no JS-number bridge is involved.
 use datazen_ui::components::migration::migration_job_verdict_panel::JobProgress as VerdictProgress;
 use datazen_ui::views::JobProgress;
 use datazen_ui_api::native_database_transfer::TransferProgress;

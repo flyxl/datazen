@@ -1,14 +1,3 @@
-//! T070: the `WorkflowForm` port — both layout variants mounted over the
-//! real `AppState` wiring (`workflow_form_slots()`), the step/variable/
-//! command interaction paths, and React's exported pure rules (the
-//! multi-db registry slice, the auto-fill, `defaultInput`, the compact
-//! Save gate, `Number(value) || 3600`).
-//!
-//! Every observation is the a11y tree (`rt.elements()`: rect / role /
-//! label / text) plus the host state a real view would own — never the
-//! form's own reports. Geometry pins: the page variant's `max-w-3xl`
-//! centered column with `px-6 pt-6` and the `grid-cols-2 gap-4` header,
-//! the compact box's `p-3`, the `h-36` SQL frames and the `gap-2` footer.
 
 use std::collections::BTreeMap;
 
@@ -26,7 +15,6 @@ use datazen_ui::views::{
 };
 use datazen_ui::AppState;
 
-// ---- harness ----------------------------------------------------------------
 
 fn env() -> Env {
     Env {
@@ -43,8 +31,6 @@ fn element(rt: &Runtime<AppState>, key: &str) -> rune::ElementInfo {
 }
 
 fn has_key(rt: &Runtime<AppState>, key: &str) -> bool {
-    // An element playing its exit transition is still listed for tools, but
-    // it is not mounted (the repo-wide `!e.exiting` convention).
     rt.elements()
         .iter()
         .any(|e| e.key.as_deref() == Some(key) && !e.exiting)
@@ -57,8 +43,6 @@ fn click(rt: &mut Runtime<AppState>, key: &str) {
     rt.frame(1.0 / 60.0);
 }
 
-/// Focus the field at `key` and paste `text` into it, the way a real editor
-/// enters text (the kit's change handlers fire on the committed edit).
 fn type_into(rt: &mut Runtime<AppState>, key: &str, text: &str) {
     let (x, y) = rt.find(key).unwrap_or_else(|| panic!("{key} is laid out"));
     rt.pointer_down(x, y);
@@ -102,8 +86,6 @@ fn compact_editing_view(state: &AppState, _cx: &mut Cx<AppState>) -> El {
     .build(state, true)
 }
 
-/// The page form at the DoD window's width with headroom for the whole
-/// column (the `max-w-3xl` pin reads the 960pt window).
 fn page_runtime(state: AppState) -> Runtime<AppState> {
     let mut rt = Runtime::new(state, page_view, (960.0, 1400.0), env());
     rt.frame(0.0);
@@ -118,7 +100,6 @@ fn compact_runtime(state: AppState) -> Runtime<AppState> {
     rt
 }
 
-// ---- fixtures ----------------------------------------------------------------
 
 fn pg_connection() -> WorkflowConnectionOption {
     WorkflowConnectionOption {
@@ -138,8 +119,6 @@ fn sqlite_connection() -> WorkflowConnectionOption {
     }
 }
 
-/// Two saved connections (one multi-db postgres, one single-db sqlite) and
-/// the postgres database list a loaded host would have served.
 fn state_with_connections() -> AppState {
     let mut state = AppState::default();
     state.workflow_form_connections = vec![pg_connection(), sqlite_connection()];
@@ -184,8 +163,6 @@ fn metadata(
     }
 }
 
-/// A workflow-capable command whose input schema exercises every editor
-/// branch: the `sql` frame, a number, a boolean and a JSON array.
 fn ping_definition() -> WorkflowCommandDefinition {
     WorkflowCommandDefinition {
         id: "ping".to_owned(),
@@ -211,7 +188,6 @@ fn ping_definition() -> WorkflowCommandDefinition {
     }
 }
 
-/// A command step on `c1` with the host's loaded command list for it.
 fn command_state() -> AppState {
     let mut state = state_with_connections();
     let mut draft = WorkflowDraft::empty();
@@ -226,8 +202,6 @@ fn command_state() -> AppState {
     state
 }
 
-/// A page runtime whose command step has chosen `ping` (option1 of the
-/// command listbox, `drop` being filtered out as deprecated).
 fn chosen_command_runtime(state: AppState) -> Runtime<AppState> {
     let mut rt = page_runtime(state);
     click(&mut rt, "workflow-form-step-0-command-trigger");
@@ -236,13 +210,11 @@ fn chosen_command_runtime(state: AppState) -> Runtime<AppState> {
     rt
 }
 
-// ---- the page variant ---------------------------------------------------------
 
 #[test]
 fn the_page_form_mounts_its_keyed_parts_over_the_real_state() {
     let mut rt = page_runtime(state_with_connections());
 
-    // The root and every keyed section, in React's vertical order.
     let order = [
         "workflow-form-id-name",
         "workflow-form-description",
@@ -262,7 +234,6 @@ fn the_page_form_mounts_its_keyed_parts_over_the_real_state() {
         previous_bottom = e.rect[1] + e.rect[3];
     }
 
-    // The controls speak their roles.
     assert_eq!(element(&rt, "workflow-form-id").role, "textbox");
     assert_eq!(element(&rt, "workflow-form-name").role, "textbox");
     assert_eq!(
@@ -275,7 +246,6 @@ fn the_page_form_mounts_its_keyed_parts_over_the_real_state() {
     );
     assert_eq!(element(&rt, "workflow-form-add-variable").role, "button");
     assert_eq!(element(&rt, "workflow-form-add-step").role, "button");
-    // The section headers read the zh-CN table.
     assert_eq!(
         element(&rt, "workflow-form-variables-label")
             .text
@@ -288,7 +258,6 @@ fn the_page_form_mounts_its_keyed_parts_over_the_real_state() {
         Some(t("workflows.steps")),
         "步骤 label from the zh table"
     );
-    // The connection hint follows the active locale.
     assert_eq!(
         element(&rt, "workflow-form-connection-hint")
             .text
@@ -296,7 +265,6 @@ fn the_page_form_mounts_its_keyed_parts_over_the_real_state() {
         Some(t("hub.workflowConnectionHint"))
     );
 
-    // The empty draft's query step renders its card, head and SQL frame.
     assert!(has_key(&rt, "workflow-form-step-0"));
     assert!(has_key(&rt, "workflow-form-step-0-head"));
     assert!(has_key(&rt, "workflow-form-step-0-id"));
@@ -311,8 +279,6 @@ fn the_page_form_mounts_its_keyed_parts_over_the_real_state() {
     type_into(&mut rt, "workflow-form-id", "wf1");
     type_into(&mut rt, "workflow-form-name", "夜跑");
 
-    // Choosing the workflow connection mounts the multi-db database picker
-    // and both choices land in the draft through the real slots.
     click(&mut rt, "workflow-form-connection-trigger");
     assert!(has_key(&rt, "option1"), "the connection listbox opened");
     click(&mut rt, "option1");
@@ -335,8 +301,6 @@ fn the_page_form_mounts_its_keyed_parts_over_the_real_state() {
         "the loaded list replaces the loading line"
     );
 
-    // Without saved connections the step renders neither select (React's
-    // `connections.length === 0` guard), while the card itself stays.
     let bare = page_runtime(AppState::default());
     assert!(has_key(&bare, "workflow-form-step-0"));
     assert!(!has_key(&bare, "workflow-form-step-0-connection-trigger"));
@@ -347,16 +311,11 @@ fn the_page_form_mounts_its_keyed_parts_over_the_real_state() {
 fn the_page_root_keeps_reacts_max_w_3xl_centered_column_geometry() {
     let rt = page_runtime(state_with_connections());
     let root = element(&rt, "workflow-form-root");
-    // max-w-3xl (768pt): the root caps its width even inside the 960pt
-    // window. (React's mx-auto centring depends on the page mount's
-    // container — the kit root the form builds under is a row, where the
-    // form's self-centring is inert — so T147's page pins the x offset.)
     assert!(
         (root.rect[2] - 768.0).abs() < 0.5,
         "max-w-3xl: {:?}",
         root.rect
     );
-    // pt-6: the first section starts 24pt below the root's top edge.
     let grid = element(&rt, "workflow-form-id-name");
     assert!(
         (grid.rect[1] - root.rect[1] - 24.0).abs() < 0.5,
@@ -364,7 +323,6 @@ fn the_page_root_keeps_reacts_max_w_3xl_centered_column_geometry() {
         root.rect,
         grid.rect
     );
-    // px-6: the grid spans the root minus 2 × 24pt.
     assert!(
         (grid.rect[0] - (root.rect[0] + 24.0)).abs() < 0.5,
         "px-6 left: {:?}",
@@ -375,7 +333,6 @@ fn the_page_root_keeps_reacts_max_w_3xl_centered_column_geometry() {
         "px-6 width: {:?}",
         grid.rect
     );
-    // grid grid-cols-2 gap-4: two equal halves in one band, 16pt apart.
     let id = element(&rt, "workflow-form-id");
     let name = element(&rt, "workflow-form-name");
     assert!(
@@ -396,7 +353,6 @@ fn the_page_root_keeps_reacts_max_w_3xl_centered_column_geometry() {
         id.rect,
         name.rect
     );
-    // space-y-4 between the connection section's hint and the schedule box.
     let hint = element(&rt, "workflow-form-connection-hint");
     let schedule = element(&rt, "workflow-form-schedule");
     assert!(
@@ -405,7 +361,6 @@ fn the_page_root_keeps_reacts_max_w_3xl_centered_column_geometry() {
         hint.rect,
         schedule.rect
     );
-    // The schedule box is rounded-lg border p-3: its checkbox sits 12pt in.
     let checkbox = element(&rt, "workflow-form-schedule-enabled");
     assert!(
         (checkbox.rect[1] - schedule.rect[1] - 12.0).abs() < 0.5,
@@ -415,33 +370,26 @@ fn the_page_root_keeps_reacts_max_w_3xl_centered_column_geometry() {
     );
 }
 
-// ---- the compact variant ------------------------------------------------------
 
 #[test]
 fn the_compact_variant_boxes_in_p3_and_gates_its_save() {
-    // Mount the reusable compact body with an explicit edit owner, not a
-    // fallback Save supplied by the form itself.
     let mut state = AppState::default();
     state.open_workflow_edit_panel(None);
     let mut rt = compact_runtime(state);
     let root = element(&rt, "workflow-form-root");
-    // w-full of the sidebar-sized probe window.
     assert!(
         (root.rect[2] - 480.0).abs() < 0.5,
         "w-full: {:?}",
         root.rect
     );
-    // The compact title reads the zh-CN create key.
     let title = element(&rt, "workflow-form-compact-title");
     assert_eq!(title.text.as_deref(), Some("新建工作流"), "zh create title");
-    // border + p-3: the first child sits 12pt below the box's top edge.
     assert!(
         (title.rect[1] - root.rect[1] - 12.0).abs() < 0.5,
         "p-3: root {:?}, title {:?}",
         root.rect,
         title.rect
     );
-    // The compact footer: `flex justify-end gap-2 pt-1`.
     let footer = element(&rt, "workflow-form-footer");
     let save = element(&rt, "workflow-form-save");
     let cancel = element(&rt, "workflow-form-cancel");
@@ -475,12 +423,9 @@ fn the_compact_variant_boxes_in_p3_and_gates_its_save() {
         "the px-3 py-1 small button is 20pt: {:?}",
         save.rect
     );
-    // React's disabled prop: no id/name yet → inert and unpressable.
     assert!(!save.focusable, "an empty draft disables the compact Save");
     assert!(cancel.focusable, "Cancel stays enabled beside it");
 
-    // A disabled Save is inert: its press never reaches the host save path
-    // (the feedback line the save would write stays silent).
     rt.settle_all();
     rt.frame(0.0);
     click(&mut rt, "workflow-form-save");
@@ -489,7 +434,6 @@ fn the_compact_variant_boxes_in_p3_and_gates_its_save() {
         "a disabled Save press does nothing"
     );
 
-    // Filling the id and name opens the gate.
     type_into(&mut rt, "workflow-form-id", "wf1");
     type_into(&mut rt, "workflow-form-name", "夜跑");
     assert!(
@@ -503,9 +447,6 @@ fn the_compact_variant_boxes_in_p3_and_gates_its_save() {
         "the enabled Save called the bound editor owner"
     );
     assert!(rt.state.workflow_panels.is_empty(), "Save closes that editor");
-    // The draft's steps reached the demo registry: the empty first step's
-    // sql rides as its id (the lean projection workflowDraftToDefinition
-    // carries, T225's full conversion is ahead).
     use datazen_ui_api::WorkspaceApi;
     let saved = rt
         .state
@@ -525,8 +466,6 @@ fn the_compact_variant_boxes_in_p3_and_gates_its_save() {
         "Cancel called the bound editor"
     );
 
-    // The editing form (React's editingId): the title flips to the zh edit
-    // key and the id input refuses focus.
     let mut state = AppState::default();
     state.workflow_draft_mut().id = TextEdit::new("existing".to_owned());
     let mut editing = Runtime::new(state, compact_editing_view, (480.0, 720.0), env());
@@ -545,12 +484,10 @@ fn the_compact_variant_boxes_in_p3_and_gates_its_save() {
     );
 }
 
-// ---- steps -------------------------------------------------------------------
 
 #[test]
 fn steps_add_remove_and_rekey_while_the_query_sql_frame_holds_h36() {
     let mut rt = page_runtime(state_with_connections());
-    // emptyDraft seeds one query step: card, head, h-36 SQL frame.
     let frame = element(&rt, "workflow-form-step-0-sql");
     assert!(
         (frame.rect[3] - 144.0).abs() < 0.5,
@@ -578,14 +515,11 @@ fn steps_add_remove_and_rekey_while_the_query_sql_frame_holds_h36() {
         head.rect,
         frame.rect
     );
-    // Rune paints the placeholder inside the input, outside the text tree.
     assert!(rt.state.workflow_draft().steps[0].sql.text.is_empty());
     assert!(include_str!("../src/views/workflow/workflow_form/rows.rs")
         .contains(".placeholder(\"SELECT ...\")"));
-    // One step shows no remove button (React: steps.length > 1).
     assert!(!has_key(&rt, "workflow-form-step-0-remove"));
 
-    // + 添加步骤 pushes a command step named step{len+1}.
     click(&mut rt, "workflow-form-add-step");
     assert!(has_key(&rt, "workflow-form-step-1"));
     assert!(has_key(&rt, "workflow-form-step-1-command-trigger"));
@@ -600,11 +534,9 @@ fn steps_add_remove_and_rekey_while_the_query_sql_frame_holds_h36() {
         }
         None => panic!("the add button pushed a second step"),
     }
-    // Both cards grow their remove buttons now.
     assert!(has_key(&rt, "workflow-form-step-0-remove"));
     assert!(has_key(&rt, "workflow-form-step-1-remove"));
 
-    // Typing into step 1's id edits exactly that step.
     type_into(&mut rt, "workflow-form-step-1-id", "X");
     match rt.state.workflow_draft().steps.get(1) {
         Some(step) => assert_eq!(step.id.text, "step2X", "the edit landed on step 1"),
@@ -615,7 +547,6 @@ fn steps_add_remove_and_rekey_while_the_query_sql_frame_holds_h36() {
         None => panic!("step 0 exists"),
     }
 
-    // Removing step 0 keeps the edited step, re-keyed to index 0.
     click(&mut rt, "workflow-form-step-0-remove");
     assert!(!has_key(&rt, "workflow-form-step-1"));
     assert_eq!(rt.state.workflow_draft().steps.len(), 1);
@@ -626,11 +557,9 @@ fn steps_add_remove_and_rekey_while_the_query_sql_frame_holds_h36() {
         }
         None => panic!("one step remains"),
     }
-    // One step again: its remove button is gone.
     assert!(!has_key(&rt, "workflow-form-step-0-remove"));
 }
 
-// ---- variables ----------------------------------------------------------------
 
 #[test]
 fn variable_rows_add_choose_a_type_toggle_and_remove() {
@@ -638,7 +567,6 @@ fn variable_rows_add_choose_a_type_toggle_and_remove() {
     assert!(has_key(&rt, "workflow-form-variables-label"));
     assert!(!has_key(&rt, "workflow-form-variable-0"));
 
-    // + 添加变量 pushes React's empty row (string type, not required).
     click(&mut rt, "workflow-form-add-variable");
     assert!(has_key(&rt, "workflow-form-variable-0"));
     assert!(has_key(&rt, "workflow-form-variable-0-name"));
@@ -654,7 +582,6 @@ fn variable_rows_add_choose_a_type_toggle_and_remove() {
         None => panic!("the row landed in the draft"),
     }
 
-    // The type listbox: string / number / 连接 (zh).
     click(&mut rt, "workflow-form-variable-0-type-trigger");
     assert!(has_key(&rt, "option2"), "three type options");
     click(&mut rt, "option2");
@@ -663,14 +590,12 @@ fn variable_rows_add_choose_a_type_toggle_and_remove() {
         None => panic!("the row exists"),
     }
 
-    // The required checkbox toggles the row.
     click(&mut rt, "workflow-form-variable-0-required");
     match rt.state.workflow_draft().variables.first() {
         Some(var) => assert!(var.required, "the checkbox toggled required"),
         None => panic!("the row exists"),
     }
 
-    // The remove button drops exactly its row.
     click(&mut rt, "workflow-form-add-variable");
     type_into(&mut rt, "workflow-form-variable-0-name", "首");
     click(&mut rt, "workflow-form-variable-1-remove");
@@ -682,7 +607,6 @@ fn variable_rows_add_choose_a_type_toggle_and_remove() {
     assert!(!has_key(&rt, "workflow-form-variable-1"));
 }
 
-// ---- the command step ---------------------------------------------------------
 
 #[test]
 fn command_input_raw_editor_retains_invalid_text_and_only_commits_objects() {
@@ -722,8 +646,6 @@ fn command_input_raw_editor_retains_invalid_text_and_only_commits_objects() {
 
 #[test]
 fn the_command_step_builds_default_input_and_its_schema_editor() {
-    // The command listbox offers the workflow-capable definitions; a
-    // deprecated one stays hidden until it is the chosen (React's filter).
     let mut rt = page_runtime(command_state());
     click(&mut rt, "workflow-form-step-0-command-trigger");
     assert!(has_key(&rt, "option0"), "the placeholder row");
@@ -736,7 +658,6 @@ fn the_command_step_builds_default_input_and_its_schema_editor() {
             None => panic!("the command step exists"),
         };
         assert_eq!(step.command.as_deref(), Some("ping"));
-        // React's defaultInput: boolean false, array [], object {}, else ''.
         assert_eq!(
             step.input.get("sql"),
             Some(&Value::String(String::new())),
@@ -751,9 +672,6 @@ fn the_command_step_builds_default_input_and_its_schema_editor() {
         assert_eq!(step.input.get("targets"), Some(&Value::Array(Vec::new())));
     }
 
-    // The schema editor: the sql frame (React testid command-sql-editor),
-    // the number field, the boolean checkbox, the JSON textarea, and the
-    // description line with its risk suffix.
     let sql_frame = element(&rt, "workflow-form-step-0-input-sql-editor");
     assert!(
         (sql_frame.rect[3] - (6.0 * 17.5 + 16.0)).abs() < 0.5,
@@ -777,8 +695,6 @@ fn the_command_step_builds_default_input_and_its_schema_editor() {
         "description · risk, as React renders it"
     );
 
-    // Number coercion: typing 5 lands a JSON number in the input object
-    // (the f64 Number React's Number() would produce).
     type_into(&mut rt, "workflow-form-step-0-input-retries", "5");
     {
         let step = match rt.state.workflow_draft().steps.first() {
@@ -791,7 +707,6 @@ fn the_command_step_builds_default_input_and_its_schema_editor() {
             "Number(value) when numeric"
         );
     }
-    // Typing a non-number keeps the raw string (React's NaN || raw rule).
     type_into(&mut rt, "workflow-form-step-0-input-retries", "x");
     {
         let step = match rt.state.workflow_draft().steps.first() {
@@ -805,8 +720,6 @@ fn the_command_step_builds_default_input_and_its_schema_editor() {
         );
     }
 
-    // A fresh editor: the JSON textarea writes what parses and keeps the
-    // last good value on a broken edit (React's try/catch keep-editing).
     let mut good = chosen_command_runtime(command_state());
     type_into(&mut good, "workflow-form-step-0-input-targets", "[\"a\"]");
     {
@@ -839,11 +752,9 @@ fn the_command_step_builds_default_input_and_its_schema_editor() {
     }
 }
 
-// ---- the pure, exported rules -------------------------------------------------
 
 #[test]
 fn the_exported_rules_pin_react_semantics() {
-    // The multi-db registry slice (drivers' hasMultiDatabase / domain type).
     assert_eq!(db_registry_meta("postgresql"), Some((true, false)));
     assert_eq!(db_registry_meta("kiwi"), Some((true, true)));
     assert_eq!(db_registry_meta("sqlite"), None);
@@ -872,8 +783,6 @@ fn the_exported_rules_pin_react_semantics() {
     );
     assert!(!connection_allows_multi_db(Some(&lite)));
 
-    // multiDbConnections: the distinct multi-db connections the draft uses
-    // (workflow level or query/command steps; ai steps never ask).
     let mut draft = WorkflowDraft::empty();
     draft.connection = Some("c1".to_owned());
     let mut own = WorkflowStepDraft::command("s1");
@@ -887,8 +796,6 @@ fn the_exported_rules_pin_react_semantics() {
         vec!["c1".to_owned(), "kiwi".to_owned()]
     );
 
-    // The auto-fill rule: exactly one database fills the workflow default
-    // and every query/command step on that connection.
     let mut databases = BTreeMap::new();
     databases.insert("c1".to_owned(), vec!["app".to_owned()]);
     databases.insert("kiwi".to_owned(), vec!["a".to_owned(), "b".to_owned()]);
@@ -909,7 +816,6 @@ fn the_exported_rules_pin_react_semantics() {
         "the fill is idempotent"
     );
 
-    // The compact Save gate (React's disabled prop).
     let mut gate = WorkflowDraft::empty();
     assert!(compact_save_disabled(&gate));
     gate.id = TextEdit::new("wf".to_owned());
@@ -919,7 +825,6 @@ fn the_exported_rules_pin_react_semantics() {
     gate.steps.clear();
     assert!(compact_save_disabled(&gate), "no steps disables Save");
 
-    // scheduleIntervalSecs: Number(value) || 3600.
     gate.steps = vec![WorkflowStepDraft::query("step1")];
     gate.schedule_interval = TextEdit::new("90".to_owned());
     assert_eq!(gate.interval_secs(), 90);
@@ -928,14 +833,12 @@ fn the_exported_rules_pin_react_semantics() {
     gate.schedule_interval = TextEdit::new("  42 ".to_owned());
     assert_eq!(gate.interval_secs(), 42, "trim then parse");
 
-    // effectiveConnection: the step's override, the draft's fallback, ''.
     let mut effective = WorkflowDraft::empty();
     effective.connection = Some("wf".to_owned());
     assert_eq!(effective_connection(&effective, &effective.steps[0]), "wf");
     effective.steps[0].connection = Some("own".to_owned());
     assert_eq!(effective_connection(&effective, &effective.steps[0]), "own");
 
-    // The command option label and the workflow filter.
     let backup = WorkflowCommandDefinition {
         id: "backup".to_owned(),
         name: "Backup".to_owned(),
@@ -962,7 +865,6 @@ fn the_exported_rules_pin_react_semantics() {
         "a deprecated command stays while it is the chosen one"
     );
 
-    // defaultInput per schema type.
     let defaults = default_input(Some(&ping_definition()));
     assert_eq!(defaults.get("sql"), Some(&Value::String(String::new())));
     assert_eq!(defaults.get("retries"), Some(&Value::String(String::new())));
@@ -970,7 +872,6 @@ fn the_exported_rules_pin_react_semantics() {
     assert_eq!(defaults.get("targets"), Some(&Value::Array(Vec::new())));
     assert!(default_input(None).is_empty());
 
-    // seed_json_text: strings pass through, others pretty-print at 2.
     assert_eq!(
         seed_json_text(Some(&Value::String("raw".to_owned()))),
         "raw"
@@ -979,7 +880,6 @@ fn the_exported_rules_pin_react_semantics() {
     assert_eq!(seed_json_text(None), "");
 }
 
-// ---- the schedule box ---------------------------------------------------------
 
 #[test]
 fn the_schedule_box_toggles_revealing_the_interval_and_hint() {
@@ -991,11 +891,9 @@ fn the_schedule_box_toggles_revealing_the_interval_and_hint() {
         Some("定时运行"),
         "the zh-CN schedule label"
     );
-    // Off: React's conditional block is unmounted.
     assert!(!has_key(&rt, "workflow-form-schedule-interval"));
     assert!(!has_key(&rt, "workflow-form-schedule-hint"));
 
-    // Toggling mounts the interval input and its hint.
     click(&mut rt, "workflow-form-schedule-enabled");
     assert!(rt.state.workflow_draft().schedule_enabled);
     assert_eq!(
@@ -1019,14 +917,12 @@ fn the_schedule_box_toggles_revealing_the_interval_and_hint() {
         "emptyDraft seeds the interval field at 3600"
     );
 
-    // Toggling back unmounts the block again.
     click(&mut rt, "workflow-form-schedule-enabled");
     assert!(!rt.state.workflow_draft().schedule_enabled);
     assert!(!has_key(&rt, "workflow-form-schedule-interval"));
     assert!(!has_key(&rt, "workflow-form-schedule-hint"));
 }
 
-// ---- the wiring seam ----------------------------------------------------------
 
 #[test]
 fn reset_workflow_form_caches_clears_ephemeral_state_but_keeps_the_draft() {

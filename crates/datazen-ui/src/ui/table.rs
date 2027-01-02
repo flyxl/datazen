@@ -1,40 +1,4 @@
-//! The DataZen table: a keyed grid over rows the view already owns, with a sticky header,
-//! per-column width and alignment, a sorted order, a selected row and an empty state.
-//!
-//! `rune_kit::Table` cannot carry DataZen's key contract: it keys its root, header and cells
-//! by the app's row and column ids and expects a `TableState` in the app, so a wrapper cannot
-//! name `<key>-row-<i>` or `<key>-cell-<i>-<j>`. Like `ui::dialog`, this base therefore mirrors
-//! the kit table's build on the same [`TableStyle`] (row 28, header 30, cell pad 10, the header
-//! rule, the sort chevron, the selected fill) and adds DataZen's positional keys and handlers.
-//!
-//! The view passes the rows complete; the table sorts a copy of the order itself (stable,
-//! numbers compared as numbers inside a cell) and every index it takes or reports is a
-//! rendered-order index: after `sort`, row 0 is the first row on screen. The table owns no
-//! state, so selection, sort and activation stay in the app and arrive on every build.
-//!
-//! | part        | key                  |
-//! |-------------|----------------------|
-//! | container   | `<key>`              |
-//! | header row  | `<key>-head`         |
-//! | header cell | `<key>-col-<i>`      |
-//! | body        | `<key>-body`         |
-//! | row         | `<key>-row-<i>`      |
-//! | cell        | `<key>-cell-<i>-<j>` |
-//! | empty state | `<key>-empty`        |
-//!
-//! Keyboard: with `on_select`, the container is the single tab stop; Down and Up focus the
-//! first and last row, and a focused row passes Up/Down/Home/End to its ancestors, which move
-//! the focus between rows (clamped). Enter and Space activate the focused row through
-//! `on_activate`, with that row's rendered index. Pointer behaviour follows the kit: a press
-//! selects the row and focuses it, a double press activates it.
-//!
-//! Nothing here virtualises: every row becomes an element, so a view should hand over the
-//! page it shows. The kit table's `virtual_rows` needs the app's row state and a row-key
-//! function, which this static base deliberately does not own; a virtualised DataZen table is
-//! a separate base.
 
-// The views that call this land in later migration tasks; `tests/table.rs` is the only
-// caller today, so the lib target would otherwise warn about every item.
 
 use crate::ui::layout::Flexible;
 use crate::ui::typography::styled_text;
@@ -46,26 +10,18 @@ use rune_kit::{SortDir, TableStyle};
 
 use super::kit::kit;
 
-/// Wraps a built row: the select model adds the press handler and a focus-move layer around
-/// the row, so the row keeps its single `on_key` for activation.
 type RowWrap = Box<dyn Fn(usize, &str, usize) -> Box<dyn FnOnce(El) -> El>>;
-/// Wraps the container with the focus fallback (Down/Up while the container itself is focused).
 type RootWrap = Box<dyn Fn(&str, usize) -> Box<dyn FnOnce(El) -> El>>;
-/// Wraps a built row with the activation keys and the double press.
 type ActivateWrap = Box<dyn Fn(usize) -> Box<dyn FnOnce(El) -> El>>;
 
-/// What `on_select` contributes: pointer presses, per-row focus movement and the container
-/// fallback.
 struct SelectBinds {
     row: RowWrap,
     root: RootWrap,
 }
 
-/// One column: its title, an optional fixed width and the alignment of its cells.
 #[derive(Clone, Debug)]
 pub struct Column {
     pub title: String,
-    /// `None` takes an equal share of what the fixed columns leave.
     pub width: Option<f32>,
     pub align: Align,
 }
@@ -79,7 +35,6 @@ impl Column {
         }
     }
 
-    /// A fixed width; columns without one share the rest equally.
     pub fn width(mut self, width: f32) -> Column {
         self.width = Some(width);
         self
@@ -90,13 +45,11 @@ impl Column {
         self
     }
 
-    /// A numeric column: cells hug the right edge.
     pub fn end(self) -> Column {
         self.align(Align::End)
     }
 }
 
-/// One cell's content. `mono` and `muted` follow the kit table's cell variants.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct CellValue {
     key: Option<String>,
@@ -148,8 +101,6 @@ impl From<&String> for CellValue {
     }
 }
 
-/// A row: its cells and an optional app key. The element key stays positional
-/// (`<key>-row-<i>`); the app key is what `row_key` hands back.
 #[derive(Clone, Debug, Default)]
 pub struct Row {
     pub key: Option<String>,
@@ -157,7 +108,6 @@ pub struct Row {
 }
 
 impl Row {
-    /// A key the app can use to match a rendered row to its data (`DataTable::row_key`).
     pub fn key(mut self, key: impl Into<String>) -> Row {
         self.key = Some(key.into());
         self
@@ -188,7 +138,6 @@ impl From<Vec<&str>> for Row {
     }
 }
 
-/// A table over rows the view owns: a sticky header, sorted rows, a selected row.
 pub struct DataTable<'a> {
     key: String,
     columns: &'a [Column],
@@ -220,46 +169,36 @@ impl<'a> DataTable<'a> {
         }
     }
 
-    /// The rows to show, already in the app's base order (the table sorts a copy).
     pub fn rows<R: Into<Row>>(mut self, rows: impl IntoIterator<Item = R>) -> DataTable<'a> {
         self.rows = rows.into_iter().map(Into::into).collect();
         self
     }
 
-    /// The sort shown in the header and applied to the rows: column index and direction.
     pub fn sort(mut self, column: usize, dir: SortDir) -> DataTable<'a> {
         self.sort = Some((column, dir));
         self
     }
 
-    /// The rendered-order index of the selected row: it gets the selection fill.
     pub fn selected(mut self, selected: Option<usize>) -> DataTable<'a> {
         self.selected = selected;
         self
     }
 
     crate::ui::setters! {
-        /// Replaces the empty state's text (defaults to `dataTable.empty`).
         pub empty_text: impl Into<String> => Into::into => Some;
-        /// The accessible name.
         pub label: impl Into<String> => Into::into => Some;
     }
 
-    /// A fixed height. Without it the table grows with its rows, or fills the parent when
-    /// `grow` is set.
     pub fn height(mut self, height: f32) -> DataTable<'a> {
         self.height = Some(height);
         self
     }
 
-    /// Take the parent's remaining height; the body scrolls inside it.
     pub fn grow(mut self) -> DataTable<'a> {
         self.grow = true;
         self
     }
 
-    /// A row press (select and focus) and the focus movement keys. `f(state, row)` receives
-    /// the rendered row index of the row that was pressed or focused.
     pub fn on_select<S: 'static>(mut self, f: impl Fn(&mut S, usize) + 'static) -> DataTable<'a> {
         let f: Rc<dyn Fn(&mut S, usize)> = Rc::new(f);
         let row_f = Rc::clone(&f);
@@ -319,8 +258,6 @@ impl<'a> DataTable<'a> {
         self
     }
 
-    /// Enter, Space and a double press activate a row: `f(state, row)` receives the rendered
-    /// row index that has focus (or was double-pressed).
     pub fn on_activate<S: 'static>(mut self, f: impl Fn(&mut S, usize) + 'static) -> DataTable<'a> {
         let f: Rc<dyn Fn(&mut S, usize)> = Rc::new(f);
         self.activate = Some(Box::new(move |i| {
@@ -342,13 +279,11 @@ impl<'a> DataTable<'a> {
         self
     }
 
-    /// The app key of the row at this rendered index, when the row was given one.
     pub fn row_key(&self, rendered: usize) -> Option<&str> {
         let source = order(&self.rows, self.sort).get(rendered).copied()?;
         self.rows.get(source)?.key.as_deref()
     }
 
-    /// Builds the table for one appearance.
     pub fn build(self, dark: bool) -> El {
         let DataTable {
             key,
@@ -403,7 +338,6 @@ impl<'a> DataTable<'a> {
     }
 }
 
-/// The header row: one column header per column, the rule under it and between columns.
 fn header(
     key: &str,
     columns: &[Column],
@@ -508,8 +442,6 @@ fn body(
                 .child(styled_text(empty, style.font, style.muted)),
         );
     }
-    // Rows are only focus targets when something can happen on Enter/Space. A
-    // static table (no handlers) must not put empty shells in the tab order.
     let interactive = select.is_some() || activate.is_some();
     for (i, &source) in order.iter().enumerate() {
         let cells = &rows[source].cells;
@@ -543,7 +475,6 @@ fn body(
     body
 }
 
-/// One body cell: the column's width, its padding, its alignment and the text.
 fn cell(key: &str, i: usize, j: usize, c: &Column, value: CellValue, style: &TableStyle) -> El {
     let color = if value.muted { style.muted } else { style.text };
     let inner = text(value.text.clone())
@@ -571,7 +502,6 @@ fn cell(key: &str, i: usize, j: usize, c: &Column, value: CellValue, style: &Tab
     )
 }
 
-/// A fixed column keeps its width; a flexible one grows into what is left.
 fn sized(e: El, c: &Column) -> El {
     match c.width {
         Some(w) => e.w(w),
@@ -587,7 +517,6 @@ fn justify(e: El, align: Align) -> El {
     }
 }
 
-/// The rendered order: every row index, sorted by the chosen column (stable).
 fn order(rows: &[Row], sort: Option<(usize, SortDir)>) -> Vec<usize> {
     let mut order: Vec<usize> = (0..rows.len()).collect();
     if let Some((column, dir)) = sort {
@@ -605,7 +534,6 @@ fn cell_text(row: &Row, column: usize) -> &str {
     row.cells.get(column).map(|c| c.text.as_str()).unwrap_or("")
 }
 
-/// Numbers compare as numbers, everything else case-insensitively, then verbatim.
 fn compare(a: &str, b: &str) -> Ordering {
     match (a.trim().parse::<f64>(), b.trim().parse::<f64>()) {
         (Ok(x), Ok(y)) => x.partial_cmp(&y).unwrap_or(Ordering::Equal),

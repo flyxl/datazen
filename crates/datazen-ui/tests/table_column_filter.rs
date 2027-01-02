@@ -1,7 +1,3 @@
-//! T538: `TableColumnFilter` — toggle/badge, popover rows and PK badges,
-//! column toggles, select/clear/reset, search filtering, Escape close and rect
-//! geometry at both sizes in both palettes. Every change is a recorded
-//! [`TableColumnFilterAction`]; no fake IPC.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -93,7 +89,7 @@ fn click(rt: &mut Runtime<Scene>, key: &str) {
 fn default_state_badge_and_popover_rows() {
     let rt = runtime(scene(vm(), true), DESIGN);
     assert!(has_key(&rt, TOGGLE_KEY));
-    assert_eq!(text(&rt, TOGGLE_KEY), ""); // toggle text lives in children
+    assert_eq!(text(&rt, TOGGLE_KEY), "");
     assert!(has_key(&rt, "table-column-filter-label"));
     assert_eq!(text(&rt, "table-column-filter-label"), t("tableData.columnFilter"));
     assert!(!has_key(&rt, BADGE_KEY), "no badge when all columns visible");
@@ -162,8 +158,6 @@ fn search_filters_columns_and_escape_closes() {
     rt.frame(0.0);
     assert!(has_key(&rt, "table-column-filter-no-columns"));
 
-    // Escape on the focused popover closes it. Click its padding corner (no
-    // child there) so focus lands on the popover itself, not the search field.
     let [px, py, _, _] = element(&rt, POPOVER_KEY).rect;
     rt.pointer_down(px + 3.0, py + 3.0);
     rt.pointer_up(px + 3.0, py + 3.0);

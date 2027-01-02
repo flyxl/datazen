@@ -1,27 +1,3 @@
-//! T009-S5 independent audit: AiChatPanel input area
-//! (`AiChatPanel.tsx:777–949`, `AiEgressNotice.tsx`, `AiInput.tsx:70,162–164,257–289`).
-//!
-//! Fresh vectors, written against the React source and the React zh-CN
-//! locale packs — not against the coder's test file. Rendered strings are
-//! pinned against the literal zh-CN text from
-//! `packages/frontend/src/locales/zh-CN/ai.ts` / `core.ts` /
-//! `connection.ts`, and the amber wash against literal Tailwind oklch
-//! values, so a wrong table entry or a wrong palette entry cannot hide
-//! behind a self-referential comparison.
-//!
-//! Geometry is asserted on `rt.elements()` rects, which come from the
-//! layout engine, not from the code under test; help text is read off
-//! `ElementInfo.help`, and the accessible names off
-//! `rt.accessibility_json()`.
-//!
-//! Divergences pinned here on purpose (non-blocking; see the audit
-//! report): D1 — a whitespace-only template name hides the template /
-//! priority chips, where React's truthy check would show them; D2 — a
-//! whitespace-only snapshot field gets no chip, where React's untrimmed
-//! chip gate would show one once the row is up; D3 — the field box stays
-//! at full opacity while streaming, where React dims it (`opacity-50`);
-//! D5 — the egress summary / message lines render at full amber-200,
-//! where React uses amber-200/90.
 
 use rune::{col, Cx, El, Env, Key, KeyEvent, Mods, Runtime};
 
@@ -30,8 +6,6 @@ use datazen_ui::components::ai::{
     AiLoadedSkill, AiPendingDraft, ConflictResolution,
 };
 
-// Literal zh-CN text from packages/frontend/src/locales/zh-CN/ai.ts,
-// core.ts and connection.ts — pinned here, not through `t()`.
 const SKILLS_LOADED_3: &str = "已加载技能：3";
 const PLACEHOLDER: &str = "输入消息，询问关于数据库的问题…";
 const STOP: &str = "停止生成";
@@ -82,8 +56,6 @@ fn focused_key<S>(rt: &Runtime<S>) -> Option<String> {
         .and_then(|e| e.key)
 }
 
-/// Tab through the focus order until `key` is focused (at most 60 stops),
-/// so keyboard tests do not depend on the exact tab order.
 fn focus_by_tab<S>(rt: &mut Runtime<S>, key: &str) {
     for _ in 0..60 {
         if focused_key(rt).as_deref() == Some(key) {
@@ -136,7 +108,6 @@ fn has_key<S>(rt: &Runtime<S>, key: &str) -> bool {
         .any(|e| !e.exiting && e.key.as_deref() == Some(key))
 }
 
-/// Every laid-out element stays inside the window horizontally.
 fn assert_no_horizontal_overflow<S>(rt: &Runtime<S>, w: f32, label: &str) {
     let mut outside = Vec::new();
     for e in rt.elements() {
@@ -155,7 +126,6 @@ fn assert_no_horizontal_overflow<S>(rt: &Runtime<S>, w: f32, label: &str) {
     );
 }
 
-// ---- fixtures ---------------------------------------------------------------
 
 fn full_snapshot() -> AiChatContextSnapshot {
     AiChatContextSnapshot {
@@ -263,7 +233,6 @@ fn runtime(probe: Probe, w: f32, h: f32) -> Runtime<Probe> {
     rt
 }
 
-/// The same area with no button / chip callbacks wired at all.
 fn bare_view(state: &Probe, _cx: &mut Cx<Probe>) -> El {
     rune_kit::root(
         col()
@@ -287,7 +256,6 @@ fn bare_runtime(probe: Probe, w: f32, h: f32) -> Runtime<Probe> {
     rt
 }
 
-// ---- egress notice: literal text, gates, wrap -------------------------------
 
 #[test]
 fn audit_egress_summary_only_renders_no_database_line() {
@@ -360,8 +328,6 @@ fn audit_egress_wrap_present_for_skills_alone_and_notice_alone() {
 #[test]
 fn audit_egress_amber_is_tailwind_amber_not_the_palette_self_report() {
     let rt = runtime(full_probe(), 960.0, 640.0);
-    // Tailwind amber-500 at 10% fill, amber-200 text — pinned as oklch
-    // literals, not through the `ai_amber_*` helpers under test.
     assert_eq!(
         element(&rt, "ai-egress-notice").fill,
         rune::oklcha(0.769, 0.164, 70.08, 0.10)
@@ -377,7 +343,6 @@ fn audit_egress_amber_is_tailwind_amber_not_the_palette_self_report() {
     );
 }
 
-// ---- loaded skills ----------------------------------------------------------
 
 #[test]
 fn audit_skills_count_three_and_id_keyed_chips() {
@@ -394,7 +359,6 @@ fn audit_skills_count_three_and_id_keyed_chips() {
     );
 }
 
-// ---- auto-context chips -----------------------------------------------------
 
 #[test]
 fn audit_auto_context_labels_are_the_literal_zh_cn_strings() {
@@ -407,9 +371,6 @@ fn audit_auto_context_labels_are_the_literal_zh_cn_strings() {
 
 #[test]
 fn audit_auto_context_whitespace_field_gets_no_chip_once_row_shows() {
-    // D2 (pinned, non-blocking): React's chip gate is an untrimmed truthy
-    // check, so a whitespace-only `editorSql` would still get a chip once
-    // another field puts the row up. Rune trims at chip level too.
     let mut p = probe();
     p.area.set_snapshot(Some(AiChatContextSnapshot {
         editor_sql: Some("   ".to_string()),
@@ -480,7 +441,6 @@ fn audit_auto_context_each_remove_reports_its_own_field() {
     assert!(has_key(&rt, "ai-auto-context-sql"));
 }
 
-// ---- injection chips --------------------------------------------------------
 
 #[test]
 fn audit_injection_notes_only_and_global_only_rows() {
@@ -496,8 +456,6 @@ fn audit_injection_notes_only_and_global_only_rows() {
     assert!(!has_key(&rt, "ai-injection-template"));
     assert!(!has_key(&rt, "ai-injection-priority"));
 
-    // Global instructions alone still show the row — with no chips at all,
-    // exactly as React renders the empty div.
     let mut p = probe();
     p.area.set_injection(Some(AiInjection {
         template_name: None,
@@ -513,8 +471,6 @@ fn audit_injection_notes_only_and_global_only_rows() {
 
 #[test]
 fn audit_injection_blank_template_hides_template_and_priority() {
-    // D1 (pinned, non-blocking): React's truthy check would show both
-    // chips for a whitespace-only template name; Rune treats it as absent.
     let mut p = probe();
     p.area.set_injection(Some(AiInjection {
         template_name: Some("   ".to_string()),
@@ -544,8 +500,6 @@ fn audit_injection_chip_help_carries_the_react_title_text() {
         element_text(&rt, "ai-injection-priority"),
         INJECTION_PRIORITY
     );
-    // The `title` tooltips ride `El::help` — read off the laid-out element,
-    // not the component's own report.
     assert_eq!(
         element(&rt, "ai-injection-template").help.as_deref(),
         Some(INJECTION_READONLY_HINT)
@@ -560,7 +514,6 @@ fn audit_injection_chip_help_carries_the_react_title_text() {
     );
 }
 
-// ---- KV chip ----------------------------------------------------------------
 
 #[test]
 fn audit_kv_chip_literal_label_and_long_key_stays_inside() {
@@ -584,7 +537,6 @@ fn audit_kv_chip_literal_label_and_long_key_stays_inside() {
     );
 }
 
-// ---- conflict bar: keyboard paths, literal text -----------------------------
 
 #[test]
 fn audit_conflict_bar_literal_text_and_enter_keys() {
@@ -603,7 +555,6 @@ fn audit_conflict_bar_literal_text_and_enter_keys() {
         Some(DRAFT_CANCEL)
     );
 
-    // Enter on the focused replace button resolves with the request id.
     let mut p = full_probe();
     p.area.set_input("keep me");
     let mut rt = runtime(p, 960.0, 640.0);
@@ -616,7 +567,6 @@ fn audit_conflict_bar_literal_text_and_enter_keys() {
     assert_eq!(rt.state.area.input_text(), "draft text");
     assert!(!has_key(&rt, "draft-conflict-bar"));
 
-    // Enter on append joins with the literal separator.
     let mut p = full_probe();
     p.area.set_input("keep me");
     let mut rt = runtime(p, 960.0, 640.0);
@@ -645,7 +595,6 @@ fn audit_conflict_cancel_via_enter_keeps_the_input() {
     assert!(!has_key(&rt, "draft-conflict-bar"));
 }
 
-// ---- input row: send / stop, placeholder, geometry --------------------------
 
 #[test]
 fn audit_send_button_has_no_accessible_name_like_react() {
@@ -675,9 +624,6 @@ fn audit_stop_button_enter_key_stops_and_keeps_the_stop_label() {
 
 #[test]
 fn audit_streaming_field_still_edits_but_enter_submits_nothing() {
-    // D3's editable half (pinned, documented): React disables the textarea
-    // while streaming; the placeholder keeps it editable and only the
-    // submit path is gated.
     let mut p = probe();
     p.area.set_input("hello");
     p.area.set_streaming(true);
@@ -696,7 +642,6 @@ fn audit_streaming_field_still_edits_but_enter_submits_nothing() {
         rt.state.submitted.is_empty(),
         "Enter while streaming submits nothing"
     );
-    // D3's visual half: no `opacity-50` dim on the field box.
     assert_eq!(
         element(&rt, "ai-input-field").opacity,
         1.0,
@@ -722,11 +667,6 @@ fn audit_double_send_submits_once() {
 
 #[test]
 fn audit_placeholder_accessible_name_follows_context_items() {
-    // `AiInput` shows `chat.placeholder` only while no context tokens are
-    // attached. The placeholder lives on the kit inner input (`input`): its
-    // accessible name and its `placeholder` both carry the literal text.
-    // The outer `ai-input-text` group carries no name — the name is the
-    // inner field's, which is the observable channel.
     let rt = runtime(probe(), 960.0, 640.0);
     assert_eq!(
         a11y_label(&rt, "input").as_deref(),
@@ -745,7 +685,6 @@ fn audit_placeholder_accessible_name_follows_context_items() {
 
 #[test]
 fn audit_non_enter_keys_on_focused_buttons_do_nothing() {
-    // Closes the `false` arms of the send / stop `on_key` handlers.
     let mut rt = runtime(probe(), 960.0, 640.0);
     click(&mut rt, "ai-input-text");
     rt.paste("hello");
@@ -777,7 +716,6 @@ fn audit_input_row_height_and_send_button_centering() {
         let mut p = full_probe();
         p.dark = dark;
         let rt = runtime(p, w, h);
-        // 36pt field + py-2 (8 + 8): the row is 52pt tall.
         let field = element(&rt, "ai-input-field").rect;
         assert!(
             (51.0..=53.0).contains(&field[3]),
@@ -832,9 +770,6 @@ fn audit_bare_area_remove_is_unwired_and_streaming_keeps_send() {
     p.area.set_streaming(true);
     let mut rt = bare_runtime(p, 960.0, 640.0);
     assert!(has_key(&rt, "ai-auto-context-sql"));
-    // S1's chip builds the remove button unconditionally; only the press
-    // wiring is conditional — so the button renders unwired here and its
-    // press reports nothing.
     assert!(has_key(&rt, "ai-auto-context-sql-remove"));
     click(&mut rt, "ai-auto-context-sql-remove");
     assert!(
@@ -842,13 +777,10 @@ fn audit_bare_area_remove_is_unwired_and_streaming_keeps_send() {
         "an unwired remove press reports nothing"
     );
     assert!(has_key(&rt, "ai-auto-context-sql"));
-    // Streaming with no `on_stop` wired: the send button stays (React's
-    // `showStop = isLoading && onStop` is false), disabled by `can_send`.
     assert!(has_key(&rt, "ai-input-submit"));
     assert!(!has_key(&rt, "ai-input-stop"));
 }
 
-// ---- pure logic: fresh vectors ----------------------------------------------
 
 #[test]
 fn audit_submit_trims_tabs_and_newlines() {

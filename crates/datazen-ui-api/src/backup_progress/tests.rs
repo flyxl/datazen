@@ -29,10 +29,6 @@ fn invalid_omission_counts_in_log_entries_cannot_overflow() {
     assert_eq!(retained.last().map(String::as_str), Some("final"));
 }
 
-/// A `Translate` that records each `(key, params)` call in a shared buffer
-/// and echoes the key. Its `backup.logOmitted` arm returns React's English
-/// fallback so omission markers can be recognized by `omitted_count` in
-/// the trimming tests.
 struct Recording<'a> {
     calls: &'a std::cell::RefCell<Vec<(String, Vec<(String, String)>)>>,
 }
@@ -71,7 +67,6 @@ fn payload(phase: BackupDumpPhase, current: i64, total: i64, name: &str) -> Back
     }
 }
 
-// ---- format_backup_progress ------------------------------------------
 
 #[test]
 fn backup_format_picks_writing_then_done_first() {
@@ -91,17 +86,14 @@ fn backup_format_object_requires_positive_total_and_nonempty_name() {
         format_backup_progress(&payload(BackupDumpPhase::Object, 1, 2, "orders"), &echo),
         KEY_PROGRESS_OBJECT
     );
-    // total == 0 -> fallback even with a name.
     assert_eq!(
         format_backup_progress(&payload(BackupDumpPhase::Object, 1, 0, "orders"), &echo),
         KEY_PROGRESS_PREPARING
     );
-    // negative total -> fallback.
     assert_eq!(
         format_backup_progress(&payload(BackupDumpPhase::Object, 1, -3, "orders"), &echo),
         KEY_PROGRESS_PREPARING
     );
-    // empty name -> fallback even with a total.
     assert_eq!(
         format_backup_progress(&payload(BackupDumpPhase::Object, 1, 2, ""), &echo),
         KEY_PROGRESS_PREPARING
@@ -136,7 +128,6 @@ fn default_payload_falls_back_to_preparing() {
     assert_eq!(out, KEY_PROGRESS_PREPARING);
 }
 
-// ---- backup_progress_ratio -------------------------------------------
 
 fn close(a: f64, b: f64) {
     assert!((a - b).abs() < 1e-9, "expected {b}, got {a}");
@@ -156,7 +147,6 @@ fn ratio_pins_phase_constants() {
 
 #[test]
 fn ratio_with_zero_or_negative_total_uses_log_fallback() {
-    // current <= 0 -> 0 for both total == 0 and negative total.
     close(
         backup_progress_ratio(&payload(BackupDumpPhase::Object, 0, 0, "")),
         0.0,
@@ -169,7 +159,6 @@ fn ratio_with_zero_or_negative_total_uses_log_fallback() {
         backup_progress_ratio(&payload(BackupDumpPhase::Object, -3, -7, "")),
         0.0,
     );
-    // current = 9 -> 0.12 + log10(10)/5 = 0.32.
     close(
         backup_progress_ratio(&payload(BackupDumpPhase::Object, 9, 0, "")),
         0.32,
@@ -178,7 +167,6 @@ fn ratio_with_zero_or_negative_total_uses_log_fallback() {
         backup_progress_ratio(&payload(BackupDumpPhase::Object, 9, -5, "")),
         0.32,
     );
-    // The 0.9 cap kicks in for a large current.
     close(
         backup_progress_ratio(&payload(BackupDumpPhase::Object, 100_000, 0, "")),
         0.9,
@@ -199,15 +187,12 @@ fn ratio_with_real_total_is_current_over_total_capped_at_094() {
         backup_progress_ratio(&payload(BackupDumpPhase::Object, 100, 50, "")),
         0.94,
     );
-    // Negative current with a positive total is a (negative) raw ratio,
-    // still under the cap — pinned to the JS arithmetic, not clamped at 0.
     close(
         backup_progress_ratio(&payload(BackupDumpPhase::Object, -1, 4, "")),
         -0.25,
     );
 }
 
-// ---- format_restore_progress -----------------------------------------
 
 #[test]
 fn restore_format_picks_phase_keys_first() {
@@ -260,7 +245,6 @@ fn restore_format_empty_name_falls_back_to_restoring() {
     );
 }
 
-// ---- append_progress_log ---------------------------------------------
 
 #[test]
 fn append_drops_blank_and_consecutive_duplicate_lines() {
@@ -294,7 +278,6 @@ fn append_truncates_multibyte_line_on_a_char_boundary() {
     let lines = append_progress_log(&[], &long, None);
     assert_eq!(lines.len(), 1);
     assert!(lines[0].ends_with("… (truncated)"));
-    // Still valid UTF-8 (it is a String); no mid-character slice panic.
     assert_eq!(lines[0].chars().last(), Some(')'));
 }
 
@@ -320,8 +303,6 @@ fn append_carries_an_earlier_marker_count_forward() {
     assert_eq!(lines[100], "… 2 lines omitted …");
     lines = append_progress_log(&lines, "line-1501", None);
     assert_eq!(lines.len(), MAX_PROGRESS_LOG_LINES);
-    // The dropped lines are the old marker ("… 2 …") plus one line, so
-    // the new marker reports 2 + (2 - 1) = 3.
     assert_eq!(lines[100], "… 3 lines omitted …");
     assert_eq!(lines[101], "line-0103");
     assert_eq!(lines.last().unwrap(), "line-1501");
@@ -356,7 +337,6 @@ fn append_uses_the_injected_translator_for_the_marker() {
     assert_eq!(calls[0].1, vec![("count".to_owned(), "2".to_owned())]);
 }
 
-// ---- ProgressLogPump --------------------------------------------------
 
 #[test]
 fn pump_reset_push_and_flush() {

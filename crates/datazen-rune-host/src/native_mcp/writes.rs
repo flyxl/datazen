@@ -1,5 +1,3 @@
-//! Admit one exact inbound mutation, wait for the native decision, then use
-//! the shared MCP batch executor on the same saved connection snapshot.
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -93,8 +91,6 @@ impl WriteTool {
         args: &WriteArgs,
         settings: &Settings,
     ) -> Result<Admission, &'static str> {
-        // Check the outer gate before resolving credentials or revealing that
-        // a connection outside scope even exists.
         datazen::mcp::allowlist::ensure_connection_allowed(
             &args.connection_id,
             &settings.mcp_allowed_connection_ids,
@@ -110,7 +106,6 @@ impl WriteTool {
         let dialect = SqlScopeDialect::from_driver_id(profile.database_type.as_str())
             .ok_or("The saved connection does not use a supported SQL dialect.")?;
         dialect.verify_single_mutation(&args.sql)?;
-        // A file-backed profile contains a sensitive path, never a SQL catalog.
         let fixed_catalog = dialect.fixed_catalog();
         let database = fixed_catalog.or(profile.database.as_deref());
         let namespace = if dialect.has_namespace_level() {
@@ -142,8 +137,6 @@ impl WriteTool {
         };
         let namespaces = &settings.mcp_allowed_namespaces;
         if !databases.is_empty() || !namespaces.is_empty() {
-            // The PostgreSQL search path can fall back to another schema.
-            // Require explicit schema qualifiers when the namespace is a boundary.
             let default_namespace = if namespaces.is_empty() {
                 namespace
             } else {
@@ -160,7 +153,6 @@ impl WriteTool {
             .map_err(|_| {
                 "The statement targets a database or namespace outside the allowed scope."
             })?;
-            // Do not treat different quoted identifiers as the same scope.
             let allowed = |targets: &std::collections::BTreeSet<String>, list: &[String]| {
                 list.is_empty()
                     || targets.iter().all(|target| {

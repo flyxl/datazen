@@ -1,4 +1,3 @@
-//! Runtime-backed session for the Native table-data transaction toolbar.
 
 use super::{LiveSession, QueuedSqlAdmission, RuntimeConnectionUseCases};
 use datazen::connection::domain::NamespaceTarget;

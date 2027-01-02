@@ -128,8 +128,6 @@ fn canonical_document_precedence_and_unchanged_base_configs() {
         ),
         None
     );
-    // Probes and any caller of the general constructor still use 10;
-    // only the ordinary New Connection save applies the preference.
     let draft = ConnectionDraft {
         engine: "mysql".into(),
         address: "fixture.invalid:3306".into(),

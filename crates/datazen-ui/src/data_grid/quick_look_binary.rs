@@ -1,4 +1,3 @@
-//! Quick Look for exact binary bytes, with bounded hex and image previews.
 
 use crate::ui::prelude::*;
 use crate::{
@@ -67,8 +66,6 @@ fn line(offset: usize, bytes: &[u8]) -> String {
     line
 }
 
-/// Feed only exact bytes revalidated from DataGrid::detail_binary under
-/// the current owned field and modal lease, never a rendered cell string.
 pub(super) fn render(
     bytes: &[u8],
     key: &str,

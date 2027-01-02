@@ -1,4 +1,3 @@
-//! Authorized scoped shortcut settings transaction.
 use super::*;
 
 impl LiveAdapter {
@@ -18,8 +17,6 @@ impl LiveAdapter {
             .settings_document
             .lock()
             .map_err(|_| "the settings lock")?;
-        // Validate and save both against one strict, locked document. Keep
-        // user-facing collisions separate from the repository error wrapper.
         let mut rejection = None;
         let stored = repository
             .update_strict(|object| {
@@ -41,8 +38,6 @@ impl LiveAdapter {
                                 return Err("Shortcut already assigned to Format SQL");
                             }
                         } else if action == "formatSql" {
-                            // Check the current on-disk choice before saving, not a stale
-                            // process snapshot. Resetting Format can also restore a chord.
                             let mut proposed = serde_json::Value::Object(object.clone());
                             let custom = proposed
                                 .as_object_mut()

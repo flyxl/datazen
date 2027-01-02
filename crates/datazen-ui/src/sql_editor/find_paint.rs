@@ -1,6 +1,3 @@
-//! Passive literal marks in the mounted Native Query viewport. The search
-//! cursor matches CM6's highlight rules for the supplied window; the window
-//! comes from the measured rows of the Rune Kit field, including soft wraps.
 use std::{collections::HashSet, ops::Range};
 
 use rune::{memo, Color};
@@ -23,8 +20,6 @@ struct Hit {
 pub(super) struct FindPaint(Vec<Hit>);
 
 impl FindPaint {
-    /// Project the mounted field's visible visual rows into UTF-8 offsets.
-    /// Use the same shaping width and line height as the Rune input and gutter.
     pub(super) fn field_window(
         editor: &SqlEditor,
         style: rune::TextStyle,
@@ -59,8 +54,6 @@ impl FindPaint {
         }
         let raw = decode_input(&editor.find_input.text);
         let query = LiteralQuery::new(&raw, editor.find_match_case, editor.find_whole_word)?;
-        // CM Text normalizes LF/CRLF. The Native row model does not support
-        // standalone CR as a laid-out line break, so only project real CRLF.
         let doc = LiteralDocument::new(editor.doc(), true);
         let visible = query.visible_matches(&doc, window, VISIBLE_MARK_LIMIT)?;
         Self::from_ranges(editor, visible, dark)
@@ -100,8 +93,6 @@ impl FindPaint {
 }
 
 fn within_budget(editor: &SqlEditor) -> bool {
-    // Go to Line has presentation priority over Find. Do not paint hidden
-    // Find state during a transition between the two scoped panels.
     editor.find_open
         && editor.goto_lease.is_none()
         && !editor.find_input.text.is_empty()
@@ -118,7 +109,6 @@ fn can_paint(editor: &SqlEditor) -> bool {
             .all(|(i, &b)| b != b'\r' || bytes.get(i + 1) == Some(&b'\n'))
 }
 
-/// The completion list overlays the field and does not affect row positions.
 fn visible_rows(
     viewport: (f32, f32),
     anchor_y: f32,

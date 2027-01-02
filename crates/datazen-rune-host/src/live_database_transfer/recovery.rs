@@ -1,4 +1,3 @@
-//! Read-only observations from the database and namespace of an uncertain run.
 
 use std::time::Duration;
 

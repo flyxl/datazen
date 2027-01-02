@@ -1,4 +1,3 @@
-//! Publish worker replies through the desktop adapter; retain existing scope and sidecars.
 use super::*;
 
 impl DesktopAdapter for LiveAdapter {
@@ -29,8 +28,6 @@ impl DesktopAdapter for LiveAdapter {
                     structure,
                     fk_actions,
                 } => {
-                    // A duplicate consumes the slot instead of guessing
-                    // which of two answers it belongs to.
                     self.structure_fk_sidecars
                         .entry((generation, table.clone()))
                         .and_modify(|sidecar| *sidecar = None)

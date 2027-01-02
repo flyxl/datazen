@@ -1,6 +1,3 @@
-//! File repository for saved Rune migration configurations. The typed records
-//! and wire format are shared with the existing desktop tools; the worker
-//! returns only stable configuration and a revision-bound selection.
 
 #[path = "live_migration_profiles/model.rs"]
 mod model;
@@ -40,8 +37,6 @@ pub(super) async fn run(
             let profile = stored.summary();
             let draft = stored.into_draft()?;
             check_connections(connections, allowed, kind, &draft).await?;
-            // A profile can be deleted or changed while the current saved
-            // connections are being resolved.
             store.current(&store.read()?, &expected)?;
             Ok(Reply::Loaded { profile, draft })
         }
@@ -168,7 +163,6 @@ impl ProfileFile {
     }
 
     fn summaries(&self, rows: &[Value]) -> Vec<Summary> {
-        // Keep unreadable rows on disk while exposing the valid profiles.
         rows.iter()
             .filter_map(|value| StoredProfile::decode(self.kind, value).ok())
             .map(|profile| profile.summary())
@@ -201,8 +195,6 @@ impl ProfileFile {
             Some(expected) => {
                 let (index, profile) = self.current(&rows, expected)?;
                 let (created, previous) = profile.dates();
-                // An older or unsupported payload selected by the UI must
-                // not be silently replaced by a reduced configuration.
                 profile.into_draft()?;
                 let next = previous
                     .checked_add_signed(TimeDelta::nanoseconds(1))
@@ -295,8 +287,6 @@ fn no_symlink_open(path: &Path, writer: bool) -> std::io::Result<File> {
     Ok(file)
 }
 
-/// Recovery matches the same canonical file that the live settings writer
-/// updates. Only the named row becomes a scoped restore candidate.
 pub(super) fn read_sync_profile(data_dir: &Path, id: &str) -> Option<SyncProfile> {
     let store = ProfileFile::new(data_dir, Kind::Sync);
     let rows = store.read().ok()?;
@@ -312,9 +302,6 @@ pub(super) fn read_sync_profile(data_dir: &Path, id: &str) -> Option<SyncProfile
 #[path = "live_migration_profiles/tests.rs"]
 mod tests;
 
-/// Read existing migration presets without opening either database or creating
-/// files. A failed kind or row makes coverage incomplete, but the other known
-/// references are still useful to the preview.
 pub(super) fn collect_connection_impact(
     data_dir: &Path,
     connection_id: &str,

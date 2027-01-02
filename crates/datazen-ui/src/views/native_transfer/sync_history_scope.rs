@@ -1,4 +1,3 @@
-//! A recovered history run starts at scope review. The comparison still requires a press.
 
 use crate::ui::button;
 use crate::{i18n::t, native_transfer_state::SyncRecoveryScope, state_def::AppState, ui::kit::kit};

@@ -63,7 +63,7 @@ fn an_incomplete_loaded_snapshot_has_no_fabricated_or_writable_cells() {
         read_only: None,
     };
     grid.load_page_owned(page(vec![vec!["1".into(), "actual".into()], vec!["2".into()]]));
-    grid.set_editable(true); // even an admitted writable route cannot repair a missing cell.
+    grid.set_editable(true);
     assert!(grid.has_page());
     assert_eq!(grid.cell(0, 1), "actual");
     assert_eq!(grid.cell(1, 0), "2");
@@ -89,9 +89,6 @@ fn an_incomplete_loaded_snapshot_has_no_fabricated_or_writable_cells() {
     assert!(!grid.can_delete_selection());
     assert!(grid.deletion_candidates().is_none());
 
-    // A complete later page with an actual empty string PK and an actual
-    // SQL NULL is distinguishable from an absent value. Normal commits
-    // retain their original identity and typed-null semantics.
     grid.load_native_table_page_owned(NativeTablePage {
         page: page(vec![vec!["".into(), "".into()], vec!["2".into(), "actual".into()]]),
         applied_plan: None,
@@ -604,7 +601,6 @@ fn field_filter_projects_geometry_navigation_and_copy_but_not_raw_edits_or_pk() 
     );
     assert_eq!(original_batch.rows[0].changes[0].0, "score");
 
-    // Reversing the checkbox payload cannot reorder the schema.
     assert!(grid.set_displayed_columns(Some(&["score".into(), "display name".into()])));
     assert_eq!(grid.cols, 4);
     assert_eq!(grid.displayed_count(), 2);
@@ -768,8 +764,6 @@ fn quick_look_plain_staging_cannot_cross_row_or_projection_and_only_updates_loca
     );
 }
 
-// Deliberately use a non-stock key as well. The grid reads a capability
-// from the mounted adapter and cannot infer it from a profile label.
 pub(super) fn editor_profile(
     engine: &str,
 ) -> Option<datazen_ui_api::native_navigator_objects::EditorProfile<'static>> {

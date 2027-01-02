@@ -1,10 +1,7 @@
-//! The host projection, lifecycle and editing actions for exact Dashboard boards.
 
 use super::*;
 
 impl FileDashboardStore {
-    /// Cache-only read for the native route. An unknown or inconsistent
-    /// document must not be surfaced as a newly empty workspace.
     pub(crate) fn native_board(
         &self,
     ) -> Result<Option<datazen_ui_api::NativeDashboardBoard>, String> {
@@ -40,9 +37,6 @@ impl FileDashboardStore {
         }
     }
 
-    /// A separate, read-only projection of the dashboard repository records.
-    /// Validate one snapshot under its lock: using the widget creation host's
-    /// dashboard resolver here would create a board on a miss.
     pub(crate) fn list_native_dashboard_boards(
         &self,
     ) -> Result<Vec<NativeDashboardBoard>, NativeDashboardCatalogError> {
@@ -85,8 +79,6 @@ impl FileDashboardStore {
         if !self.known_board_shape {
             return Err(Error::InvalidCatalog);
         }
-        // Only persisted board and widget rows belong to one registry
-        // snapshot. Release its lock before touching the workflow registry.
         let (board, mut widgets, captures, query_widgets, pending_widgets) = {
             let current = self.state.lock().map_err(|_| Error::Unavailable)?;
             if !Self::catalog_is_valid(&current) {
@@ -437,8 +429,6 @@ impl FileDashboardStore {
         if !Self::catalog_is_valid(&current) {
             return Err(Error::InvalidCatalog);
         }
-        // The selected persisted board is the authority for creating another
-        // empty panel. The first board still uses its separate explicit flow.
         if current.dashboards.is_empty() {
             return Err(Error::Unavailable);
         }
@@ -464,8 +454,6 @@ impl FileDashboardStore {
         };
         let mut candidate = current.clone();
         candidate.dashboards.push(board);
-        // Same guarded document publisher as real workflow binding; operating
-        // under this store mutex is not a cross-process compare-and-swap.
         self.publish_workflow_binding(&current, &candidate)
             .map_err(|error| match error {
                 NativeWorkflowDashboardBindError::CatalogChanged => Error::CatalogChanged,
@@ -522,7 +510,7 @@ impl FileDashboardStore {
             .lock()
             .map_err(|_| DASHBOARD_UNAVAILABLE.to_owned())?;
         if let Some(existing) = Self::native_board_in(&current)? {
-            return Ok(existing); // stable identity/label; do not rewrite file or widgets
+            return Ok(existing);
         }
         let name = name.trim();
         if name.is_empty() {

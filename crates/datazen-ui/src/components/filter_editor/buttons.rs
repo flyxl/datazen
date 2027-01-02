@@ -1,7 +1,6 @@
 use super::*;
 use crate::ui::typography;
 
-/// Shared action for the structured editor and the grid.
 pub(crate) fn preview_sql_button<S: 'static>(
     dark: bool,
     disabled: bool,
@@ -39,7 +38,6 @@ pub(crate) fn preview_sql_button<S: 'static>(
     crate::ui::dialog::focused_enter(button, "filter-preview-sql".into(), move |s, _| on_press(s))
 }
 
-/// A small ghost button (React's `h-6 ... text-xs` ghost rows).
 pub(super) fn small_ghost_button<S: 'static>(
     k: &rune_kit::Kit,
     key: &'static str,
@@ -77,7 +75,6 @@ pub(super) fn small_ghost_button<S: 'static>(
     button
 }
 
-/// A small text-only button (React's bare `text-xs` links).
 pub(super) fn small_text_button<S: 'static>(
     k: &rune_kit::Kit,
     key: &'static str,
@@ -109,8 +106,6 @@ pub(super) fn small_text_button<S: 'static>(
     button
 }
 
-/// The error banner (`filter-error` shape): the `Banner` base in its
-/// plain inline variant.
 pub(super) fn error_banner(
     key: &'static str,
     message: Option<&str>,

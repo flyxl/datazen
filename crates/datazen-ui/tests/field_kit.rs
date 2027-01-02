@@ -3,9 +3,6 @@ use rune::{Env, Runtime};
 
 #[test]
 fn kit_text_input_outer_shell_focuses_on_top_edge_click() {
-    // Step-1 probe (kept as the recorded result): kit TextInput routes a press
-    // on the outer shell's padding to the inner editor, so the whole box is a
-    // hit target. This justified delegating TextField to the kit.
     fn probe(state: &AppState, _cx: &mut rune::Cx<AppState>) -> rune::El {
         let k = datazen_ui::ui::kit::kit(true);
         rune_kit::TextInput::new(&state.connection_search)
@@ -43,8 +40,6 @@ fn kit_text_input_outer_shell_focuses_on_top_edge_click() {
 
 #[test]
 fn text_field_click_at_top_edge_focuses_and_takes_input() {
-    // The delegated TextField must keep the whole 28pt box clickable: a press
-    // 3pt below the top edge lands in the outer padding and still focuses.
     fn probe(state: &AppState, _cx: &mut rune::Cx<AppState>) -> rune::El {
         datazen_ui::ui::field::TextField::new("probe", &state.connection_search)
             .height(28.0)
@@ -146,8 +141,6 @@ fn placeholder_visible_when_empty_and_hidden_when_filled() {
     };
     let mut rt = Runtime::new(AppState::default(), probe, (400.0, 120.0), env);
     rt.frame(0.0);
-    // Empty: the editor shows no value text and carries the placeholder as its
-    // accessible name (kit renders the placeholder visually in this state).
     let elements = rt.elements();
     let empty_input = elements
         .iter()
@@ -188,8 +181,6 @@ fn placeholder_visible_when_empty_and_hidden_when_filled() {
 
 #[test]
 fn navigator_search_and_home_filter_stay_inside_minimum_window() {
-    // 960x640: the navigator search row and the connections-home filter must
-    // not hang past the window's right edge.
     let env = Env {
         system_dark: true,
         scale: 1.0,

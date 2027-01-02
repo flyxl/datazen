@@ -1,5 +1,3 @@
-//! Geometry of React's repeat(auto-fill, minmax(260px, 1fr)) with gap-3.
-//! Width belongs to the grid, after the centered page's padding and shell.
 pub(super) const GAP: f32 = 12.0;
 const MIN: f32 = 260.0;
 

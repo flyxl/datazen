@@ -1,4 +1,3 @@
-//! SQL completion and parameter parsing share one dialect profile.
 pub mod dialect_profile;
 pub mod identifier_quoting;
 
@@ -7,8 +6,6 @@ pub use identifier_quoting::{
     SQL_RESERVED_IDENTIFIER_KEYWORDS,
 };
 
-/// A double-quoted value after a comparison or pattern operator can be a
-/// mistaken string literal. Ignore empty tokens and qualified identifiers.
 pub(crate) fn suspicious_double_quoted_value(mut sql: &str) -> bool {
     while let Some((left, quoted)) = sql.split_once('"') {
         sql = quoted;
@@ -33,10 +30,6 @@ pub(crate) fn suspicious_double_quoted_value(mut sql: &str) -> bool {
     false
 }
 
-/// Only examine the first bare keyword of a canonical SQLite statement.
-/// This is a refusal by command family, not a grammar validator or a
-/// transaction-state probe. In particular, a trigger body's BEGIN/END or
-/// a quoted savepoint name cannot change which command the user authored.
 pub(crate) fn sqlite_transaction_control(mut sql: &str) -> bool {
     loop {
         sql =
@@ -57,8 +50,6 @@ pub(crate) fn sqlite_transaction_control(mut sql: &str) -> bool {
             break;
         }
     }
-    // SQLite bare identifiers accept '$' in the tail and non-ASCII bytes.
-    // Do not accept e.g. BEGIN_foo, BEGIN$foo or BEGINé as the keyword.
     let len = sql
         .bytes()
         .take_while(|b| b.is_ascii_alphanumeric() || matches!(*b, b'_' | b'$') || *b >= 0x80)

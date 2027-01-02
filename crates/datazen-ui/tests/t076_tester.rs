@@ -1,21 +1,9 @@
-//! Independent T076 retest. Expectations come from
-//! `windows/backup/ProgressLog.tsx` and `@tanstack/virtual-core@3.13.6`
-//! (`calculateRange` + `defaultRangeExtractor`, lanes = 1), not from the
-//! in-tree audit fixtures.
-//!
-//! Documented component deviations (empty log renders the spacer, no row
-//! `title`, engine `virtual_rows` instead of a hand-placed `translateY`)
-//! are not re-litigated here. The model claims its arithmetic window is
-//! the window React shows.
 
 use datazen_ui::views::{
     copy_text, is_near_bottom, should_auto_scroll, total_size, visible_range, ProgressLogState,
     COPIED_FEEDBACK_MS, OVERSCAN, ROW_HEIGHT,
 };
 
-/// TanStack 3.13.6 half-open render range for a fixed 20px row.
-/// `outerSize <= 0` or `count == 0` yields no items. A scroll offset past
-/// the last row still clamps onto that row, then overscan walks backward.
 fn tanstack_exclusive(scroll_offset: f64, outer_size: f64, count: usize) -> (usize, usize) {
     if count == 0 || outer_size <= 0.0 {
         return (0, 0);
@@ -71,7 +59,6 @@ fn constants_match_progress_log_tsx() {
 
 #[test]
 fn near_bottom_uses_two_rows_and_empty_log_stays_pinned() {
-    // scrollTop + clientHeight >= scrollHeight - ROW_HEIGHT * 2
     assert!(is_near_bottom(100.0, 80.0, 220.0));
     assert!(is_near_bottom(100.0, 80.0, 220.0));
     assert!(is_near_bottom(99.0, 80.0, 219.0));
@@ -124,16 +111,11 @@ fn scroll_listener_updates_the_pin_and_empty_lines_do_not_scroll() {
 
 #[test]
 fn negative_scroll_is_clamped_like_the_browser() {
-    // Documented: a browser never reports a negative scrollTop, and the
-    // helper clamps. This is not the raw TanStack input, and it is not a miss.
     assert_eq!(visible_range(-40.0, 40.0, 80), visible_range(0.0, 40.0, 80));
 }
 
 #[test]
 fn visible_range_matches_tanstack_virtual_core_3_13_6() {
-    // Positive sizes inside the range a browser can actually scroll, plus the
-    // two inputs TanStack treats specially: a zero viewport (first measure)
-    // and a scroll offset past the last row.
     let cases = [
         (0.0, 0.0, 40usize),
         (0.0, -8.0, 40),

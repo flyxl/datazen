@@ -1,6 +1,3 @@
-//! The modal dialog layer (React-aligned): `ui::dialog`'s scrim and centered
-//! panel carry the import and connection dialogs, keeping their panel, field
-//! and action keys for the flows and tests that drive them.
 
 use super::*;
 use crate::components::connection::{
@@ -17,13 +14,6 @@ use rune::{Color, ScrollSpec};
 
 use crate::ui::palette;
 
-/// The floating layer for whatever dialog is open — the import dialog first
-/// (the React share dialog opens at most one), else the connection form,
-/// else the wapps install dialog (T022), else the wapps uninstall confirm
-/// (T072; one ask at a time, the layer's one-dialog precedent), else the
-/// workflow page's confirm ask (T145, the same `useConfirmDialog` pattern)
-/// and its add-to-dashboard dialog. Empty mounts nothing and the
-/// window keeps its plain layout.
 pub fn modal_layer(state: &AppState, theme: tok::Theme, dark: bool) -> Vec<El> {
     let mut layer = Vec::new();
     if let Some(request) = state.wapp_session_approval.as_ref() {
@@ -117,21 +107,12 @@ pub fn modal_layer(state: &AppState, theme: tok::Theme, dark: bool) -> Vec<El> {
     } else if let Some(delete) = super::navigation::saved_delete::dialog(state, dark) {
         Some(delete)
     } else if state.install_wapp_open {
-        // T022: the wapps install dialog — React renders it through a portal
-        // to `document.body`, so the root layer hosts it exactly as it hosts
-        // the other two; the open press belongs to the wapps page (T072).
         Some(install_wapp_dialog(state, dark))
     } else if state.wapp_remove_request.is_some() {
-        // T072: the uninstall confirm — React's `useConfirmDialog` portal.
-        // The ask is held in state (`wapp_remove_request`); the answers run
-        // `answer_remove_wapp`, so the dialog unmounts either way.
         Some(wapp_remove_confirm_dialog(state, dark))
     } else if state.workflow_confirm_request.is_some()
         && history_clear_surface(state).is_none_or(|surface| surface.is_current(state))
     {
-        // T145: the workflow page's confirm ask — the same `useConfirmDialog`
-        // portal pattern (the delete ask and the history-clear ask, one at a
-        // time); the answers run `answer_workflow_confirm`.
         workflow_panel = true;
         Some(workflow_confirm_dialog(state, dark))
     } else {
@@ -164,7 +145,6 @@ pub fn modal_layer(state: &AppState, theme: tok::Theme, dark: bool) -> Vec<El> {
     } else if attach_open {
         super::dashboard::native_attach::mount(state, dark, &mut layer);
     } else if super::dashboard::native_delete::mount(state, dark, &mut layer) {
-        // Dashboard confirmations use the root overlay just like React's portal.
     } else if state.navigator_value_search_is_current() {
         super::navigator::native_value_search::mount(state, dark, &mut layer);
     } else if state.global_query_history_active() {
@@ -181,7 +161,6 @@ pub fn modal_layer(state: &AppState, theme: tok::Theme, dark: bool) -> Vec<El> {
         super::navigator::native_batch_export::mount(state, dark, &mut layer);
         crate::data_grid::native_export::mount(state, dark, &mut layer);
         crate::app::query_favorite::mount(state, dark, &mut layer);
-        // Prompt cards scroll inside Settings; the reset dialog must not.
         crate::views::prompts_live::mount_reset_confirmation(state, dark, &mut layer);
         super::settings::behavior_live::mount(state, dark, &mut layer);
         super::settings::snippet_add_live::mount(state, dark, &mut layer);
@@ -191,7 +170,6 @@ pub fn modal_layer(state: &AppState, theme: tok::Theme, dark: bool) -> Vec<El> {
     layer
 }
 
-/// Engine badge icon (colored rounded badge + monogram) for driver list.
 fn engine_badge_icon(engine: &str, size: f32, dark: bool) -> El {
     let hue = crate::database_types::engine_hue(engine);
     let fill = palette::engine_badge_fill(dark, hue);
@@ -213,11 +191,6 @@ fn engine_badge_icon(engine: &str, size: f32, dark: bool) -> El {
         ))
 }
 
-/// The workflow page's confirm dialog (T145) — React's `useConfirmDialog`
-/// portal over the wapps remove pattern: the warning glyph leads the
-/// message, Cancel resolves the ask false, Confirm resolves it true (the
-/// danger variant — the ask's warning kind), and the header close and Escape
-/// are the cancel answer.
 const WORKFLOW_CONFIRM_CANCEL: &str = "workflow-confirm-dialog-cancel";
 const WORKFLOW_CONFIRM_SUBMIT: &str = "workflow-confirm-dialog-confirm";
 
@@ -249,8 +222,6 @@ fn answer_workflow_history_clear(
     };
     let confirming_from_focus = tx.by_keys() && tx.focused() == Some(WORKFLOW_CONFIRM_SUBMIT);
     state.answer_workflow_confirm(submit);
-    // A successful clear removes the opener. Keep keyboard focus on
-    // the active surface's history tab; dismissal can restore the opener.
     if submit && confirming_from_focus {
         if let Some(target) = surface.cleared_focus_target(state) {
             tx.focus(target, tx.focus_visible());
@@ -343,8 +314,6 @@ fn workflow_confirm_footer(state: &AppState, k: &rune_kit::Kit, submit: bool) ->
 }
 
 fn workflow_confirm_dialog(state: &AppState, dark: bool) -> Dialog {
-    // The ask is always present while the dialog is mounted (the modal layer
-    // checks); a missing ask keeps an empty message out of the tree anyway.
     let clear_history = history_clear_surface(state).is_some();
     let (title, message) = if clear_history {
         (
@@ -352,8 +321,6 @@ fn workflow_confirm_dialog(state: &AppState, dark: bool) -> Dialog {
             t("workflows.history.clearConfirm").to_owned(),
         )
     } else if is_workflow_delete(state) {
-        // Event dispatch can run outside the window's render-language scope.
-        // Resolve these builtin strings here, alongside Cancel and Confirm.
         (
             t("workflows.delete").to_owned(),
             t("workflows.deleteConfirm").to_owned(),
@@ -375,8 +342,6 @@ fn workflow_confirm_dialog(state: &AppState, dark: bool) -> Dialog {
                 .items_start()
                 .gap(12.0)
                 .child(
-                    // React: `kind === 'warning'` — the amber glyph leads the
-                    // message (both of the page's asks are warning asks).
                     icon(&crate::icons::ICON_ALERT_TRIANGLE, 20.0)
                         .key("workflow-confirm-dialog-warning")
                         .mt(2.0)
@@ -398,8 +363,6 @@ fn workflow_confirm_dialog(state: &AppState, dark: bool) -> Dialog {
         .footer_pad((21.0, 12.0));
     let epoch = state.workflow_confirm_epoch;
     if owns_workflow_history_clear(state, epoch) {
-        // Keep all three dismiss inputs on the same owned cancel path:
-        // pointer X, focused Enter on X, and the existing modal Escape.
         dialog.on_close_tx_with_focused_enter(move |state: &mut AppState, tx| {
             answer_workflow_history_clear(state, epoch, false, tx);
         })
@@ -410,8 +373,6 @@ fn workflow_confirm_dialog(state: &AppState, dark: bool) -> Dialog {
     }
 }
 
-/// New-connection dialog (React-aligned: left type sidebar, then the form and
-/// the always-visible action row below it).
 fn connection_dialog(
     state: &AppState,
     theme: tok::Theme,
@@ -467,7 +428,6 @@ fn connection_dialog(
         .on_close_tx(AppState::close_connection_dialog_tx)
 }
 
-/// Left sidebar: database type/engine picker (React-aligned structure).
 fn connection_type_sidebar(state: &AppState, theme: tok::Theme, dark: bool) -> El {
     let mut list = col().w_full().gap(2.0).px(8.0).py(8.0);
     let current = state.connection_engine.text.trim().to_ascii_lowercase();

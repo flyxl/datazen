@@ -1,19 +1,3 @@
-//! Port of `windows/connection/PendingPlanDialog.tsx`.
-//!
-//! React previews the plan a commit would execute: it joins the table name with
-//! the three interpolated count phrases into the dialog description, then
-//! lists the fingerprint and the SQL statements in execution order (inserts,
-//! updates, deletes) with their parameter summaries and warnings. The SQL is a
-//! preview only — the host rebuilds the bound statement before running it.
-//! This port keeps that shape and routes the sole `onClose` action through an
-//! injected host port; no fake IPC, timer or thread.
-//!
-//! ## Keys
-//!
-//! The React `testId` `pending-plan-dialog` is the dialog panel key. Body parts
-//! carry Rune observation keys (`pending-plan-fingerprint`, `-statement-{i}`,
-//! `-warning-{i}`, ...) named after their React elements; the dialog base adds
-//! its own `-header` / `-body` / `-footer` keys.
 
 use crate::ui::prelude::*;
 use std::rc::Rc;
@@ -26,7 +10,6 @@ pub const CLOSE_KEY: &str = "pending-plan-close";
 pub use crate::state_def::result_edits::{ChangeWarning, PlannedStatement, RowChangePlanVm};
 
 impl RowChangePlanVm {
-    /// React's `inserts ?? []` is always a list on the wire; the mirror is too.
     pub fn statements(&self) -> Vec<&PlannedStatement> {
         self.inserts
             .iter()
@@ -35,9 +18,6 @@ impl RowChangePlanVm {
             .collect()
     }
 
-    /// React's `description`: table then the three interpolated count phrases,
-    /// joined with ` · `. The insert phrase is omitted for an empty list, and
-    /// no raw count is prefixed — the wording already carries it.
     pub fn description(&self) -> String {
         let mut parts = vec![self.table.clone()];
         if !self.inserts.is_empty() {
@@ -55,7 +35,6 @@ impl RowChangePlanVm {
     }
 }
 
-/// The sole React callback (`onClose`), forwarded to the host.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PendingPlanAction {
     Close,
@@ -63,7 +42,6 @@ pub enum PendingPlanAction {
 
 pub type PendingPlanActionFn<S> = Rc<dyn Fn(&mut S, PendingPlanAction) + 'static>;
 
-/// Render the preview dialog into `layer` when a plan is open.
 pub fn build<S: 'static>(
     plan: Option<&RowChangePlanVm>,
     open: bool,
@@ -100,7 +78,6 @@ pub(crate) fn mount<S: 'static>(
     }
     .lh(16.0);
 
-    // ── Body: fingerprint, statement list and warnings ───────────────
     let fingerprint = layout::stack("pending-plan-fingerprint-block", 4.0)
         .child(
             k.base_text(t("tableData.previewFingerprint"), label_xs)

@@ -1,6 +1,3 @@
-//! T021/T023: the filter editor parts (`between` bounds, condition chip and
-//! per-condition connector) render their React structure, commit the same
-//! actions, and stay inside the two window sizes.
 
 use rune::{col, Cx, El, Env, Runtime, TextEdit};
 

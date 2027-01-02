@@ -1,10 +1,8 @@
-//! Ephemeral, pane-owned console results. Never store submitted commands or raw errors.
 use super::{KvReply, KvWorkbench};
 use datazen_ui_api::native_kv::KvConsoleResult;
 use rune::{text, tok::Theme, El};
 use std::collections::LinkedList;
 
-// Linked nodes release their allocation on each eviction, including parked panes.
 const NODE_COST: usize = std::mem::size_of::<(u64, Box<str>)>() + 2 * std::mem::size_of::<usize>();
 const GROUP_LIMIT: usize = 20;
 const PANE_LIMIT: usize = 32 * 1024;
@@ -80,7 +78,6 @@ fn display(count: usize, reply: Result<KvReply, String>) -> String {
 
 pub(super) fn record(vm: &mut KvWorkbench, id: u64, count: usize, reply: Result<KvReply, String>) {
     vm.pane.transcript.push(id, display(count, reply));
-    // Oldest request first, across both foreground and parked database panes.
     loop {
         let states = std::iter::once((None, &vm.pane.transcript))
             .chain(vm.parked.iter().map(|(db, p)| (Some(*db), &p.transcript)));
@@ -138,8 +135,6 @@ pub(super) fn view(vm: &KvWorkbench, theme: Theme) -> El {
         );
     }
     if !other.is_empty() || groups.is_empty() {
-        // Keep the existing empty output node and key for current accessibility
-        // and automation consumers without reporting a fabricated result.
         scroll = scroll.child(
             text(other.to_owned())
                 .key("native-kv-tool-output")

@@ -1,4 +1,3 @@
-//! The Dashboard's bound browser reads: a single parse into existing UI types.
 use super::*;
 
 use datazen_ui_api::DashboardReadFailure;

@@ -1,4 +1,3 @@
-//! The actual scoped Object Browser dispatcher and typed worker receipts.
 use super::*;
 use crate::types::Section;
 use datazen_ui_api::{

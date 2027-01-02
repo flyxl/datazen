@@ -1,11 +1,3 @@
-//! T023-S1 independent audit: `ColumnMappingRow` re-probes.
-//!
-//! Fresh vectors the coder suite does not cover: `target_options` boundary
-//! cases, `is_unmapped` combinations, `ColumnMappingPatch::apply_to`
-//! combinations, skip/input interaction, disabled zero-submit (including
-//! whether the edit buffer itself moves), no-edit fallback contract,
-//! show_target_type off, key uniqueness, and React-parity submit shapes
-//! (whitespace values, empty submit, raw-value preservation).
 
 use rune::{col, Cx, El, Env, Key, KeyEvent, Mods, Runtime, TextEdit};
 
@@ -140,13 +132,10 @@ fn press<S>(rt: &mut Runtime<S>, key: Key) {
     rt.frame(1.0 / 60.0);
 }
 
-// ---- target_options boundaries (React 96-108) ----
 
 #[test]
 fn target_options_with_an_empty_column_keeps_react_parity() {
     let pick = "— pick —";
-    // React: no empty value exists check is value-based, so a "" column
-    // suppresses the pick row and the "" option keeps its empty label.
     assert_eq!(
         target_options(&["".to_owned(), "a".to_owned()], "b", pick),
         vec![
@@ -172,8 +161,6 @@ fn target_options_keeps_duplicates_and_case_sensitive_current() {
             TargetOption::new("a", "a"),
         ]
     );
-    // "A" is not among the columns (case-sensitive `includes`), so it is
-    // prepended even though "a" is present.
     assert_eq!(
         target_options(&["a".to_owned()], "A", pick),
         vec![
@@ -205,7 +192,6 @@ fn target_options_with_empty_pick_label_still_adds_the_pick_row() {
     );
 }
 
-// ---- is_unmapped combinations ----
 
 #[test]
 fn is_unmapped_covers_whitespace_and_skip_combinations() {
@@ -213,17 +199,14 @@ fn is_unmapped_covers_whitespace_and_skip_combinations() {
     assert!(!is_unmapped(&row("a", "\t\n", true)));
     assert!(!is_unmapped(&row("a", "b", true)));
     assert!(!is_unmapped(&row("a", " b ", false)));
-    // The source column is irrelevant to the predicate.
     assert!(is_unmapped(&row("", "", false)));
 }
 
-// ---- patch apply combinations ----
 
 #[test]
 fn patch_apply_keeps_an_empty_string_override_and_clears_skip() {
     let mut mapping = row("id", "id", true);
     mapping.target_native_type = Some("BIGINT".to_owned());
-    // `apply_to` is a spread: Some("") is a carried value, not a clear.
     ColumnMappingPatch {
         target_native_type: Some(Some(String::new())),
         ..ColumnMappingPatch::default()
@@ -255,7 +238,6 @@ fn patch_apply_sequences_override_only_carried_fields() {
     .apply_to(&mut mapping);
     assert_eq!(mapping.target_column, "c");
     assert!(mapping.skip);
-    // A later empty patch changes nothing.
     ColumnMappingPatch::default().apply_to(&mut mapping);
     assert_eq!(mapping.target_column, "c");
     assert!(mapping.skip);
@@ -275,7 +257,6 @@ fn patch_apply_pick_row_shape_clears_target_and_skips() {
     assert!(is_unmapped(&mapping) == false, "skipped is not unmapped");
 }
 
-// ---- skip / input interaction ----
 
 #[test]
 fn toggling_skip_twice_restores_the_row_and_touches_nothing_else() {
@@ -305,7 +286,7 @@ fn choosing_a_target_on_a_skipped_row_clears_skip() {
     probe.vm.row.skip = true;
     let mut rt = runtime(probe, DESIGN);
     click(&mut rt, "data-transfer-target-select-id-field-trigger");
-    click(&mut rt, "option2"); // "name"
+    click(&mut rt, "option2");
     assert_eq!(
         rt.state.patches,
         vec![ColumnMappingPatch {
@@ -324,7 +305,7 @@ fn choosing_the_pick_row_on_a_skipped_row_keeps_skip() {
     probe.vm.row.skip = true;
     let mut rt = runtime(probe, DESIGN);
     click(&mut rt, "data-transfer-target-select-id-field-trigger");
-    click(&mut rt, "option0"); // pick
+    click(&mut rt, "option0");
     assert_eq!(
         rt.state.patches,
         vec![ColumnMappingPatch {
@@ -336,7 +317,6 @@ fn choosing_the_pick_row_on_a_skipped_row_keeps_skip() {
     assert!(rt.state.vm.row.skip);
 }
 
-// ---- submit shapes (React per-keystroke vs Rune Enter commit) ----
 
 #[test]
 fn submitting_an_empty_target_column_skips_the_row() {
@@ -397,7 +377,7 @@ fn submitting_a_native_type_keeps_surrounding_whitespace_when_non_blank() {
 fn choosing_the_current_target_again_still_commits() {
     let mut rt = runtime(seeded(), DESIGN);
     click(&mut rt, "data-transfer-target-select-id-field-trigger");
-    click(&mut rt, "option1"); // "id", the current value
+    click(&mut rt, "option1");
     assert_eq!(
         rt.state.patches,
         vec![ColumnMappingPatch {
@@ -408,7 +388,6 @@ fn choosing_the_current_target_again_still_commits() {
     );
 }
 
-// ---- disabled: zero-submit, and whether the buffer itself moves ----
 
 #[test]
 fn a_disabled_create_new_row_takes_no_commit_and_no_buffer_change() {
@@ -447,7 +426,6 @@ fn a_disabled_row_never_opens_the_select_or_counts_toggles() {
     assert!(rt.state.patches.is_empty());
 }
 
-// ---- show_target_type off, fallback source type, key uniqueness ----
 
 #[test]
 fn without_show_target_type_the_type_cells_are_absent() {
@@ -474,10 +452,6 @@ fn a_missing_source_type_renders_the_dash_fallback() {
 
 #[test]
 fn every_key_is_unique_among_siblings() {
-    // The kit reuses "value"/"input" keys in different subtrees (one per
-    // control), so the contract is uniqueness among siblings, not global.
-    // React's per-row testids are unique per row; the shell must pass a
-    // distinct root key per row (see the module docs).
     use std::collections::HashMap;
     for probe in [seeded(), seeded_create_new()] {
         let rt = runtime(probe, DESIGN);
@@ -507,9 +481,6 @@ fn every_key_is_unique_among_siblings() {
 
 #[test]
 fn the_native_type_placeholder_is_the_fields_accessible_name() {
-    // Kit contract (field_kit::placeholder_visible_when_empty_and_hidden_
-    // when_filled): an empty field carries its placeholder as the inner
-    // input's label, never as element text.
     let rt = runtime(seeded_create_new(), DESIGN);
     let elements = rt.elements();
     let field = element(&rt, "data-transfer-target-type-email");
@@ -527,8 +498,6 @@ fn the_native_type_placeholder_is_the_fields_accessible_name() {
             .any(|e| e.text.as_deref() == Some("VARCHAR(255)")),
         "the placeholder is a label, not rendered text"
     );
-    // The target-column input has no placeholder, so its inner input is
-    // unnamed — the two fields are distinguishable.
     let col_field = element(&rt, "data-transfer-target-col-email");
     let col_input = elements
         .iter()
@@ -554,7 +523,6 @@ fn an_empty_option_list_shows_the_pick_text_on_the_trigger() {
     );
 }
 
-// ---- no-edit fallback contract ----
 
 #[test]
 #[should_panic(expected = "target_column_edit")]
@@ -580,7 +548,6 @@ fn a_typed_row_without_its_type_edit_buffer_fails_loudly_in_debug() {
     rt.frame(0.0);
 }
 
-// ---- geometry spot checks in the create-new branch at MIN ----
 
 #[test]
 fn the_create_new_branch_keeps_fixed_widths_at_min_size() {

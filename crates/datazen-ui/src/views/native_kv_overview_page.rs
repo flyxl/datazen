@@ -1,4 +1,3 @@
-//! Redis connection overview layout, extracted from the workbench renderer.
 use super::{control, AppState, KvWorkbench};
 use crate::ui::prelude::*;
 use rune::tok;
@@ -11,9 +10,6 @@ struct OverviewSections<'a> {
 }
 
 fn overview_sections(summary: &str) -> Option<OverviewSections<'_>> {
-    // The host exposes a bounded, sanitized display summary, not raw INFO or
-    // a metrics API. Only structure its known section headings; preserve the
-    // original text if that wire presentation ever changes.
     let mut sections = OverviewSections::default();
     let mut seen = 0;
     for line in summary.lines().filter(|line| !line.trim().is_empty()) {
@@ -73,8 +69,6 @@ fn overview_card(
         .child(
             body.fit_width()
                 .padding(body_padding)
-                // Rune draws the card border outside its child origin; the
-                // React card body starts one pixel inside the border.
                 .pl(body_padding + 1.0),
         )
 }
@@ -321,14 +315,9 @@ pub(super) fn view(app: &AppState, state: &KvWorkbench, theme: tok::Theme, dark:
         .child(heading.child(controls));
 
     let mut contents = col().fit_width().padding(12.0).gap(8.0);
-    // Pin to the measured Overview lane, not the window; resizing Navigator
-    // naturally changes the available width.
     if let Some(width) = viewport_width {
         contents = contents.w(width);
     }
-    // The Native desktop pane starts one pixel before the React connection
-    // workspace on macOS. Match the page's leading content edge locally so
-    // overview cards and wrapped quick actions land on the same grid.
     contents = contents.pl(13.0);
     contents.push_if(state.cluster, || {
         text("Cluster browsing covers one shard. Exact names search all shards.")

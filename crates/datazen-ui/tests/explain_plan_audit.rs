@@ -1,8 +1,3 @@
-//! Independent audit for T030 (`ExplainPlanTree` port). Coverage-driven tests
-//! for branches the coder's own suite does not pin: localized title (no key
-//! echo), the exact chevron icon constants, two independent state slots,
-//! colliding detail keys across different nodes, clipped+scrollable overflow,
-//! and light-theme window fit. No existing assertion is weakened here.
 
 use std::collections::HashSet;
 
@@ -46,8 +41,6 @@ fn leaf(id: &str, label: &str) -> ExplainPlanNode {
     }
 }
 
-/// root(0) -> c1(1) -> g1(2) -> g2(3). Depth 2 is collapsed by default, so
-/// g1 starts with a right chevron and its depth-3 child g2 is unmounted.
 fn sample_tree() -> ExplainPlanNode {
     let g1 = ExplainPlanNode {
         id: "g1".into(),
@@ -75,8 +68,6 @@ fn sample_tree() -> ExplainPlanNode {
     }
 }
 
-/// Parent and child carry a detail with the *same* key name ("phase") but with
-/// different values, to prove per-node element keys cannot collide.
 fn shared_detail_key_tree() -> ExplainPlanNode {
     let child = ExplainPlanNode {
         id: "child".into(),
@@ -96,7 +87,6 @@ fn shared_detail_key_tree() -> ExplainPlanNode {
     }
 }
 
-/// A 20-row tree whose content far exceeds the 280pt scroll viewport.
 fn wide_tree() -> ExplainPlanNode {
     let long = "x".repeat(240);
     let children = (0..20)
@@ -215,7 +205,6 @@ fn assert_no_horizontal_overflow<S>(rt: &Runtime<S>, w: f32, label: &str) {
     assert!(outside.is_empty(), "{label}: {} node(s) past {w}pt: {outside:?}", outside.len());
 }
 
-// ---- title: localized text, no key echo ----
 
 #[test]
 fn title_is_the_localized_zh_text_not_a_key_or_english_echo() {
@@ -229,11 +218,9 @@ fn title_is_the_localized_zh_text_not_a_key_or_english_echo() {
     assert_ne!(title, "Plan Tree", "the English source string must not leak through");
 }
 
-// ---- chevrons: exact registry constants, and they flip ----
 
 #[test]
 fn chevrons_use_the_shared_registry_constants_and_flip_with_expansion() {
-    // Functional flip: g1 is depth 2 (collapsed => right), click => down.
     let mut rt = probe(plan_view, (1440.0, 816.0), true);
     assert!(has_key(&rt, &format!("{PREFIX}-node-g1-glyph-right")));
     assert!(!has_key(&rt, &format!("{PREFIX}-node-g1-glyph-down")));
@@ -241,8 +228,6 @@ fn chevrons_use_the_shared_registry_constants_and_flip_with_expansion() {
     assert!(has_key(&rt, &format!("{PREFIX}-node-g1-glyph-down")));
     assert!(!has_key(&rt, &format!("{PREFIX}-node-g1-glyph-right")));
 
-    // The glyph keys alone would still pass if both arms drew the same icon,
-    // so pin the exact constants used by each arm at the source level.
     let src = include_str!("../src/components/query/explain_plan_tree.rs");
     let start = src.find("let chevron = if has_children").expect("chevron block");
     let (block, _) = src[start..]
@@ -257,13 +242,11 @@ fn chevrons_use_the_shared_registry_constants_and_flip_with_expansion() {
     );
     assert!(!src.contains("Icon {"), "no inline icon definition; registry is the only source");
 
-    // The two constants are genuinely different glyphs from that registry.
     assert_eq!(ICON_CHEVRON_DOWN.name, "chevron-down");
     assert_eq!(ICON_CHEVRON_RIGHT.name, "chevron-right");
     assert_ne!(ICON_CHEVRON_DOWN.body, ICON_CHEVRON_RIGHT.body);
 }
 
-// ---- state lives in S: two slots independent, toggle survives frames ----
 
 #[test]
 fn two_trees_own_separate_state_slots_and_toggles_survive_reframes() {
@@ -279,7 +262,6 @@ fn two_trees_own_separate_state_slots_and_toggles_survive_reframes() {
     assert_eq!(rt.state.a.len(), 1);
     assert!(rt.state.b.is_empty());
 
-    // Re-render many frames: the toggle is held in S, not lost on rebuild.
     for _ in 0..8 {
         rt.frame(1.0 / 60.0);
     }
@@ -293,7 +275,6 @@ fn two_trees_own_separate_state_slots_and_toggles_survive_reframes() {
     assert_eq!(rt.state.b.len(), 1);
 }
 
-// ---- detail keys are unique even when the name repeats under other nodes ----
 
 #[test]
 fn identical_detail_key_names_under_different_nodes_do_not_collide() {
@@ -320,7 +301,6 @@ fn identical_detail_key_names_under_different_nodes_do_not_collide() {
     assert_eq!(detail_keys.len(), count, "no duplicate detail element keys anywhere");
 }
 
-// ---- bounded + clipped + actually scrollable ----
 
 #[test]
 fn scroll_box_clips_overflow_and_can_be_scrolled() {
@@ -346,7 +326,6 @@ fn scroll_box_clips_overflow_and_can_be_scrolled() {
     assert!(after < before - 100.0, "scrolling moved content up: {before} -> {after}");
 }
 
-// ---- light theme fits both windows (rect-based, not self-reported) ----
 
 #[test]
 fn light_and_dark_fit_both_window_sizes() {

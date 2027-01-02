@@ -1,4 +1,3 @@
-//! Worker-owned toolbar Clear review tickets. Never a path-based API.
 use datazen_ui_api::toolbar_query_history_clear::{
     ToolbarHistoryClearRequestedScope as Scope, ToolbarHistoryClearTicket as Nonce,
 };
@@ -164,7 +163,6 @@ mod unix {
                         .as_ref()
                         .is_some_and(|ticket| ticket.session != session)
                     {
-                        // The old attachment is gone; its proof can never be used.
                         self.ticket = None;
                     }
                     if self.ticket.is_some() {
@@ -172,8 +170,6 @@ mod unix {
                     }
                     let review = history
                         .preview_toolbar_history_clear(&owner.connection_id, checked_scope(&scope));
-                    // Recheck even after a read error, without holding the session
-                    // lock while the review examines the disk document.
                     {
                         let current = live.lock().map_err(|_| Error::SessionChanged)?;
                         validate_session(&current, &owner, &session, &scope)?;
@@ -207,16 +203,12 @@ mod unix {
                         review,
                         ..
                     } = self.ticket.take().ok_or(Error::Stale)?;
-                    // Exact confirmation is single-use even on failure.
                     {
                         let current = live.lock().map_err(|_| Error::SessionChanged)?;
                         validate_session(&current, &owner, &session, &scope)?;
                     }
                     let count = history
                         .commit_toolbar_history_clear(review, || {
-                            // The core holds its cache and disk sidecar here. Never
-                            // block taking the session lock in the opposite order.
-                            // The returned guard stays alive through atomic rename.
                             if created.elapsed() >= LIFETIME {
                                 return None;
                             }
@@ -228,8 +220,6 @@ mod unix {
                     Ok(Outcome::Committed { count })
                 }
                 Action::Cancel(nonce) => {
-                    // Retire only the exact epoch, even if its attachment is gone.
-                    // An earlier UI dismissal cannot touch a newer ticket.
                     if !self.matches(&owner, nonce.as_ref()) {
                         return Err(Error::Stale);
                     }

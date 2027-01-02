@@ -1,5 +1,3 @@
-//! File tabs carry bare names. A table is safe only if its name occurs once
-//! across all relations, including views and other databases.
 use crate::AppState;
 use datazen_ui_api::{Catalog, NativeStructureTarget};
 use std::collections::HashMap;
@@ -29,8 +27,6 @@ fn matches_table(catalog: &Catalog, database: &str, table: &str) -> bool {
         && matches.next().is_none()
 }
 
-/// Tree actions carry an explicit namespace. Import from a bare grid tab
-/// uses the driver's implicit namespace and always revalidates the session.
 pub(crate) fn file_table_target(
     state: &AppState,
     table: &str,
@@ -50,7 +46,6 @@ pub(crate) fn file_table_target(
     })
 }
 
-/// Collect candidates in driver order. Later collisions revoke earlier names.
 pub(crate) fn file_table_names<'a>(
     catalog: &'a Catalog,
     database: &'a str,

@@ -1,5 +1,3 @@
-//! Same actual DataGrid fixture and unchanged write batch as the prior paint
-//! path. Counts are UI-only; no write or driver action is involved here.
 use super::{DataGrid, PendingDisplayCounts};
 use datazen_ui_api::{NativeCellCopyKind, NativeTablePage, NativeTableRowCount, TablePage};
 use std::{
@@ -69,8 +67,8 @@ pub(super) fn staged(size: u32) -> DataGrid {
     for row in 0..size {
         let value = match row % 4 {
             0 => Some("filled".into()),
-            1 => Some(String::new()), // Actual unchanged empty value.
-            2 => None,                // SQL NULL, not an empty string.
+            1 => Some(String::new()),
+            2 => None,
             _ => Some(format!("changed-{row}")),
         };
         grid.store_draft((row, 1), value, row % 2 == 0);
@@ -89,8 +87,6 @@ pub(super) fn staged(size: u32) -> DataGrid {
     grid
 }
 
-/// The exact prior display calculation: owned original copies for the dirty
-/// count and complete commit DTO materialization for row counts.
 fn legacy_dirty(grid: &DataGrid) -> u32 {
     let edits = grid.edits.iter().filter(|((row, col), value)| {
         !grid.deleted_rows.contains_key(row) && grid.original_edit_value(*row, *col) != value.value
@@ -164,8 +160,6 @@ fn pending_display_agrees_when_batch_is_empty_or_invalid() {
     assert_eq!(grid.dirty_cells(), 0);
     assert_eq!(grid.pending_display_counts(), legacy_display(&grid));
     assert!(grid.commit_batch().is_none());
-    // Internal malformed state must not turn a missing column into a
-    // valid pending row; the unchanged batch path already refuses it.
     grid.store_draft((0, 99), Some("invalid".into()), false);
     assert!(grid.commit_batch().is_none());
     assert_eq!(grid.pending_display_counts(), None);

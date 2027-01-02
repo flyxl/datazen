@@ -17,8 +17,6 @@ fn shell_appearance_fields(
     )
 }
 
-/// The same typed entries feed the legacy complete list and the narrow
-/// read. Accepted entries carry no owned strings or heap allocations.
 fn editor_setting_entries(document: &serde_json::Value) -> [Option<Setting>; 5] {
     [
         document
@@ -49,8 +47,6 @@ fn editor_setting_entries(document: &serde_json::Value) -> [Option<Setting>; 5] 
     ]
 }
 
-/// The original full list is authoritative without an explicit ui object
-/// if at least one root application preference was present.
 fn has_root_preferences(document: &serde_json::Value, editor: &[Option<Setting>; 5]) -> bool {
     document
         .get("contextDir")
@@ -161,8 +157,6 @@ impl datazen_ui_api::ports::PreferencesPort for LiveAdapter {
 
     fn read_ui_shell_appearance(&self) -> Option<ShellAppearance> {
         let document = self.settings_document.lock().ok()?;
-        // A missing or malformed `ui` object keeps the existing legacy read
-        // and language fallback. A present (even empty) object is authoritative.
         let (mode, dark, language) = shell_appearance_fields(document.get("ui")?.as_object()?);
         Some(ShellAppearance {
             language: language.unwrap_or_default(),
@@ -179,8 +173,6 @@ impl datazen_ui_api::ports::PreferencesPort for LiveAdapter {
     fn read_ui_editor_preferences(&self) -> Option<EditorPreferences> {
         let document = self.settings_document.lock().ok()?;
         let entries = editor_setting_entries(&document);
-        // Match the complete list's distinction between an authoritative
-        // empty UI object and no UI settings yet (legacy fallback).
         if document
             .get("ui")
             .and_then(serde_json::Value::as_object)
@@ -195,9 +187,6 @@ impl datazen_ui_api::ports::PreferencesPort for LiveAdapter {
     fn read_ui_layout_size(&self, key: &str) -> Option<Option<u32>> {
         let document = self.settings_document.lock().ok()?;
         if let Some(ui) = document.get("ui").and_then(serde_json::Value::as_object) {
-            // Keep the exact legacy read semantics: an integer is narrowed
-            // to points, including old out-of-range values, and callers own
-            // their normal layout defaults/clamps.
             return Some(
                 ui.get("layout")
                     .and_then(serde_json::Value::as_object)
@@ -210,7 +199,6 @@ impl datazen_ui_api::ports::PreferencesPort for LiveAdapter {
     }
 
     fn read_ui_settings(&self) -> Result<Vec<datazen_ui_api::Setting>, String> {
-        // The cached document answers. Absent keys are simply absent settings.
         let document = self
             .settings_document
             .lock()
@@ -255,8 +243,6 @@ impl datazen_ui_api::ports::PreferencesPort for LiveAdapter {
         if let Some(rows) = ui.get("queryMaxRows").and_then(|value| value.as_u64()) {
             settings.push(datazen_ui_api::Setting::QueryMaxRows { rows: rows as u32 });
         }
-        // Layout sizes (L1) live in their own sub-object; each entry is one
-        // region's persisted size in points.
         if let Some(layout) = ui.get("layout").and_then(|layout| layout.as_object()) {
             for (key, value) in layout {
                 if let Some(points) = value.as_u64() {
@@ -268,18 +254,12 @@ impl datazen_ui_api::ports::PreferencesPort for LiveAdapter {
             }
         }
         if settings.is_empty() {
-            // An empty answer would replace the memory port's list with
-            // "nothing set"; the honest fresh install reports nothing and
-            // lets the UI fall back only on error. An empty ui object is a
-            // real answer: nothing configured.
             return Ok(Vec::new());
         }
         Ok(settings)
     }
 
     fn write_ui_setting(&mut self, setting: datazen_ui_api::Setting) -> Result<(), String> {
-        // The same validation both ports run: the rules are the product's,
-        // not the store's (L1 shares them through the port).
         setting.validate()?;
         let repository = crate::settings::FileSettingsRepository::open(
             &crate::settings::settings_path(&self.data_dir),
@@ -291,8 +271,6 @@ impl datazen_ui_api::ports::PreferencesPort for LiveAdapter {
         let stored = repository
             .update_strict(|object| {
                 if let datazen_ui_api::Setting::BuiltinLanguage { locale } = &setting {
-                    // One explicit choice replaces the active locale, not just
-                    // its fallback.
                     let ui = object
                         .entry("ui")
                         .or_insert_with(|| serde_json::json!({}))

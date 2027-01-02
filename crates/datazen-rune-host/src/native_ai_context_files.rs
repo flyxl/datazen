@@ -1,8 +1,3 @@
-//! Native AI context-directory listing and bounded reads.
-//!
-//! UI-facing entries and AI request paths are always relative to the
-//! configured context directory. Reads re-canonicalize every selected path
-//! and reject paths that escape that directory.
 
 use std::path::{Component, Path, PathBuf};
 
@@ -30,8 +25,6 @@ fn allowed_file(path: &Path) -> bool {
         })
 }
 
-/// List regular files and directories with eligible descendants. Hidden and
-/// symlink entries are omitted, as are files outside the allowlisted types.
 pub(crate) fn list(data_dir: &Path, settings: &serde_json::Value) -> Vec<ContextEntry> {
     let root = context_root(data_dir, settings);
     if !root.exists() && std::fs::create_dir_all(&root).is_err() {
@@ -92,8 +85,6 @@ fn scan(directory: &Path, root: &Path) -> Vec<ContextEntry> {
     result
 }
 
-/// Read selected paths after enforcing relative-path, root-containment,
-/// regular-file, extension, UTF-8 and 512 KiB limits.
 pub(crate) fn read_selected(
     data_dir: &Path,
     settings: &serde_json::Value,

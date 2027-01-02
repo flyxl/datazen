@@ -1,11 +1,9 @@
-//! The sidecar lock spans read, modify and atomic replacement, including password migration.
 use super::{ConnectionRepositoryError, FileConnectionRepository, StoreFile};
 use std::fs::{self, OpenOptions};
 use std::io::ErrorKind;
 use std::path::Path;
 use tempfile::NamedTempFile;
 
-/// The saved-tunnel and profile writers acquire the same stable sidecars.
 #[cfg(unix)]
 pub(crate) fn try_catalog_write_lock(path: &Path) -> std::io::Result<std::fs::File> {
     use rustix::fs::{open, Mode, OFlags};
@@ -71,7 +69,6 @@ impl FileConnectionRepository {
             .filter(|p| !p.as_os_str().is_empty())
             .unwrap_or(Path::new("."));
         fs::create_dir_all(parent).map_err(io_error)?;
-        // Lock a stable inode. The JSON file itself is replaced on every write.
         let lock = OpenOptions::new()
             .read(true)
             .write(true)
@@ -125,11 +122,6 @@ impl FileConnectionRepository {
             .is_some())
     }
 
-    /// Read the exact retained descriptor under the existing repository
-    /// sidecar. A write returns the descriptor from the successful atomic
-    /// replacement itself, never a subsequent path lookup.
-    /// Path recheck detects an observed replacement, not a compare-and-rename
-    /// against writers that bypass the sidecar.
     #[cfg(unix)]
     pub(super) fn transaction_existing<T>(
         &self,

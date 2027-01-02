@@ -1,7 +1,4 @@
-//! Shared classifier for grid cells and any-column search.
-//! Rule order is significant. JSON wins over binary and explicit text over numbers.
 
-/// React `CellType` (the `@datazen/extension-points` union).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum CellType {
     Text,
@@ -18,7 +15,6 @@ pub enum CellType {
 }
 
 impl CellType {
-    /// The exact React literal.
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Text => "text",
@@ -36,7 +32,6 @@ impl CellType {
     }
 }
 
-/// React `CellTypeMatch` — how a rule's pattern compares to a type name.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CellTypeMatch {
     Exact,
@@ -47,9 +42,6 @@ pub enum CellTypeMatch {
     TokenPrefix,
 }
 
-/// React `CellTypeRule`. The pattern is a `&'static str` because the shared
-/// table and driver hint tables are static metadata; dynamic patterns are
-/// not needed by any caller of the filter expansion.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CellTypeRule {
     pub match_kind: CellTypeMatch,
@@ -57,17 +49,11 @@ pub struct CellTypeRule {
     pub cell_type: CellType,
 }
 
-/// React `CellTypeHints` — the driver's dialect-specific declarations.
-/// Every field defaults to "not declared" (an empty list).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct CellTypeHints {
-    /// Evaluated before the shared table; the first hit wins.
     pub overrides: Vec<CellTypeRule>,
-    /// Type names the driver reports as enumerations.
     pub enum_types: Vec<String>,
-    /// Type names whose values carry a zone.
     pub zoned_types: Vec<String>,
-    /// Type names that cannot be edited in place.
     pub read_only_types: Vec<String>,
 }
 
@@ -86,39 +72,28 @@ const fn rule(
 use CellType::{Bool, Bytes, Date, DateTime, Enum, Json, Number, Text, Time, Unknown, Uuid};
 use CellTypeMatch::{Exact, Prefix, Substring, Suffix, Token, TokenPrefix};
 
-/// React `DEFAULT_CELL_TYPE_RULES`, in evaluation order. The order is
-/// load-bearing: `json` precedes the binary rules, and the explicit text
-/// block (`point` contains `int`) precedes the numeric rules.
 pub const DEFAULT_CELL_TYPE_RULES: &[CellTypeRule] = &[
-    // Low-cardinality enumerations.
     rule(TokenPrefix, "enum", Enum),
     rule(TokenPrefix, "set", Enum),
-    // Structured values.
     rule(Substring, "json", Json),
     rule(Token, "array", Json),
     rule(Suffix, "[]", Json),
-    // Binary.
     rule(TokenPrefix, "fixedstring", Bytes),
     rule(Substring, "bytea", Bytes),
     rule(Substring, "blob", Bytes),
     rule(Substring, "binary", Bytes),
     rule(Exact, "raw", Bytes),
     rule(Exact, "image", Bytes),
-    // UUID.
     rule(TokenPrefix, "uuid", Uuid),
     rule(Exact, "uniqueidentifier", Uuid),
-    // Booleans.
     rule(Substring, "bool", Bool),
-    // Date and time: timestamp/datetime first.
     rule(Substring, "timestamp", DateTime),
     rule(Substring, "datetime", DateTime),
-    // PostgreSQL's `interval` is text on the wire.
     rule(Token, "interval", Text),
     rule(Exact, "date", Date),
     rule(TokenPrefix, "date", Date),
     rule(Exact, "time", Time),
     rule(TokenPrefix, "time", Time),
-    // Explicit text block, before the numeric rules (`point` contains `int`).
     rule(Token, "bit", Text),
     rule(Token, "varbit", Text),
     rule(Token, "xml", Text),
@@ -133,9 +108,7 @@ pub const DEFAULT_CELL_TYPE_RULES: &[CellTypeRule] = &[
     rule(Token, "linestring", Text),
     rule(Token, "hstore", Text),
     rule(Token, "year", Text),
-    // `money` is money-formatted text; parsing it would corrupt the value.
     rule(Token, "money", Text),
-    // Numbers: whole tokens only; unsigned integers get their own prefix.
     rule(TokenPrefix, "int", Number),
     rule(TokenPrefix, "uint", Number),
     rule(Token, "bigint", Number),
@@ -150,7 +123,6 @@ pub const DEFAULT_CELL_TYPE_RULES: &[CellTypeRule] = &[
     rule(TokenPrefix, "double", Number),
     rule(TokenPrefix, "real", Number),
     rule(TokenPrefix, "number", Number),
-    // Character family.
     rule(TokenPrefix, "varchar", Text),
     rule(TokenPrefix, "nvarchar", Text),
     rule(TokenPrefix, "nchar", Text),
@@ -168,13 +140,10 @@ pub const DEFAULT_CELL_TYPE_RULES: &[CellTypeRule] = &[
     rule(Token, "name", Text),
 ];
 
-/// Lower-case, trimmed type name (React `normalizeTypeName`).
 pub fn normalize_type_name(data_type: Option<&str>) -> String {
     data_type.unwrap_or("").trim().to_lowercase()
 }
 
-/// A token is a run of letters, digits and underscores; everything else is a
-/// separator. `int(11) unsigned` → `["int", "11", "unsigned"]`.
 pub fn tokenize_type_name(type_name: &str) -> Vec<String> {
     normalize_type_name(Some(type_name))
         .split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
@@ -183,7 +152,6 @@ pub fn tokenize_type_name(type_name: &str) -> Vec<String> {
         .collect()
 }
 
-/// Whether one rule matches a type name (React `matchCellTypeRule`).
 pub fn match_cell_type_rule(type_name: &str, rule: &CellTypeRule) -> bool {
     let normalized = normalize_type_name(Some(type_name));
     let pattern = rule.pattern.to_lowercase();
@@ -201,8 +169,6 @@ pub fn match_cell_type_rule(type_name: &str, rule: &CellTypeRule) -> bool {
     }
 }
 
-/// Driver hint names match on tokens, but may also name a whole type
-/// (`user-defined`), which is not a token of it (React `matchesHintName`).
 pub fn matches_hint_name(type_name: &str, name: &str) -> bool {
     let pattern = name.trim().to_lowercase();
     if pattern.is_empty() {
@@ -217,7 +183,6 @@ pub fn matches_hint_name(type_name: &str, name: &str) -> bool {
     normalize_type_name(Some(type_name)).contains(&pattern)
 }
 
-/// React `resolveCellType`: overrides → enum types → shared table → unknown.
 pub fn resolve_cell_type(data_type: Option<&str>, hints: Option<&CellTypeHints>) -> CellType {
     let type_name = normalize_type_name(data_type);
     if type_name.is_empty() {

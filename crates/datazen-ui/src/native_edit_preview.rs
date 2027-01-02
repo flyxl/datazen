@@ -1,4 +1,3 @@
-//! Read-only live plan preview and explicit confirmation for one staged cell batch.
 use crate::{
     i18n::t,
     state_def::AppState,
@@ -396,8 +395,6 @@ impl AppState {
         );
     }
 
-    /// When a user chooses Commit after review, dispatch the exact reviewed
-    /// batch. Cancellation only closes the preview and never starts a write.
     pub(crate) fn try_commit_reviewed_cells(&mut self) -> bool {
         if self.commit_loading.is_some()
             || self.cell_preview_loading()

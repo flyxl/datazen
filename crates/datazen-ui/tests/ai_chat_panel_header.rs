@@ -1,18 +1,3 @@
-//! T009-S3: AiChatPanel header (`AiChatPanel.tsx:405–644`).
-//!
-//! Pure-logic tests call the state machine directly; runtime tests render
-//! the header in a probe `Runtime` and read back the laid-out element tree
-//! and the accessibility dump — never the component's own report of itself.
-//! Geometry is asserted on `rt.elements()` rects, fills and `text_color`,
-//! which come from the layout engine and the paint track, not from the code
-//! under test.
-//!
-//! The header is a view-model placeholder for the `aiStore` slice (T088):
-//! the tests seed the state through its `set_*` methods and assert the
-//! callbacks report presses, because no store exists to read back yet.
-//! `AiSessionHistory` is not rendered here — only its toggle — and the
-//! help / clear buttons only report, so the tests pin the report, not a
-//! window opening or a session clearing.
 
 use rune::{col, Cx, El, Env, Key, KeyEvent, Mods, Runtime, Tx};
 
@@ -71,8 +56,6 @@ fn focused_key<S>(rt: &Runtime<S>) -> Option<String> {
         .and_then(|e| e.key)
 }
 
-/// Tab through the focus order until `key` is focused (at most 60 stops),
-/// so keyboard tests do not depend on the exact tab order.
 fn focus_by_tab<S>(rt: &mut Runtime<S>, key: &str) {
     for _ in 0..60 {
         if focused_key(rt).as_deref() == Some(key) {
@@ -154,10 +137,6 @@ fn key_of(element: &rune::ElementInfo) -> String {
     element.key.clone().unwrap_or_else(|| element.path.clone())
 }
 
-/// Siblings under the same parent path never overlap, except when one rect
-/// contains the other (a child inside its parent's box is layering, not a
-/// collision). Copied from `base_geometry.rs`'s `assert_siblings`, scoped
-/// to the probe page; no allow-list — a collision here is a real defect.
 fn assert_no_sibling_overlap<S>(rt: &Runtime<S>, label: &str) {
     let elements = rt.elements();
     let nodes: Vec<&rune::ElementInfo> = elements
@@ -198,7 +177,6 @@ fn assert_no_sibling_overlap<S>(rt: &Runtime<S>, label: &str) {
     );
 }
 
-// ---- fixtures ---------------------------------------------------------------
 
 fn templates() -> Vec<AiPromptTemplate> {
     vec![
@@ -303,7 +281,6 @@ fn runtime(probe: Probe, w: f32, h: f32) -> Runtime<Probe> {
     rt
 }
 
-// ---- AiChatHeaderState: pure logic ------------------------------------------
 
 #[test]
 fn detect_safety_preset_matches_the_typescript_conjunctions() {
@@ -319,7 +296,6 @@ fn detect_safety_preset_matches_the_typescript_conjunctions() {
         detect_safety_preset(&AiSafetyGate::local_trust()),
         AiSafetyPreset::LocalTrust
     );
-    // Each preset is an exact conjunction: one field off is `custom`.
     assert_eq!(
         detect_safety_preset(&AiSafetyGate::new(
             "strict",
@@ -530,14 +506,11 @@ fn every_i18n_key_the_header_asks_for_exists() {
     }
 }
 
-// ---- header row --------------------------------------------------------------
 
 #[test]
 fn header_renders_both_tabs_with_the_active_chat_tab_selected() {
     let rt = runtime(rich_probe(), 960.0, 640.0);
     assert!(has_key(&rt, "ai-chat-header"));
-    // Kit buttons carry their label as the accessible name (the button
-    // root itself holds no text node).
     assert_eq!(
         a11y_label(&rt, "ai-tab-chat").as_deref(),
         Some(t("common.aiAssistant"))
@@ -568,7 +541,6 @@ fn header_renders_both_tabs_with_the_active_chat_tab_selected() {
         Some(t("chat.clear")),
         "React gives the clear button no name; the kit button takes chat.clear"
     );
-    // Tabs on the left, actions on the right (React's justify-between).
     assert!(
         element(&rt, "ai-chat-tabs").rect[0] < element(&rt, "ai-chat-header-actions").rect[0],
         "tabs sit left of the actions"
@@ -687,7 +659,6 @@ fn clear_is_disabled_without_messages_and_reports_with_them() {
     assert_eq!(rt.state.clears, 1, "with messages, clear reports clearChat");
 }
 
-// ---- agent-mode row ------------------------------------------------------------
 
 #[test]
 fn agent_mode_buttons_switch_the_hint() {
@@ -743,7 +714,6 @@ fn template_select_is_hidden_without_templates() {
         "React only renders the select while templates exist"
     );
     assert!(has_key(&rt, "ai-agent-mode-row"));
-    // Without templates there is no spacer either: the hint is the last child.
     assert!(!has_key(&rt, "ai-agent-mode-spacer"));
 }
 
@@ -816,7 +786,6 @@ fn template_select_reports_values_identically_from_keys_and_pointer() {
     assert_eq!(pointer.state.template_choices, keys.state.template_choices);
 }
 
-// ---- profile row -----------------------------------------------------------------
 
 #[test]
 fn profile_row_is_hidden_without_profiles() {
@@ -829,7 +798,6 @@ fn profile_row_is_hidden_without_profiles() {
 
 #[test]
 fn profile_row_shows_the_active_profile_with_the_preset_shield() {
-    // Cloud profile: active by id, cloud_strict gate, blue shield.
     let mut rt = runtime(rich_probe(), 960.0, 640.0);
     assert!(has_key(&rt, "ai-profile-row"));
     assert_eq!(element_text(&rt, "ai-profile-label"), "Cloud:");
@@ -844,7 +812,6 @@ fn profile_row_shows_the_active_profile_with_the_preset_shield() {
         "the blue is React's text-blue-400, not an invented hue"
     );
 
-    // Local-trust profile: the default, emerald shield, model as label.
     let mut local = probe();
     local.header.set_profiles(profiles());
     let rt = runtime(local, 960.0, 640.0);
@@ -860,7 +827,6 @@ fn profile_row_shows_the_active_profile_with_the_preset_shield() {
         "the emerald is React's text-emerald-400"
     );
 
-    // Enterprise profile: amber shield.
     let mut enterprise = probe();
     enterprise.header.set_profiles(vec![
         AiProfile::new("p-ent", "Corp", "m").safety_gate(AiSafetyGate::enterprise_balanced())
@@ -879,7 +845,6 @@ fn profile_row_shows_the_active_profile_with_the_preset_shield() {
         "the amber is React's text-amber-400"
     );
 
-    // A custom gate falls back to blue, as React's default branch does.
     let mut custom = probe();
     custom
         .header
@@ -932,7 +897,6 @@ fn profile_select_chooses_by_pointer() {
     );
 }
 
-// ---- share-editor row ---------------------------------------------------------------
 
 #[test]
 fn share_switch_toggles_only_when_sharing_is_possible() {
@@ -989,7 +953,6 @@ fn share_error_renders_as_an_alert_with_the_error_filled_in() {
     );
 }
 
-// ---- migration banners ---------------------------------------------------------------
 
 #[test]
 fn migration_banners_render_error_then_success_and_hide_otherwise() {
@@ -1033,7 +996,6 @@ fn migration_banners_render_error_then_success_and_hide_otherwise() {
     assert!(!has_key(&rt, "ai-session-migration-banner"));
 }
 
-// ---- geometry + unwired render ----------------------------------------------------------
 
 #[test]
 fn header_stays_inside_both_windows_in_both_themes() {
@@ -1048,14 +1010,12 @@ fn header_stays_inside_both_windows_in_both_themes() {
             let rt = runtime(probe, w, h);
             assert_in_window(&rt, w, h, &format!("{w}x{h} dark={dark}"));
             assert_no_sibling_overlap(&rt, &format!("{w}x{h} dark={dark}"));
-            // The template select sits at the right edge of its row.
             let row = element(&rt, "ai-agent-mode-row").rect;
             let select = element(&rt, "ai-template-select").rect;
             assert!(
                 (select[0] + select[2] - (row[0] + row[2] - 12.0)).abs() <= 1.0,
                 "{w}x{h} dark={dark}: the select ends at the row's right padding"
             );
-            // Rows stack in React order: header, mode, profile, share.
             let header = element(&rt, "ai-chat-header-row").rect;
             let mode = element(&rt, "ai-agent-mode-row").rect;
             let profile = element(&rt, "ai-profile-row").rect;
@@ -1072,9 +1032,6 @@ fn header_stays_inside_both_windows_in_both_themes() {
 
 #[test]
 fn unwired_header_still_renders() {
-    // No callbacks at all (and no templates / profiles, so no select is
-    // built): every `None` arm of the wiring renders inertly instead of
-    // panicking, the way S1's unwired chip does.
     fn unwired_view(state: &Probe, _cx: &mut Cx<Probe>) -> El {
         let mut layer = Vec::new();
         let header = AiChatHeader::<Probe>::new(&state.header).build(state.dark, &mut layer);

@@ -1,20 +1,9 @@
-//! T071 (segment-2's T070): the `RunningExecutionCloseHost` port — the host
-//! half of the gate behind "close a tab whose query is still running".
-//!
-//! The store asks a gate before it takes away a tab whose query is still
-//! running; this is the other half of that contract: the ask must actually
-//! reach a human, name the tab and show the SQL so the question is
-//! answerable, and hand back their answer. The observation channel is the
-//! a11y tree (keys, rects, roles, labels and text) of the real
-//! `datazen_ui::view` — nothing is asked of the module under test directly.
 
 use datazen_ui::test_support::*;
 use datazen_ui::i18n::t;
 use datazen_ui::views::RunningExecutionCloseRequest;
 use rune::{Key, KeyEvent, Mods};
 
-/// React's test fixture (`RunningExecutionCloseHost.test.tsx:22-31`), the
-/// same ask the store's guard would hand the gate.
 fn request() -> RunningExecutionCloseRequest {
     RunningExecutionCloseRequest {
         panel_id: "panel-1".into(),
@@ -66,8 +55,6 @@ fn escape(rt: &mut Runtime<AppState>) {
     rt.frame(0.0);
 }
 
-/// The ask opens the prompt on a running runtime, the way the store's guard
-/// will hand the gate an ask while a frame is on screen.
 fn ask(rt: &mut Runtime<AppState>, request: RunningExecutionCloseRequest) {
     rt.state.ask_running_execution_close(request);
     rt.settle_all();
@@ -76,8 +63,6 @@ fn ask(rt: &mut Runtime<AppState>, request: RunningExecutionCloseRequest) {
 
 #[test]
 fn the_host_mounts_nothing_while_no_ask_is_pending_and_after_it_settles() {
-    // React returns `dialog` — null while `useConfirmDialog` holds no pending
-    // request — so the idle host renders nothing over the workspace.
     let rt = main_runtime(AppState::default(), (1440.0, 900.0), true);
     for key in [
         "running-close-dialog",
@@ -93,8 +78,6 @@ fn the_host_mounts_nothing_while_no_ask_is_pending_and_after_it_settles() {
         "no pending ask in the default state"
     );
 
-    // And the prompt leaves with the answer, exactly as React's
-    // `handleClose` clears the hook's state.
     let mut rt = main_runtime(AppState::default(), (1440.0, 900.0), true);
     ask(&mut rt, request());
     assert!(has_key(&rt, "running-close-dialog"), "the ask opened it");
@@ -108,8 +91,6 @@ fn the_host_mounts_nothing_while_no_ask_is_pending_and_after_it_settles() {
 
 #[test]
 fn an_ask_opens_the_prompt_naming_the_tab_and_its_sql() {
-    // React's own contract: the prompt shows which tab and which SQL it is
-    // asking about (`RunningExecutionCloseHost.test.tsx:34-50`).
     let mut rt = main_runtime(AppState::default(), (1440.0, 900.0), true);
     ask(&mut rt, request());
 
@@ -136,7 +117,6 @@ fn an_ask_opens_the_prompt_naming_the_tab_and_its_sql() {
         "the code preview shows the pane's SQL"
     );
 
-    // The two answers: a danger "stop and close" and a ghost "keep the tab".
     let ok = element(&rt, "confirm-dialog-ok");
     assert_eq!(ok.role, "button");
     assert_eq!(
@@ -152,9 +132,6 @@ fn an_ask_opens_the_prompt_naming_the_tab_and_its_sql() {
         "the cancel label is the dialog default"
     );
 
-    // The panel is a real dialog over the window, in both window sizes and
-    // both themes: inside the window, centered, and no wider than React's
-    // `max-w-lg` (512pt).
     for (w, h) in [(960.0, 640.0), (1440.0, 816.0)] {
         for dark in [true, false] {
             let rt = main_runtime(
@@ -196,9 +173,6 @@ fn an_ask_opens_the_prompt_naming_the_tab_and_its_sql() {
 
 #[test]
 fn confirm_routes_true_and_a_new_ask_reopens_the_prompt() {
-    // React: the gate resolves `true` when the user chooses stop-and-close;
-    // a later ask is a fresh prompt (the hook's state was cleared, and the
-    // dialog remounts — here the epoch, so the body starts at the top).
     let mut rt = main_runtime(AppState::default(), (1440.0, 900.0), true);
     let first = request();
     let expected = first.clone();
@@ -217,8 +191,6 @@ fn confirm_routes_true_and_a_new_ask_reopens_the_prompt() {
         None => panic!("the OK press settled the ask"),
     }
 
-    // A second ask while nobody is pending opens a fresh prompt and clears
-    // the previous outcome, as the store's next queued close takes its turn.
     let second = RunningExecutionCloseRequest {
         title: "remote · analytics".into(),
         running_panes: 1,
@@ -248,9 +220,6 @@ fn confirm_routes_true_and_a_new_ask_reopens_the_prompt() {
 
 #[test]
 fn cancel_and_dismiss_both_keep_the_tab() {
-    // React: the gate resolves `false` when the user keeps the tab — and the
-    // dialog's own dismissal channels (the header close, Escape) are wired
-    // to `onCancel`, the same answer.
     let mut rt = main_runtime(AppState::default(), (1440.0, 900.0), true);
     let expected = request();
     ask(&mut rt, request());
@@ -267,7 +236,6 @@ fn cancel_and_dismiss_both_keep_the_tab() {
         "the answered prompt left the layer"
     );
 
-    // The next ask, dismissed with Escape (React `onClose={onCancel}`).
     let expected = request();
     ask(&mut rt, request());
     escape(&mut rt);
@@ -280,8 +248,6 @@ fn cancel_and_dismiss_both_keep_the_tab() {
     }
     assert!(!has_key(&rt, "running-close-dialog"), "Escape took it down");
 
-    // A settled ask cannot settle twice: React's promise resolves one value
-    // only, so a stray second answer changes nothing.
     rt.state.answer_running_execution_close(true);
     match rt.state.running_close_outcome.as_ref() {
         Some((_, allowed)) => assert!(!allowed, "the second press landed on nothing"),
@@ -291,8 +257,6 @@ fn cancel_and_dismiss_both_keep_the_tab() {
 
 #[test]
 fn several_running_panes_say_how_many() {
-    // React's plural branch: a tab with several running panes counts them
-    // (`RunningExecutionCloseHost.tsx:29-31`, the {count} placeholder).
     let mut rt = main_runtime(AppState::default(), (1440.0, 900.0), true);
     let expected = t("query.session.closeTabActiveExecutionMany").replace("{count}", "3");
     ask(
@@ -304,7 +268,6 @@ fn several_running_panes_say_how_many() {
         Some(expected.as_str()),
         "the sentence names the count"
     );
-    // The singular boundary: exactly one pane keeps the singular sentence.
     let expected = t("query.session.closeTabActiveExecutionMany").replace("{count}", "2");
     ask(
         &mut rt,
@@ -319,8 +282,6 @@ fn several_running_panes_say_how_many() {
 
 #[test]
 fn an_ask_without_sql_leaves_the_code_preview_out() {
-    // React renders the code section only for a truthy `codePreview`: an
-    // empty SQL leaves it out (`{preview && ...}` with `codePreview: ''`).
     let mut rt = main_runtime(AppState::default(), (1440.0, 900.0), true);
     ask(
         &mut rt,
@@ -347,9 +308,6 @@ fn an_ask_without_sql_leaves_the_code_preview_out() {
 
 #[test]
 fn the_copy_control_copies_the_sql_and_marks_itself() {
-    // React's code section carries a copy affordance (`confirm-dialog-copy-sql`):
-    // pressing it copies the SQL and shows the copied mark; the next ask
-    // starts with a clean mark.
     let mut rt = main_runtime(AppState::default(), (1440.0, 900.0), true);
     ask(&mut rt, request());
     assert_eq!(
@@ -374,7 +332,6 @@ fn the_copy_control_copies_the_sql_and_marks_itself() {
         "the prompt stays up after a copy"
     );
 
-    // A new ask resets the mark (React's hook state is per confirm call).
     ask(&mut rt, request());
     assert_eq!(
         element(&rt, "confirm-dialog-copy-sql").label.as_deref(),
@@ -385,8 +342,6 @@ fn the_copy_control_copies_the_sql_and_marks_itself() {
 
 #[test]
 fn a_long_sql_truncates_the_preview_and_shows_the_omission_hint() {
-    // T070-tester S1 pin: >12 lines swaps in the first-12-lines preview and
-    // mounts the `仅显示前 12 行` hint; the full SQL stays out of the tree.
     let long_sql = (1..=20u32)
         .map(|line| format!("SELECT {line}, 'x' AS pad_{line}"))
         .collect::<Vec<_>>()
@@ -412,8 +367,6 @@ fn a_long_sql_truncates_the_preview_and_shows_the_omission_hint() {
 
 #[test]
 fn the_failure_branch_of_the_main_page_does_not_mount_the_host() {
-    // T070-tester S2 pin: React renders the host only in the healthy
-    // branch (MainPage.tsx:140); the load-failed window leaves it out.
     let mut state = AppState::default();
     state.connections_load_error = Some("load failed".to_string());
     let mut rt = main_runtime(state, (960.0, 640.0), true);

@@ -1,7 +1,3 @@
-//! Owner-scoped requests and deliveries for native All and String search.
-//!
-//! Both searches share generic envelopes; their actions and hit shapes stay
-//! distinct. The crate root remains the public import surface.
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct NativeKvStringSearchOwner {
@@ -69,7 +65,6 @@ pub enum NativeKvStringSearchError {
     Unavailable,
     Invalid,
     PermissionDenied,
-    /// No safe proof of Redis task retirement; reconnect to obtain a new physical session.
     Quarantined {
         permission_denied: bool,
     },
@@ -85,7 +80,6 @@ pub struct NativeKvSearchDelivery<A, R> {
 pub type NativeKvStringSearchDelivery =
     NativeKvSearchDelivery<NativeKvStringSearchAction, NativeKvStringSearchReply>;
 
-/// Left-rail All and String share the connection-owned physical scan slot.
 pub type NativeKvAllSearchRequest = NativeKvSearchRequest<NativeKvAllSearchAction>;
 
 #[derive(Clone, Debug, Eq, PartialEq)]

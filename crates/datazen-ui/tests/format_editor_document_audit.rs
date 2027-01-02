@@ -1,19 +1,8 @@
-//! T220 audit: the formatEditorDocument edit calculation, verified
-//! against the React source re-read line by line and
-//! `format/__tests__/formatEditorDocument.test.ts` (the
-//! selection-scope group in full). The formatter itself runs in the
-//! host worker; these tests pin what the editor does with its
-//! completed output.
-//!
-//! Tester-written: every expectation below is re-derived from the React
-//! files.
 
 use datazen_ui::components::sql_editor::format_editor_document::{
     format_editor_output, FormatEdit,
 };
 
-/// React test: formats only the selection and leaves surrounding code
-/// byte-identical.
 #[test]
 fn selection_formats_only_the_selection() {
     let before = "SELECT 1;\n";
@@ -36,15 +25,11 @@ fn selection_formats_only_the_selection() {
     assert_eq!(edit.from, from);
     assert_eq!(edit.to, to);
     assert_eq!(edit.insert, "Select id,name from users");
-    // The surrounding halves are untouched by construction (the edit
-    // covers exactly the selection).
     let replaced = format!("{}{}{}", &doc[..edit.from], edit.insert, &doc[edit.to..]);
     assert!(replaced.starts_with(before));
     assert!(replaced.ends_with(after));
 }
 
-/// React test: keeps the formatted block selected so it can be re-run
-/// immediately.
 #[test]
 fn the_formatted_block_stays_selected() {
     let target = "select  id,name   from users";
@@ -57,16 +42,12 @@ fn the_formatted_block_stays_selected() {
         usize::MAX,
     )
     .expect("it formats");
-    // selection.empty === false: anchor != head, spanning the block.
     assert_eq!(edit.anchor, 0);
     assert_eq!(edit.head, edit.insert.len());
     assert_ne!(edit.anchor, edit.head);
-    // The selected text is the whole (new) document.
     assert_eq!(edit.insert.len(), edit.head - edit.anchor);
 }
 
-/// React test: preserves the leading indentation of an indented
-/// selection (the block keeps sitting at the user's depth).
 #[test]
 fn an_indented_selection_keeps_its_indent() {
     let doc = "  select  1";
@@ -79,8 +60,6 @@ fn an_indented_selection_keeps_its_indent() {
         usize::MAX,
     )
     .expect("it formats");
-    // The first line keeps the (out-of-selection) line prefix; the
-    // second line gains the block's own indent.
     assert_eq!(edit.insert, "select  1\n  second");
     let replaced = format!("{}{}{}", &doc[..edit.from], edit.insert, &doc[edit.to..]);
     assert!(
@@ -89,7 +68,6 @@ fn an_indented_selection_keeps_its_indent() {
     );
 }
 
-/// A mid-line selection owns no indent: nothing is re-indented.
 #[test]
 fn a_mid_line_selection_owns_no_indent() {
     let doc = "aaaa bbbb";
@@ -107,8 +85,6 @@ fn a_mid_line_selection_owns_no_indent() {
     );
 }
 
-/// React test: formats the whole document when there is no selection
-/// (the cursor lands at the statement anchor, an empty selection).
 #[test]
 fn the_whole_document_formats_without_a_selection() {
     let edit = format_editor_output(
@@ -122,15 +98,10 @@ fn the_whole_document_formats_without_a_selection() {
     .expect("it formats");
     assert_eq!(edit.from, 0);
     assert_eq!(edit.insert, "Select id,name from users");
-    // A single statement: the anchor is its content start, and the
-    // selection is empty (anchor == head).
     assert_eq!(edit.anchor, 0);
     assert_eq!(edit.head, edit.anchor);
 }
 
-/// React test: anchors the cursor to the same statement after a
-/// whole-document format — the cursor stays inside the third statement
-/// rather than at a stale absolute offset.
 #[test]
 fn the_cursor_anchors_to_its_statement() {
     let doc = "select 1;\nselect 2;\nselect  3   from t;";
@@ -144,13 +115,9 @@ fn the_cursor_anchors_to_its_statement() {
         "the anchor lands in the third statement"
     );
     assert!(edit.head < formatted.len());
-    // And it is the statement's CONTENT start (after the leading
-    // newline of its line, not the newline itself).
     assert_eq!(edit.head, third);
 }
 
-/// The statement-count-changes fallback: a clamped raw offset when the
-/// ordinal no longer exists in the formatted text.
 #[test]
 fn the_statement_fallback_clamps() {
     let doc = "select 1;\nselect 2;\nselect  3   from t;";
@@ -160,18 +127,13 @@ fn the_statement_fallback_clamps() {
         cursor,
         cursor,
         cursor,
-        // The formatter collapses to ONE statement: ordinal 2 is gone.
         "SELECT 1;".to_owned(),
         usize::MAX,
     )
     .expect("it formats");
-    // min(cursor, formatted.len()) — the cursor was past the short
-    // result, so it clamps to the end.
     assert_eq!(edit.head, "SELECT 1;".len());
 }
 
-/// React test: a no-op when the formatted text equals the original —
-/// the whole-document and the selection branches both guard.
 #[test]
 fn unchanged_formats_are_no_ops() {
     let nothing = format_editor_output(
@@ -183,13 +145,10 @@ fn unchanged_formats_are_no_ops() {
         usize::MAX,
     );
     assert!(nothing.is_none());
-    // A whitespace-only selection formatting to itself is nothing either.
     let selection = format_editor_output("a   b", 1, 4, 4, "   ".to_owned(), usize::MAX);
     assert!(selection.is_none());
 }
 
-/// The output bound: an oversized formatted result is refused (the
-/// editor's async job and the workflow step both carry a byte budget).
 #[test]
 fn an_oversized_result_is_refused() {
     let big = "x".repeat(9);
@@ -219,8 +178,6 @@ fn remapping_ignores_lexical_semicolons_and_counts_delimiter_only_ordinals() {
     let original = "-- old;\nselect [x]];名字], $$💜; else$$, (1;2);;\n    SELECT final;";
     let formatted = "-- new;\nSELECT [x]];名字], $$💜; else$$, (1;2);\n    ;\n \tSELECT FINAL;";
     let expected = formatted.find("SELECT FINAL").unwrap();
-    // The blank separator is a physical ordinal with no valid content;
-    // neither its semicolon nor semicolons inside lexical regions grab caret.
     for offset in [
         original.find("final").unwrap(),
         original.rfind('\n').unwrap() + 2,
@@ -249,8 +206,6 @@ fn remapping_selects_preceding_neighbor_for_leading_whitespace_only() {
         formatted.find("-- new note").unwrap(),
     );
 
-    // React locates the source in valid content, but the formatted lookup
-    // uses all ranges: ordinal 1 is this semicolon-only span's content start.
     assert_eq!(
         anchor_for_format("select 1; select 2;", "SELECT 1;\n  ;\nSELECT 3;", 13),
         "SELECT 1;\n  ".len(),
@@ -261,8 +216,6 @@ fn remapping_selects_preceding_neighbor_for_leading_whitespace_only() {
 fn pure_comment_fallback_maps_utf16_without_splitting_native_utf8() {
     let original = "--🚲 pure comment\n";
     let formatted = "'🥹🦋';";
-    // The caret after the bicycle is 4 UTF-16 units from the start. Target
-    // position 4 is between the butterfly's surrogates; floor to its start.
     assert_eq!(
         anchor_for_format(original, formatted, "--🚲".len()),
         formatted.find('🦋').unwrap(),

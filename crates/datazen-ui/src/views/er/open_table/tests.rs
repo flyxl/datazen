@@ -306,7 +306,6 @@ fn batch_render_hints_refuse_length_mismatch_and_wrong_owners() {
     let actual = authorized_targets(&request, wanted(), vec![Some(bound.clone()), None]);
     assert_eq!(actual.len(), 1);
     assert_eq!(actual.get(&identity.table), Some(&bound));
-    // An allowed table cannot be substituted for the second request's name.
     let swapped = authorized_targets(&request, wanted(), vec![None, Some(bound.clone())]);
     assert!(swapped.is_empty());
     for wrong in [

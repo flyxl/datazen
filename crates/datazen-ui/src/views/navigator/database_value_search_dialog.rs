@@ -1,17 +1,3 @@
-//! Port of `packages/frontend/src/windows/connection/navigator/DatabaseValueSearchDialog.tsx`.
-//!
-//! The scan itself is host-owned (`ValueSearchDriver` + IPC); this view owns the
-//! cockpit: value/mode, scope and type selectors, the schema-qualified picker,
-//! cost/progress/answer surfaces and the locate intent. Everything observable
-//! is a [`ValueSearchVm`] value plus [`ValueSearchHostPort`] callbacks — no fake
-//! IPC, promise, timer or thread.
-//!
-//! ## Keys
-//!
-//! React `data-testid`s are preserved on the dialog and every control/row
-//! (`value-search-input`, `-mode`, `-start`, `-scope`, `-types`, `-results`,
-//! `value-search-result-{key}`, `value-search-locate-{key}`, …).
-//!
 use crate::ui::prelude::*;
 use std::rc::Rc;
 
@@ -28,8 +14,6 @@ mod value_search_model;
 pub use value_search_model::*;
 type PickFn<S> = Rc<dyn Fn(&mut S, &str) + 'static>;
 
-/// Kit select wrapper with per-key open state; the built trigger is renamed to
-/// the React `data-testid` so callers see the exact key.
 fn select_el<S: 'static>(
     key: &str,
     labels: &[String],
@@ -104,7 +88,6 @@ fn button<S: 'static>(
     el.build_keyed(&palette, key)
 }
 
-/// Build the dialog into `layer`. A closed dialog mounts nothing.
 pub fn database_value_search_dialog<S: 'static>(
     vm: &ValueSearchVm,
     dark: bool,
@@ -143,8 +126,6 @@ pub fn database_value_search_dialog<S: 'static>(
         });
     let mut body = col().fit_width().gap(12.0);
 
-    // One start action shared by the button and the value field's Enter key,
-    // mirroring React's `start()` (guarded by value, targets and busy state).
     let start_action: Option<Rc<dyn Fn(&mut S) + 'static>> = host.on_start.clone().map(|cb| {
         let request = StartRequest {
             db_session_id: vm.db_session_id.clone(),
@@ -157,7 +138,6 @@ pub fn database_value_search_dialog<S: 'static>(
         Rc::new(move |s: &mut S| cb(s, request.clone())) as Rc<dyn Fn(&mut S)>
     });
 
-    // Search line: value + match mode + start/pause/resume/cancel.
     let mut value_field = TextField::standard("value-search-input", &vm.value)
         .pad_x(8.0)
         .grow()
@@ -258,7 +238,6 @@ pub fn database_value_search_dialog<S: 'static>(
     }
     body = body.child(search_line);
 
-    // Scope line: all/selected + searchable type scope.
     let scope_labels = [
         t("valueSearch.scope.all").replace("{count}", &all_targets.len().to_string()),
         t("valueSearch.scope.selected").replace("{count}", &vm.selected_keys.len().to_string()),
@@ -328,7 +307,6 @@ pub fn database_value_search_dialog<S: 'static>(
             .child(type_select),
     );
 
-    // Selected-scope table picker: schema-qualified, filterable.
     if vm.scope == SearchScope::Selected {
         let mut picker =
             layout::stack("value-search-table-picker", 6.0).border(1.0, k.c.border_base);
@@ -427,8 +405,6 @@ pub fn database_value_search_dialog<S: 'static>(
         }
         if progress.status == SearchStatus::Done {
             if let Some(ms) = progress.elapsed_ms {
-                // React uses Math.round(ms / 1000); add half a second before the
-                // integer division so 1500ms reports 2s, then keep the 1s floor.
                 let seconds = ((ms + 500) / 1000).max(1);
                 body = body.child(
                     k.muted_text(

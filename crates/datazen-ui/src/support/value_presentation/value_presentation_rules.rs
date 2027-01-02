@@ -1,47 +1,3 @@
-//! Port of `packages/frontend/src/lib/valuePresentation/valuePresentationRules.ts`.
-//!
-//! The global rules model of the timestamp presentation (issue-32 T08,
-//! design §5, PRD §3.1/§4): a rule is name + enabled + match conditions
-//! (all present conditions AND together; at least one required) + a full
-//! `TimestampOptions`. Rules sit between column overrides and the global
-//! default; the first matching rule freezes the column's interpretation.
-//!
-//! # What maps where
-//!
-//! - **The restricted-regex validator ports verbatim.** The hand-written
-//!   recursive-descent parser (quantifier/alternation/nullable flags per
-//!   node, rejecting backreferences, lookaround, `\p`/`\u`/`\x` escapes,
-//!   nested quantifiers, quantified alternation, quantified-nullable
-//!   groups, unclosed groups/classes and trailing backslashes) is the same
-//!   algorithm over bytes instead of UTF-16 units — error *offsets* are
-//!   byte offsets (the React tests never pin offset text).
-//! - **`new RegExp(source, flags).test(value)` → the `regex` crate.**
-//!   Matching stays an unanchored substring search; the `i` flag maps to
-//!   `case_insensitive(true)`. The crate's engine is non-backtracking
-//!   (linear time), which is strictly *safer* than the JS engine the
-//!   restricted subset was designed to fence in — the subset is still
-//!   enforced verbatim because the persisted `source` must stay
-//!   portable between the two runtimes.
-//! - **Two escape spellings are normalized before compiling** (compile
-//!   adapter, [`normalize_pattern_for_engine`]): JS `\0` (NUL) becomes
-//!   `\x00`, and `\b` inside a character class (JS backspace) becomes
-//!   `\x08` — the `regex` crate has no octal escapes and no in-class
-//!   `\b`. Both rewrites are position-aware (escape pairs consumed
-//!   together, leading-`]` literal handling) and semantics-preserving.
-//!   `[\B]` stays a compile error in both engines, matching JS.
-//! - **Trim semantics**: `.trim()` is Unicode-aware in both; the
-//!   "contains whitespace" check uses `char::is_whitespace` (JS `\s` also
-//!   matches U+FEFF — a documented one-codepoint delta, unreachable from
-//!   the identifier inputs the editor produces).
-//! - **`Object.freeze` is elided** (ownership); canonical rules serialize
-//!   to React's exact JSON (the `match` key keeps its name via a serde
-//!   rename).
-//!
-//! # Known deltas (type-level)
-//!
-//! Non-object / non-string runtime inputs are representable here as
-//! `serde_json::Value` variants, so every garbage shape the React tests
-//! feed still produces the same pathed problems.
 
 mod name_pattern;
 
@@ -53,21 +9,12 @@ use serde::{Deserialize, Serialize};
 
 use super::timestamp_config::{read_nested_options, TimestampOptions};
 
-/// Rule count cap (design §5: count and input length both capped).
 pub const MAX_VALUE_PRESENTATION_RULES: usize = 20;
-/// Per-pattern (exact value or regex source) length cap in characters.
 pub const MAX_PATTERN_LENGTH: usize = 128;
-/// Rule-name length cap in characters.
 pub const MAX_RULE_NAME_LENGTH: usize = 64;
-/// Identifier-class exact value length cap.
 pub const MAX_MATCH_VALUE_LENGTH: usize = 128;
 
-// ---------------------------------------------------------------------------
-// Model
-// ---------------------------------------------------------------------------
 
-/// Name pattern: an exact value (whole-string equality) or a restricted
-/// regex. Only the source and flags persist — never a compiled object.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub enum ValuePresentationNamePattern {
@@ -81,8 +28,6 @@ pub enum ValuePresentationNamePattern {
     },
 }
 
-/// A rule's match conditions: every present field ANDs; at least one
-/// required. Table-level conditions demand the source field to exist.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", bound(deserialize = "P: Deserialize<'de>"))]
 pub struct RuleConditions<P> {
@@ -116,8 +61,6 @@ impl<P> Default for RuleConditions<P> {
 }
 
 impl<P> RuleConditions<P> {
-    /// The dialog and stored rules use different regex dialects. Both require
-    /// every specified field to exist and match in the same column context.
     pub(crate) fn matches(
         &self,
         ctx: &ValuePresentationRuleContext<'_>,
@@ -140,7 +83,6 @@ impl<P> RuleConditions<P> {
     }
 }
 
-/// One global rule: name, enabled switch, match conditions, options.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ValuePresentationRule {
     pub name: String,
@@ -150,8 +92,6 @@ pub struct ValuePresentationRule {
     pub options: TimestampOptions,
 }
 
-/// The column context a rule matches against; missing table-level fields
-/// can never satisfy table-level conditions.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ValuePresentationRuleContext<'a> {
     pub connection_id: Option<&'a str>,
@@ -164,18 +104,13 @@ pub struct ValuePresentationRuleContext<'a> {
 
 pub use super::contracts::ConfigValidationProblem as ValuePresentationRuleProblem;
 
-/// `validate_value_presentation_rule`'s result.
 #[derive(Debug, PartialEq)]
 pub enum ValuePresentationRuleValidation {
     Ok(Box<ValuePresentationRule>),
     Err(Vec<ValuePresentationRuleProblem>),
 }
 
-// ---------------------------------------------------------------------------
-// Identifier text reading
-// ---------------------------------------------------------------------------
 
-/// Identifier-class text: trimmed, non-empty, no inner whitespace, capped.
 fn read_identifier_value(
     value: Option<&serde_json::Value>,
     path: &str,
@@ -211,9 +146,6 @@ fn read_identifier_value(
     Some(trimmed.to_string())
 }
 
-// ---------------------------------------------------------------------------
-// Rule validation
-// ---------------------------------------------------------------------------
 
 fn read_name_pattern(
     value: Option<&serde_json::Value>,
@@ -255,8 +187,6 @@ fn read_name_pattern(
             match object.get("source") {
                 Some(serde_json::Value::String(source)) => {
                     let source = source.trim();
-                    // flags: absent → None; string → Some; anything else →
-                    // a type problem (and no pattern).
                     let flags: Option<Option<String>> = match object.get("flags") {
                         None => Some(None),
                         Some(serde_json::Value::String(flags)) => Some(Some(flags.clone())),
@@ -379,9 +309,6 @@ fn read_rule_match(
     Some(r#match)
 }
 
-/// Complete structural validation of unknown JSON input: a rebuilt
-/// canonical rule on success, every pathed problem on failure. Illegal
-/// rules must not save (PRD §3.1).
 pub fn validate_value_presentation_rule(
     input: &serde_json::Value,
 ) -> ValuePresentationRuleValidation {
@@ -430,9 +357,6 @@ pub fn validate_value_presentation_rule(
     }
 }
 
-/// Lenient rule-array parsing (storage boundary): non-arrays → empty;
-/// invalid entries drop (the store keeps its original text); at most
-/// MAX_VALUE_PRESENTATION_RULES valid entries survive.
 pub fn validate_value_presentation_rules(input: &serde_json::Value) -> Vec<ValuePresentationRule> {
     let Some(entries) = input.as_array() else {
         return Vec::new();
@@ -449,8 +373,6 @@ pub fn validate_value_presentation_rules(input: &serde_json::Value) -> Vec<Value
     rules
 }
 
-/// Duplicate-name check for the editor layer (case-sensitive): returns the
-/// first duplicated name, ignoring the row being edited.
 pub fn find_duplicate_rule_name(
     rules: &[ValuePresentationRule],
     ignore_index: Option<usize>,
@@ -467,12 +389,7 @@ pub fn find_duplicate_rule_name(
     None
 }
 
-// ---------------------------------------------------------------------------
-// Matching: AND within a rule; table-level conditions need the source
-// ---------------------------------------------------------------------------
 
-/// Whether one enabled rule matches the column context (callers exclude
-/// disabled rules first — see [`find_first_matching_rule`]).
 pub fn match_value_presentation_rule(
     rule: &ValuePresentationRule,
     context: &ValuePresentationRuleContext<'_>,
@@ -480,9 +397,6 @@ pub fn match_value_presentation_rule(
     rule.r#match.matches(context, match_name_pattern)
 }
 
-/// The first matching rule in list order, skipping disabled rules; None
-/// when nothing matches. The first match freezes the column's
-/// interpretation — callers never fall through to lower-priority rules.
 pub fn find_first_matching_rule<'a>(
     rules: &'a [ValuePresentationRule],
     context: &ValuePresentationRuleContext<'_>,
@@ -493,7 +407,6 @@ pub fn find_first_matching_rule<'a>(
         .find(|rule| match_value_presentation_rule(rule, context))
 }
 
-/// Human-readable match summary for rule-list rows.
 pub fn describe_rule_match(r#match: &ValuePresentationRuleMatch) -> String {
     let mut parts: Vec<String> = Vec::new();
     if let Some(connection) = &r#match.connection_id {

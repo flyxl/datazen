@@ -120,8 +120,6 @@ fn actual_native_save_sends_only_one_validated_override_and_preserves_noop_failu
         session.state().overrides.get(&key),
         Some(&ColumnPresentationOverride::Raw)
     );
-    // The saved value is now authoritative. Identical saves do not write and
-    // they clear the optimistic entry left by the previous failed attempt.
     stored.column_overrides = Some([(key.clone(), ColumnPresentationOverride::Raw)].into());
     assert_eq!(
         save(

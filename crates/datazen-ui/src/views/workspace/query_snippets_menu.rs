@@ -1,5 +1,3 @@
-//! Mount the reusable SnippetMenuButton on the active Native Query toolbar.
-//! The popup and callbacks share one owned snapshot of the existing store.
 
 use std::{rc::Rc, sync::Arc};
 
@@ -76,7 +74,6 @@ pub(super) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
                     if !saved_still_current(item, || state.host_snippets_snapshot()) {
                         return;
                     }
-                    // Never parse saved SQL as a snippet template.
                     state.insert_snippet_sql(&item.sql);
                 }
                 SnippetChoice::Builtin(index) => {

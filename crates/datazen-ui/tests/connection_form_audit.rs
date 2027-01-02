@@ -1,9 +1,3 @@
-//! T103 independent audit: ConnectionFormBody + ConnectionImportFields.
-//!
-//! Asserts observable behaviour through `Runtime` (rendered element tree, keys,
-//! rects and owner state), derived from the React sources rather than from the
-//! port's own self-reports. Every probe here is independent of the coder's
-//! `connection_form_parts.rs` suite.
 
 use rune::{Cx, El, Env, Runtime};
 
@@ -89,12 +83,7 @@ fn texts<S>(rt: &Runtime<S>) -> Vec<String> {
         .collect()
 }
 
-// ---- D1: the index variant must carry React's IndexConnectionFields label ---------------------
 
-/// React `IndexConnectionFields` renders `<Label>{t('newConn.databaseIndex')}</Label>` above the
-/// numeric input. The port's `index_field` is passed straight into `standard_fields` (which
-/// pushes a bare `input_field` with no `field_block`), so the label is dropped and the key
-/// `newConn.databaseIndex` is never used anywhere in the crate.
 #[test]
 fn index_variant_shows_database_index_label() {
     let mut vm = FormBodyVm::default();
@@ -110,7 +99,6 @@ fn index_variant_shows_database_index_label() {
     assert!(has(&rt, "new-conn-database-index"), "index input still mounted");
 }
 
-// ---- Coverage: branches the coder's suite does not exercise ------------------------------------
 
 #[test]
 fn has_username_false_hides_username_but_keeps_password() {
@@ -167,10 +155,7 @@ fn inline_variant_keeps_all_sections_when_ready() {
     );
 }
 
-// ---- Geometry channel independent of the coder's assertions ------------------------------------
 
-/// Both components must leave every laid out element inside the window, in both themes and at
-/// both required sizes, including the densest content states.
 #[test]
 fn audit_geometry_stays_inside_both_windows_both_themes() {
     for dark in [true, false] {

@@ -1,33 +1,7 @@
-//! The table-read settings the aggregate re-exports — ported from React
-//! `packages/frontend/src/types/settings.ts` (tasklist T255; the aggregate
-//! slice landed with `types/index.ts`, T211).
-//!
-//! React's `types/index.ts` re-exports `DefaultTableSort`, `GridDensity`
-//! and `RowCountMode` from `./settings` — the three settings a table read
-//! consults before it asks the host for rows. The TS file's own header
-//! records why they live there — not in `@datazen/backend-client`: they are
-//! **host** preferences (the shared transport carries a whitelist of
-//! portable preferences, and these are about how a grid reads a table).
-//! The shared types and their defaults are available through
-//! `datazen_ui_api::types` to the table, query result and settings views.
-//!
-//! Pure contracts — no IO, no state — so the module compiles for wasm32
-//! exactly like its `chart_types` sibling.
 
 use serde::{Deserialize, Serialize};
 
 wire_enum! {
-    /// React `RowCountMode = 'auto' | 'exact' | 'estimated' | 'none'` — how a
-    /// table read obtains its row count.
-    ///
-    /// - `auto` — the host does not force a strategy: the driver declares what
-    ///   it can do, and the grid shows whatever the driver answered (today's
-    ///   behaviour, and the default for that reason);
-    /// - `exact` — always `COUNT(*)`, however expensive;
-    /// - `estimated` — ask for an estimate when the database has one; the host
-    ///   falls back to an exact count when it does not;
-    /// - `none` — do not count at all; the pager then shows the page number
-    ///   only.
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
     #[serde(rename_all = "camelCase")]
     pub enum RowCountMode {
@@ -51,13 +25,6 @@ impl RowCountMode {
 }
 
 wire_enum! {
-    /// React `DefaultTableSort = 'primaryKeyAsc' | 'primaryKeyDesc' | 'none'` —
-    /// the order a table read uses when the user did not ask for one.
-    ///
-    /// - `primaryKeyAsc` — the driver's own default (today's behaviour);
-    /// - `primaryKeyDesc` — the primary key, descending;
-    /// - `none` — no order at all; paging may then repeat or skip rows, and
-    ///   the grid says so.
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
     #[serde(rename_all = "camelCase")]
     pub enum DefaultTableSort {
@@ -78,7 +45,6 @@ impl DefaultTableSort {
         }
     }
 
-    /// Only the persisted global choices; the toolbar's inherit is not one.
     pub fn from_wire(value: &str) -> Option<Self> {
         match value {
             "primaryKeyAsc" => Some(Self::PrimaryKeyAsc),
@@ -90,14 +56,6 @@ impl DefaultTableSort {
 }
 
 wire_enum! {
-    /// React `GridDensity = 'compact' | 'standard' | 'relaxed'` — the row
-    /// density of the data grids (DB-17).
-    ///
-    /// The setting is a **delta**, not an absolute height: each grid keeps its
-    /// own default row height (the table grid and the query-result grid
-    /// differ), and the density shifts it. `standard` is a delta of zero, so
-    /// the default changes nothing anywhere — the PRD's "do not change
-    /// defaults" holds per grid.
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
     #[serde(rename_all = "camelCase")]
     pub enum GridDensity {
@@ -125,43 +83,20 @@ impl GridDensity {
     }
 }
 
-/// React `DEFAULT_ROW_COUNT_MODE: RowCountMode = 'auto'` — the default
-/// row-count mode: nobody forces a strategy, the driver decides.
 pub const DEFAULT_ROW_COUNT_MODE: RowCountMode = RowCountMode::Auto;
 
-/// React `DEFAULT_ROW_COUNT_ESTIMATE_THRESHOLD = 200_000` — the default
-/// threshold of the `auto` mode: above this many rows an automatic count
-/// estimates instead of counting. A table of 200 001 rows is not worth a
-/// full `COUNT(*)`.
 pub const DEFAULT_ROW_COUNT_ESTIMATE_THRESHOLD: u64 = 200_000;
 
-/// React `DEFAULT_TABLE_SORT: DefaultTableSort = 'primaryKeyAsc'` — the
-/// default order: the driver's own default, which is the primary key
-/// ascending.
 pub const DEFAULT_TABLE_SORT: DefaultTableSort = DefaultTableSort::PrimaryKeyAsc;
 
-/// React `DEFAULT_GRID_DENSITY: GridDensity = 'standard'` — the default
-/// density: a delta of zero, the behaviour before the setting existed.
 pub const DEFAULT_GRID_DENSITY: GridDensity = GridDensity::Standard;
 
-/// React `DEFAULT_GRID_ALTERNATING_ROWS = true` — alternating row
-/// backgrounds (DB-17). Default `true`: the grid has striped odd rows since
-/// it exists — turning it off is the opt-in.
 pub const DEFAULT_GRID_ALTERNATING_ROWS: bool = true;
 
-/// React `DEFAULT_GRID_ROW_NUMBERS = true` — the row-number gutter (DB-17).
-/// Default `true`: the `#` column has been there since the grid exists.
-/// Turning it off trades the gutter's click-to-select affordance for one
-/// more column of data.
 pub const DEFAULT_GRID_ROW_NUMBERS: bool = true;
 
-/// React `DEFAULT_GRID_AUTO_HIDE_SCROLLBAR = false` — auto-hide grid
-/// scrollbars (DB-17). Default `false`: scrollbars stay visible — the
-/// pre-setting behaviour. On, they appear only while the grid is hovered.
 pub const DEFAULT_GRID_AUTO_HIDE_SCROLLBAR: bool = false;
 
-/// A single authoritative read of table-read and grid-display preferences.
-/// It is a process-local projection, not a second persisted settings document.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TableDataPreferences {
     pub row_count_mode: RowCountMode,

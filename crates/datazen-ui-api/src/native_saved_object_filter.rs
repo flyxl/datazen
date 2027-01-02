@@ -1,4 +1,3 @@
-//! Credential-free review protocol for a saved object's Navigator projection.
 use std::{
     collections::{BTreeMap, BTreeSet},
     sync::{

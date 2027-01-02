@@ -34,8 +34,6 @@ impl datazen_ui_api::ports::ApplicationPort for LiveAdapter {
     }
 
     fn native_app_version(&self) -> Option<String> {
-        // Keep the app version sourced from the canonical workspace package
-        // manifest; CARGO_PKG_VERSION belongs to the Rune host crate.
         #[derive(serde::Deserialize)]
         struct Release {
             version: String,
@@ -187,9 +185,6 @@ impl datazen_ui_api::ports::ApplicationPort for LiveAdapter {
 
     #[cfg(target_os = "linux")]
     fn supports_native_combined_retention(&self) -> bool {
-        // This LiveAdapter always constructs both local stores and the
-        // Combined worker on Linux. The worker checks both stores at review;
-        // a startup storage/runtime failure remains typed Unavailable.
         true
     }
 

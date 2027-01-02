@@ -1,4 +1,3 @@
-//! The Editor switch and the ER reader share the same adapter-owned revision.
 use super::LiveAdapter;
 use crate::settings::{settings_path, FileSettingsRepository};
 use datazen_ui_api::NativeFkPrediction;
@@ -27,9 +26,6 @@ impl LiveAdapter {
         let cache = self.settings_document.lock().ok()?;
         let mut revision = self.fk_prediction.lock().ok()?;
         let current = (*revision)?;
-        // A separate settings action may have refreshed the shared document
-        // from disk. Invalidate the old reader even when that action edited
-        // another field.
         if enabled(cache.as_object()?) != Some(current.enabled) {
             *revision = snapshot(&cache);
         }

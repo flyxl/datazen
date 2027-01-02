@@ -1,8 +1,3 @@
-//! T489 independent audit (tester, not coder).
-//!
-//! Precise probes of branches the shipped 7 tests do not pin: the secondary
-//! (context-menu) press, tab-label edge cases, the active-only underline, and
-//! a non-vacuous `visible`-rect geometry channel for the pinned 48pt strip.
 
 use std::cell::RefCell;
 use std::rc::Rc;

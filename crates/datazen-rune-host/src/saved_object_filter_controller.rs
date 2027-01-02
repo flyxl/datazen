@@ -1,4 +1,3 @@
-//! Saved-profile object filter review on the connection worker's FIFO.
 use std::sync::Arc;
 
 use datazen_ui_api::native_saved_object_filter::{
@@ -66,8 +65,6 @@ impl Controller {
     ) -> Outcome {
         self.retire_if_changed(session);
         let (_, target) = request.scope();
-        // A profile can be edited from a disconnected window while a driver
-        // handle from an earlier visit is still being retained by the host.
         if target
             .session
             .as_ref()
@@ -133,8 +130,6 @@ impl Controller {
                     Ok(SavedObjectFilterOutcome::Stale) => Outcome::Stale,
                     Ok(SavedObjectFilterOutcome::UnsupportedShape) => Outcome::Unavailable,
                     Err(_) => {
-                        // An unsuccessful persistence attempt has no postimage.
-                        // A retry must still compare against the reviewed row.
                         self.draft = Some(draft);
                         Outcome::Failed
                     }

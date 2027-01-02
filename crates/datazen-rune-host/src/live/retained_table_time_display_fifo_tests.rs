@@ -1,4 +1,3 @@
-//! Real Native host FIFO; no window, external DB, settings or user profile.
 use super::{ConnectionService, LiveAdapter};
 use crate::startup_diagnostics_consent::{DefaultProfile, ProfileAnchor};
 use crate::store::test_support::sqlite_config;
@@ -258,8 +257,6 @@ fn native_time_display_fifo_embargoes_raw_export_until_exact_ack() {
         "export uses typed raw rows"
     );
 
-    // A successfully committed offer could arrive after its route left.
-    // In that case UI still owns raw 3, so its exact export must still work.
     let request = candidate(&host, 3, 4);
     let (_, abandoned) = read_retained(&mut host, request.clone());
     let ack = dto::Ack {
@@ -278,7 +275,6 @@ fn native_time_display_fifo_embargoes_raw_export_until_exact_ack() {
         Outcome::Saved
     ));
 
-    // Skipped wire generations never invalidate an exact accepted seed.
     assert!(!host.begin_native_table_time_display(request));
     let request = candidate(&host, 3, 6);
     let (_, pending) = read_retained(&mut host, request.clone());

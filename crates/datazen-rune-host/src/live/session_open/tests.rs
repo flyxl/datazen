@@ -19,8 +19,6 @@ fn reused_workspace_sql_file_config_preserves_the_exact_catalog_endpoint_keys() 
                 "options": {"opaque": {"synthetic": [false, null, "text"]}},
             }))
             .unwrap();
-            // Preserve the previous independent-by-catalog-entry policy as
-            // the oracle, not a copy of the new reusable projection.
             let expected: HashMap<_, _> = databases
                 .iter()
                 .map(|database: &String| {

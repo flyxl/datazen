@@ -1,4 +1,3 @@
-//! Bind close confirmation and precise host cancellation to one running query.
 use std::rc::Rc;
 
 use datazen_ui_api::TabKind;
@@ -31,7 +30,6 @@ impl CloseIntent {
 pub(crate) struct NativeQuery {
     pub generation: u32,
     tab: u32,
-    // Keep only the editor-side statement; expanded bind values belong to the worker.
     display_sql: String,
     stop_requested: bool,
     close_after_stop: bool,
@@ -106,10 +104,6 @@ impl AppState {
             || self.ask_before_closing_create_table(id)
     }
 
-    /// A create-table tab with draft content asks before its draft is lost —
-    /// the same guard the editor's own Cancel button applies. A pending
-    /// request owns the close (one decision at a time, like the unsaved
-    /// queries), so repeats defer instead of falling through to a force close.
     fn ask_before_closing_create_table(&mut self, id: u32) -> bool {
         if self.create_table.tab != Some(id) {
             return false;
@@ -258,9 +252,6 @@ impl AppState {
             .filter(|q| q.generation == generation)
         {
             query.stop_requested = false;
-            // A previously requested manual stop can fail while the user is
-            // still reading the close confirmation. Keep that unconfirmed
-            // target so accepting the dialog can request the stop again.
             let window = std::mem::take(&mut query.close_after_stop)
                 && query
                     .close_intent
@@ -329,10 +320,6 @@ impl AppState {
         else {
             return false;
         };
-        // The host sends QueryTerminal before the result delivery. Keep the
-        // exact editor owner until that delivery so query failures can be
-        // attributed to a pinned transaction; a confirmed close still settles
-        // immediately at the terminal receipt.
         if terminal && !current.close_after_stop {
             return false;
         }
@@ -383,8 +370,6 @@ impl AppState {
     }
 
     fn complete_running_tab_close(&mut self, running: u32, targets: Vec<u32>, unsaved: &[u32]) {
-        // Revalidate the original targets before changing selection. New
-        // tabs and text edited while the stop was in flight must survive.
         let clean: Vec<_> = targets
             .into_iter()
             .filter(|id| {

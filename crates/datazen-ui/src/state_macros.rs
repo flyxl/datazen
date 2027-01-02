@@ -1,9 +1,3 @@
-//! Declare a state record and its initial values together. Use derive(Default)
-//! for ordinary records. Here an initializer overrides Default for one field,
-//! and the same platform gates apply to the declaration and construction.
-//! One optional type parameter lets a view store callbacks on a state
-//! without requiring that state itself to implement Default. An optional
-//! constructor input lets a host replace a default before any data is built.
 macro_rules! state_with_defaults {
     (
         $(#[$attr:meta])*
@@ -49,8 +43,6 @@ macro_rules! state_with_defaults {
 
 pub(crate) use state_with_defaults;
 
-/// Read-only projections of private state. Accessors with computation,
-/// validation or side effects stay as explicit methods.
 macro_rules! getters {
     ($($(#[$attr:meta])* $vis:vis $field:ident: $ty:ty $(=> $how:ident)?;)+) => {
         $(
@@ -67,8 +59,6 @@ macro_rules! getters {
 }
 pub(crate) use getters;
 
-/// Keep stable identifiers beside the variants they identify. An optional
-/// reverse lookup accepts exactly those spellings and rejects unknown values.
 macro_rules! named_enum {
     (
         $(#[$meta:meta])*

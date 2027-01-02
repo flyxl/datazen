@@ -1,4 +1,3 @@
-//! Shared comparison, mapping and job state for the native sync wizard.
 
 pub mod compare_summary;
 pub mod data_sync_compare_step;

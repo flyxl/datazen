@@ -1,8 +1,3 @@
-//! Dashboard tab: the data-driven metric-card grid and full-size chart cards.
-//!
-//! React derives both from the status/history snapshots and hides a card whose
-//! backing field is absent. Each chart consumes the real sampled history via
-//! the shared line or area renderer.
 
 use crate::ui::prelude::*;
 use std::collections::BTreeMap;
@@ -31,7 +26,6 @@ pub struct MetricCardVm {
     pub color: &'static str,
 }
 
-/// React `cards`: 11 definitions, filtered to those with backing data.
 pub fn metric_cards(vm: &ServerStatusVm) -> Vec<MetricCardVm> {
     let status = match &vm.status {
         Some(status) => status,
@@ -147,7 +141,6 @@ pub fn metric_cards(vm: &ServerStatusVm) -> Vec<MetricCardVm> {
     cards
 }
 
-/// JS `String(number)`: integers without a trailing `.0`.
 fn fmt_num(value: f64) -> String {
     if value.fract() == 0.0 && value.abs() < 9_007_199_254_740_992.0 {
         format!("{}", value as i64)
@@ -165,8 +158,6 @@ pub struct ChartCardVm {
     pub full_width: bool,
 }
 
-/// Keep series keys paired with their legend labels. When only one series has
-/// samples the whole chart still mounts, including its other legend entries.
 pub fn chart_cards(vm: &ServerStatusVm) -> Vec<ChartCardVm> {
     let mut cards = Vec::new();
     let mut add = |key, label: &str, chart_type, full_width, series: &[(&str, &str)]| {
@@ -280,8 +271,6 @@ pub fn chart_cards(vm: &ServerStatusVm) -> Vec<ChartCardVm> {
     cards
 }
 
-/// Point count a chart would receive from `toChartData` (the union of sample
-/// timestamps across its series).
 pub fn chart_point_count(vm: &ServerStatusVm, card: &ChartCardVm) -> usize {
     let mut stamps = std::collections::BTreeSet::new();
     for key in &card.series_keys {
@@ -294,7 +283,6 @@ pub fn chart_point_count(vm: &ServerStatusVm, card: &ChartCardVm) -> usize {
     stamps.len()
 }
 
-/// Build the dashboard body: metric grid + the chart section when populated.
 pub(super) fn build<S: 'static>(
     vm: &ServerStatusVm,
     renderers: &BTreeMap<&'static str, NativeChartRenderers>,
@@ -432,7 +420,6 @@ fn chart_card<S: 'static>(
     )
 }
 
-/// React `toChartData` union length, exposed for the pure tests.
 pub fn to_chart_point_count(
     keys: &[String],
     history: &std::collections::BTreeMap<String, Vec<TrendPointVm>>,

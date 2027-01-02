@@ -80,7 +80,6 @@ fn literal_find_paint_only_marks_exact_selection_and_keeps_unicode_and_lf_bounds
     let after_break = FindPaint::for_window(&multiline, 5..8, true).unwrap();
     assert_eq!(before_break.0[0].range, 2..6);
     assert_eq!(after_break.0[0].range, 2..6);
-    // CodeEditor receives document offsets even when one end is offscreen.
     assert_eq!(field_spans(&before_break), [2..6]);
     assert_eq!(field_spans(&after_break), [2..6]);
     assert_eq!(
@@ -119,8 +118,6 @@ fn regex_context_crossing_the_viewport_preserves_the_original_selection() {
     model.set_main_selection(0, 8);
     let paint = FindPaint::from_ranges(&model, [0..8], false).unwrap();
     assert_eq!(paint.0[0].fill.hex(), "#ff6a0054");
-    // The CodeEditor clips the field, so a viewport starting on the second
-    // row must not rebase the mark to that row or lose the exact selection.
     assert_eq!(visible_rows((20.0, 20.0), 0.0, 3, 20.0), Some(1..2));
     assert_eq!(field_spans(&paint), [0..8]);
     assert_eq!(model.selected_text(), model.doc());

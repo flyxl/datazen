@@ -1,4 +1,3 @@
-//! Foreground snapshots are always attributed to the exact local pane incarnation.
 use super::{AppState, KvPubSubAction, KvRead, KvReadKind, KvReply, TextEdit};
 use datazen_ui_api::native_kv::{KvPubSubGroup, KvPubSubMessage};
 use rune::Tx;
@@ -18,7 +17,6 @@ pub(super) struct Live {
     owner: Option<Pane>,
     opened: BTreeSet<Pane>,
     high_water: u64,
-    // A local Clear belongs to the live pane, not one foreground visit.
     cleared_through: BTreeMap<Pane, u64>,
     pending: Option<KvRead>,
     due: Option<f64>,
@@ -62,7 +60,6 @@ impl Live {
     pub(super) fn start(&mut self, request: KvRead, pane: Pane) {
         self.show(Some(pane));
         self.opened.insert(pane);
-        // An explicit FIFO operation supersedes a pending read visually.
         self.pending = Some(request);
         self.error = None;
     }
@@ -85,7 +82,6 @@ impl Live {
         }
         self.pending = None;
         if request.db_index.map(|db| (db, pane)) != owner || self.owner != owner {
-            // Re-read authority if the user navigates back.
             self.due = self
                 .owner
                 .filter(|pane| self.opened.contains(pane))
@@ -204,7 +200,7 @@ mod tests {
         deliver(&mut live, first, 1, &[2]);
         live.clear();
         assert!(live.rows.is_empty());
-        live.show(None); // Closing/reopening the tools without closing the DB tab.
+        live.show(None);
         deliver(&mut live, first, 2, &[2, 3]);
         assert_eq!(live.rows.iter().map(|msg| msg.id).collect::<Vec<_>>(), [3]);
         deliver(&mut live, other, 3, &[1]);

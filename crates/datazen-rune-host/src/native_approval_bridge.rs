@@ -1,4 +1,3 @@
-//! The in-process handoff between authenticated approval producers and the Rune window.
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::{mpsc, Arc, Mutex, OnceLock};

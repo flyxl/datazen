@@ -1,9 +1,3 @@
-//! T442 independent audit (tester, not coder).
-//!
-//! Precise probes of branches the shipped 14 tests do not pin: the Running
-//! footer/cancel and non-dismissable header, the Start action, sample() null
-//! skipping / row cap, mapped pairs + overrides, Select open/choose write-back,
-//! and a non-vacuous `visible`-rect geometry channel.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -69,7 +63,6 @@ fn view(s: &Scene, _cx: &mut Cx<Scene>) -> El {
     let actions = s.actions.clone();
     let callback: Rc<dyn Fn(&mut Scene, ImportAction)> =
         Rc::new(move |state: &mut Scene, action| {
-            // The host owns Select open state; let the popup mount, record the rest.
             match &action {
                 ImportAction::SetOpenSelect(kind) => state.vm.open_select = kind.clone(),
                 _ => actions.borrow_mut().push(action),
@@ -126,7 +119,6 @@ fn running_footer_cancels_and_the_header_cannot_dismiss() {
             .contains(&ImportAction::CancelImport),
         "running cancel emits CancelImport"
     );
-    // The header close emits no action while running.
     let before = rt.state.actions.borrow().len();
     if rt.find(&format!("{ROOT}-close")).is_some() {
         click(&mut rt, &format!("{ROOT}-close"));
@@ -202,7 +194,6 @@ fn mapped_pairs_and_override_target_follow_the_plan() {
 #[test]
 fn a_select_opens_chooses_and_closes() {
     let mut vm = ready_vm();
-    // Open the encoding select via the host-open flag, then choose option1.
     vm.open_select = OpenSelect::Encoding;
     let mut rt = runtime(vm, DESIGN, true);
     assert!(

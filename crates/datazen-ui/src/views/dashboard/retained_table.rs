@@ -1,13 +1,8 @@
-//! Shared rendering of already-authorized retained Dashboard rows. The
-//! board, history, and integer tiles own their data and action authority;
-//! this module only presents the provided snapshot.
 use super::native_overlay::notice;
 use crate::ui::prelude::*;
 use datazen_ui_api::dashboard_types::{NativeWorkflowDashboardTable, WidgetRun};
 
 pub(super) fn query_view_table(data: &NativeWorkflowDashboardTable, expanded: bool, k: &Kit) -> El {
-    // Same authorized table, and same grid builder as retained History.
-    // Bound the inline result; expanded presentation may still scroll it.
     let area = crate::ui::layout::flexible_column("dashboard-query-retained-table");
     let area = if expanded {
         area.flex_height()
@@ -77,7 +72,6 @@ fn captured_grid(
     )
 }
 
-/// Use the shared grid for the original stock report cells, without a JSON mirror.
 pub(super) fn stock_table<Cell>(
     columns: &[String],
     kind: &str,
@@ -106,8 +100,6 @@ fn json_glyph(value: &serde_json::Value) -> String {
     }
 }
 
-/// Present an already-admitted successful run. Web stores no declared type
-/// per column; do not fabricate one or make a Native table copy.
 pub(super) fn widget_run_table(run: &WidgetRun, k: &Kit) -> El {
     captured_cells(
         run.columns.iter().map(|name| (name.as_str(), "")),
@@ -138,10 +130,6 @@ fn captured_cells<'a, Cell>(
         content = content.flex_height();
     }
     let width = (columns.len() as f32 * 128.0 - 8.0).max(0.0) + if numbered { 48.0 } else { 0.0 };
-    // Fullscreen and archived history share this presentation; ordinary tables,
-    // scalar tiles and inline results keep their original measured width.
-    // Widen the background/row only, not individual data columns. Wide data
-    // still scrolls horizontally rather than compressing away its columns.
     let viewport_key = pane.unwrap_or("dashboard-exact-table-scroll");
     let presented = pane
         .and_then(|key| rune::memo::layout_with(key, |r| r[2]))

@@ -1,11 +1,3 @@
-//! T013: `AdminCreateDialog` — the create-database / create-schema dialog.
-//!
-//! Pure-logic tests call the state machine directly; runtime tests render
-//! the dialog in a probe `Runtime` and read back the laid-out element tree —
-//! never the component's own report of itself. Geometry is asserted on
-//! `rt.elements()` rects, which come from the layout engine, not from the
-//! code under test; the zh-CN strings are pinned against the literals in
-//! `packages/frontend/src/locales/zh-CN/core.ts` and `schema.ts`.
 
 use rune::{col, Cx, El, Env, Key, KeyEvent, Mods, Runtime};
 
@@ -14,8 +6,6 @@ use datazen_ui::components::admin::{
 };
 use datazen_ui::i18n::t;
 
-// Literal zh-CN text from packages/frontend/src/locales/zh-CN/core.ts and
-// schema.ts — pinned here, not through `t()`.
 const TITLE_DB: &str = "创建数据库";
 const TITLE_SCHEMA: &str = "创建 Schema";
 const NAME_LABEL_DB: &str = "数据库名称";
@@ -85,7 +75,6 @@ impl Probe {
         }
     }
 
-    /// An open dialog with the `create_database` definition loaded.
     fn open_db() -> Self {
         let mut probe = Self::new(db_config());
         probe.dialog.set_definition(db_definition());
@@ -109,8 +98,6 @@ fn host_view(state: &Probe, _cx: &mut Cx<Probe>) -> El {
     )
 }
 
-/// The same dialog with no accessor: the children render unwired, covering
-/// the `None` arms of every button and field.
 fn bare_view(state: &Probe, _cx: &mut Cx<Probe>) -> El {
     let mut layer = Vec::new();
     AdminCreateDialog::<Probe>::new(&state.dialog).build(state.dark, &mut layer);
@@ -160,9 +147,6 @@ fn focused_key<S>(rt: &Runtime<S>) -> Option<String> {
         .and_then(|e| e.key)
 }
 
-/// The focused element's path. A text field's caret lives on its inner
-/// `input` child (`.../admin-create-name-input/value/input`), so focus on
-/// a field is asserted by path, not by the field's own key.
 fn focused_path<S>(rt: &Runtime<S>) -> Option<String> {
     rt.elements()
         .into_iter()
@@ -170,8 +154,6 @@ fn focused_path<S>(rt: &Runtime<S>) -> Option<String> {
         .map(|e| e.path)
 }
 
-/// Tab through the focus order until `key` is focused (at most 60 stops),
-/// so keyboard tests do not depend on the exact tab order.
 fn focus_by_tab<S>(rt: &mut Runtime<S>, key: &str) {
     for _ in 0..60 {
         if focused_key(rt).as_deref() == Some(key) {
@@ -205,8 +187,6 @@ fn has_key<S>(rt: &Runtime<S>, key: &str) -> bool {
         .any(|e| !e.exiting && e.key.as_deref() == Some(key))
 }
 
-/// Every laid-out element stays inside the window horizontally.
-/// `rect` is `[x, y, w, h]`, so the right edge is `r[0] + r[2]`.
 fn assert_no_horizontal_overflow<S>(rt: &Runtime<S>, w: f32, label: &str) {
     let mut outside = Vec::new();
     for e in rt.elements() {
@@ -232,7 +212,6 @@ fn rect_contains(outer: [f32; 4], inner: [f32; 4]) -> bool {
         && inner[1] + inner[3] <= outer[1] + outer[3] + 0.5
 }
 
-// ---- i18n keys ------------------------------------------------------------
 
 #[test]
 fn the_keys_the_dialog_asks_for_exist() {
@@ -247,7 +226,6 @@ fn the_keys_the_dialog_asks_for_exist() {
     assert_eq!(t("common.copied"), COPIED);
 }
 
-// ---- schema-field model ---------------------------------------------------
 
 #[test]
 fn field_label_prefers_title_then_description_then_name() {
@@ -287,7 +265,6 @@ fn only_string_fields_render_an_input() {
     assert!(!boolean.renders_input());
 }
 
-// ---- state machine ----------------------------------------------------------
 
 #[test]
 fn create_records_the_exact_execute_request() {
@@ -447,7 +424,6 @@ fn the_field_label_override_wins_over_the_schema_title() {
     assert_eq!(dialog.field_label(encoding), ENCODING_LABEL);
 }
 
-// ---- runtime render ---------------------------------------------------------
 
 #[test]
 fn a_closed_dialog_mounts_nothing() {
@@ -515,9 +491,6 @@ fn the_schema_dialog_uses_its_own_title_and_labels() {
     );
 }
 
-/// Frame until the name input holds focus (at most 10 frames): the layout
-/// hook fires after the first layout and the focus lands on a following
-/// frame, so the count is timing, not behaviour.
 fn settle_focus_on_name_input(rt: &mut Runtime<Probe>) {
     for _ in 0..10 {
         if focused_path(rt)
@@ -547,8 +520,6 @@ fn reopening_refocuses_the_name_input() {
     click(&mut rt, "admin-create-cancel");
     assert!(!rt.state.dialog.is_open());
     rt.state.dialog.open_dialog();
-    // The open happened outside a handler, so the runtime needs an
-    // explicit invalidate before the next frame re-runs the view.
     rt.invalidate();
     settle_focus_on_name_input(&mut rt);
 }
@@ -703,7 +674,6 @@ fn copying_the_error_flips_the_copied_feedback() {
     assert!(any_text(&rt, COPIED));
 }
 
-// ---- geometry -----------------------------------------------------------------
 
 #[test]
 fn the_dialog_fits_the_minimum_window_with_its_actions_inside() {

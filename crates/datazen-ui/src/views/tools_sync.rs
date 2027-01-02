@@ -1,4 +1,3 @@
-//! Data tools are supplied by the host, never by the sample workspace.
 
 use crate::state_def::AppState;
 use crate::ui::prelude::*;
@@ -16,8 +15,6 @@ pub fn tools_page(state: &AppState, theme: tok::Theme, dark: bool, layer: &mut V
             .key("migration-host-unavailable")
             .wrap(),
     );
-    // Older adapters may provide live Value Search without migration IO.
-    // Never offer it for the stand-alone sample-only MemoryWorkspace.
     if state.desktop_catalog.is_some() && state.desktop_connection.is_some() {
         page = page.child(super::tools_ops::value_search_tool(state, theme, dark));
     }

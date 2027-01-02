@@ -1,11 +1,3 @@
-//! T005: the global query-history dialog port
-//! (`components/history/global_query_history_dialog.rs`).
-//!
-//! Real probes against a mounted modal: open/close (Escape and the header
-//! close), filter-bar wiring, paged entry cards, select-all/count, the
-//! pagination footer, the empty/loading/error branches, and window bounds at
-//! 960×640 / 1440×816 in both themes. The scene holds the dialog VM in the app
-//! state `S`, exactly as a real host would.
 
 use rune::{col, Cx, El, Env, Key, KeyEvent, Mods, Runtime, TextEdit, Tx};
 
@@ -24,7 +16,6 @@ struct Scene {
     vm: GlobalHistoryVm,
     search: TextEdit,
     dark: bool,
-    // recorded callbacks
     closes: usize,
     opened: Vec<String>,
     queries: Vec<HistoryQueryState>,
@@ -170,8 +161,6 @@ fn text_of<S>(rt: &Runtime<S>, key: &str) -> String {
     maybe(rt, key).and_then(|e| e.text).unwrap_or_default()
 }
 
-/// Kit buttons/rows put their visible text in a keyed child, so read any
-/// element's text rather than only the keyed root.
 fn has_text<S>(rt: &Runtime<S>, expected: &str) -> bool {
     rt.elements()
         .iter()
@@ -220,9 +209,6 @@ fn assert_in_window(rt: &Runtime<Scene>, w: f32, h: f32, label: &str) {
 }
 
 fn assert_unique_keys(rt: &Runtime<Scene>, label: &str) {
-    // Kit components reuse internal keys (`value`, `chevron`, `label`, ...) across
-    // instances; that is an upstream convention, not this port's contract. Only
-    // the dialog's own keys (and the history parts it composes) must be unique.
     let mut seen = std::collections::HashSet::new();
     let mut dupes = Vec::new();
     for e in rt.elements() {
@@ -241,7 +227,6 @@ fn populated(count: usize, total: usize) -> Scene {
     scene
 }
 
-// ---- mount / open / close ----------------------------------------------------
 
 #[test]
 fn the_dialog_mounts_its_shell_and_closes_on_escape() {
@@ -284,7 +269,6 @@ fn the_header_close_button_and_a_false_open_flag_also_unmount_it() {
     assert!(!has(&rt, &format!("{KEY}-scrim")), "and no scrim");
 }
 
-// ---- filter bar wiring -------------------------------------------------------
 
 #[test]
 fn the_filter_bar_is_wired_and_emits_query_changes() {
@@ -301,7 +285,6 @@ fn the_filter_bar_is_wired_and_emits_query_changes() {
         assert!(has(&rt, k), "filter part mounted: {k}");
     }
 
-    // Typing in the search field reaches the search TextEdit and emits a query.
     let (x, y) = rt
         .find("history-filter-bar-search")
         .expect("search field is laid out");
@@ -319,7 +302,6 @@ fn the_filter_bar_is_wired_and_emits_query_changes() {
         rt.state.search.text
     );
 
-    // Choosing a connection from the select reaches the on_set_connection hook.
     press(&mut rt, "history-filter-bar-connection-trigger");
     assert!(
         rt.state
@@ -343,7 +325,6 @@ fn the_filter_bar_is_wired_and_emits_query_changes() {
     }
 }
 
-// ---- entry cards -------------------------------------------------------------
 
 #[test]
 fn entry_cards_render_from_the_paged_vm_with_connection_names() {
@@ -375,7 +356,6 @@ fn entry_cards_render_from_the_paged_vm_with_connection_names() {
     );
 }
 
-// ---- selection / actions / notice / clear -----------------------------------
 
 #[test]
 fn select_all_count_export_copy_and_open_are_wired() {
@@ -435,7 +415,6 @@ fn notice_and_clear_confirmation_are_wired() {
         "clear button is replaced"
     );
 
-    // Drive the confirm branch through a fresh scene with confirm_clear set.
     let mut confirming = populated(2, 2);
     confirming.vm.confirm_clear = true;
     let mut rt = runtime(confirming, (1440.0, 816.0));
@@ -449,7 +428,6 @@ fn notice_and_clear_confirmation_are_wired() {
     assert_eq!(rt.state.confirm_clears, 1);
 }
 
-// ---- truncation / pagination -------------------------------------------------
 
 #[test]
 fn truncation_notice_is_honest_and_pagination_requests_pages() {
@@ -474,7 +452,6 @@ fn truncation_notice_is_honest_and_pagination_requests_pages() {
     assert_eq!(rt.state.pages, vec![1, 0], "prev requests page 0");
 }
 
-// ---- empty / loading / error -------------------------------------------------
 
 #[test]
 fn empty_loading_and_error_branches_render_distinct_states() {
@@ -516,7 +493,6 @@ fn empty_loading_and_error_branches_render_distinct_states() {
     );
 }
 
-// ---- geometry ----------------------------------------------------------------
 
 #[test]
 fn the_dialog_stays_inside_both_windows_in_both_themes_and_keys_are_unique() {

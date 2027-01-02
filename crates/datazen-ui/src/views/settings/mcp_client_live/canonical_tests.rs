@@ -76,7 +76,6 @@ fn materialized_defaults_preserve_wire_values_and_existing_allocations() {
                             );
                         }
 
-                        // The next persistence receipt must not change the normalized draft.
                         let once = configs.clone();
                         materialize_defaults(&mut configs);
                         assert_eq!(configs, once);

@@ -74,7 +74,6 @@ fn a_command_definition_round_trips_its_catalog_row() {
         wire["metadata"]["saveDialog"]["dataBase64Field"],
         "dataBase64"
     );
-    // `?: T | null` legs keep explicit nulls; plain `?:` stays absent.
     assert_eq!(wire["outputSchema"], serde_json::Value::Null);
     assert!(wire
         .get("metadata")

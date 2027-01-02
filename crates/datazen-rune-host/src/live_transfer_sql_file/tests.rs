@@ -397,8 +397,6 @@ fn native_sql_file_export_is_window_owned_reviewed_and_atomically_published() {
     assert_eq!(history[0].selected_count, 2);
     assert_eq!(history[0].committed_count, 2);
 
-    // The first table can be written to the shared staging file. A bad row
-    // in the second table must still preserve the published destination.
     rt.block_on(async {
         let driver = crate::live::host_registry()
             .get(&"sqlite".into())

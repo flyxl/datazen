@@ -1,4 +1,3 @@
-//! Binary drafts keep the exact loaded and replacement bytes separate from grid text.
 use std::sync::Arc;
 
 use super::DataGrid;

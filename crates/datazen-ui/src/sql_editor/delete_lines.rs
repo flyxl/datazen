@@ -1,5 +1,3 @@
-//! CodeMirror's Delete Line command for the focused Query draft. Work in the
-//! existing Native logical-line/UTF-8 model; never normalize draft bytes.
 use std::ops::Range;
 
 use unicode_segmentation::UnicodeSegmentation;
@@ -17,7 +15,6 @@ fn selected_line_groups(doc: &str, ranges: &[Sel]) -> Vec<Range<usize>> {
         let first = line_bounds(doc, sel.from());
         let mut last = line_bounds(doc, sel.to());
         if sel.from() < sel.to() && last.start == sel.to() {
-            // A selection ending at the next line's start doesn't touch it.
             last = line_bounds(doc, last.start - 1);
         }
         if let Some(group) = groups.last_mut().filter(|group| {
@@ -38,7 +35,6 @@ fn line_cuts(doc: &str, ranges: &[Sel]) -> Vec<Range<usize>> {
         .filter_map(|lines| {
             let mut cut = lines.clone();
             if lines.start > 0 {
-                // The logical separator is one LF or an entire CRLF.
                 let lf = lines.start - 1;
                 cut.start = if lf > 0 && doc.as_bytes()[lf - 1] == b'\r' {
                     lf - 1
@@ -77,8 +73,6 @@ impl SqlEditor {
         if cuts.is_empty() {
             return false;
         }
-        // CodeMirror plans one vertical movement per original selection,
-        // then maps those caret destinations through the complete deletion.
         let mut carets: Vec<(usize, bool)> = self
             .selection
             .ranges()

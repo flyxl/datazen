@@ -1,74 +1,3 @@
-//! T064: `components/admin/PrivilegeSelector.tsx` ported to Rune.
-//!
-//! React renders the `grant_privileges` command's privilege groups
-//! (`PrivilegeSelector.tsx:17–47`): one labelled section per group —
-//! the label in 11pt medium muted uppercase with wide tracking, the
-//! group spaced 12pt below when it has a label — over a grid of
-//! checkbox rows (the privilege name next to its box, text 14pt in
-//! the foreground colour, the whole row clickable). The groups come
-//! from `privilegeGroups` (`lib/commandSchema.ts:65–85`), which reads
-//! `inputSchema['x-datazen'].privilegeGroups`: non-object entries are
-//! skipped, only string privileges are kept, groups with no privileges
-//! are dropped, and a non-string label becomes `""`. `allPrivileges`
-//! (`:86–90`) flattens the groups in order, and
-//! `usePrivilegeOptions` (`PrivilegeSelector.tsx:49–53`) returns both
-//! — the two callers (`CreateUserDialog`, `PrivilegeView`) use `all`
-//! for their select-all / deselect-all buttons.
-//!
-//! The component is stateless, like React: the host owns the groups
-//! (parsed with [`privilege_groups`]) and the selection. Selection
-//! arrives as an `is_selected` predicate over the app's `S` and
-//! toggles flow back through `on_toggle`, the same shape
-//! `ExportColumnPicker` uses. The production consumers are the
-//! `CreateUserDialog` / `PrivilegeView` wiring tasks; until then the
-//! component tests are the only callers, so reusable API items carry
-//! per-item `#[allow(dead_code)]` (not a module-wide blanket).
-//!
-//! ## Keys (prefix defaults to `privilege-selector`)
-//!
-//! | part | key |
-//! |---|---|
-//! | root | `<prefix>` |
-//! | group `G` section | `<prefix>-group-{G}` |
-//! | group `G` label | `<prefix>-group-{G}-label` |
-//! | group `G` grid | `<prefix>-group-{G}-grid` |
-//! | group `G` privilege `P` row | `<prefix>-group-{G}-item-{P}` |
-//! | group `G` privilege `P` checkbox | `<prefix>-group-{G}-item-{P}-checkbox` |
-//! | group `G` privilege `P` name | `<prefix>-group-{G}-item-{P}-name` |
-//!
-//! `G` is the group label, or `"default"` when the group has none —
-//! React's `key={group.label || 'default'}`. Two groups with the same
-//! label collide here exactly as they do in React.
-//!
-//! ## Deliberate deviations
-//!
-//! * **No `className` / `itemClassName` strings.** React takes
-//!   Tailwind classes; Rune has no class strings, so the two known
-//!   call sites' values are builder options instead: the defaults
-//!   match `PrivilegeSelector`'s own defaults (2 columns, 8pt grid
-//!   gap, 14pt items, 8pt item gap) and `PrivilegeView`'s overrides
-//!   map to `.columns(3).grid_gap(6.0).item_font_size(11.0)
-//!   .item_gap(6.0)`.
-//! * **The grid is `equal_columns`, not CSS grid.** `grid-cols-2` /
-//!   `grid-cols-3` map to `equal_columns(2)` / `equal_columns(3)`
-//!   (`repeat(n, 1fr)`), and `gap-2` / `gap-1.5` to the row gap.
-//!   Items fill the cells in order, as in CSS grid.
-//! * **The name toggles through its own press handler, not the
-//!   `<label>`.** React wraps the checkbox and the name in one
-//!   `<label>`, so clicking anywhere on the row toggles it. Here the
-//!   checkbox box and the name text each call `on_toggle` — the same
-//!   shape `ExportColumnPicker` uses, because one press handler on
-//!   the row would double-fire together with the checkbox's own
-//!   toggle. Clicking the checkbox fires once; clicking the name
-//!   fires once.
-//! * **`tracking-wide` is a `TextStyle` tracking, not a class.**
-//!   Tailwind's `tracking-wide` is 0.025em, so the 11pt group label
-//!   carries `tracking(0.275)`.
-//! * **No `definition?: DriverCommandDefinition` prop.** React takes
-//!   the whole definition and renders nothing when there are no
-//!   groups; here the host parses it first (with
-//!   [`privilege_groups`]) and passes the groups. An empty group list
-//!   renders the empty root — the same nothing React renders.
 
 use crate::ui::prelude::*;
 use rune::TextCase;
@@ -77,17 +6,10 @@ use std::rc::Rc;
 
 use crate::ui::toggle::Checkbox;
 
-/// The group label's tracking: Tailwind `tracking-wide` is 0.025em, at
-/// 11pt that is 0.275pt.
 const GROUP_LABEL_TRACKING: f32 = 0.275;
-/// The labelled group's bottom margin (`mb-3`).
 const GROUP_MARGIN_BOTTOM: f32 = 12.0;
-/// The label-to-grid gap (`mb-1.5`).
 const GROUP_LABEL_GAP: f32 = 6.0;
 
-/// One privilege group (`lib/commandSchema.ts:9–12` `PrivilegeGroup`):
-/// a label ("" when the driver sent none) and its privileges, in
-/// driver order.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PrivilegeGroup {
     pub label: String,
@@ -105,8 +27,6 @@ impl PrivilegeGroup {
         }
     }
 
-    /// React's group key (`PrivilegeSelector.tsx:23`):
-    /// the label, or `"default"` when the group has none.
     pub fn key(&self) -> &str {
         if self.label.is_empty() {
             "default"
@@ -116,12 +36,6 @@ impl PrivilegeGroup {
     }
 }
 
-/// `privilegeGroups` (`lib/commandSchema.ts:65–85`): the definition's
-/// `inputSchema['x-datazen'].privilegeGroups`. A missing or
-/// non-object `x-datazen`, or a non-array `privilegeGroups`, yields no
-/// groups; a non-object entry is skipped; only string privileges are
-/// kept; a group with no privileges is dropped; a non-string label
-/// becomes `""`.
 pub fn privilege_groups(input_schema: &Value) -> Vec<PrivilegeGroup> {
     let Some(raw) = input_schema
         .get("x-datazen")
@@ -162,9 +76,6 @@ pub fn privilege_groups(input_schema: &Value) -> Vec<PrivilegeGroup> {
     groups
 }
 
-/// The groups the component renders: the parsed groups minus the
-/// empty ones (`privilegeGroups` already drops them at parse time; the
-/// filter keeps the rule true for groups built by hand, too).
 pub fn visible_privilege_groups<'a>(groups: &'a [PrivilegeGroup]) -> Vec<&'a PrivilegeGroup> {
     groups
         .iter()
@@ -172,10 +83,6 @@ pub fn visible_privilege_groups<'a>(groups: &'a [PrivilegeGroup]) -> Vec<&'a Pri
         .collect()
 }
 
-/// `allPrivileges` (`lib/commandSchema.ts:86–90`): every privilege of
-/// every visible group, flattened in group order — what
-/// `usePrivilegeOptions` returns as `all` for the callers'
-/// select-all / deselect-all buttons.
 pub fn all_privileges(groups: &[PrivilegeGroup]) -> Vec<&str> {
     visible_privilege_groups(groups)
         .into_iter()
@@ -183,15 +90,10 @@ pub fn all_privileges(groups: &[PrivilegeGroup]) -> Vec<&str> {
         .collect()
 }
 
-/// React's `selected.has(privilege)` on the app's `S`.
 pub type IsPrivilegeSelectedFn<S> = fn(&S, &str) -> bool;
 
-/// React's `onToggle(privilege)` on the app's `S`.
 pub type TogglePrivilegeFn<S> = fn(&mut S, String);
 
-/// The privilege selector: one labelled section per group over a grid
-/// of checkbox rows. The host owns the groups and the selection; this
-/// component only renders them.
 pub struct PrivilegeSelector<S: 'static> {
     key: String,
     groups: Vec<PrivilegeGroup>,
@@ -205,9 +107,6 @@ pub struct PrivilegeSelector<S: 'static> {
 }
 
 impl<S: 'static> PrivilegeSelector<S> {
-    /// React `<PrivilegeSelector definition={…} selected={…}
-    /// onToggle={…} />` with the definition already parsed (see
-    /// [`privilege_groups`]).
     pub fn new(
         groups: Vec<PrivilegeGroup>,
         is_selected: IsPrivilegeSelectedFn<S>,
@@ -226,9 +125,6 @@ impl<S: 'static> PrivilegeSelector<S> {
         }
     }
 
-    /// The same selector with callbacks that can adapt a larger host state
-    /// to the privilege form. This keeps the component reusable inside a
-    /// dialog whose owner also carries connection and request state.
     pub fn with_callbacks(
         groups: Vec<PrivilegeGroup>,
         selected: Vec<String>,
@@ -240,44 +136,25 @@ impl<S: 'static> PrivilegeSelector<S> {
             is_selected: None,
             selected_snapshot: Some(selected),
             on_toggle,
-            // React's `className` default: `grid grid-cols-2 gap-2`.
             columns: 2,
             grid_gap: 8.0,
-            // React's `itemClassName` default: `flex items-center gap-2
-            // text-sm text-fg cursor-pointer`.
             item_font_size: 14.0,
             item_gap: 8.0,
         }
     }
 
     crate::ui::setters! {
-        /// Override the key prefix (two selectors in one dialog need
-        /// distinct keys; the default is one fixed string).
         pub key: impl Into<String> => Into::into;
-        /// The grid's column count: React's `grid-cols-2` default,
-        /// `grid-cols-3` in `PrivilegeView`.
         pub columns: usize;
-        /// The grid's gap: React's `gap-2` default, `gap-1.5` in
-        /// `PrivilegeView`.
         pub grid_gap: f32;
-        /// The item text size: React's `text-sm` (14pt) default,
-        /// `text-[11px]` in `PrivilegeView`.
         pub item_font_size: f32;
-        /// The item's checkbox-to-name gap: React's `gap-2` default,
-        /// `gap-1.5` in `PrivilegeView`.
         pub item_gap: f32;
     }
 
-    /// Builds the selector: one section per visible group, in group
-    /// order (`PrivilegeSelector.tsx:20–46`). No visible groups renders
-    /// the empty root, as React returns `null` when `groups.length`
-    /// is 0.
     pub fn build(self, s: &S, dark: bool) -> El {
         self.build_with_state(Some(s), dark)
     }
 
-    /// Builds from a selection snapshot when the click handler's host is
-    /// larger than the value state rendered by this component.
     pub fn build_unbound(self, dark: bool) -> El {
         self.build_with_state(None, dark)
     }
@@ -291,9 +168,6 @@ impl<S: 'static> PrivilegeSelector<S> {
         root
     }
 
-    /// One group (`PrivilegeSelector.tsx:22–44`): the label when the
-    /// group has one — 11pt medium muted uppercase with wide tracking,
-    /// 6pt above the grid, 12pt below the section — over the grid.
     fn group_el(&self, state: Option<&S>, group: &PrivilegeGroup, k: &Kit) -> El {
         let gkey = format!("{}-group-{}", self.key, group.key());
         let mut section = layout::full_column(gkey.clone()).gap(GROUP_LABEL_GAP);
@@ -309,9 +183,6 @@ impl<S: 'static> PrivilegeSelector<S> {
         section.child(self.grid_el(state, group, &gkey, k))
     }
 
-    /// The group's grid (`PrivilegeSelector.tsx:30–41`): the
-    /// privileges in order, filling `equal_columns` cells left to
-    /// right, top to bottom.
     fn grid_el(&self, state: Option<&S>, group: &PrivilegeGroup, gkey: &str, k: &Kit) -> El {
         let mut grid = layout::full_row(format!("{gkey}-grid"))
             .equal_columns(self.columns)
@@ -322,10 +193,6 @@ impl<S: 'static> PrivilegeSelector<S> {
         grid
     }
 
-    /// One privilege (`PrivilegeSelector.tsx:32–40`): the checkbox and
-    /// the name, both toggling it. The checkbox box and the name text
-    /// each call `on_toggle` (see the module docs: one handler on the
-    /// row would double-fire with the checkbox's own toggle).
     fn item_el(&self, state: Option<&S>, group: &PrivilegeGroup, privilege: &str, k: &Kit) -> El {
         let base = format!("{}-group-{}-item-{}", self.key, group.key(), privilege);
         let checked = state

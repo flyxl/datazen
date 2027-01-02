@@ -1,8 +1,3 @@
-//! T574: `navigator/useConnectionDrag.ts` port — the connection reorder /
-//! regroup drag state machine. No React suite pins this hook directly (its
-//! behaviour is covered end-to-end by `ConnectionNavigatorTree.test.tsx`'s
-//! drag blocks); the tests here pin the transitions the React file's own
-//! comments call out, in the machine's vocabulary.
 
 use datazen_ui::views::navigator::build_flat_rows::deps::locator::{
     PINNED_GROUP_KEY, RECENT_GROUP_KEY,
@@ -29,7 +24,6 @@ fn conns() -> Vec<DragConnectionSnapshot> {
     ]
 }
 
-/// `a` over `b`: drag a, hover b's top half.
 fn drag_a_over_top_of_b() -> ConnectionDragMachine {
     let mut m = ConnectionDragMachine::default();
     let _ = m.drag_start("c1", &conns());
@@ -37,9 +31,6 @@ fn drag_a_over_top_of_b() -> ConnectionDragMachine {
     m
 }
 
-// ---------------------------------------------------------------------------
-// drag start / end
-// ---------------------------------------------------------------------------
 
 #[test]
 fn drag_start_publishes_the_payload_and_shows_the_named_ghost() {
@@ -86,15 +77,11 @@ fn drag_end_clears_everything_and_hides_the_ghost() {
     assert!(m.group_drop_target().is_none());
 }
 
-// ---------------------------------------------------------------------------
-// row dragover: the only thing that sets a row target
-// ---------------------------------------------------------------------------
 
 #[test]
 fn drag_over_above_the_midline_targets_before_and_below_targets_after() {
     let mut m = ConnectionDragMachine::default();
     let _ = m.drag_start("c1", &conns());
-    // Row [0, 28): midline 14.
     assert_eq!(
         m.drag_over("c2", Some("team-a"), 5.0, 0.0, 28.0),
         DragFeedback::AllowMove
@@ -121,8 +108,6 @@ fn drag_over_keeps_the_previous_object_when_nothing_changed() {
     let _ = m.drag_over("c2", Some("team-a"), 5.0, 0.0, 28.0);
     let before = m.drop_target().unwrap().clone();
     let _ = m.drag_over("c2", Some("team-a"), 6.0, 0.0, 28.0);
-    // Same target: the machine must not manufacture a new one (React's
-    // functional-update dedupe — a new object re-renders every reader).
     assert_eq!(m.drop_target(), Some(&before));
 }
 
@@ -145,7 +130,6 @@ fn drag_over_the_dragged_row_itself_is_ignored_and_clears_the_target() {
         DragFeedback::Ignore
     );
     assert!(m.drop_target().is_none());
-    // And without a drag at all, nothing is ever offered.
     let mut idle = ConnectionDragMachine::default();
     assert_eq!(
         idle.drag_over("c2", Some("team-a"), 5.0, 0.0, 28.0),
@@ -158,15 +142,11 @@ fn drag_over_the_dragged_row_itself_is_ignored_and_clears_the_target() {
 fn the_reserved_sections_refuse_the_drop_without_clearing_the_group_target_first() {
     let mut m = ConnectionDragMachine::default();
     let _ = m.drag_start("c1", &conns());
-    // Recent: a computed view, not a storage bucket — accept the event but
-    // refuse the drop.
     assert_eq!(
         m.drag_over("c2", Some(RECENT_GROUP_KEY), 5.0, 0.0, 28.0),
         DragFeedback::RejectNone
     );
     assert!(m.drop_target().is_none());
-    // Pinned: same. The group target is cleared before the check, exactly as
-    // the React handler orders it.
     let _ = m.group_drag_over("team-b", false);
     assert_eq!(
         m.drag_over("c2", Some(PINNED_GROUP_KEY), 5.0, 0.0, 28.0),
@@ -178,8 +158,6 @@ fn the_reserved_sections_refuse_the_drop_without_clearing_the_group_target_first
 
 #[test]
 fn row_dragleave_and_group_dragleave_are_deliberate_no_ops() {
-    // WebKit: `relatedTarget` is always null mid-drag, so a child leave would
-    // wipe the target on every move. Only dragend / container leave clear.
     let mut m = drag_a_over_top_of_b();
     let target = m.drop_target().unwrap().clone();
     m.drag_leave_row();
@@ -188,9 +166,6 @@ fn row_dragleave_and_group_dragleave_are_deliberate_no_ops() {
     assert_eq!(m.drop_target(), Some(&target));
 }
 
-// ---------------------------------------------------------------------------
-// group dragover / drop
-// ---------------------------------------------------------------------------
 
 #[test]
 fn group_drag_over_sets_the_group_target_and_clears_the_row_target() {
@@ -205,13 +180,10 @@ fn group_drag_over_sets_the_group_target_and_clears_the_row_target() {
             empty: false,
         })
     );
-    // Header and empty hint are different targets; nothing changed for the
-    // same (group, part) pair.
     assert_eq!(m.group_drag_over("team-b", true), DragFeedback::AllowMove);
     assert_eq!(m.group_drop_target().unwrap().empty, true);
     assert_eq!(m.group_drag_over("team-b", true), DragFeedback::AllowMove);
 
-    // Without a connection drag in flight, a group header is not a target.
     let mut idle = ConnectionDragMachine::default();
     assert_eq!(idle.group_drag_over("team-b", false), DragFeedback::Ignore);
     assert!(idle.group_drop_target().is_none());
@@ -234,8 +206,6 @@ fn a_group_drop_moves_the_connection_and_refreshes_every_window() {
             DragEffect::EmitConnectionsChanged,
         ]
     );
-    // The drag is fully consumed: no id, no targets, no ghost request (the
-    // React handler never removes the ghost here — kept deliberately).
     assert_eq!(m.drag_conn_id(), None);
     assert!(m.drop_target().is_none());
     assert!(m.group_drop_target().is_none());
@@ -258,23 +228,16 @@ fn a_group_drop_on_an_empty_group_name_moves_to_ungrouped() {
 #[test]
 fn a_foreign_drop_on_a_group_passes_through_untouched() {
     let mut m = ConnectionDragMachine::default();
-    // A table drag from the schema tree: no in-memory id, transfer says
-    // nothing we know.
     assert!(m.group_drop(None, "team-b", &conns()).is_none());
     assert!(m
         .group_drop(Some("public.users"), "team-b", &conns())
         .is_none());
-    // And a drop naming a connection that no longer exists is just as
-    // foreign: the store write would resurrect it.
     assert!(m.group_drop(Some("gone"), "team-b", &conns()).is_none());
     assert!(m.group_drop(None, "team-b", &conns()).is_none());
 }
 
 #[test]
 fn the_transfer_payload_only_counts_when_it_names_a_live_connection() {
-    // Mid-drag the in-memory id is primary — a drag that began in another
-    // window (transfer only) may reorder this one's list only if it names a
-    // connection this window still holds.
     let mut m = ConnectionDragMachine::default();
     let effects = m
         .group_drop(Some("c4"), "team-a", &conns())
@@ -290,10 +253,6 @@ fn the_transfer_payload_only_counts_when_it_names_a_live_connection() {
 
 #[test]
 fn the_in_memory_id_wins_when_the_transfer_disagrees() {
-    // The payload is unavailable mid-drag in some engines, so the in-memory
-    // id is primary and the transfer data is the fallback — never the other
-    // way round, or a drag that began in another window would be able to
-    // reorder this one under a stale payload.
     let mut m = ConnectionDragMachine::default();
     let _ = m.drag_start("c1", &conns());
     let effects = m
@@ -307,11 +266,9 @@ fn the_in_memory_id_wins_when_the_transfer_disagrees() {
         }
     );
 
-    // Same rule on the container drop: the reorder moves the dragged row,
-    // not whatever the transfer claims.
     let mut m = ConnectionDragMachine::default();
     let _ = m.drag_start("c1", &conns());
-    let _ = m.drag_over("c3", None, 20.0, 0.0, 28.0); // after
+    let _ = m.drag_over("c3", None, 20.0, 0.0, 28.0);
     let effects = m.drop(Some("c4"), &conns()).expect("our drop");
     assert!(matches!(
         &effects[0],
@@ -320,9 +277,6 @@ fn the_in_memory_id_wins_when_the_transfer_disagrees() {
     ));
 }
 
-// ---------------------------------------------------------------------------
-// section dragover / drop
-// ---------------------------------------------------------------------------
 
 #[test]
 fn the_pinned_and_recent_section_headers_swallow_the_drag() {
@@ -330,9 +284,7 @@ fn the_pinned_and_recent_section_headers_swallow_the_drag() {
     let _ = m.drag_start("c1", &conns());
     assert_eq!(m.section_drag_over("pinned"), DragFeedback::RejectNone);
     assert_eq!(m.section_drag_over("recent"), DragFeedback::RejectNone);
-    // A user-named section is not a drop target at all.
     assert_eq!(m.section_drag_over("team-a"), DragFeedback::Ignore);
-    // Without a drag, nothing is swallowed — foreign drops pass through.
     let mut idle = ConnectionDragMachine::default();
     assert_eq!(idle.section_drag_over("pinned"), DragFeedback::Ignore);
 }
@@ -345,22 +297,16 @@ fn a_section_drop_unwinds_the_markers_without_reordering() {
     assert!(m.drop_target().is_none());
     assert!(m.group_drop_target().is_none());
     assert_eq!(m.drag_conn_id(), Some("c1"));
-    // Without a connection drag, a section drop is not ours to consume.
     let mut idle = ConnectionDragMachine::default();
     assert!(idle.section_drop().is_none());
 }
 
-// ---------------------------------------------------------------------------
-// the drop: reorder math and cross-group persistence
-// ---------------------------------------------------------------------------
 
 #[test]
 fn dropping_before_and_after_reorders_relative_to_the_reduced_list() {
-    // [c1, c2, c3, c4]: drop c1 after c3. Remove c1 -> [c2, c3, c4]; c3 now
-    // sits at 1; after inserts at 2 -> [c2, c3, c1, c4].
     let mut m = ConnectionDragMachine::default();
     let _ = m.drag_start("c1", &conns());
-    let _ = m.drag_over("c3", None, 20.0, 0.0, 28.0); // below midline: after
+    let _ = m.drag_over("c3", None, 20.0, 0.0, 28.0);
     let effects = m.drop(None, &conns()).expect("our drop");
     assert_eq!(
         effects,
@@ -379,11 +325,9 @@ fn dropping_before_and_after_reorders_relative_to_the_reduced_list() {
         ]
     );
 
-    // Drop c4 before c3 (both outside the group ladder the target reports:
-    // a pure reorder, no group persist).
     let mut m = ConnectionDragMachine::default();
     let _ = m.drag_start("c4", &conns());
-    let _ = m.drag_over("c3", None, 0.0, 0.0, 28.0); // above midline: before
+    let _ = m.drag_over("c3", None, 0.0, 0.0, 28.0);
     let effects = m.drop(None, &conns()).expect("our drop");
     assert_eq!(
         effects[0],
@@ -396,11 +340,9 @@ fn dropping_before_and_after_reorders_relative_to_the_reduced_list() {
             ],
         }
     );
-    // And a same-group pair for the third shape: c2 after c1 keeps the order
-    // but exercises the reduced-list insert path.
     let mut m = ConnectionDragMachine::default();
     let _ = m.drag_start("c2", &conns());
-    let _ = m.drag_over("c1", Some("team-a"), 27.0, 0.0, 28.0); // below: after
+    let _ = m.drag_over("c1", Some("team-a"), 27.0, 0.0, 28.0);
     let effects = m.drop(None, &conns()).expect("our drop");
     assert_eq!(
         effects[0],
@@ -417,8 +359,6 @@ fn dropping_before_and_after_reorders_relative_to_the_reduced_list() {
 
 #[test]
 fn crossing_into_another_group_persists_the_group_before_the_reorder() {
-    // c3 is ungrouped, the target row sits in team-b: the persisted group is
-    // the only thing that puts it in the new bucket.
     let mut m = ConnectionDragMachine::default();
     let _ = m.drag_start("c3", &conns());
     let _ = m.drag_over("c4", Some("team-b"), 0.0, 0.0, 28.0);
@@ -441,11 +381,9 @@ fn dropping_into_the_same_group_does_not_persist_a_group() {
     let effects = m.drop(None, &conns()).expect("our drop");
     assert!(matches!(effects[0], DragEffect::ReorderConnections { .. }));
 
-    // An ungrouped row dropped on the ungrouped section: no move either.
     let mut m = ConnectionDragMachine::default();
     let _ = m.drag_start("c3", &conns());
     let _ = m.drag_over("c3x", None, 0.0, 0.0, 28.0);
-    // (c3 on itself is refused; use a second ungrouped row instead.)
     let conns2 = vec![conn("c3", None), conn("c5", None)];
     let mut m = ConnectionDragMachine::default();
     let _ = m.drag_start("c3", &conns2);
@@ -459,7 +397,6 @@ fn a_cross_group_drop_onto_the_ungrouped_section_clears_the_group() {
     let conns2 = vec![conn("c1", Some("team-a")), conn("c2", None)];
     let mut m = ConnectionDragMachine::default();
     let _ = m.drag_start("c1", &conns2);
-    // The ungrouped section reports targetGroup "" (empty string in React).
     let _ = m.drag_over("c2", Some(""), 0.0, 0.0, 28.0);
     let effects = m.drop(None, &conns2).expect("our drop");
     assert_eq!(
@@ -473,14 +410,12 @@ fn a_cross_group_drop_onto_the_ungrouped_section_clears_the_group() {
 
 #[test]
 fn a_drop_with_no_target_or_a_noop_reorder_still_unwinds_the_drag() {
-    // Target never set (no dragover): the drag unwinds, ghost hidden.
     let mut m = ConnectionDragMachine::default();
     let _ = m.drag_start("c1", &conns());
     let effects = m.drop(None, &conns()).expect("our drop");
     assert_eq!(effects, vec![DragEffect::HideDragGhost]);
     assert_eq!(m.drag_conn_id(), None);
 
-    // Source id vanished from the list mid-drag: same unwind.
     let mut m = ConnectionDragMachine::default();
     let _ = m.drag_start("c1", &conns());
     let _ = m.drag_over("c2", Some("team-a"), 0.0, 0.0, 28.0);
@@ -488,9 +423,6 @@ fn a_drop_with_no_target_or_a_noop_reorder_still_unwinds_the_drag() {
     let effects = m.drop(None, &shrunk).expect("our drop");
     assert_eq!(effects, vec![DragEffect::HideDragGhost]);
 
-    // A foreign drop that reaches the container is still consumed — React
-    // preventDefaults first thing and unwinds the (empty) drag — but the
-    // reorder never runs and nothing persists.
     let mut m = ConnectionDragMachine::default();
     let effects = m
         .drop(Some("public.users"), &conns())
@@ -499,9 +431,6 @@ fn a_drop_with_no_target_or_a_noop_reorder_still_unwinds_the_drag() {
     assert_eq!(m.drag_conn_id(), None);
 }
 
-// ---------------------------------------------------------------------------
-// the exposed setters (the container's dragleave)
-// ---------------------------------------------------------------------------
 
 #[test]
 fn the_container_may_clear_a_target_it_never_saw_set() {

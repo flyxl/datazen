@@ -1,7 +1,3 @@
-//! Independent audit tests for T0-10 overlay base (toast/tooltip/hover-card).
-//!
-//! Focus: auto-dismiss lifecycle wiring, outward placement flip/clamp behavior, hover-card anchor fit,
-//! and toast stacking/interaction invariants beyond the coder's self-tests.
 
 use rune::{Cx, El, Env, Runtime};
 use rune_kit::toast_stack::ToastEffect;
@@ -63,10 +59,7 @@ fn rects_overlap(a: [f32; 4], b: [f32; 4]) -> bool {
         || b[1] + b[3] <= a[1] + 0.5)
 }
 
-// ---- 1. Auto-dismiss lifecycle -----------------------------------------------------------
 
-/// Integration: a timed toast hosted by ToastHost disappears once its time elapses and fires the
-/// close callback exactly once (via ToastEffect::Closed). Further clock advances must not re-fire.
 #[test]
 fn toast_dismisses_once_its_time_elapses() {
     #[derive(Clone, Debug, Default, PartialEq)]
@@ -135,13 +128,11 @@ fn toast_dismisses_once_its_time_elapses() {
         "toast element present initially"
     );
 
-    // Drive time past due and tick through a state-mutating handler so the view re-renders.
     rt.state.now = 2.1;
     click_center(&mut rt, "tick-toast");
     rt.frame(0.0);
 
     assert_eq!(rt.state.host.entries().len(), 0, "toast removed after its time elapses");
-    // Verify the expired toast is not rendered in a fresh frame of the post-expiry state.
     let mut gone = Runtime::new(
         S {
             host: rt.state.host.clone(),
@@ -163,15 +154,12 @@ fn toast_dismisses_once_its_time_elapses() {
     );
     assert_eq!(rt.state.closed, 1, "auto-close callback/effect fired exactly once");
 
-    // Further ticks must not re-fire.
     rt.state.now = 5.0;
     click_center(&mut rt, "tick-toast");
     rt.frame(0.0);
     assert_eq!(rt.state.closed, 1, "no duplicate close after expiry");
 }
 
-/// Vendor mechanism sanity: ToastStack expires a timed toast on Tick and reports Closed/WakeAt.
-/// Proves the kit capability exists; integration is the missing piece.
 #[test]
 fn toast_stack_step_can_close_on_tick() {
     use rune_kit::toast_stack::{ToastEffect, ToastEvent, ToastStack};
@@ -197,7 +185,6 @@ fn toast_stack_step_can_close_on_tick() {
     assert_eq!(stack.entries().len(), 0, "expired toast removed from stack");
 }
 
-// ---- 2. Outward placement / flip behavior ------------------------------------------------
 
 #[derive(Default, Clone, Copy)]
 struct OutTipState {
@@ -215,8 +202,6 @@ fn placement_from_u8(v: u8) -> Placement {
     }
 }
 
-/// Places trigger at an edge/corner and requests a placement that points OUTSIDE the window.
-/// Records whether the overlay stays in-bounds (flip/clamp expected for robust overlays).
 fn outward_tip_view(state: &OutTipState, _cx: &mut Cx<OutTipState>) -> El {
     let k = datazen_ui::ui::kit::kit(true);
     let mut layer = Vec::new();
@@ -232,7 +217,6 @@ fn outward_tip_view(state: &OutTipState, _cx: &mut Cx<OutTipState>) -> El {
         .placement(placement_from_u8(state.placement))
         .open(state.open)
         .build(k, &mut layer);
-    // edge: 0=top-left, 1=bottom-right, 2=top-right, 3=bottom-left
     let page = match state.edge {
         1 => rune::col()
             .w_full()
@@ -255,7 +239,6 @@ fn outward_tip_view(state: &OutTipState, _cx: &mut Cx<OutTipState>) -> El {
 
 #[test]
 fn tooltip_outward_placement_flip_or_clamp_observation() {
-    // (placement requested, edge, label) - placements chosen to point out of window.
     let cases = [
         (1u8, 0u8, "top-requested-at-top-left"),
         (3u8, 0u8, "left-requested-at-top-left"),
@@ -298,7 +281,6 @@ fn tooltip_outward_placement_flip_or_clamp_observation() {
     eprintln!("tooltip outward observations: {observations:#?}");
 }
 
-// ---- 3. HoverCard trigger fit & outward behavior -----------------------------------------
 
 #[derive(Default)]
 struct CardFitState;
@@ -325,7 +307,6 @@ fn hover_card_anchor_row_fits_trigger_width() {
     let mut rt = Runtime::new(CardFitState, card_fit_view, (960.0, 640.0), env());
     rt.frame(0.0);
     let anchor = element(&rt, "fit-card-trigger").rect;
-    // Anchor row is sized to the trigger content (120.0 wide), not expanded across the column.
     assert!(
         (anchor[2] - 120.0).abs() <= 1.0,
         "anchor width should fit trigger (≈120pt ±1): {anchor:?}"
@@ -390,7 +371,6 @@ fn hover_card_outward_placement_stays_inside_window() {
     }
 }
 
-// ---- 4. Toast stacking/callbacks/geometry ------------------------------------------------
 
 #[derive(Default)]
 struct MultiToastState {
@@ -444,7 +424,6 @@ fn toast_four_stack_no_overlap_all_inside_callbacks_once() {
         }
         assert_inside(&rt, width, height, &format!("toast stack {width}x{height}"));
 
-        // Find and click action button inside mt1
         let action = rt
             .elements()
             .into_iter()
@@ -453,10 +432,8 @@ fn toast_four_stack_no_overlap_all_inside_callbacks_once() {
             .expect("mt1 has action button");
         click_at(&mut rt, action[0] + action[2] * 0.5, action[1] + action[3] * 0.5);
         assert_eq!(rt.state.actioned, 1, "action callback fired once");
-        // clicking again should fire again only if clicked again; ensure no duplicate from single click
         assert_eq!(rt.state.actioned, 1);
 
-        // Find and click close button for mt1
         let close = rt
             .elements()
             .into_iter()
@@ -468,7 +445,6 @@ fn toast_four_stack_no_overlap_all_inside_callbacks_once() {
     }
 }
 
-/// Records stacking order (vertical positions) for interpretation vs React habits.
 #[test]
 fn toast_stack_order_is_deterministic() {
     let mut rt = Runtime::new(MultiToastState::default(), multi_toast_view, (960.0, 640.0), env());
@@ -477,6 +453,5 @@ fn toast_stack_order_is_deterministic() {
     let y2 = element(&rt, "mt2").rect[1];
     let y3 = element(&rt, "mt3").rect[1];
     let y4 = element(&rt, "mt4").rect[1];
-    // Just assert they form a consistent vertical stack (all different y bands) and record order via assertion message context.
     assert!(y1 != y2 && y2 != y3 && y3 != y4, "stacked vertically: mt1={y1} mt2={y2} mt3={y3} mt4={y4}");
 }

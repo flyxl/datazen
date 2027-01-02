@@ -18,9 +18,9 @@ fn explicit_refresh_supersedes_old_snapshot_and_reserves_only_one_new_read() {
         assert!(!request.begin(true));
         assert!(!request.begin(false));
     }
-    assert!(request.finish()); // ignore old success or failure
-    assert!(request.begin(false)); // only one follow-up
-    assert!(!request.finish()); // deliver its result, never auto-retry
+    assert!(request.finish());
+    assert!(request.begin(false));
+    assert!(!request.finish());
 }
 
 

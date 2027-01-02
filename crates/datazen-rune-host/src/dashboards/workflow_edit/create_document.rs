@@ -1,4 +1,3 @@
-//! Validate and serialize a new Workflow document without writing it.
 
 use super::document_schema::{
     optional, require_fields, set, string, validate_create_variables, CREATE_FIELDS,

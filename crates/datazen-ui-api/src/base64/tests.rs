@@ -28,8 +28,6 @@ fn encodes_the_rfc_4648_test_vectors() {
 
 #[test]
 fn encodes_binary_bytes_not_text() {
-    // Every byte value, including NUL and 0xFF, must survive exactly as
-    // `String.fromCharCode(...bytes)` + `btoa` would carry it.
     let all: Vec<u8> = (0..=255u8).collect();
     let encoded = bytes_to_base64(&all);
     assert_eq!(base64_to_bytes(&encoded).unwrap(), all);
@@ -68,8 +66,6 @@ fn round_trips_every_length() {
 
 #[test]
 fn round_trips_utf8_payload_bytes() {
-    // The wire carries bytes, not text: a UTF-8 string encoded to bytes
-    // must come back byte-identical and still decode as the same text.
     let text = "你好, DataZen 🚀";
     let bytes = text.as_bytes();
     let decoded = base64_to_bytes(&bytes_to_base64(bytes)).unwrap();
@@ -79,7 +75,6 @@ fn round_trips_utf8_payload_bytes() {
 
 #[test]
 fn decodes_without_padding() {
-    // `atob` accepts the 2/3-char final quantum with no `=` at all.
     assert_eq!(base64_to_bytes("Zg").unwrap(), b"f");
     assert_eq!(base64_to_bytes("Zm8").unwrap(), b"fo");
 }
@@ -92,8 +87,6 @@ fn strips_ascii_whitespace_like_atob() {
 
 #[test]
 fn forgives_unused_trailing_bits() {
-    // 'Y','R' -> 0b011000 010001 -> first byte 0b01100001 = 'a'; the
-    // leftover low bits are ignored, exactly as forgiving decode does.
     assert_eq!(base64_to_bytes("YR==").unwrap(), b"a");
     assert_eq!(base64_to_bytes("YQ==").unwrap(), b"a");
 }
@@ -121,12 +114,10 @@ fn rejects_invalid_and_non_ascii_characters() {
         base64_to_bytes("Z=9v").unwrap_err(),
         Base64DecodeError::InvalidCharacter
     );
-    // A non-ASCII code point in the base64 text is never a valid sextet.
     assert_eq!(
         base64_to_bytes("Zm9vé").unwrap_err(),
         Base64DecodeError::InvalidCharacter
     );
-    // A pad on a non-multiple-of-four tail is a stray `=`, not padding.
     assert_eq!(
         base64_to_bytes("Zg=").unwrap_err(),
         Base64DecodeError::InvalidCharacter

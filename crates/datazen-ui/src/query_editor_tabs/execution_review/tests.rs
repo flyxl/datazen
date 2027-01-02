@@ -437,7 +437,6 @@ fn review_freezes_and_copies_only_the_terminator_inside_the_resolved_target() {
             .1;
         assert_eq!(pending.sql, expected);
         s.with_query_review_sql(&review, |captured| assert_eq!(captured, expected));
-        // Removing only the delimiter invalidates this exact review.
         s.sql.replace_range(doc.len() - 1, doc.len(), "");
         s.with_query_review_sql(&review, |_| panic!("stale bytes copied"));
         assert!(s.retire_stale_query_review(&mut tx));
@@ -447,7 +446,6 @@ fn review_freezes_and_copies_only_the_terminator_inside_the_resolved_target() {
 
 #[test]
 fn approved_resolved_terminator_payload_reaches_only_the_spy_once() {
-    // No real adapter or database participates in any of these approvals.
     for explicit_include in [None, Some(true), Some(false)] {
         let (mut s, calls, _, _, tab) = fixture();
         let mut tx = Tx::default();
@@ -509,8 +507,6 @@ fn projection_uses_authoritative_outer_boundary_not_inner_semicolons() {
         editor.review_execution_text(authoritative).unwrap(),
         Some(raw.to_owned())
     );
-    // No successful framing: do not fall back to a lexical search or
-    // infer a separator from the raw document.
     assert!(editor
         .review_execution_text(|_| Err("no authoritative frame".into()))
         .is_err());
@@ -607,8 +603,6 @@ fn typed_read_only_page_is_bound_to_the_live_native_run_even_after_terminal() {
         .any(|row| row.generation == Some(generation)
             && row.error_key == Some("query.nativeStatementRejected")));
 
-    // A different focused context burns the single opportunity; another
-    // result with the same generation cannot steal focus later.
     assert!(!s.settle_query_read_only_notice(&mut Tx::default()));
     s.stage_query_read_only_receipt(generation, Some(reason()));
     assert!(s

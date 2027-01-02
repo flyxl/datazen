@@ -15,7 +15,6 @@ fn boundary(stage: &str, evidence: Vec<&str>) -> CommitBoundary {
     }
 }
 
-/// A clean completed restore: one verified boundary, 1200 committed rows,
 
 fn verdict_input<'a>(
     state: JobState,
@@ -37,8 +36,6 @@ fn verdict_input<'a>(
 
 #[test]
 fn a_completed_outcome_alone_is_not_a_completed_verdict() {
-    // Rows without a boundary behind them are the canonical evidence gap:
-    // completed outcome + committed rows + no boundaries fails closed.
     let verdict = derive_migration_job_verdict(&MigrationJobVerdictInput {
         state: JobState::Succeeded,
         effect_outcome: Some("completed"),
@@ -99,20 +96,17 @@ fn effect_outcome_unknown_and_recovery_verdicts_fail_closed() {
     ));
     assert_eq!(out.uncertainty, UncertaintyReason::EffectOutcomeUnknown);
 
-    // requireManualReview outranks the evidence-only branches.
     let mut input = verdict_input(JobState::Failed, Some("rolledBack"), &[]);
     input.recovery_verdict = Some("requireManualReview");
     let out = derive_migration_job_verdict(&input);
     assert_eq!(out.uncertainty, UncertaintyReason::ManualReviewRequired);
     assert_eq!(out.severity, VerdictSeverity::Uncertain);
 
-    // A plain reject.
     let mut input = verdict_input(JobState::Failed, Some("rolledBack"), &[]);
     input.recovery_verdict = Some("reject");
     let out = derive_migration_job_verdict(&input);
     assert_eq!(out.uncertainty, UncertaintyReason::RecoveryRejected);
 
-    // An unknown verdict string is neither resumeAfterVerify nor notExecuted.
     let mut input = verdict_input(JobState::Failed, Some("rolledBack"), &[]);
     input.recovery_verdict = Some("somethingNew");
     let out = derive_migration_job_verdict(&input);
@@ -131,7 +125,6 @@ fn no_checkpoint_is_matched_case_insensitively() {
 
 #[test]
 fn not_executed_clears_the_fence_only_for_the_two_proofless_cases() {
-    // Restart before dispatch: notStarted + notDispatchedAfterRestart.
     let mut input = verdict_input(JobState::Cancelled, Some("notStarted"), &[]);
     input.recovery_verdict = Some("notExecuted");
     input.recovery_reason = Some("notDispatchedAfterRestart");
@@ -144,21 +137,18 @@ fn not_executed_clears_the_fence_only_for_the_two_proofless_cases() {
         "the pickSeverity quirk: none -> partial"
     );
 
-    // A confirmed no-write rollback.
     let mut input = verdict_input(JobState::Cancelled, Some("rolledBack"), &[]);
     input.recovery_verdict = Some("notExecuted");
     input.recovery_reason = Some("noCommittedWrites");
     let out = derive_migration_job_verdict(&input);
     assert_eq!(out.uncertainty, UncertaintyReason::None);
 
-    // notExecuted with any other reason is a rejection.
     let mut input = verdict_input(JobState::Cancelled, Some("partiallyApplied"), &[]);
     input.recovery_verdict = Some("notExecuted");
     input.recovery_reason = Some("anythingElse");
     let out = derive_migration_job_verdict(&input);
     assert_eq!(out.uncertainty, UncertaintyReason::RecoveryRejected);
 
-    // ...and write evidence contradicts even the two proofless cases.
     let mut input = verdict_input(JobState::Cancelled, Some("notStarted"), &[]);
     input.recovery_verdict = Some("notExecuted");
     input.recovery_reason = Some("notDispatchedAfterRestart");
@@ -169,7 +159,6 @@ fn not_executed_clears_the_fence_only_for_the_two_proofless_cases() {
 
 #[test]
 fn cancel_request_dispositions_settle_the_four_ways() {
-    // Requested while in flight: the race has not landed.
     let mut input = verdict_input(JobState::Running, Some("completed"), &[]);
     input.cancel_requested = true;
     let out = derive_migration_job_verdict(&input);
@@ -181,7 +170,6 @@ fn cancel_request_dispositions_settle_the_four_ways() {
     );
     assert_eq!(out.severity, VerdictSeverity::Partial);
 
-    // The write finished before the cancel landed: settledCompleted.
     let mut input = verdict_input(JobState::Cancelled, Some("completed"), &[]);
     input.cancel_requested = true;
     let out = derive_migration_job_verdict(&input);
@@ -192,14 +180,12 @@ fn cancel_request_dispositions_settle_the_four_ways() {
         "settledCompleted is not a failure"
     );
 
-    // Rolled back under cancel: a failed severity.
     let mut input = verdict_input(JobState::Cancelled, Some("rolledBack"), &[]);
     input.cancel_requested = true;
     let out = derive_migration_job_verdict(&input);
     assert_eq!(out.cancel_disposition.as_str(), "settledRolledBack");
     assert_eq!(out.severity, VerdictSeverity::Failed);
 
-    // An undecidable outcome under cancel: uncertain and needs reconcile.
     let mut input = verdict_input(JobState::Cancelled, Some("unknown"), &[]);
     input.cancel_requested = true;
     let out = derive_migration_job_verdict(&input);
@@ -207,14 +193,12 @@ fn cancel_request_dispositions_settle_the_four_ways() {
     assert!(out.requires_reconcile, "settledUnknown forces a reconcile");
     assert_eq!(out.severity, VerdictSeverity::Uncertain);
 
-    // notStarted with no boundary and no outcome at all.
     let mut input = verdict_input(JobState::Cancelled, None, &[]);
     input.cancel_requested = true;
     let out = derive_migration_job_verdict(&input);
     assert_eq!(out.cancel_disposition.as_str(), "notStarted");
     assert_eq!(out.severity, VerdictSeverity::Failed);
 
-    // The same absent outcome but a committed boundary contradicts it.
     let boundaries = vec![boundary("stage-1", vec!["EVIDENCE_ROWS"])];
     let mut input = verdict_input(JobState::Cancelled, None, &boundaries);
     input.cancel_requested = true;
@@ -228,7 +212,6 @@ fn a_failed_state_or_a_terminal_error_is_the_failed_severity() {
         derive_migration_job_verdict(&verdict_input(JobState::Failed, Some("rolledBack"), &[]));
     assert_eq!(out.severity, VerdictSeverity::Failed);
 
-    // An error with a non-completed outcome is the failed severity too.
     let mut input = verdict_input(JobState::Succeeded, Some("rolledBack"), &[]);
     input.error = Some("boom");
     let out = derive_migration_job_verdict(&input);
@@ -238,10 +221,6 @@ fn a_failed_state_or_a_terminal_error_is_the_failed_severity() {
         "an error outranks a non-completed outcome"
     );
 
-    // React's pickSeverity order: `completed` returns 'ok' *before* the
-    // hasError check, so an error on a certifiably-completed write does not
-    // fail the verdict — the write finished, the error text is not the
-    // outcome. Transliterated as-is.
     let mut input = verdict_input(JobState::Succeeded, Some("completed"), &[]);
     input.error = Some("boom");
     let out = derive_migration_job_verdict(&input);
@@ -261,9 +240,6 @@ fn is_migration_job_in_flight_covers_only_queued_and_running() {
     }
 }
 
-// -----------------------------------------------------------------------
-// Locale coverage (the useLocaleDomains(['sync']) gate, as a table check).
-// -----------------------------------------------------------------------
 
 #[test]
 fn the_three_locale_keys_the_component_reads_exist() {

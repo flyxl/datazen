@@ -1,4 +1,3 @@
-//! Workspace ownership, read generations and tab selection.
 
 use crate::data_grid::DataGrid;
 use crate::state_def::AppState;
@@ -30,8 +29,6 @@ pub(crate) mod table_drafts;
 mod table_pages;
 pub(crate) mod time_display;
 
-/// Tracks an explicit Next request from a visible nonexact offset page.
-/// It never modifies totals and never applies to ordinary reads.
 pub(crate) struct TableNextProbe {
     generation: u32,
     tab_id: u32,
@@ -102,9 +99,6 @@ fn paired_fk_actions(
 }
 
 impl AppState {
-    /// Bump and return the next table read generation. Every read request —
-    /// a fresh open, a page turn, a reload — starts one, so a delivery from
-    /// a read the state has moved past is dropped (N1, plan invariant 3).
     pub fn next_read_generation(&mut self) -> u32 {
         let generation = self
             .next_available_table_read_generation()
@@ -126,8 +120,6 @@ impl AppState {
         self.read_generation = generation;
     }
 
-    /// Any tab event lands in the workspace: the selected tab decides what the
-    /// workspace shows, so the tab strip and its content stay on one page.
     pub fn sync_grid_to_selected_tab(&mut self) {
         self.hub.visit(self.tabs.selected().map(|tab| tab.id));
         self.park_table_draft();
@@ -153,8 +145,6 @@ impl AppState {
         {
             self.table_view = crate::types::TableView::Data;
         }
-        // The live grid belongs to the displaced tab, even if its table has
-        // the same display name. A new tab owns no rows until its read lands.
         if self.table_loading.take().is_some() {
             self.next_read_generation();
         }

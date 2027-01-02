@@ -34,9 +34,6 @@ pub enum ThemePackApplyResult {
     Err(String),
 }
 
-/// A validated, enabled Wapp theme contribution read by a native host.
-/// `tokens_css` remains data: the Rune adapter only parses supported semantic
-/// colour tokens and never evaluates CSS.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NativeThemePack {
     pub pack_id: String,

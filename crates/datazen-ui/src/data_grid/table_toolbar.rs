@@ -1,4 +1,3 @@
-//! Shared live controls for the Table Data and View Data filter toolbar.
 mod saved;
 mod smart;
 

@@ -1,5 +1,3 @@
-//! Read only the registry belonging to this adapter. The picker is not a
-//! registry, and nothing here can execute, serve, install or activate a package.
 use datazen::workspace_apps::manager::LoadedWapp;
 use datazen_ui_api::{
     parse_wapp_theme_pack_id, types::wapp::WappSummary, NativeThemePack, WappListDelivery,
@@ -53,7 +51,6 @@ impl WappListing {
 
 #[cfg(not(unix))]
 pub(crate) fn read_list(_data_dir: &Path) -> Snapshot {
-    // Do not silently fall back to a path-based scan on other platforms.
     Err(WappListError::Unavailable)
 }
 
@@ -126,9 +123,6 @@ mod unix {
         .union(OFlags::NOFOLLOW)
         .union(OFlags::CLOEXEC);
 
-    // Resolve each configured root component beneath its parent handle. Never
-    // follow a symlink (including in the native profile's absolute prefix) or
-    // consult a sibling, a Tauri profile, or a picker path.
     fn open_registry(data_dir: &Path) -> Result<Option<OwnedFd>, ()> {
         if data_dir
             .components()
@@ -165,7 +159,7 @@ mod unix {
 
     pub(super) fn read_loaded(data_dir: &Path) -> Result<Vec<LoadedWapp>, ()> {
         let Some(root) = open_registry(data_dir)? else {
-            return Ok(Vec::new()); // No creation, including no scratch.
+            return Ok(Vec::new());
         };
         let mut result = Vec::new();
         let mut remaining_nodes = MAX_TOTAL_NODES;
@@ -176,9 +170,6 @@ mod unix {
             }
             let entry = entry.map_err(|_| ())?;
             let name = entry.file_name().to_str().map_err(|_| ())?;
-            // Original staging/backup entries, or names that cannot belong to
-            // this registry, aren't installed packages. Package-shaped names
-            // must validate; they must not be discarded as if nothing existed.
             if name.starts_with('.') {
                 continue;
             }
@@ -197,11 +188,6 @@ mod unix {
                 _ => return Err(()),
             };
 
-            // The shared validator works over paths and reads the manifest and
-            // SVG files. Give it a private, link-free snapshot. Other assets
-            // are sparse size placeholders: validation only inspects their
-            // type/size/extension/presence, never their contents. Nothing from
-            // this temporary directory is published or made executable.
             let scratch = tempfile::tempdir().map_err(|_| ())?;
             let mirror = scratch.path().join(name);
             std_fs::create_dir(&mirror).map_err(|_| ())?;
@@ -304,8 +290,6 @@ mod unix {
             FileType::Directory => {
                 let child = fs::openat(root, name, DIR, Mode::empty()).map_err(|_| ())?;
                 match fs::statat(&child, "manifest.json", AtFlags::SYMLINK_NOFOLLOW) {
-                    // A package claiming an invalid directory ID is a corrupt
-                    // registry entry, not a successful empty snapshot.
                     Err(rustix::io::Errno::NOENT) => Ok(()),
                     _ => Err(()),
                 }
@@ -334,7 +318,6 @@ mod unix {
             *budget.nodes = budget.nodes.checked_sub(1).ok_or(())?;
             let entry = entry.map_err(|_| ())?;
             let name = entry.file_name().to_str().map_err(|_| ())?;
-            // Same package scanner convention: hidden state is never read.
             if name.starts_with('.') {
                 continue;
             }
@@ -389,8 +372,6 @@ mod unix {
                         output.set_len(bytes).map_err(|_| ())?;
                     }
                 }
-                // Do not follow symlinks, hard links or special files, even
-                // if a package contains other valid files.
                 _ => return Err(()),
             }
         }

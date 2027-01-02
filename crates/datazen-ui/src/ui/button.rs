@@ -1,5 +1,3 @@
-//! Text buttons use the same Rune size scale in every view. Leave the
-//! variant, events, icons, accessibility and enabled state to the caller.
 use std::rc::Rc;
 
 use rune::El;
@@ -29,8 +27,6 @@ pub(crate) fn extra_large(label: impl Into<String>, variant: ButtonVariant) -> B
         .control_size(ControlSize::ExtraLarge)
 }
 
-/// Base for custom button content. The view supplies the visuals, activation
-/// handler and any disabled or expanded state.
 pub(crate) fn action(key: impl Into<String>, label: impl Into<String>) -> rune::El {
     rune::row()
         .key(key.into())
@@ -39,14 +35,11 @@ pub(crate) fn action(key: impl Into<String>, label: impl Into<String>) -> rune::
         .focusable(true)
 }
 
-/// Icon controls that share one accessible name and hover hint.
 pub(crate) fn hinted_action(key: impl Into<String>, label: impl Into<String>) -> rune::El {
     let label = label.into();
     action(key, label.clone()).help(label)
 }
 
-/// Give the outer button its stable interaction key. The kit owns its
-/// contents, including any custom labels, icons and their child keys.
 pub(crate) trait KeyedButton {
     fn build_keyed(self, kit: &Kit, key: impl Into<String>) -> El;
 }
@@ -63,8 +56,6 @@ impl KeyedButton for IconButton {
     }
 }
 
-/// Leave an unbound control untouched. In particular, an absent callback
-/// must not consume a click or replace an existing handler with a no-op.
 pub(crate) trait OptionalPress: Sized {
     fn on_optional_press<S: 'static>(self, handler: &Option<Rc<dyn Fn(&mut S)>>) -> Self;
     fn on_optional_press_with<S: 'static, V: Clone + 'static>(
@@ -104,8 +95,6 @@ optional_press!(IconButton);
 optional_press!(El);
 optional_press!(rune_kit::headless::Button);
 
-/// Bind the pointer action and the focused Return shortcut to one control.
-/// Keep the pointer handler on the kit button so disabled controls stay inert.
 pub(crate) fn activated<S: 'static>(
     button: Button,
     kit: &Kit,

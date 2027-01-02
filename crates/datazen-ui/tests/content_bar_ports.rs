@@ -1,8 +1,3 @@
-//! T173: ContentToolbar / ContentStatusBar controlled ports.
-//!
-//! Real probes against the rendered element tree plus pure matrices for the
-//! row-count text and the expanded-width arithmetic. Every assertion observes
-//! runtime rects/keys or the VM's own pure helpers.
 
 use rune::{col, tok, Cx, El, Env, Runtime};
 
@@ -174,7 +169,6 @@ fn toolbar_mounts_every_react_testid_key_when_all_flags_are_on() {
 
 #[test]
 fn toolbar_ai_button_follows_the_kv_panel_state_machine() {
-    // Relational (no relay): button present, no KV tooltip claim.
     let mut probe = Probe::default();
     probe.toolbar.show_ai = true;
     probe.toolbar.kv_panel = None;
@@ -184,14 +178,12 @@ fn toolbar_ai_button_follows_the_kv_panel_state_machine() {
         "relational keeps the AI button"
     );
 
-    // KV panel without a selected key: no affordance at all.
     let mut probe = Probe::default();
     probe.toolbar.show_ai = true;
     probe.toolbar.kv_panel = Some(KvPanelState::default());
     let rt = runtime(probe, (960.0, 640.0));
     assert!(!has_key(&rt, "conn-toolbar-ai"), "no key in scope hides AI");
 
-    // Blank key counts as no key.
     let mut probe = Probe::default();
     probe.toolbar.show_ai = true;
     probe.toolbar.kv_panel = Some(KvPanelState {
@@ -200,7 +192,6 @@ fn toolbar_ai_button_follows_the_kv_panel_state_machine() {
     let rt = runtime(probe, (960.0, 640.0));
     assert!(!has_key(&rt, "conn-toolbar-ai"), "blank key hides AI");
 
-    // A real key brings it back, with an active state when aiChatOpen.
     let mut probe = Probe::default();
     probe.toolbar.show_ai = true;
     probe.toolbar.kv_panel = Some(KvPanelState {
@@ -219,7 +210,6 @@ fn toolbar_ai_button_follows_the_kv_panel_state_machine() {
 
 #[test]
 fn toolbar_conditional_actions_and_compact_labels_follow_react() {
-    // Export needs both showBatchExport and showNewQuery.
     let mut probe = Probe::default();
     probe.toolbar.show_new_query = false;
     probe.toolbar.show_batch_export = true;
@@ -238,14 +228,12 @@ fn toolbar_conditional_actions_and_compact_labels_follow_react() {
         "no new query, no export"
     );
 
-    // showObjects mounts both objects and privileges.
     let mut probe = Probe::default();
     probe.toolbar.show_objects = true;
     let rt = runtime(probe, (960.0, 640.0));
     assert!(has_key(&rt, "content-toolbar-objects"));
     assert!(has_key(&rt, "content-toolbar-privileges"));
 
-    // Compact hides the visible label; expanded renders it.
     let mut probe = Probe::default();
     probe.toolbar.compact = true;
     let rt = runtime(probe, (960.0, 640.0));
@@ -482,12 +470,3 @@ fn status_bar_keys_and_geometry_hold_at_both_sizes_in_both_themes() {
         }
     }
 }
-
-// Reverse verification (mutation -> observed failure text -> restored):
-// 1. Returning `96.0` for the `showObjects` branch in
-//    `content_toolbar_expanded_min_width` made
-//    `expanded_min_width_follows_the_react_button_arithmetic` fail with:
-//    `left: 96.0 right: 200.0` (objects counts as two buttons).
-// 2. Mapping `CountStrategy::Unsupported` to `None` in `row_count_text` made
-//    `row_count_text_never_turns_unknown_into_zero` fail with:
-//    `left: None right: Some("行数不可用")`.

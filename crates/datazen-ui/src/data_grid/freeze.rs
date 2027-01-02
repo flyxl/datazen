@@ -1,5 +1,3 @@
-//! Live SQLite Table Data column controls. Frozen-column state belongs to the
-//! opened table tab; resize widths are persisted presentation settings.
 use crate::support::catalog::TableMatch;
 use std::collections::BTreeMap;
 
@@ -64,8 +62,6 @@ impl<'a> Owner<'a> {
             .flatten()
     }
 
-    // Reads may complete while the same tab shows its Structure page. The
-    // scoped projection belongs to its data, not to the active sub-view.
     pub(super) fn loaded(state: &'a AppState) -> Option<Self> {
         if state.selected_bound_table().is_some()
             || state.native_kv.is_some()
@@ -83,8 +79,6 @@ impl<'a> Owner<'a> {
         if !state.has_file_table_profile() {
             return None;
         }
-        // File table tabs carry only a bare table name.
-        // Do not infer identity for demos, views or ambiguous catalog entries.
         TableMatch::OneTable.locate(state.desktop_catalog.as_ref()?, &tab.title)?;
         Some(Self {
             tab: tab.id,
@@ -99,13 +93,10 @@ struct Prefix {
     session: u32,
     connection: String,
     table: String,
-    // A raw prefix snapshot guards schema replacement. The count itself
-    // always applies to the first N *displayed* columns as in Chromium.
     columns: Vec<String>,
     count: u32,
 }
 
-// Cell actions share the table/read/projection ownership of the header popup.
 struct ClickedCell {
     row: u32,
     raw: u32,
@@ -152,7 +143,6 @@ impl TableFreeze {
     }
 }
 
-// None means the untouched legacy sheet; Some(0) is the new unpinned default.
 pub(super) fn frozen_columns(state: &AppState) -> Option<u32> {
     let owner = Owner::current(state)?;
     let prefix = state.table_freeze.tabs.get(&owner.tab).filter(|entry| {
@@ -170,8 +160,6 @@ pub(super) fn frozen_columns(state: &AppState) -> Option<u32> {
         if matched == entry.columns.len() as u32 {
             entry.count.min(state.grid.displayed_count())
         } else {
-            // The schema, not just the presentation, changed underneath.
-            // Do not pin an inserted/reordered identity by stale raw index.
             (0..state.grid.displayed_count())
                 .take_while(|at| {
                     state
@@ -372,8 +360,6 @@ pub(super) fn open_column_presentation(state: &mut AppState, nonce: u64, tx: &mu
     super::native_column_presentation::open_from_header(state, lease, column, tx);
 }
 
-/// Workspace-specific actions are supplied by the caller after validating the
-/// menu. The grid owns selection, lifetime and dismissal for both menu types.
 pub(crate) fn mount_menu(
     state: &AppState,
     dark: bool,
@@ -432,8 +418,6 @@ fn set_value(
 
 fn cell_menu(state: &AppState, menu: &Menu, cell: &ClickedCell) -> crate::ui::menu::Menu<AppState> {
     let nonce = menu.nonce;
-    // Rune Kit closes the submenu before dispatching its leaf action.
-    // Capture visibility here, but validate the live menu and cell on dispatch.
     let more_open = cell.more_open;
     let copy =
         Item::new(t("dataTable.copyColumnName")).on_select_tx(move |s: &mut AppState, tx| {
@@ -443,7 +427,6 @@ fn cell_menu(state: &AppState, menu: &Menu, cell: &ClickedCell) -> crate::ui::me
             if !more_open {
                 return;
             }
-            // Exact name from the loaded page, never a focus coordinate, rendered label or value.
             tx.copy(cell.name.clone());
         });
     let more = Item::new(t("dataTable.moreActions"))
@@ -526,8 +509,6 @@ fn cell_menu(state: &AppState, menu: &Menu, cell: &ClickedCell) -> crate::ui::me
 
 fn header_menu(state: &AppState, menu: &Menu) -> crate::ui::menu::Menu<AppState> {
     let nonce = menu.nonce;
-    // Use the real window overlay/menu wrapper: outside click, arrow keys,
-    // Escape, flipping at the edge and disabled item semantics are shared.
     let trigger = el().size(0.0, 0.0).a11y_hidden();
     let mut popup = context_menu::<AppState>(MENU, trigger, Some(menu.point)).min_width(224.0);
     let freeze_count = frozen_columns(state);

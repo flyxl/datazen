@@ -1,47 +1,3 @@
-//! Port of `packages/frontend/src/windows/settings/AiToolBridgeSection.tsx`
-//! (T198) — the opt-in switches for model-facing bridge tools.
-//!
-//! A plugin/workflow is absent from the Agent tool list until its id is
-//! stored in `aiPluginToolIds` / `aiWorkflowToolIds`; the host
-//! re-resolves both lists on every turn, so turning a switch off removes
-//! the tool at once.
-//!
-//! ## What maps where
-//!
-//! - The mount effect (`fetchWapps` + `aiCommands.workflowList()`) is
-//!   the host's section-entry step: the workflow rows land through
-//!   [`AiToolBridgeSectionState::note_workflow_rows`] (`rows ?? []` — a
-//!   null answer is an empty list) and a failure through
-//!   [`AiToolBridgeSectionState::note_workflow_error`]
-//!   (`toErrorMessage`, the red line). The wapp list is the host's own
-//!   store, passed as [`WappSummary`] rows (id, name, enabled, the
-//!   manifest's `aiTools` — the only fields this section reads of
-//!   `WappSummary`).
-//! - `bridgePlugins` (wapps with at least one declared AI tool) is this
-//!   section's own filter, kept here.
-//! - The host alone merges and persists both tool allowlists; the view
-//!   sends only the requested id and enabled value.
-//! - The plugin hint: enabled wapps spell `{id} · {tool list}` with each
-//!   read-only tool suffixed ` (read-only)`; a disabled wapp says
-//!   请先启用该插件 (`settings.ai.toolsPluginDisabled`) and its row is
-//!   disabled (the value still displays). The workflow hint is
-//!   `description || id`.
-//! - `SectionTitle`/`ToggleRow` (settingsUi.tsx, T399) are reused: the
-//!   13/600 muted title with tooltip hint and the shared switch row with
-//!   the workflow/plugin description in its hint.
-//!
-//! Known deltas: `uppercase tracking-wide` renders without case or
-//! tracking (the zh-CN strings carry no case); the card's border/spacing
-//! approximates Tailwind's rounded-xl border-edge p-4.
-//!
-//! ## Keys
-//!
-//! React `data-testid` values stay verbatim: `ai-tool-bridge-section`,
-//! `ai-plugin-tool-{id}`, `ai-workflow-tool-{id}`. Unlabeled parts
-//! derive from the section key: the plugins header
-//! `<key>-plugins-head`, its empty line `<key>-plugins-empty`, the
-//! workflows header `<key>-workflows-head`, its empty line
-//! `<key>-workflows-empty`, and the error line `<key>-error`.
 
 use crate::ui::prelude::*;
 use datazen_ui_api::types::wapp::WappSummary;
@@ -51,8 +7,6 @@ use crate::icons::{ICON_BOT, ICON_WORKFLOWS};
 use crate::views::settings::ai_settings_section::section_title;
 use crate::views::settings::settings_ui::{toggle_row, ToggleRow as ToggleRowSpec};
 
-/// One workflow row (`WorkflowListItem`'s id/name/description — the
-/// section's whole read of it).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BridgeWorkflowVm {
     pub id: String,
@@ -60,7 +14,6 @@ pub struct BridgeWorkflowVm {
     pub description: String,
 }
 
-/// The section's own state: the workflow list and its load error.
 #[derive(Clone, Default)]
 pub struct AiToolBridgeSectionState {
     workflows: Vec<BridgeWorkflowVm>,
@@ -72,45 +25,33 @@ impl AiToolBridgeSectionState {
         Self::default()
     }
 
-    /// The loaded workflow rows (the render's source).
     pub fn workflows(&self) -> &[BridgeWorkflowVm] {
         &self.workflows
     }
 
-    /// The load error, if the last `workflowList` rejected.
     pub fn workflow_error(&self) -> Option<&str> {
         self.workflow_error.as_deref()
     }
 
-    /// `workflowList`'s answer: `rows ?? []` (a null answer is an empty
-    /// list, not an error), clearing any stale error.
     pub fn note_workflow_rows(&mut self, rows: Option<Vec<BridgeWorkflowVm>>) {
         self.workflows = rows.unwrap_or_default();
         self.workflow_error = None;
     }
 
-    /// A successful write renews the allowlist, not the workflow catalog.
     pub(crate) fn clear_workflow_error(&mut self) {
         self.workflow_error = None;
     }
 
-    /// `workflowList`'s rejection (`toErrorMessage`): the red line; the
-    /// rows stay whatever they were.
     pub fn note_workflow_error(&mut self, message: String) {
         self.workflow_error = Some(message);
     }
 }
 
-/// The AI tool bridge section (React `AiToolBridgeSection`).
 pub struct AiToolBridgeSection<'a, S: 'static> {
     key: &'a str,
     state: &'a AiToolBridgeSectionState,
-    /// The host's wapp rows; the bridge filter (`aiTools` non-empty) is
-    /// applied here.
     wapps: &'a [WappSummary],
-    /// `settings.aiPluginToolIds ?? []`.
     plugin_ids: &'a [String],
-    /// `settings.aiWorkflowToolIds ?? []`.
     workflow_ids: &'a [String],
     on_toggle_plugin: Option<Rc<dyn Fn(&mut S, String, bool)>>,
     on_toggle_workflow: Option<Rc<dyn Fn(&mut S, String, bool)>>,
@@ -135,13 +76,10 @@ impl<'a, S: 'static> AiToolBridgeSection<'a, S> {
     }
 
     crate::ui::callbacks! {
-        /// A plugin switch requests a change to the host-owned allowlist.
         on_toggle_plugin(&mut S, String, bool);
-        /// A workflow switch requests a change to the host-owned allowlist.
         on_toggle_workflow(&mut S, String, bool);
     }
 
-    /// Build the section (tooltips land in `layer`).
     pub fn build(self, dark: bool, layer: &mut Vec<El>) -> El {
         let k = kit(dark);
         let key = self.key;
@@ -159,7 +97,6 @@ impl<'a, S: 'static> AiToolBridgeSection<'a, S> {
             .py(16.0)
             .framed(k, k.radius.xl, k.c.surface_base);
 
-        // -- Plugins --
         card = card.child(
             layout::aligned_row(format!("{key}-plugins-head"), 8.0)
                 .child(icon(&ICON_BOT, 14.0).color(k.c.text_muted))
@@ -224,7 +161,6 @@ impl<'a, S: 'static> AiToolBridgeSection<'a, S> {
             }
         }
 
-        // -- Workflows --
         card = card.child(
             layout::aligned_row(format!("{key}-workflows-head"), 8.0)
                 .pt(13.0)

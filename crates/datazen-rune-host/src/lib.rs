@@ -1,8 +1,3 @@
-//! The native desktop host for the shared Rune UI.
-//!
-//! The demo process (`datazen-rune` in `datazen-ui`) opens the in-memory
-//! world. This host injects [`LiveAdapter`], which runs the native use cases
-//! against the file repositories and the driver registry.
 
 mod ai_memory;
 mod ai_profiles;
@@ -81,7 +76,6 @@ pub use store::FileConnectionRepository;
 
 use std::path::PathBuf;
 
-/// Trusted identity for this single-tenant process and its background worker.
 fn host_request_context() -> &'static datazen::shared::context::RequestContext {
     use datazen::shared::{
         context::RequestContext,
@@ -105,8 +99,6 @@ fn host_connection_scope() -> datazen::connection::ConnectionScope {
     datazen::connection::ConnectionScope::new(host_request_context().organization_id.as_str())
 }
 
-/// The connection store's path: `DATAZEN_NATIVE_CONNECTIONS` when set, else
-/// `connections.json` under `${XDG_DATA_HOME:-$HOME/.local/share}/datazen-native`.
 pub fn default_connections_path() -> PathBuf {
     if let Ok(path) = std::env::var("DATAZEN_NATIVE_CONNECTIONS") {
         return PathBuf::from(path);

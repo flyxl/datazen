@@ -1,25 +1,3 @@
-//! Connection fields for the file form variant, ported 1:1 from
-//! `packages/frontend/src/components/connection/FileConnectionFields.tsx`.
-//!
-//! React owns eleven `useState` values and three async `adb` commands. Rune has
-//! no hooks and no IPC in a component, so the values live in an explicit
-//! [`FileFieldsState`] owned by the host, presses become [`FileFieldsAction`]s,
-//! and answers come back as [`FileFieldsEvent`]s through
-//! [`FileFieldsState::apply`]. [`FileFieldsPort`] is the injected host port for
-//! the native path picker and the three ADB calls — no fake IPC, no threads.
-//!
-//! ## Local mirrors (removal stages)
-//!
-//! `AdbPackage` / `AdbDatabaseFile` come from React `commands/adb.ts`; the
-//! kernel has no Rust DTO for them. Remove when that command layer is ported.
-//! `FileFieldsPort` is only needed until the connection form host wires it.
-//!
-//! ## Keys
-//!
-//! The file path keeps T103's `new-conn-db-file-path` (and `-error`) keys so
-//! replacing its stand-in is invisible to existing tests. `PathInput` adds
-//! `-input` / `-browse`. ADB controls use the same `new-conn-adb-*` prefix.
-//! All strings come from the locale pack; no key is invented.
 
 use crate::ui::prelude::*;
 use std::rc::Rc;
@@ -31,27 +9,23 @@ use crate::ui::path_input::PathInput;
 use crate::ui::select::Select;
 use crate::ui::toggle::Checkbox;
 
-/// `AdbPackage` from React `commands/adb.ts`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AdbPackage {
     pub package_name: String,
 }
 
-/// `AdbDatabaseFile` from React `commands/adb.ts`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AdbDatabaseFile {
     pub path: String,
     pub name: String,
 }
 
-/// Which select listbox is open (Rune's select needs its open state from us).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FileSelect {
     Package,
     Database,
 }
 
-/// All `useState` values of the React component, owned by the host.
 #[derive(Clone, Debug, Default)]
 pub struct FileFieldsState {
     pub adb_mode: bool,
@@ -68,7 +42,6 @@ pub struct FileFieldsState {
     pub open_select: Option<FileSelect>,
 }
 
-/// Presses the component asks its owner to perform.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FileFieldsAction {
     PickPath,
@@ -79,7 +52,6 @@ pub enum FileFieldsAction {
     Pull,
 }
 
-/// Async answers the host feeds back into [`FileFieldsState::apply`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FileFieldsEvent {
     PackagesLoaded(Result<Vec<AdbPackage>, String>),
@@ -88,13 +60,11 @@ pub enum FileFieldsEvent {
     PathPicked(Option<String>),
 }
 
-/// What the surrounding form must do with an answer.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FileFieldsOutput {
     SetDatabase(String),
 }
 
-/// Injected host port: native path picker plus the three ADB commands.
 pub trait FileFieldsPort {
     fn pick_path(&mut self);
     fn list_packages(&mut self);
@@ -103,8 +73,6 @@ pub trait FileFieldsPort {
 }
 
 impl FileFieldsState {
-    /// React's package filter: case-insensitive substring, soft (no hard drop
-    /// of the current choice).
     pub fn filtered_packages(&self) -> Vec<&AdbPackage> {
         if self.package_filter.text.is_empty() {
             return self.packages.iter().collect();
@@ -116,18 +84,14 @@ impl FileFieldsState {
             .collect()
     }
 
-    /// React's pull-button *visibility*: `selectedPackage && selectedDbPath`.
-    /// `pulling` must not unmount the button — it only disables it (D1).
     pub fn has_selection(&self) -> bool {
         !self.selected_package.is_empty() && !self.selected_db_path.is_empty()
     }
 
-    /// Whether a pull press should be staged (in-flight pulls are ignored).
     pub fn can_pull(&self) -> bool {
         self.has_selection() && !self.pulling
     }
 
-    /// Translate a press into state changes plus a host-port call.
     pub fn handle_action(&mut self, action: FileFieldsAction, port: &mut dyn FileFieldsPort) {
         match action {
             FileFieldsAction::PickPath => port.pick_path(),
@@ -169,7 +133,6 @@ impl FileFieldsState {
         }
     }
 
-    /// Apply one host answer and return the change the form must make.
     pub fn apply(&mut self, event: FileFieldsEvent) -> Vec<FileFieldsOutput> {
         match event {
             FileFieldsEvent::PackagesLoaded(result) => {
@@ -222,7 +185,6 @@ impl FileFieldsState {
 type EditFn<S> = Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut TextEdit + 'static>;
 type ActionFn<S> = Rc<dyn Fn(&mut S, FileFieldsAction) + 'static>;
 
-/// Builder for the field group. `S` owns the two text edits and the host port.
 pub struct FileConnectionFields<'a, S: 'static> {
     state: &'a FileFieldsState,
     database: &'a TextEdit,

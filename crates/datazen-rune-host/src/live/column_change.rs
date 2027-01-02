@@ -1,4 +1,3 @@
-//! Plan one catalog-scoped column change and execute through the session runtime.
 use super::*;
 use datazen_driver_api::{
     StatementRisk, StructureChangeMode, StructureChangeRequest, StructureColumnDraft,

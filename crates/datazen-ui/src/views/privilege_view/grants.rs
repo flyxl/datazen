@@ -1,9 +1,6 @@
-//! Privilege tree rendering (by-user / by-object) and privilege pills.
 
 use crate::ui::prelude::*;
 
-// The registry has no lucide Database/User glyph; the closest registered
-// folder/table glyphs stand in for those two node kinds.
 use crate::icons::{
     ICON_CHEVRON_DOWN, ICON_CHEVRON_RIGHT, ICON_FOLDER_OPEN, ICON_TABLE, ICON_TRASH, ICON_X,
 };
@@ -69,8 +66,6 @@ fn tree_node<S: 'static>(
     dark: bool,
 ) -> El {
     let k = kit(dark);
-    // React's ByObject view gives each user leaf its own revoke, keyed by the
-    // object stored on the leaf; role-level grants have no revoke handler.
     let effective_user = if node.key == "role-level" || node.label == "privileges.roleLevel" {
         None
     } else if by_object && node.key.starts_with("user-") {
@@ -187,7 +182,6 @@ fn tree_node<S: 'static>(
     root
 }
 
-/// The central tree region (by-user or by-object), with empty/error banners.
 pub fn privilege_tree<S: 'static>(
     vm: &PrivilegeVm,
     dark: bool,

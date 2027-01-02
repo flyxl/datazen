@@ -1,20 +1,9 @@
-//! T020: the `MainPage` port — the three React branches, the load-error
-//! screen (keys, message, chrome title, dialog host), the retry path, and the
-//! seams that must stay honest: the unwired marker keeps the port's page, and
-//! an open-job sentence never gates the window.
-//!
-//! The observation channel is the a11y tree (keys, rects, roles, labels and
-//! text) of the real `datazen_ui::view` over a live list host — nothing is asked
-//! of the module under test directly.
 
 use datazen_ui::i18n::t;
 use datazen_ui::test_support::*;
 use std::cell::RefCell;
 use std::rc::Rc;
 
-/// A live host whose connection list answers the sentence it is handed, or
-/// the one-connection list when the sentence is gone: MainPage's gate against
-/// a real host, not the memory port.
 struct ListHostAdapter {
     sentence: Rc<RefCell<Option<String>>>,
 }
@@ -102,9 +91,6 @@ fn click(rt: &mut Runtime<AppState>, key: &str) {
 
 #[test]
 fn the_healthy_branch_keeps_the_shell_the_move_must_not_change() {
-    // The never-synced default state keeps the memory port's list, exactly
-    // as `AppState::default()` always has — the composition move from
-    // `app.rs` must not drop a keyed part of the shell.
     let rt = main_runtime(AppState::default(), (1440.0, 900.0), true);
     for key in [
         "datazen-root",
@@ -122,8 +108,6 @@ fn the_healthy_branch_keeps_the_shell_the_move_must_not_change() {
 
 #[test]
 fn a_failed_first_list_load_swaps_the_window_for_the_react_error_screen() {
-    // React: `connections.length === 0 && loadError` renders the chrome plus
-    // the centered sentence and the retry (MainPage.tsx:112-132).
     let (adapter, _sentence) = ListHostAdapter::failing("the host's store is unreachable");
     let mut state = AppState::default();
     state.desktop = Box::new(adapter);
@@ -131,14 +115,12 @@ fn a_failed_first_list_load_swaps_the_window_for_the_react_error_screen() {
 
     let rt = main_runtime(state, (1440.0, 900.0), true);
 
-    // The workspace body is gone; the failure screen took the window.
     assert!(has_key(&rt, "main-load-error"), "the failure screen mounts");
     assert!(
         !has_key(&rt, "datazen-body"),
         "the connection page left with the gate"
     );
 
-    // The sentence, verbatim, through the a11y tree.
     let message = element(&rt, "main-load-error-message");
     assert_eq!(
         message.text.as_deref(),
@@ -146,7 +128,6 @@ fn a_failed_first_list_load_swaps_the_window_for_the_react_error_screen() {
         "the load error is the displayed sentence"
     );
 
-    // The retry button: a real button, i18n, React's testid key.
     let retry = element(&rt, "main-load-retry");
     assert_eq!(retry.role, "button");
     assert_eq!(
@@ -155,8 +136,6 @@ fn a_failed_first_list_load_swaps_the_window_for_the_react_error_screen() {
         "retry reads the zh-CN table, not a hard-coded label"
     );
 
-    // The failure branch keeps the chrome: the titlebar names the app
-    // (t('menu.appName')) and the theme toggle stays a hit target.
     let title = element(&rt, "datazen-titlebar-label");
     assert_eq!(
         title.text.as_deref(),
@@ -169,9 +148,6 @@ fn a_failed_first_list_load_swaps_the_window_for_the_react_error_screen() {
 
 #[test]
 fn the_error_screen_still_mounts_the_connection_dialog_host() {
-    // React's failure branch renders `ConnectionEditorDialogHost` and
-    // `ConnectionShareDialogHost` under the notice (MainPage.tsx:129-130);
-    // the port's dialog layer rides the same branch.
     let (adapter, _sentence) = ListHostAdapter::failing("no store today");
     let mut state = AppState::default();
     state.desktop = Box::new(adapter);
@@ -192,8 +168,6 @@ fn the_error_screen_still_mounts_the_connection_dialog_host() {
 
 #[test]
 fn retry_refetches_the_list_and_brings_the_workspace_back() {
-    // React: `main-load-retry` runs `fetchConnections`; a successful fetch
-    // clears the store's error and the window becomes the connection page.
     let (adapter, sentence) = ListHostAdapter::failing("the host's store is unreachable");
     let mut state = AppState::default();
     state.desktop = Box::new(adapter);
@@ -202,7 +176,6 @@ fn retry_refetches_the_list_and_brings_the_workspace_back() {
     let mut rt = main_runtime(state, (1440.0, 900.0), true);
     assert!(has_key(&rt, "main-load-error"));
 
-    // The host answers from now on.
     *sentence.borrow_mut() = None;
     click(&mut rt, "main-load-retry");
 
@@ -231,9 +204,6 @@ fn retry_refetches_the_list_and_brings_the_workspace_back() {
 
 #[test]
 fn the_unwired_marker_keeps_the_ports_page_and_banner() {
-    // The fixed not-implemented sentence is the unwired seam, not a load
-    // failure: the memory port answers by design (app.rs H3) and the page
-    // keeps its banner — the wasm shell keeps its demo.
     let mut state = AppState::default();
     state.desktop = Box::new(UnimplementedAdapter);
     state.sync_desktop_connections();
@@ -255,10 +225,6 @@ fn the_unwired_marker_keeps_the_ports_page_and_banner() {
 
 #[test]
 fn an_open_job_sentence_does_not_gate_the_window() {
-    // A failed open lands in the shared notice slot (`desktop_error`, as
-    // `deliver_host_job` writes it) while the store's list fetch never
-    // failed; React gates on the store's `error` only, so the connections
-    // page and its banner stay.
     let mut state = AppState::default();
     state.desktop_error = Some("cannot open 'local'".into());
 
@@ -276,11 +242,7 @@ fn an_open_job_sentence_does_not_gate_the_window() {
 
 #[test]
 fn a_later_list_failure_keeps_the_previous_list_and_the_page() {
-    // The zustand store keeps its `connections` when a fetch fails
-    // (connectionStore.ts writes only the error), so the window keeps the
-    // workspace and the page shows the new sentence as its banner.
     let (adapter, sentence) = ListHostAdapter::failing("flaky host");
-    // The first fetch answers the one-connection list; the next one fails.
     *sentence.borrow_mut() = None;
     let mut state = AppState::default();
     state.desktop = Box::new(adapter);
@@ -291,8 +253,6 @@ fn a_later_list_failure_keeps_the_previous_list_and_the_page() {
 
     *sentence.borrow_mut() = Some("flaky host".into());
     rt.state.sync_desktop_connections();
-    // The store changed outside a handler, so ask for the next frame's
-    // rebuild explicitly (`settle_all` marks the runtime dirty).
     rt.settle_all();
     rt.frame(0.0);
 
@@ -342,7 +302,6 @@ fn the_error_screen_fits_both_window_sizes_and_both_themes() {
                 );
             }
 
-            // React's md button (`h-9` = 36pt) and the 40pt chrome band.
             let retry = element(&rt, "main-load-retry");
             assert!(
                 (retry.rect[3] - 36.0).abs() < 0.5,
@@ -352,8 +311,6 @@ fn the_error_screen_fits_both_window_sizes_and_both_themes() {
             let titlebar = element(&rt, "datazen-titlebar");
             assert!((titlebar.rect[3] - 40.0).abs() < 0.5, "chrome band 40pt");
 
-            // `items-center justify-center`: the sentence and the retry share
-            // the window's horizontal center (the titlebar keeps the inset).
             for key in ["main-load-error-message", "main-load-retry"] {
                 let e = element(&rt, key);
                 let center = e.rect[0] + e.rect[2] / 2.0;
@@ -365,8 +322,6 @@ fn the_error_screen_fits_both_window_sizes_and_both_themes() {
                 );
             }
 
-            // The failure screen sits below the 40pt chrome band, filling
-            // the rest of the window (React `flex-1`).
             let failure = element(&rt, "main-load-error");
             assert!(
                 (failure.rect[1] - 40.0).abs() < 0.5

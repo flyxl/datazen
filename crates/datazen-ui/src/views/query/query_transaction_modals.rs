@@ -1,7 +1,3 @@
-//! Query transaction confirmations and explicit favorite save dialogs.
-//! The actual session and captured-editor owners bind every action through
-//! the live Rune transaction so closing a dialog also restores real focus.
-//! These leaves borrow presentation values; they never own another draft.
 
 use crate::ui::prelude::*;
 use std::rc::Rc;
@@ -17,7 +13,6 @@ pub use favorite::{
 };
 pub use unclosed::{build as build_unclosed, BODY_KEY, CANCEL_KEY, CONFIRM_KEY, UNCLOSED_KEY};
 
-/// Every callback the three dialogs ask the owning route to perform.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum QueryTransactionModalAction {
     ConfirmUnclosed,
@@ -31,7 +26,6 @@ pub enum QueryTransactionModalAction {
 pub type LiveAction<S> = Rc<dyn Fn(&mut S, QueryTransactionModalAction, &mut Tx)>;
 pub type FavoriteNameEdit<S> = Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut rune::TextEdit>;
 
-/// A footer button matching React's variant and real busy gate.
 fn footer_button<S: 'static>(
     key: &str,
     label: &str,
@@ -56,7 +50,6 @@ fn footer_button<S: 'static>(
         .key(key)
 }
 
-/// The favorite dialog's Enter-to-save guard.
 pub fn can_save_favorite(name: &str) -> bool {
     !name.trim().is_empty()
 }

@@ -1,45 +1,3 @@
-//! The S1 manual body's host wiring: the ported `ManualConnectionStep` (T203)
-//! over the T103 `ConnectionFormBody` VM. The window variant of the shared
-//! connection form — the driver sidebar, the body and the Test/Save footer —
-//! with the first-run window's real seams:
-//!
-//! - **The form machine**: React runs `useConnectionForm` (the full hook); the
-//!   first-run window has no connection store, so the host owns the T103
-//!   [`FormBodyVm`] directly and translates the body's actions onto it (the
-//!   `connection_form_body.rs` L1 wiring note). Per-type drafts snapshot and
-//!   restore exactly like the hook's `typeSnapshots`, and the type defaults
-//!   mirror the hook's `applyTypeDefaults` over the stand-in meta table
-//!   (`connection_defaults::db_meta`); types absent from the stand-in keep
-//!   their fields (the `meta.rs` L1 note) — the selection still moves.
-//! - **The available-driver load** stays in React's not-loaded state
-//!   (`availableDrivers = null`): the first-run window has no driver registry
-//!   to ask, so the UNFILTERED type list shows — exactly React's `null` arm.
-//! - **Test** runs the window's only real verification: the read-only SQLite
-//!   probe (the `probe` port, the one the commit re-verifies). A non-SQLite
-//!   type answers the honest first-run boundary — the deferred commit
-//!   publishes a read-only SQLite row only, so a server connection cannot be
-//!   verified here (`onboarding.native.manualServerUnsupported`). The probe
-//!   runs on its own thread (the established epoch-guarded pattern) and
-//!   reports through both halves: the step VM's `tested`/`testResult`
-//!   (React's `handleTest`) and the form's `test_ok`/`test_err` area.
-//! - **Save** is the manual entry's single way forward (React's `onSave` →
-//!   `onAfterSave` → the wizard's `SAVE_SUCCESS`). The durable write stays
-//!   deferred to the commit (the window's documented semantics), so the
-//!   proof the commit publishes must match the form: a type change re-locks
-//!   Save, and a save whose name/path drifted from the tested proof
-//!   re-verifies first — a late failure keeps step 1 (React's save cannot
-//!   drift because its store write is immediate; the deferred port can, so
-//!   this is the documented delta).
-//! - **The advanced accordion** renders and responds (the VM's toggles,
-//!   selects, read-only checkbox and colour tag all work), but the first-run
-//!   commit publishes the fixed read-only row — the group, colour tag and
-//!   tunnel selections are UI state only, and the tunnel-store actions
-//!   (`CreateEntry` / `OpenSettings` / `SaveAs` / `Unbind`) are honest
-//!   no-ops (there is no tunnel store before the profile exists).
-//! - **The file-variant path picker** (`FileConnectionFields`' `PickPath`,
-//!   T193) opens the system file dialog and fills the database path; the ADB
-//!   half stays off (no ADB host in the first-run window — the toggle is an
-//!   honest no-op).
 use rune::{El, TextEdit};
 
 use crate::components::connection::connection_advanced_settings::{AdvancedAction, TunnelSource};
@@ -56,9 +14,6 @@ use crate::views::onboarding::wizard_state::{wizard_reducer, WizardAction};
 
 use super::{Journey, Proof};
 
-/// React's `useConnectionForm` per-type draft (`typeSnapshots`): the six text
-/// fields the hook captures on a type switch and restores when the user
-/// comes back to that type.
 #[derive(Clone, Default)]
 pub(super) struct ManualSnapshot {
     name: String,
@@ -91,9 +46,6 @@ impl ManualSnapshot {
     }
 }
 
-/// The manual entry's mount: the fresh add-mode form (the hook's initial
-/// state — PostgreSQL selected, its defaults filled) with the window variant
-/// pinned and the advanced accordion's window flag set.
 pub(super) fn fresh_form() -> FormBodyVm {
     let mut form = FormBodyVm::default();
     form.is_window = true;
@@ -102,8 +54,6 @@ pub(super) fn fresh_form() -> FormBodyVm {
     form
 }
 
-/// The derived values a type switch owns (the hook computes them from the
-/// registry): the form variant and the advanced accordion's ssl/lock flags.
 fn refresh_type_derived(form: &mut FormBodyVm) {
     if let Some(meta) = db_meta(&form.database_type) {
         form.form_variant = FormVariant::from_value(meta.connection_form);
@@ -115,8 +65,6 @@ fn refresh_type_derived(form: &mut FormBodyVm) {
     }
 }
 
-/// Reset the manual halves: the S1 entry (and every exit) mounts the step
-/// fresh, exactly like React's remount of the component and its hook.
 pub(super) fn reset(s: &mut Journey) {
     s.manual_vm = ManualStepVm::default();
     s.manual_form = fresh_form();
@@ -125,9 +73,6 @@ pub(super) fn reset(s: &mut Journey) {
     s.probe_epoch = s.probe_epoch.wrapping_add(1);
 }
 
-/// The S1 manual seat: the ported step over the two persistent VMs, with the
-/// host's action/test/save/file ports. `layer` is the wizard root's listbox
-/// layer (the T103 convention).
 pub(super) fn step(s: &Journey, dark: bool, content_width: f32, layer: &mut Vec<El>) -> El {
     ManualConnectionStep::<Journey>::new(&s.manual_vm, &s.manual_form)
         .available_width(content_width)
@@ -140,8 +85,6 @@ pub(super) fn step(s: &Journey, dark: bool, content_width: f32, layer: &mut Vec<
         .build(dark, layer)
 }
 
-/// The body/sidebar actions the host translates onto the form VM (the T103
-/// "translate `FormAction` into the host's form mutations" wiring).
 fn on_action(s: &mut Journey, action: FormAction) {
     match action {
         FormAction::DatabaseType(value) => change_type(s, &value),
@@ -150,10 +93,6 @@ fn on_action(s: &mut Journey, action: FormAction) {
     }
 }
 
-/// The file-variant path actions (T193's `FileFieldsAction`s): the path
-/// picker is real (the system dialog fills the database path); the ADB half
-/// stays off — no ADB host exists before the profile does, so its presses
-/// are honest no-ops.
 fn on_file_fields(s: &mut Journey, action: FileFieldsAction) {
     match action {
         FileFieldsAction::PickPath => pick_database_path(s),
@@ -165,8 +104,6 @@ fn on_file_fields(s: &mut Journey, action: FileFieldsAction) {
     }
 }
 
-/// Apply a `FileFieldsEvent` (the port's answer) through the T193 machinery's
-/// own translation — the dialog callback stays a one-liner.
 fn apply_file_event(s: &mut Journey, event: FileFieldsEvent) {
     for output in s.manual_form.file_fields.apply(event) {
         match output {
@@ -177,11 +114,6 @@ fn apply_file_event(s: &mut Journey, event: FileFieldsEvent) {
     }
 }
 
-/// The database-path picker: the system file dialog over the SQLite filters,
-/// answered through the child handle (the ported components' action seams
-/// carry no `Tx`, so the request hops once through a spare thread — the
-/// probe-thread precedent). A late answer the form no longer waits for is
-/// dropped by the epoch guard.
 fn pick_database_path(s: &mut Journey) {
     use rune::FileDialogOptions;
     let Some(child) = s.child.clone() else { return };
@@ -216,11 +148,6 @@ fn pick_database_path(s: &mut Journey) {
         });
 }
 
-/// React's `handleDatabaseTypeChange`: snapshot the current draft under the
-/// old type, then restore that type's saved draft or apply the hook's type
-/// defaults. A type change also voids the verified proof — the deferred
-/// commit publishes the proof, so it must match the form (React's immediate
-/// store write cannot drift; the deferred port can, hence the re-lock).
 fn change_type(s: &mut Journey, new_type: &str) {
     if s.manual_form.database_type == new_type {
         return;
@@ -246,8 +173,6 @@ fn change_type(s: &mut Journey, new_type: &str) {
     s.manual_vm.test_result = None;
 }
 
-/// The hook's `applyTypeDefaults` over the body VM's fields (the subset the
-/// T103 body renders).
 fn apply_type_defaults(form: &mut FormBodyVm, meta: &DatabaseTypeMeta) {
     form.name = TextEdit::new(String::new());
     form.host = TextEdit::new(if meta.default_host.is_empty() {
@@ -274,9 +199,6 @@ fn apply_type_defaults(form: &mut FormBodyVm, meta: &DatabaseTypeMeta) {
     });
 }
 
-/// The advanced accordion's actions: the VM-level toggles and selects respond
-/// (React parity); the tunnel-store actions are honest no-ops (no store), and
-/// with no saved tunnels the saved-source pick has nothing to bind.
 fn on_advanced(s: &mut Journey, action: AdvancedAction) {
     let adv = &mut s.manual_form.advanced;
     match action {
@@ -318,9 +240,6 @@ fn on_advanced(s: &mut Journey, action: AdvancedAction) {
     }
 }
 
-/// The first-run window's real verification target: a SQLite connection's
-/// name and database path. Every other type answers `None` — the honest
-/// boundary (the commit publishes a read-only SQLite row only).
 fn probe_target(form: &FormBodyVm) -> Option<(String, String)> {
     (form.database_type == "sqlite").then(|| {
         (
@@ -330,9 +249,6 @@ fn probe_target(form: &FormBodyVm) -> Option<(String, String)> {
     })
 }
 
-/// React's `handleTest` over the first-run seams: validate, then the
-/// epoch-guarded probe thread. The failure arms cover the honest boundary
-/// (non-SQLite), the validation failure and the probe's own verdict.
 fn on_test(s: &mut Journey) {
     if s.manual_vm.testing {
         return;
@@ -383,19 +299,15 @@ fn on_test(s: &mut Journey) {
     }
 }
 
-/// React's `form.onSave()`: validate, then the `SAVE_SUCCESS` dispatch (the
-/// manual entry's single way forward). The durable write stays deferred to
-/// the commit, so the proof must match the form — a drifted name/path
-/// re-verifies first and a late failure keeps step 1.
 fn on_save(s: &mut Journey) {
     if !s.manual_vm.tested {
-        return; // the footer locks Save until a test passed
+        return;
     }
     if !validate(&mut s.manual_form) {
         return;
     }
     let Some((name, path)) = probe_target(&s.manual_form) else {
-        return; // tested implies SQLite; a type change re-locks Save first
+        return;
     };
     if s.manual_proof
         .as_ref()
@@ -404,8 +316,6 @@ fn on_save(s: &mut Journey) {
         dispatch_save_success(s, name);
         return;
     }
-    // The form drifted after the test: re-verify before the dispatch (the
-    // deferred commit publishes the proof, so it must match the form).
     let (Some(probe), Some(child)) = (s.probe.clone(), s.child.clone()) else {
         s.manual_form.test_err = t("onboarding.native.manualFailed").to_owned();
         s.manual_vm.test_failed();
@@ -439,7 +349,6 @@ fn on_save(s: &mut Journey) {
     }
 }
 
-/// The `onAfterSave` → `onSaved(nameRef.current)` → `SAVE_SUCCESS` dispatch.
 fn dispatch_save_success(s: &mut Journey, name: String) {
     s.state = wizard_reducer(
         &s.state,
@@ -449,10 +358,6 @@ fn dispatch_save_success(s: &mut Journey, name: String) {
     );
 }
 
-/// The hook's `validate`, over the fields the T103 body renders: the host
-/// and database are required (the file variant needs no host). An empty
-/// name is not rejected here — React falls back to the unnamed label, and
-/// the probe's own name gate answers it honestly.
 fn validate(form: &mut FormBodyVm) -> bool {
     let mut ok = true;
     form.host_error.clear();
@@ -500,7 +405,6 @@ mod tests {
             !s.manual_form.advanced.supports_ssl,
             "sqlite has no ssl select"
         );
-        // The stashed draft restores on the way back.
         change_type(&mut s, "postgresql");
         assert_eq!(s.manual_form.name.text, "My data");
         assert_eq!(s.manual_form.form_variant, FormVariant::Standard);
@@ -514,13 +418,11 @@ mod tests {
         s.manual_form.form_variant = FormVariant::File;
         s.manual_form.name = TextEdit::new("Named".to_owned());
         s.manual_form.database = TextEdit::new("/tmp/a.sqlite".to_owned());
-        // The proof attests a different path — the save may not dispatch.
         s.manual_proof = Some((
             std::sync::Arc::new(()) as Proof,
             "Named".to_owned(),
             "/tmp/b.sqlite".to_owned(),
         ));
-        // No probe port: the re-verify fails honestly and keeps step 1.
         on_save(&mut s);
         assert_eq!(s.state.step, Step::S1, "a failed re-verify keeps step 1");
         assert!(!s.manual_vm.tested);

@@ -1,7 +1,3 @@
-//! Independent audit for T029 history components (b45dc0455).
-//! Focus: source discipline/i18n tokens, rendered i18n text, key structure,
-//! bounds, and prop-driven copy feedback. (Reuse/structure 1:1 issues are
-//! documented in the audit report; this file records executable checks.)
 
 use rune::{col, Cx, El, Env, Runtime, TextEdit, Tx};
 
@@ -153,13 +149,11 @@ fn audit_card_renders_i18n_labels_and_keys() {
 
 #[test]
 fn audit_card_copy_feedback_uses_copied_prop_and_i18n() {
-    // not copied
     let mut rt = Runtime::new(CardState::default(), card_view, (960.0, 640.0), env(true));
     rt.frame(0.0);
     let tree = rt.accessibility_json();
     let copy = find_node(&tree, "history-entry-card-audit-h1-action-copy").expect("copy node");
     assert_eq!(node_name(copy).as_deref(), Some(t("query.historyCopy")));
-    // copied state
     let st = CardState {
         copied: true,
         copy_calls: 0,
@@ -244,12 +238,8 @@ fn audit_filter_bar_conditional_sections_and_reset_i18n() {
     rt.frame(0.0);
     assert!(has_key(&rt, "history-filter-bar"));
     assert!(has_key(&rt, "history-filter-bar-search"));
-    // connection selected + databases/schemas provided => visible
     assert!(has_key(&rt, "history-filter-bar-database-trigger"));
     assert!(has_key(&rt, "history-filter-bar-schema-trigger"));
-    // default query for this state has connection c1 (differs from all-default reset target in some fields?),
-    // but reset visibility depends on changed vs HistoryQueryState::default().
-    // Here connection_id is c1 != "all" so reset should be present and labeled with i18n.
     assert!(
         has_key(&rt, "history-filter-bar-reset-filters"),
         "reset visible when state differs from default"
@@ -298,7 +288,6 @@ fn audit_component_sources_have_no_hardcoded_cjk() {
 
 #[test]
 fn audit_i18n_keys_resolve_to_expected_zh_cn_values() {
-    // Spot-check keys used by components resolve to the zh-CN pack values.
     assert_eq!(t("query.historyCopy"), "复制");
     assert_eq!(t("common.copied"), "已复制");
     assert_eq!(t("query.historyOpen"), "打开");

@@ -1,5 +1,3 @@
-//! Engine-neutral Native Query Find boundary. Only local, isolated providers
-//! may advertise this capability. Ranges refer to the admitted LF UTF-8 draft.
 use std::ops::Range;
 
 pub mod projection;
@@ -86,8 +84,6 @@ impl Request {
 }
 
 impl Outcome {
-    /// Check even a nonstandard adapter's output before touching history,
-    /// ranges, bracket provenance or document bytes. No partial edit is valid.
     pub fn check(&self, op: Operation, doc: &str, main: Range<usize>) -> Result<(), Error> {
         fn ranges<'a>(doc: &str, seq: impl IntoIterator<Item = &'a Range<usize>>) -> bool {
             let mut last: Option<&Range<usize>> = None;
@@ -153,8 +149,6 @@ impl Outcome {
 #[cfg(test)]
 mod tests;
 
-/// Passive decoration for one measured viewport. This channel cannot return an
-/// edit or selection, and it cannot evict an interactive Find command.
 pub struct MarkRequest {
     pub id: u64,
     pub document: String,
@@ -185,8 +179,6 @@ pub struct MarkDelivery {
     pub result: Result<Vec<Range<usize>>, Error>,
 }
 
-/// A CM highlight cursor can emit context (including whole-line lookahead)
-/// beyond the viewport. Validate original ranges; clip only for painting.
 pub fn check_marks(doc: &str, marks: &[Range<usize>]) -> Result<(), Error> {
     if marks.len() > MAX_RANGES {
         return Err(Error::Limit);

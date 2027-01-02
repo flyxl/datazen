@@ -1,11 +1,3 @@
-//! Column statistics dialog (T004): the four body branches, the em-dash rule,
-//! dismissal and window bounds (`components/data_table/column_stats_dialog.rs`).
-//!
-//! Keys come from the widget's own contract: `<key>` panel, `<key>-title`,
-//! `<key>-close`, `<key>-body`, `<key>-status`/`-spinner` while loading,
-//! `<key>-error` on failure, `<key>-empty` for a ready state without
-//! aggregates (an empty container: React renders no row there), and `<key>-row-<i>` / `<key>-cell-<i>-label|-value` for the
-//! statistics themselves.
 
 use datazen_ui::test_support::*;
 
@@ -317,9 +309,6 @@ fn a_ready_state_without_aggregates_mounts_only_the_empty_container() {
     let mut scene = ready(full_stats());
     scene.state.stats = None;
     let runtime = scene_runtime(scene, (1440.0, 816.0));
-    // React renders no row at all for a missing aggregate object, and there is
-    // no `columnStats.empty` string: the container exists, with no invented
-    // line inside it.
     assert_eq!(
         text_of(&runtime, &format!("{KEY}-empty")),
         "",

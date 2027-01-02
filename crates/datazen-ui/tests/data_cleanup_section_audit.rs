@@ -1,12 +1,9 @@
-//! History cleanup contracts and the mounted Settings → Behavior journey.
 #[path = "common/mounted_settings.rs"]
 mod mounted_settings;
 
 use datazen_ui_api::native_combined_retention::{Choice, Error, Nonce, Request};
 use mounted_settings::{has, mount, press, replace, settle, text_of};
 
-// Native host starts with neither scope selected. Interact with the real
-// checkboxes to move through query-only to the combined review route.
 fn both(rt: &mut rune::Runtime<datazen_ui::AppState>) {
     press(rt, "data-cleanup-scope-query");
     assert!(has(rt, "data-cleanup-query-section"));

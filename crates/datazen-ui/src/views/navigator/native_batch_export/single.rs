@@ -1,4 +1,3 @@
-//! Navigator's qualified, whole-table export uses the same worker as batch export.
 
 use std::rc::Rc;
 use std::sync::{atomic::Ordering, mpsc::TryRecvError};

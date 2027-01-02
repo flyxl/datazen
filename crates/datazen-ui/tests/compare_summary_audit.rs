@@ -1,7 +1,3 @@
-//! T286 audit (tester): independent checks of the summary. Fresh
-//! observation channels: the explain button's disabled flag through the
-//! element's disabled channel, geometry at both window sizes and the light
-//! theme build path.
 
 use rune::{col, Cx, El, Env, Runtime};
 
@@ -49,7 +45,6 @@ fn audit_mount(host: AuditHost, size: (f32, f32)) -> Runtime<AuditHost> {
 
 #[test]
 fn audit_the_explain_button_is_disabled_while_loading() {
-    // Not loading: the press reaches the host.
     let mut rt = audit_mount(AuditHost::default(), (960.0, 640.0));
     let (x, y) = rt.find("data-sync-explain-diff").expect("mounted");
     rt.pointer_down(x, y);
@@ -57,7 +52,6 @@ fn audit_the_explain_button_is_disabled_while_loading() {
     rt.frame(1.0 / 60.0);
     assert_eq!(rt.state.explains, 1, "the idle explain is pressable");
 
-    // Loading: the disabled button never fires (the kit's disabled gate).
     let mut rt = audit_mount(AuditHost { explains: 1 }, (960.0, 640.0));
     let (x, y) = rt.find("data-sync-explain-diff").expect("mounted");
     rt.pointer_down(x, y);
@@ -87,9 +81,6 @@ fn audit_geometry_both_sizes() {
 
 #[test]
 fn audit_small_action_padding_matches_react_button_box_model() {
-    // React sm Button uses px-2, h-7; the secondary outline also occupies
-    // one point of border. The measured label rect must retain these
-    // insets for either action binding and either copy/copy-confirm label.
     struct GeometryHost {
         tx_path: bool,
         copied: bool,

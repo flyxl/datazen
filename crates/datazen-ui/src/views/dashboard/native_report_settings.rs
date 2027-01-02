@@ -1,4 +1,3 @@
-//! Live field bindings for the shared Dashboard report editor.
 use std::collections::BTreeMap;
 
 use crate::{
@@ -199,8 +198,6 @@ impl Settings {
         let sql = match payload.hidden_sql {
             Some(sql) => {
                 let database = self.database(&sql.connection_id).map(str::to_owned);
-                // A pre-existing recipe without an explicit database can still
-                // save non-source fields without changing its execution target.
                 let original = self.original_sql.as_ref()?;
                 Some(
                     if sql.connection_id == original.connection_id

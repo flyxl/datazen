@@ -1,4 +1,3 @@
-//! Transient shell feedback stays attached to the active main window.
 
 use rune::{col, El, Tx};
 use rune_kit::{ToastEffect, ToastEvent, ToastPage};

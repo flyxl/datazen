@@ -1,4 +1,3 @@
-//! Pending edits belong to one retained result and use original row coordinates.
 use crate::state_def::result_edits::EditJob;
 use crate::ui::prelude::*;
 use crate::ui::{dialog::on_activate, kit::kit};

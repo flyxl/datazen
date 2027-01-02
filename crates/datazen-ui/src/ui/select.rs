@@ -1,21 +1,7 @@
-//! The DataZen select: a kit `Select` in its field appearance, with the app's own `key`,
-//! options and `open` state.
-//!
-//! Everything visual and behavioural lives in `rune-kit`'s `Select` (the trigger, the anchored
-//! listbox, the keyboard model: Down/Up open it and move the highlight, Enter chooses, Escape
-//! closes). This wrapper only builds the kit component and names the state the app owns, so a
-//! view never re-implements choosing: `on_choose` receives the kit's choice, and whether the
-//! listbox closes afterwards is the app's decision in that handler.
-//!
-//! Give the select `on_close`: it is what mounts the kit's dismissal layer around the
-//! listbox, and the keyboard only walks into the rows once that layer is up. A select with
-//! `on_toggle` but no `on_close` is mouse-only, which no DataZen view wants.
 
 use rune::{El, Tx};
 use rune_kit::{Kit, Placement, Select as KitSelect, SelectAppearance};
 
-/// The same empty-options feedback as the React Select. The caller mounts its
-/// existing field as the trigger and supplies the dismissal handler.
 pub(crate) fn empty_choices(key: &str, label: &str, open: bool) -> rune_kit::Menu {
     let trigger = format!("{key}-trigger");
     let width = rune::memo::layout_with(&trigger, |rect| rect[2]).unwrap_or(200.0);
@@ -32,10 +18,8 @@ pub(crate) fn empty_choices(key: &str, label: &str, open: bool) -> rune_kit::Men
         )
 }
 
-/// A choice, rewritten to the option's value when the select carries a value per label.
 type Choose = Box<dyn FnOnce(KitSelect, Option<Vec<(String, String)>>) -> KitSelect>;
 
-/// A field that opens a listbox of options.
 pub struct Select {
     inner: KitSelect,
     options: Vec<String>,
@@ -49,15 +33,10 @@ pub struct Select {
     choose: Option<Choose>,
 }
 
-/// Only one menu in a group can be open. A second press closes its trigger.
 pub(crate) fn toggled_menu<T: Eq>(active: Option<T>, menu: T) -> Option<T> {
     (active.as_ref() != Some(&menu)).then_some(menu)
 }
 
-/// A settings section's exclusive select slot: the enum of which select is
-/// open plus the `toggle_select`/`close_select` pair on the state that
-/// carries `open_select: Option<that enum>`. Every section states which of
-/// its selects is open the same way, so the pair is written once here.
 macro_rules! select_slot {
     (
         $(#[$doc:meta])*
@@ -69,12 +48,10 @@ macro_rules! select_slot {
         $vis enum $id { $($variant),+ }
 
         impl $state {
-            /// The select's trigger press: open it (one at a time).
             pub fn toggle_select(&mut self, which: $id) {
                 self.open_select = $crate::ui::select::toggled_menu(self.open_select, which);
             }
 
-            /// The open listbox's dismissal (outside press / Escape).
             pub fn close_select(&mut self) {
                 self.open_select = None;
             }
@@ -83,11 +60,6 @@ macro_rules! select_slot {
 }
 pub(crate) use select_slot;
 
-/// Return opens a closed select whose trigger has focus, without moving the
-/// highlight (the kit already opens it on Space and the arrows). `owns` is the
-/// route guard — a stray Enter in another section must not move this state —
-/// and `blocked` covers the no-op cases (a choice the host cannot offer right
-/// now, or another listbox already open).
 pub(crate) fn open_on_enter<S: 'static>(
     trigger: El,
     key: &'static str,
@@ -112,7 +84,6 @@ pub(crate) fn open_on_enter<S: 'static>(
 }
 
 impl Select {
-    /// `Select::new("engine", &["sqlite", "postgres"])`.
     pub fn new<S: AsRef<str>>(key: impl Into<String>, options: &[S]) -> Select {
         Self::from_options(
             key,
@@ -140,7 +111,6 @@ impl Select {
         }
     }
 
-    /// Build the visible options and their wire values together, in display order.
     pub(crate) fn from_pairs<V: Into<String>, L: Into<String>>(
         key: impl Into<String>,
         choices: impl IntoIterator<Item = (V, L)>,
@@ -152,13 +122,10 @@ impl Select {
         Self::from_options(key, options, Some(values))
     }
 
-    /// Show the first matching label, keeping an unrecognized saved value visible.
     pub(crate) fn selected(self, value: &str) -> Self {
         self.selected_or(value, Some(value))
     }
 
-    /// Select the first matching wire value. Missing values use the given
-    /// caption, or leave the trigger empty so the placeholder is visible.
     pub(crate) fn selected_or(mut self, value: &str, fallback: Option<&str>) -> Self {
         self.current = self
             .values
@@ -170,8 +137,6 @@ impl Select {
         self
     }
 
-    /// A named default is always the first menu item. Only data entries
-    /// participate in matching, even when an ID equals the default's ID.
     pub(crate) fn with_default_choice<V: Into<String>, L: Into<String>>(
         key: impl Into<String>,
         default: (&str, &str),
@@ -184,8 +149,6 @@ impl Select {
         })
     }
 
-    /// An empty selector starts unselected. For repeated values the last real
-    /// entry wins, as when the menu was built row by row.
     pub(crate) fn with_choices<V: Into<String>, L: Into<String>>(
         key: impl Into<String>,
         empty_label: &str,
@@ -200,7 +163,6 @@ impl Select {
         })
     }
 
-    // Only actual choices participate in lookup; index zero is the prefix.
     fn prefixed<V: Into<String>, L: Into<String>>(
         key: impl Into<String>,
         prefix: (&str, &str),
@@ -220,11 +182,6 @@ impl Select {
         }
     }
 
-    /// Keep one listbox open for a group of controlled selects. Read the current
-    /// owner again on a toggle, since another control may have opened this frame.
-    /// `owner` and `set_owner` accept closures as well as plain functions, so
-    /// a section that reaches its open slot through a lens (an `Rc` accessor)
-    /// shares the same wiring as one that owns the slot outright.
     pub(crate) fn exclusive<S: 'static, Id: Copy + Eq + 'static>(
         self,
         state: &S,
@@ -246,66 +203,50 @@ impl Select {
             })
     }
 
-    /// The value behind each label, in the same order as the options: a listbox shows the
-    /// label but `on_choose` hands back the value (`{value: "558:presto", label: "presto"}`).
-    /// Labels must be unique, since the kit answers with the label.
     pub fn values<S: AsRef<str>>(mut self, values: &[S]) -> Select {
         self.values = Some(values.iter().map(|v| v.as_ref().to_owned()).collect());
         self
     }
 
-    /// The chosen option, or `None` for the placeholder.
     pub fn current(mut self, current: Option<&str>) -> Select {
         self.current = current.map(str::to_owned);
         self
     }
 
     crate::ui::kit_methods! {
-        /// Shown while nothing is chosen.
         pub placeholder: impl Into<String>;
-        /// The accessible name ("Model"). The chosen option is the a11y value.
         pub label: impl Into<String>;
         pub(crate) placement: Placement;
-        /// Whether the app's state has the listbox open.
         pub open: bool;
     }
 
     crate::ui::setters! {
         pub disabled: bool;
-        /// A fixed width; without it the field fills its parent.
         pub width: f32 => Some;
-        /// The trigger height, for a platform mapping of the shared React field.
         pub height: f32 => Some;
     }
 
-    /// Allow a full-width field to shrink beside a label in a horizontal row.
     pub fn shrink(mut self) -> Select {
         self.shrink = true;
         self
     }
 
-    /// The trigger's press: open or close the listbox.
     pub fn on_toggle<S: 'static>(mut self, f: impl Fn(&mut S) + 'static) -> Select {
         self.toggled = true;
         self.inner = self.inner.on_toggle(f);
         self
     }
 
-    /// Presses outside and Escape close the listbox.
     pub fn on_close<S: 'static>(mut self, f: impl Fn(&mut S) + 'static) -> Select {
         self.inner = self.inner.on_close(f);
         self
     }
 
-    /// A choice, from the keyboard (Enter) or the pointer (a press on the row): both arrive
-    /// here. `f(state, option, tx)`; closing the listbox is the app's call.
     pub fn on_choose<S: 'static>(
         mut self,
         f: impl Fn(&mut S, &str, &mut Tx) + Clone + 'static,
     ) -> Select {
         self.choose = Some(Box::new(move |kit, values| {
-            // Rune clones the handler for each option. Share the label lookup
-            // so a long menu never copies all its strings for every row.
             let values = values.map(std::rc::Rc::new);
             kit.on_choose(move |state: &mut S, label: &str, tx: &mut Tx| {
                 let picked = match &values {
@@ -321,10 +262,7 @@ impl Select {
         self
     }
 
-    /// Builds the trigger, pushing the listbox into `layer` while `open`.
     pub fn build(self, k: &Kit, layer: &mut Vec<El>) -> El {
-        // An enabled field with no toggle is a dead control: focusable, pressable, and inert.
-        // A disabled one never opens, so it needs none.
         debug_assert!(
             self.disabled || self.toggled,
             "an enabled select without on_toggle cannot open"
@@ -355,9 +293,6 @@ impl Select {
         }
         let start = layer.len();
         let trigger = kit.build(k, layer);
-        // Keep pointer-open lists at the top with the first arrow revealing
-        // focus. Rune's mount-only reveal node otherwise moves both the
-        // viewport and the keyboard cursor before the first interaction.
         fn preserve_pointer_open(node: &mut El, has_selection: bool) {
             node.children
                 .retain(|child| child.key.as_deref() != Some("reveal"));
@@ -371,8 +306,6 @@ impl Select {
         for popup in &mut layer[start..] {
             preserve_pointer_open(popup, self.current.is_some());
         }
-        // The kit field is 280 points wide by default; DataZen fields fill their parent unless
-        // a width is asked for (`El::w`/`w_full` are last-write-wins).
         let trigger = match self.width {
             Some(width) => trigger.w(width),
             None if self.shrink => trigger.w_full().shrink(),

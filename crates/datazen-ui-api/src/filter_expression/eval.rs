@@ -27,9 +27,6 @@ fn to_filter_value(value: FilterExpressionValue) -> serde_json::Value {
     }
 }
 
-/// A flat request can preserve AND groups within OR groups, not OR inside
-/// AND. Move each condition into the one final result vector, carrying the
-/// incoming connector only to the first condition in that subtree.
 fn append_conditions(
     node: FilterExpression,
     connector: Option<FilterExpressionLogic>,
@@ -71,8 +68,6 @@ fn into_conditions(
     Ok(conditions)
 }
 
-/// Parse and consume the actual quick-filter request. Neither parse failure
-/// nor unrepresentable nesting returns a partial list to the caller.
 pub fn parse_filter_for_apply(
     input: &str,
     columns: &[String],

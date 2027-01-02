@@ -1,16 +1,3 @@
-//! T026-S2: `BackupWindow` — the three-column rendering, the chrome,
-//! the start button, and the backup/restore runs (`BackupWindow.tsx`).
-//!
-//! Pure-logic tests call the progress / pump / run functions
-//! directly; runtime tests render the window in a probe `Runtime`
-//! and read back the laid-out element tree — never the component's
-//! own report of itself. The probe host scripts the async middle
-//! (the fake `connect`, the fake `backup_database` /
-//! `restore_sql_file` invokes, the progress replays, the confirm
-//! dialog answers) so the three backup paths (success / cancel /
-//! error) and the restore paths (confirm / decline / no tables /
-//! error) run end to end through real presses. Every assertion is
-//! checked against the React sources named in the module docs.
 
 use rune::{Cx, El, Env, Key, KeyEvent, Mods, Runtime, Tx};
 
@@ -73,9 +60,6 @@ fn progress(current: u64, total: u64, name: &str, phase: BackupProgressPhase) ->
     }
 }
 
-// ---------------------------------------------------------------------------
-// Probe host
-// ---------------------------------------------------------------------------
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct BackupCall {
@@ -147,9 +131,6 @@ impl Probe {
     }
 }
 
-/// The host's `handleSelectConnection`: reset + connect + apply, with
-/// the N4 first leg — `default_database` is `preferred ??
-/// conn.database`, resolved by the caller.
 fn select_connection(st: &mut Probe, conn: BackupConnection) {
     match st.vm.begin_select_connection(&conn) {
         SelectConnectionOutcome::UnsupportedType => {}
@@ -165,8 +146,6 @@ fn select_connection(st: &mut Probe, conn: BackupConnection) {
     }
 }
 
-/// The host's connections load, with the N4 second leg —
-/// `take_prefill` after every load.
 fn load_and_prefill(
     st: &mut Probe,
     conns: Vec<BackupConnection>,
@@ -181,15 +160,10 @@ fn load_and_prefill(
     }
 }
 
-/// The host's `datazen:connection-closed` listener, with the N4
-/// third leg — a missing payload maps to `""`.
 fn connection_closed(st: &mut Probe, payload: Option<&str>) {
     st.vm.on_connection_closed(payload.unwrap_or(""));
 }
 
-/// The host's `handleBackup`: sync the edits, compute the file
-/// name, arm the run, replay the scripted `backup-progress`
-/// payloads, invoke the fake `backup_database`, and finish or fail.
 fn start_backup(st: &mut Probe, _tx: &mut Tx) {
     st.edits.sync_into_vm(&mut st.vm);
     st.backup_calls.push(BackupCall {
@@ -210,8 +184,6 @@ fn start_backup(st: &mut Probe, _tx: &mut Tx) {
     finish_backup(&mut st.vm, &mut st.pump, st.backup_saved);
 }
 
-/// The host's `handleRestore` up to the confirm gate: arm the run,
-/// then suspend at the dialog when the database is non-empty.
 fn start_restore(st: &mut Probe) {
     begin_restore(&mut st.vm, &mut st.pump);
     if st.restore_tables > 0 {
@@ -235,39 +207,30 @@ fn start_restore(st: &mut Probe) {
     finish_restore_flow(st, Vec::new());
 }
 
-/// The host's confirm answer: resume the restore with `overwrite`.
 fn confirm_restore(st: &mut Probe) {
     st.restore_confirm = None;
     st.pending_restore = false;
     finish_restore_flow(st, vec!["overwrite".to_owned()]);
 }
 
-/// The host's cancel answer: abort before executing.
 fn cancel_restore(st: &mut Probe) {
     st.restore_confirm = None;
     st.pending_restore = false;
     abort_restore_before_execute(&mut st.vm);
 }
 
-/// The rest of `runSqlFileExecution` after the confirm gate: replay
-/// the scripted `restore-progress` payloads, invoke the fake
-/// `restore_sql_file`, finish or fail, and emit on success.
 fn finish_restore_flow(st: &mut Probe, options: Vec<String>) {
     let plan = std::mem::take(&mut st.restore_plan);
     for payload in &plan {
         let line = restore_progress_line(payload);
         apply_restore_progress(&mut st.vm, &mut st.pump, Some(payload), &line);
     }
-    // The invoke is attempted before it can throw, so the call is
-    // recorded either way; only the emit waits for success.
     st.restore_calls.push(RestoreCall {
         db_session_id: st.vm.db_session_id.clone().unwrap_or_default(),
         database: st.vm.selected_db.clone().unwrap_or_default(),
         options,
     });
     if let Some(message) = st.restore_error.take() {
-        // `runSqlFileExecution`'s catch pushes first, then
-        // `handleRestore`'s catch pushes again — the pump dedupes.
         st.pump.push(&message);
         st.vm.progress_log = st.pump.lines().to_vec();
         fail_run(&mut st.vm, &mut st.pump, &message);
@@ -310,9 +273,6 @@ fn view(s: &Probe, _cx: &mut Cx<Probe>) -> El {
 }
 
 fn unwired_view(s: &Probe, _cx: &mut Cx<Probe>) -> El {
-    // Only the edit bindings are wired (a field without `on_edit`
-    // cannot take focus, so a fully unwired view cannot even build
-    // in a debug probe); every action callback stays unwired.
     BackupWindow::<Probe>::new(&s.vm, &s.edits)
         .on_file_name_edit(|st: &mut Probe| st.edits.file_name_edit())
         .on_search_conn_edit(|st: &mut Probe| st.edits.search_conn_edit())
@@ -386,10 +346,6 @@ fn type_into<S>(rt: &mut Runtime<S>, key: &str, text: &str) {
     rt.frame(0.0);
 }
 
-/// Replace a field's whole text through the UI: focus, move to the
-/// end, delete back over the current text, then paste. A plain
-/// `paste` inserts at the cursor, so typing over `"untitled"`
-/// without this would append to it.
 fn replace_text_in<S>(rt: &mut Runtime<S>, key: &str, current_len: usize, text: &str) {
     click(rt, key);
     press(rt, Key::End);
@@ -427,8 +383,6 @@ fn assert_in_window<S>(rt: &Runtime<S>, w: f32, h: f32, label: &str) {
     );
 }
 
-/// A probe with a loaded pg/mysql/redis trio, the `team` group
-/// declared, and the pg connection selected with its databases.
 fn loaded_probe() -> Probe {
     let mut probe = Probe::new(BackupWindowVm::default());
     load_and_prefill(
@@ -471,9 +425,6 @@ fn select_pg(probe: &mut Probe) {
     select_connection(probe, pg);
 }
 
-// ---------------------------------------------------------------------------
-// Pure logic: i18n keys
-// ---------------------------------------------------------------------------
 
 #[test]
 fn the_i18n_keys_the_slice_asks_for_resolve() {
@@ -511,9 +462,6 @@ fn the_i18n_keys_the_slice_asks_for_resolve() {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Pure logic: progress formatting
-// ---------------------------------------------------------------------------
 
 #[test]
 fn format_backup_progress_covers_all_phases() {
@@ -582,7 +530,6 @@ fn backup_progress_ratio_covers_all_phases() {
         0.0,
         "nothing counted yet"
     );
-    // 0.12 + log10(10) / 5 = 0.32.
     assert!(
         (backup_progress_ratio(&progress(9, 0, "", BackupProgressPhase::Object)) - 0.32).abs()
             < 1e-9
@@ -608,9 +555,6 @@ fn backup_progress_ratio_covers_all_phases() {
     );
 }
 
-// ---------------------------------------------------------------------------
-// Pure logic: log pump
-// ---------------------------------------------------------------------------
 
 #[test]
 fn append_progress_log_dedupes_blanks_and_truncates() {
@@ -633,12 +577,10 @@ fn append_progress_log_dedupes_blanks_and_truncates() {
 #[test]
 fn append_progress_log_caps_at_1500_lines_with_omitted_marker() {
     let mut lines: Vec<String> = (0..1600).map(|i| format!("line {i}")).collect();
-    // One more append triggers the trim (1601 lines).
     lines = append_progress_log(&lines, "line 1600");
     assert_eq!(lines.len(), MAX_PROGRESS_LOG_LINES);
     assert_eq!(lines[0], "line 0");
     assert_eq!(lines[99], "line 99");
-    // tailStart 202 − headEnd 100 = 102 omitted.
     assert_eq!(lines[100], "… 已省略 102 行 …");
     assert_eq!(lines[101], "line 202");
     assert_eq!(lines[lines.len() - 1], "line 1600");
@@ -648,8 +590,6 @@ fn append_progress_log_caps_at_1500_lines_with_omitted_marker() {
 fn append_progress_log_char_budget_drops_oldest_head_first() {
     let mut lines: Vec<String> = (0..100).map(|_| "x".repeat(4000)).collect();
     lines = append_progress_log(&lines, "last");
-    // 101 × 4000 chars over the 256 KiB budget: the tail is a single
-    // line, so the head shrinks from 100 to 65 (65 × 4000 = 260000).
     assert_eq!(lines.len(), 67);
     assert_eq!(lines[65], "… 已省略 35 行 …");
     assert_eq!(lines[66], "last");
@@ -662,9 +602,6 @@ fn append_progress_log_char_budget_drops_oldest_head_first() {
 
 #[test]
 fn append_progress_log_carries_an_earlier_marker_count_forward() {
-    // A previously trimmed log (marker at 100, count 102) grows by
-    // 200 lines; the second trim drops the old marker and absorbs
-    // its count: 201 dropped + (102 − 1) = 302.
     let mut lines: Vec<String> = (0..1600).map(|i| format!("line {i}")).collect();
     lines = append_progress_log(&lines, "line 1600");
     assert_eq!(lines[100], "… 已省略 102 行 …");
@@ -692,9 +629,6 @@ fn log_pump_reset_push_flush_mirror_react() {
     assert!(pump.lines().is_empty());
 }
 
-// ---------------------------------------------------------------------------
-// Pure logic: run-state machine
-// ---------------------------------------------------------------------------
 
 fn run_vm() -> (BackupWindowVm, BackupLogPump) {
     let mut vm = BackupWindowVm::default();
@@ -814,8 +748,6 @@ fn restore_run_declined_confirm_only_clears_backing() {
     begin_restore(&mut vm, &mut pump);
     abort_restore_before_execute(&mut vm);
     assert!(!vm.backing);
-    // The log, status, and progress stay as begin_restore left them:
-    // runSqlFileExecution returns before its own reset.
     assert_eq!(vm.status_message, t("backup.restoring"));
     assert_eq!(vm.progress_log, [t("backup.restoring")]);
     assert_eq!(vm.progress, None);
@@ -837,9 +769,6 @@ fn restore_run_failure_pushes_the_message_once() {
     );
 }
 
-// ---------------------------------------------------------------------------
-// Pure logic: edits + badge table
-// ---------------------------------------------------------------------------
 
 #[test]
 fn edits_sync_into_vm_and_reset_from_vm() {
@@ -897,9 +826,6 @@ fn db_badge_meta_matches_the_driver_metas() {
     assert_eq!(db_badge_meta(""), ("DB", BadgeTone::Neutral));
 }
 
-// ---------------------------------------------------------------------------
-// Runtime: chrome + three columns
-// ---------------------------------------------------------------------------
 
 #[test]
 fn chrome_title_and_three_columns_render_in_dark_and_light() {
@@ -943,8 +869,6 @@ fn typing_in_the_connection_search_filters_without_a_host_sync() {
     assert!(has_key(&rt, "backup-connection-row-pg"));
     assert!(has_key(&rt, "backup-connection-row-my"));
     type_into(&mut rt, "backup-search-connection", "pg");
-    // No host step ran: the builder reads the edit text while borrowing
-    // the existing Vm, so the filter applies on the next frame.
     assert!(has_key(&rt, "backup-connection-row-pg"));
     assert!(!has_key(&rt, "backup-connection-row-my"));
     assert_eq!(rt.state.edits.search_conn.text, "pg");
@@ -959,14 +883,11 @@ fn clicking_a_connection_loads_its_databases_and_selects_the_default() {
     assert!(has_key(&rt, "backup-db-row-app"));
     assert!(has_key(&rt, "backup-db-row-other"));
     assert_eq!(rt.state.vm.selected_db.as_deref(), Some("app"));
-    // The selected row is the accent one, at 20% (React's
-    // `bg-accent/20`).
     let kit = kit(true);
     assert_eq!(
         element(&rt, "backup-db-row-app").fill,
         kit.alpha(kit.c.bg_accent, 0.2)
     );
-    // The db type + version tag shows the connected type.
     assert!(any_text(&rt, "MySQL 15.2"));
     assert!(has_key(&rt, "backup-db-type"));
 }
@@ -984,9 +905,6 @@ fn unsupported_connection_rows_are_dimmed_and_statused() {
     let mut rt = runtime(probe, DESIGN);
     assert_eq!(element(&rt, "backup-connection-row-kv").opacity, 0.5);
     click(&mut rt, "backup-connection-row-kv");
-    // S1 selects the row first, then the unsupported branch sets
-    // the status and clears the session — the row stays selected,
-    // like React, which sets the id before the type check.
     assert_eq!(rt.state.vm.selected_conn_id.as_deref(), Some("kv"));
     assert_eq!(rt.state.vm.db_session_id, None);
     assert_eq!(rt.state.vm.status_message, t("backup.unsupportedType"));
@@ -999,7 +917,6 @@ fn group_header_collapses_and_expands_its_connections() {
     click(&mut rt, "backup-group-header-team");
     assert!(!has_key(&rt, "backup-connection-row-pg"));
     assert!(!has_key(&rt, "backup-connection-row-my"));
-    // The ungrouped redis row is outside the group and stays.
     assert!(has_key(&rt, "backup-connection-row-kv"));
     click(&mut rt, "backup-group-header-team");
     assert!(has_key(&rt, "backup-connection-row-pg"));
@@ -1022,9 +939,6 @@ fn database_list_filter_yields_an_empty_list_not_an_empty_state() {
     type_into(&mut rt, "backup-search-database", "zzz");
     assert!(!has_key(&rt, "backup-db-row-app"));
     assert!(!has_key(&rt, "backup-db-row-other"));
-    // React shows the empty hint only when there are no databases at
-    // all (or no connection): a filter that matches nothing leaves
-    // the list simply empty.
     assert!(!has_key(&rt, "backup-db-empty"));
 }
 
@@ -1045,15 +959,11 @@ fn no_connection_selected_shows_the_select_first_hint() {
     assert!(any_text(&rt, t("backup.selectConnectionFirst")));
 }
 
-// ---------------------------------------------------------------------------
-// Runtime: options column
-// ---------------------------------------------------------------------------
 
 #[test]
 fn option_dropdown_opens_toggles_chips_and_removes() {
     let mut rt = runtime(loaded_probe(), DESIGN);
     click(&mut rt, "backup-connection-row-my");
-    // mysql defaults: routines + triggers on.
     assert!(has_key(&rt, "backup-option-chip-routines"));
     assert!(has_key(&rt, "backup-option-chip-triggers"));
 
@@ -1066,19 +976,14 @@ fn option_dropdown_opens_toggles_chips_and_removes() {
     assert!(has_key(&rt, "backup-option-triggers"));
     assert!(has_key(&rt, "backup-option-no-create-info"));
 
-    // Toggling an off option adds its chip; toggling again removes it.
     click(&mut rt, "backup-option-no-data");
     assert!(has_key(&rt, "backup-option-chip-no-data"));
     click(&mut rt, "backup-option-no-data");
     assert!(!has_key(&rt, "backup-option-chip-no-data"));
 
-    // Escape closes the panel. The panel overlays the chips while
-    // open, so the chip's remove button is only reachable once it
-    // is closed — close it before clicking the chip.
     press(&mut rt, Key::Escape);
     assert!(!has_key(&rt, "backup-options-panel"));
 
-    // Removing a chip from the row unchecks it in the panel.
     click(&mut rt, "backup-option-chip-remove-routines");
     assert!(!has_key(&rt, "backup-option-chip-routines"));
     assert!(!rt.state.vm.enabled_options.contains("routines"));
@@ -1108,7 +1013,6 @@ fn compress_checkbox_toggles_and_only_renders_when_backing_a_db() {
 
 #[test]
 fn progress_bar_geometry_matches_the_ratio() {
-    // A mid-run state, set directly: 1/2 → the bar fills half the track.
     let mut probe = loaded_probe();
     probe.vm.status_message = "正在导出 orders（1/2）".to_owned();
     probe.vm.progress = Some(progress(1, 2, "orders", BackupProgressPhase::Object));
@@ -1123,7 +1027,6 @@ fn progress_bar_geometry_matches_the_ratio() {
         "bar/track = {ratio}, track {track:?}, bar {bar:?}"
     );
 
-    // Indeterminate (backing, no progress yet) sits at 1/3.
     let mut probe = loaded_probe();
     probe.vm.status_message = t("backup.progressPreparing").to_owned();
     probe.vm.backing = true;
@@ -1152,9 +1055,6 @@ fn status_message_and_log_render_and_the_log_is_a_spacer_when_empty() {
     assert!(has_key(&rt, "backup-progress-log-spacer"));
 }
 
-// ---------------------------------------------------------------------------
-// Runtime: backup journeys
-// ---------------------------------------------------------------------------
 
 #[test]
 fn backup_success_calls_backup_database_with_the_right_args() {
@@ -1214,8 +1114,6 @@ fn backup_with_a_typed_file_name_uses_it() {
     let mut probe = loaded_probe();
     select_pg(&mut probe);
     let mut rt = runtime(probe, DESIGN);
-    // Replace the default "untitled" (8 chars) with "mydb" through
-    // the UI: focus, End, delete back, paste.
     replace_text_in(&mut rt, "backup-file-name", "untitled".len(), "mydb");
     assert_eq!(rt.state.edits.file_name.text, "mydb");
     click(&mut rt, "backup-start-backup");
@@ -1261,23 +1159,14 @@ fn backup_error_reports_the_message() {
 #[test]
 fn start_button_is_disabled_until_a_session_and_a_database_are_ready() {
     let mut rt = runtime(loaded_probe(), DESIGN);
-    // Nothing selected: pressing start must not invoke anything.
-    // (`ElementInfo.inert` does not track the kit button's
-    // disabled state, so the test asserts the behaviour — no
-    // invoke — rather than the flag.)
     click(&mut rt, "backup-start-backup");
     assert!(rt.state.backup_calls.is_empty());
-    // A connection is connected but no database is chosen: still disabled.
-    // (A direct `rt.state` mutation does not mark the runtime
-    // dirty — `frame` only re-runs the view when state changed —
-    // so `settle_all` forces the rebuild after each mutation.)
     click(&mut rt, "backup-connection-row-my");
     rt.state.vm.selected_db = None;
     rt.settle_all();
     rt.frame(0.0);
     click(&mut rt, "backup-start-backup");
     assert!(rt.state.backup_calls.is_empty());
-    // Session + database: enabled, and pressing invokes once.
     rt.state.vm.selected_db = Some("app".to_owned());
     rt.settle_all();
     rt.frame(0.0);
@@ -1294,9 +1183,6 @@ fn copy_log_copies_the_joined_lines() {
     assert_eq!(rt.state.copied_log, ["第一行\n第二行"]);
 }
 
-// ---------------------------------------------------------------------------
-// Runtime: restore journeys
-// ---------------------------------------------------------------------------
 
 fn restore_probe() -> Probe {
     let mut probe = Probe::new(BackupWindowVm::new(true));
@@ -1325,7 +1211,6 @@ fn restore_with_tables_confirms_then_emits_refresh() {
     probe.restore_plan = vec![progress(1, 2, "orders", BackupProgressPhase::Object)];
     let mut rt = runtime(probe, DESIGN);
     click(&mut rt, "backup-start-restore");
-    // The dialog opens with the overwrite question.
     assert!(has_key(&rt, "backup-restore-confirm"));
     assert_eq!(
         text_of(&rt, "backup-restore-confirm-title"),
@@ -1372,7 +1257,6 @@ fn restore_confirm_declined_aborts_before_execute() {
     assert!(rt.state.restore_calls.is_empty());
     assert!(rt.state.emitted_refresh.is_empty());
     assert!(!rt.state.vm.backing);
-    // React returns before the log reset: the restoring line stays.
     assert_eq!(rt.state.vm.status_message, t("backup.restoring"));
     assert_eq!(rt.state.vm.progress_log, [t("backup.restoring")]);
 }
@@ -1415,9 +1299,6 @@ fn restore_error_reports_the_message_once_and_does_not_emit() {
     assert_eq!(rt.state.restore_calls.len(), 1, "the invoke was attempted");
 }
 
-// ---------------------------------------------------------------------------
-// Runtime: host contract (N4) + geometry + unwired view
-// ---------------------------------------------------------------------------
 
 #[test]
 fn prefill_after_load_selects_and_prefers_the_given_database() {
@@ -1467,16 +1348,12 @@ fn prefill_with_an_unknown_id_does_nothing_but_a_later_load_retries() {
 fn connection_closed_maps_a_missing_payload_to_empty_and_clears_only_that_session() {
     let mut probe = loaded_probe();
     select_pg(&mut probe);
-    // A close for another session is a no-op.
     connection_closed(&mut probe, Some("other-session"));
     assert_eq!(probe.vm.selected_conn_id.as_deref(), Some("pg"));
     assert_eq!(probe.vm.db_session_id.as_deref(), Some("sess-1"));
-    // A close with a missing payload maps to "" — also a no-op.
     connection_closed(&mut probe, None);
     assert_eq!(probe.vm.selected_conn_id.as_deref(), Some("pg"));
     assert_eq!(probe.vm.db_session_id.as_deref(), Some("sess-1"));
-    // A close for this session clears the session id only — React
-    // clears `dbSessionId`, not the selected connection.
     connection_closed(&mut probe, Some("sess-1"));
     assert_eq!(probe.vm.selected_conn_id.as_deref(), Some("pg"));
     assert_eq!(probe.vm.db_session_id, None);
@@ -1508,9 +1385,6 @@ fn clicking_a_database_row_selects_it() {
     assert_eq!(rt.state.vm.selected_db.as_deref(), Some("app"));
     click(&mut rt, "backup-db-row-other");
     assert_eq!(rt.state.vm.selected_db.as_deref(), Some("other"));
-    // Move the pointer off the row first: a hovered row's fill is
-    // the hover-blended color, and the hover fades on a motion
-    // track — settle it before reading the plain accent wash.
     rt.pointer_move(20.0, 20.0);
     rt.settle_all();
     rt.frame(0.0);
@@ -1532,8 +1406,6 @@ fn option_dropdown_closes_when_the_scrim_is_pressed() {
     click(&mut rt, "backup-connection-row-my");
     click(&mut rt, "backup-add-option");
     assert!(has_key(&rt, "backup-options-panel"));
-    // The chrome title band (top-left) is outside the panel: the
-    // press lands on the dismissal scrim.
     click_at(&mut rt, 20.0, 20.0);
     assert!(!has_key(&rt, "backup-options-panel"));
     assert!(!rt.state.vm.option_dropdown_open);

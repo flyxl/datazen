@@ -1,13 +1,9 @@
-//! Bounded projections of a single Redis detail read. No paging or mutation implied.
 use crate::ui::layout::Flexible;
 use crate::ui::typography::styled_text;
 use datazen_ui_api::native_kv::KvCollectionPreview;
 use rune::{col, row, text, tok::type_, El};
 
 pub(super) fn view(preview: &KvCollectionPreview, dark: bool) -> El {
-    // The horizontal detail scroll permits intrinsic-width content. Use the
-    // outer detail viewport (not the scroll content) so a long cell cannot
-    // determine the table width. The detail body has 12pt padding per side.
     let width = rune::memo::layout_with("native-kv-detail", |rect| rect[2].floor())
         .filter(|width| *width > 0.0)
         .map_or(240.0, |width| (width - 24.0).max(1.0));

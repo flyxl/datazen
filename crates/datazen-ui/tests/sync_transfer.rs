@@ -23,10 +23,6 @@ use rune::{Env, Runtime};
         runtime.pointer_down(x, y);
         runtime.pointer_up(x, y);
         runtime.frame(1.0);
-        // T145: a workflow to run comes from the registry the page's list
-        // read (the JobAdapter answers no sync workflows, so the memory
-        // port's audit workflow is the row); the row's press opens the run
-        // panel and the execute press sends the engine job.
         let (x, y) = runtime.find("workflow-audit").expect("the workflow row");
         runtime.pointer_down(x, y);
         runtime.pointer_up(x, y);
@@ -142,8 +138,6 @@ use rune::{Env, Runtime};
         assert!(runtime.find("widget-form-error").is_none());
     }
 
-    /// N13: an adapter whose registry and dashboard answer, recording what
-    /// the forms save. Its lists win over the memory port's demo lists.
 
 
     #[test]
@@ -152,7 +146,6 @@ use rune::{Env, Runtime};
         runtime.state.desktop = Box::new(AdapterServingWorkflows::default());
         runtime.frame(0.0);
 
-        // The workflows page lists the host's workflow, not the port's demo.
         let (x, y) = runtime.find("rail-workflows").expect("workflows navigation");
         runtime.pointer_down(x, y);
         runtime.pointer_up(x, y);
@@ -166,8 +159,6 @@ use rune::{Env, Runtime};
             "the memory port's demo list stepped back"
         );
 
-        // T145: the row's edit affordance opens the edit pane over the
-        // host's steps (the visual form's draft).
         let (x, y) = runtime
             .find("workflow-host-etl-edit")
             .expect("the host's row edit affordance");
@@ -183,7 +174,6 @@ use rune::{Env, Runtime};
             "the steps are the host's"
         );
 
-        // The dashboards page shows the host's widget with its own bars.
         let (x, y) = runtime.find("rail-dashboards").expect("dashboards navigation");
         runtime.pointer_down(x, y);
         runtime.pointer_up(x, y);

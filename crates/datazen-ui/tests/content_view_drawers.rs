@@ -1,9 +1,3 @@
-//! Remaining pure reference contracts for the old Drawer logic.
-//! Actual workspace composition now exercises the host's real Detail/AI/KV
-//! owners (`content_view.rs`, and SQLite/Redis E2E journeys), not a fake view.
-//! AI context contracts now run against the actual mounted panel and
-//! ownership/provenance projection (`ai_chat_panel_section_audit.rs`,
-//! `ai_chat_state/snapshot_tests.rs`, `data_grid/model/ai_preview/tests.rs`).
 use datazen_ui::views::content_view_drawers::{logic, PanelKind};
 use serde_json::json;
 use std::collections::HashMap;
@@ -72,15 +66,12 @@ fn a_refusing_verdict_keeps_its_reason_and_blocks_the_write() {
         reason: Some(logic::ReadOnlyReason::MultiTable),
         ..Default::default()
     };
-    // A session-read-only refusal outranks even a verified mapping.
     let session_read_only = logic::ServerEditability {
         writable: false,
         reason: Some(logic::ReadOnlyReason::SessionReadOnly),
         ..Default::default()
     };
     assert!(!logic::resolve_result_write_back(true, &session_read_only));
-    // With the mapping unverified (the default), the multi-table verdict is
-    // what refuses the write-back.
     let refusing = result(1);
     assert_eq!(
         logic::query_read_only_reason(PanelKind::Query, Some(&refusing), &verdict, Some(0),),
@@ -92,7 +83,6 @@ fn a_refusing_verdict_keeps_its_reason_and_blocks_the_write() {
         &verdict
     ));
 
-    // A verified mapping on a writable verdict opens the write-back.
     let mut granted = logic::ServerEditability {
         writable: true,
         ..Default::default()
@@ -134,7 +124,6 @@ fn a_null_key_or_duplicate_identity_blocks_an_otherwise_writable_row() {
         logic::resolve_row_addressability(&identities, &dupes, &columns, 5),
         Some(logic::ReadOnlyReason::RowNotFound)
     );
-    // No identity columns: the narrow path re-verifies, so no refusal.
     assert_eq!(
         logic::resolve_row_addressability(&[], &dupes, &columns, 0),
         None

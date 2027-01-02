@@ -1,30 +1,3 @@
-//! `PanelTabBar`, ported 1:1 from
-//! `packages/frontend/src/windows/connection/PanelTabBar.tsx` and the pure
-//! `contentViewHelpers.getPanelTabLabel` / `getPanelIcon` helpers it uses.
-//!
-//! React renders nothing for an empty panel list; otherwise a 48pt (`h-12`)
-//! strip whose single child is a horizontally scrollable tablist. Each tab is
-//! a full-height row with an icon, a `connection · database · object` label, a
-//! close button and a 2pt active underline. Selection, close and context-menu
-//! requests are emitted as [`PanelTabAction`]s through an injected host port —
-//! no panel store, command or thread is faked here.
-//!
-//! ## Documented deviations
-//!
-//! * React's `ThemedIcon` ids are not Rune registry glyphs. The tab icon uses
-//!   the closest `icons.rs` entry per panel type; the close button uses the
-//!   registry `ICON_X` (React's `X`). Swap when the themed-icon registry lands.
-//! * The React component has **no dirty marker** and no drag-reorder; neither
-//!   is invented here.
-//! * Arrow/Home/End keyboard movement calls `Tx::focus` on the next tab (React
-//!   focuses its `tabRefs` entry) and emits the same `Select` action.
-//!
-//! ## Consumer / removal stage
-//!
-//! No production host mounts this strip yet. The connection-page host will own
-//! the panel slice and translate the three actions into its store calls; until
-//! then every reusable item carries a per-item `#[allow(dead_code)]` with this
-//! removal stage.
 
 use crate::ui::prelude::*;
 use std::rc::Rc;
@@ -38,11 +11,9 @@ use crate::icons::{
 use crate::ui::bind_action as emit;
 
 const ROOT: &str = "panel-tab-bar";
-/// React's `h-12` (48pt) pinned by `PanelTabBarHeight.test.tsx`.
 pub const BAR_HEIGHT: f32 = 48.0;
 const UNDERLINE_HEIGHT: f32 = 2.0;
 
-/// React's `Panel['type']` union (the variants that render an icon/label).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum PanelType {
     Table,
@@ -60,7 +31,6 @@ pub enum PanelType {
 }
 
 impl PanelType {
-    /// React `getPanelShortLabel` for panel types whose label is a locale key.
     pub fn localized_short(self) -> Option<&'static str> {
         match self {
             Self::CreateTable => Some("common.newTable"),
@@ -73,7 +43,6 @@ impl PanelType {
         }
     }
 
-    /// Closest registry glyph for React's `ThemedIcon` id (see module docs).
     pub fn icon(self) -> &'static rune::Icon {
         match self {
             Self::Table | Self::View | Self::CreateTable | Self::DbObject => &ICON_TABLE,
@@ -86,13 +55,10 @@ impl PanelType {
     }
 }
 
-/// Host-owned projection of one React `Panel` plus the session database the
-/// tab label may fall back to.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PanelTabVm {
     pub id: String,
     pub panel_type: PanelType,
-    /// React's panel-specific `title` / `tableName` / `viewName` / `objectName`.
     pub name: String,
     pub database: Option<String>,
     pub connection_name: String,
@@ -100,9 +66,6 @@ pub struct PanelTabVm {
 }
 
 impl PanelTabVm {
-    /// React `getPanelTabLabel`: `connection · database · object`, with the
-    /// database omitted when unknown and the object from a locale key for the
-    /// fixed panel types.
     pub fn tab_label(&self) -> String {
         let short = self
             .panel_type
@@ -127,7 +90,6 @@ impl PanelTabVm {
     }
 }
 
-/// Discrete interactions the strip asks the host to apply to `S`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PanelTabAction {
     Select(String),
@@ -137,14 +99,10 @@ pub enum PanelTabAction {
 
 type ActionFn<S> = Rc<dyn Fn(&mut S, PanelTabAction) + 'static>;
 
-/// A zero-size, inert marker carrying a React `data-testid` that has no Rune
-/// element of its own. Keeps React's observable keys without colliding with
-/// the per-id keys used to drive keyboard focus.
 fn react_key(key: &str) -> El {
     el().key(key).a11y_hidden()
 }
 
-/// Build the strip, or `None` when React would `return null` (no panels).
 pub fn build<S: 'static>(
     panels: &[PanelTabVm],
     active_panel_id: Option<&str>,
@@ -243,8 +201,6 @@ fn build_tab<S: 'static>(
 
     let mut tab = row()
         .key(format!("panel-tab-{}", panel.id))
-        // The scroll host gives its sole auto-min child the viewport width.
-        // An explicit minimum keeps this tab at its intrinsic content width.
         .min_w(0.0)
         .h_full()
         .gap(6.0)
@@ -273,8 +229,6 @@ fn build_tab<S: 'static>(
         tab = tab.child(
             row()
                 .key(format!("panel-tab-underline-{}", panel.id))
-                // Pin inside this tab; the underline must not participate in
-                // the horizontal label/close layout.
                 .pin(Some(0.0), None, Some(0.0), Some(0.0))
                 .h(UNDERLINE_HEIGHT)
                 .fill(k.c.border_focus),

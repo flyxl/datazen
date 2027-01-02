@@ -1,5 +1,3 @@
-//! Dormant lock for future cooperating writers. It does not protect any
-//! existing writer or authorize changing workflow or dashboard data.
 use crate::startup_diagnostics_consent::ProfileAnchor;
 use rustix::fs::{openat, Mode, OFlags};
 use std::{
@@ -21,7 +19,6 @@ pub(super) enum Error {
     Changed,
 }
 
-/// Keeps the flock and its rooted directory alive. Not recursive.
 pub(super) struct Intent {
     root: File,
     lock: File,
@@ -64,8 +61,6 @@ impl Intent {
         Ok(token)
     }
 
-    // Root must be an already verified profile anchor, or an owned,
-    // disposable directory in a test. Never resolve a user path here.
     fn acquire_in_root(root: File) -> Result<Self, Error> {
         let lock = open(&root, true)?;
         lock.try_lock().map_err(|error| match error {
@@ -77,8 +72,6 @@ impl Intent {
         Ok(token)
     }
 
-    /// Momentary identity check only. This does not coordinate legacy writers,
-    /// authorize a commit, or prevent an uncooperative same-UID replacement.
     pub(super) fn verify_current_for_commit(
         &self,
         anchor: &ProfileAnchor,

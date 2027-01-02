@@ -1,4 +1,3 @@
-//! Global work resumption and SQL resources share the live workspace owners.
 use crate::ui::button::KeyedButton;
 mod activity;
 mod files;

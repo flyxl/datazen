@@ -1,4 +1,3 @@
-//! Encrypted native model profiles. UI reads receive no stored API keys.
 use std::{
     fs::{self, File, OpenOptions},
     io::{ErrorKind, Read, Write},
@@ -268,8 +267,6 @@ fn apply_edit(settings: &mut AiSettingsConfig, edit: NativeAiProfileEdit) -> Res
                     .iter_mut()
                     .find(|row| row.id == id)
                     .ok_or(Error::Stale)?;
-                // A blank password field retains the previous key only for
-                // the same provider, endpoint, and custom protocol.
                 if profile.api_key.is_none()
                     && profile.provider_type == current.provider_type
                     && profile.endpoint == current.endpoint
@@ -337,7 +334,6 @@ fn apply_edit(settings: &mut AiSettingsConfig, edit: NativeAiProfileEdit) -> Res
 #[cfg(test)]
 mod tests;
 
-// The settings adapter must opt into these actions; opening/saving a form must never dispatch one.
 #[path = "ai_profiles/model_actions/transport.rs"]
 mod model_action_transport;
 pub(crate) mod model_actions;
@@ -359,7 +355,7 @@ pub(crate) fn begin_local_model_action(
     let owner = Owner {
         mount: 1,
         revision: 1,
-    }; // Per-dispatch worker, not a shared dialog owner.
+    };
     let mut guard = ModelActions::default();
     let job = guard
         .click(

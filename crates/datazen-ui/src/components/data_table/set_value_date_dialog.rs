@@ -1,12 +1,3 @@
-//! `SetValueDateDialog`, ported from
-//! `packages/frontend/src/windows/connection/SetValueDateDialog.tsx` (DBR-05).
-//!
-//! The dialog only *chooses* a value; applying hands the canonical temporal
-//! string to the host through [`SetValueDateAction::Apply`]. No command runs
-//! here, and a cleared picker applies SQL NULL exactly as React does.
-//!
-//! The live table owns the draft and applies it through the same staging
-//! path as an in-place temporal edit.
 
 use crate::ui::prelude::*;
 use std::rc::Rc;
@@ -19,7 +10,6 @@ use crate::ui::temporal_input::{validation_error, TemporalKind, TemporalValueInp
 
 const ROOT: &str = "set-value-date-dialog";
 
-/// React's `kind: 'date' | 'datetime'` union.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum PickerKind {
     #[default]
@@ -28,7 +18,6 @@ pub enum PickerKind {
 }
 
 impl PickerKind {
-    /// React passes the literal kind to `TemporalValueInput`.
     pub fn from_str(value: &str) -> Self {
         if value.eq_ignore_ascii_case("datetime") {
             Self::DateTime
@@ -45,7 +34,6 @@ impl PickerKind {
     }
 }
 
-/// Host-owned projection of the dialog props plus its draft.
 #[derive(Clone, Debug, Default)]
 pub struct SetValueDateDialogVm {
     pub open: bool,
@@ -56,7 +44,6 @@ pub struct SetValueDateDialogVm {
 }
 
 impl SetValueDateDialogVm {
-    /// React's description: `pickDate` plus ` · columnType` when present.
     pub fn description(&self) -> String {
         match self.column_type.as_deref() {
             Some(column_type) if !column_type.is_empty() => {
@@ -67,7 +54,6 @@ impl SetValueDateDialogVm {
     }
 }
 
-/// What the dialog asks the host to do.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SetValueDateAction {
     Apply(String),
@@ -84,7 +70,6 @@ pub(crate) struct Controls {
     pub calendar: Option<(Popover, El)>,
 }
 
-/// Build the dialog into the workspace overlay layer.
 pub fn build<S: 'static>(
     vm: &SetValueDateDialogVm,
     edit: Option<EditFn<S>>,

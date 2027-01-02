@@ -1,4 +1,3 @@
-//! App-backed Light test. No real provider, filesystem profile, credentials or networking.
 use datazen_ui::{AppState, Section};
 use datazen_ui_api::{
     native_ai_profiles::{
@@ -116,8 +115,7 @@ fn draft_clicks_are_independent_and_old_replies_cannot_reach_edited_or_closed_fo
     rt.frame(0.05);
     click(&mut rt, "add-ai-model-button");
     click(&mut rt, "ai-provider-select-trigger");
-    click(&mut rt, "option6"); // Canonical API provider order: Ollama.
-                               // Ollama React preset pre-fills a literal six-letter placeholder. Explicitly clear it.
+    click(&mut rt, "option6");
     click(&mut rt, "ai-profile-form-api-key");
     key(&mut rt, Key::End);
     for _ in 0..6 {
@@ -126,7 +124,7 @@ fn draft_clicks_are_independent_and_old_replies_cannot_reach_edited_or_closed_fo
     assert!(p.borrow().actions.is_empty());
     click(&mut rt, FETCH);
     assert_eq!(p.borrow().actions, ["fetch"]);
-    click(&mut rt, "ai-profile-form-endpoint"); // Focusing without editing must not drop the reply.
+    click(&mut rt, "ai-profile-form-endpoint");
     assert!(p
         .borrow_mut()
         .delivery
@@ -143,7 +141,6 @@ fn draft_clicks_are_independent_and_old_replies_cannot_reach_edited_or_closed_fo
         .path
         .contains("ai-profile-form-model-select-trigger/value")
         && el.text.as_deref() == Some("fixture:local")));
-    // The modal clips the actions row at this size until its body is scrolled.
     let (x, y) = rt.find("ai-profile-form-model-select-trigger").unwrap();
     rt.wheel(x, y, -480.0);
     for _ in 0..30 {

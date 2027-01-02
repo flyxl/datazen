@@ -1,4 +1,3 @@
-//! UI ownership of a single reviewed CSV request; the worker owns all I/O.
 use crate::state_def::AppState;
 use datazen_ui_api::native_csv_import::{CsvImportChoice, CsvImportReview};
 use datazen_ui_api::AdapterJob;

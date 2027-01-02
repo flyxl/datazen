@@ -1,4 +1,3 @@
-//! Interactive ER diagram with schema-bound actions and viewport controls.
 use super::diagram::{er_columns_collapsed, er_graph, viewport, Diagram, ER_METRICS};
 use super::frame_timing::{FrameTiming, Phase};
 use crate::graph_canvas::{
@@ -96,9 +95,6 @@ pub fn er_view(
     } = er_graph(state, database, schema, &mut timing);
     let nodes = graph.nodes.len();
     let edges = graph.edges.len();
-    // React dims, rather than hides: neighbors and their valid declared
-    // relationships remain understandable. Search paint does not own an edge
-    // hover, a selection, or a new viewport.
     let query = state.er_search.text.trim().to_lowercase();
     let search_tones = if query.is_empty() {
         state
@@ -127,8 +123,6 @@ pub fn er_view(
             .collect()
     };
     let table_names: Vec<_> = graph.nodes.iter().map(|node| node.id.clone()).collect();
-    // Use the same captured qualified owner as secondary press. Never let
-    // an old painted card acquire a replacement connection's table.
     let decorations = Rc::new(super::open_table::targets(
         state,
         database,
@@ -358,8 +352,6 @@ pub fn er_view(
     let page = layout::pane("er-page")
         .child(canvas)
         .children(fit_on_open)
-        // Panels are pinned over the graph plot, rather than taking a second row
-        // from it. Their targets remain outside the graph's transformed world.
         .child(
             row()
                 .key("er-toolbar")

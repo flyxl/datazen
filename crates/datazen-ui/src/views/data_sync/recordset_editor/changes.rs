@@ -1,4 +1,3 @@
-//! Sync edits preserve whitespace and the selected ordering of existing tuple bounds.
 use crate::components::migration::recordset::{
     self, BoundName, TransferRecordset, TransferRecordsetTupleBound,
 };
@@ -7,8 +6,6 @@ pub fn default_order(primary_keys: &[String]) -> String {
     recordset::default_order(primary_keys).unwrap_or_default()
 }
 
-/// React `tupleMode`: a tuple range exists, or a composite key sits on a
-/// recordset with none of the scalar fields set.
 pub fn tuple_mode(primary_keys: &[String], recordset: Option<&TransferRecordset>) -> bool {
     let Some(recordset) = recordset else {
         return false;
@@ -20,13 +17,10 @@ pub fn tuple_mode(primary_keys: &[String], recordset: Option<&TransferRecordset>
             && recordset.end.is_none())
 }
 
-/// React `update(patch)` over an absent base: `None` starts as an empty
-/// recordset, existing fields stay.
 fn with_base(recordset: Option<&TransferRecordset>) -> TransferRecordset {
     recordset.cloned().unwrap_or_default()
 }
 
-/// The toggle: drop the recordset, or create the right empty one.
 pub fn toggle_recordset(
     primary_keys: &[String],
     recordset: Option<&TransferRecordset>,
@@ -68,15 +62,12 @@ pub fn set_bound_inclusive(
     next
 }
 
-/// The order-by edit: `value || undefined` (an empty choice clears it).
 pub fn set_order_by(recordset: Option<&TransferRecordset>, order: &str) -> TransferRecordset {
     let mut next = with_base(recordset);
     next.order_by = (!order.is_empty()).then(|| order.to_owned());
     next
 }
 
-/// The base tuple range for an edit: the existing one, or one over the
-/// current primary keys.
 
 fn update_tuple(
     primary_keys: &[String],
@@ -85,7 +76,6 @@ fn update_tuple(
     bound: Option<TransferRecordsetTupleBound>,
 ) -> TransferRecordset {
     let mut next = with_base(recordset);
-    // Keep the order of an existing sync range, even if the current catalog changed.
     let columns = next
         .tuple_range
         .as_mut()
@@ -104,8 +94,6 @@ pub fn set_tuple_bound(
     update_tuple(primary_keys, recordset, name, Some(bound))
 }
 
-/// React `setTupleComponent`: one typed component of one tuple bound. The
-/// values array is padded to the key count; all-empty deletes the bound.
 pub fn set_tuple_component(
     primary_keys: &[String],
     recordset: Option<&TransferRecordset>,
@@ -132,7 +120,6 @@ pub fn set_tuple_component(
     update_tuple(primary_keys, recordset, name, bound)
 }
 
-/// The legacy editable range limit is represented as f64; keep its exact integer bound.
 fn decimal(text: &str) -> Option<u64> {
     const MAX_SAFE_INTEGER: u64 = 9_007_199_254_740_991;
     if text.is_empty() || !text.bytes().all(|byte| byte.is_ascii_digit()) {

@@ -1,5 +1,3 @@
-//! Exact, read-only retained Query tile history; never consults the live tile
-//! result or the global query/workflow history.
 use crate::ui::prelude::*;
 use datazen_ui_api::native_dashboard_workflow_widget::ProjectionDisplay;
 use datazen_ui_api::{
@@ -80,8 +78,6 @@ impl AppState {
             return;
         };
         history.serial = serial;
-        // This desktop boundary is synchronous. Index and detail are separate
-        // host operations; no detail is fetched for an empty or failed index.
         let index = self.desktop.read_native_dashboard_query_run_index(&scope);
         let first = index
             .as_ref()
@@ -150,8 +146,6 @@ impl AppState {
             self.native_dashboard_selection.history.close();
             return;
         }
-        // Re-observe exact run and its current card settings when the user
-        // requests Chart. Never call the live tile read or queue a query.
         let fresh = chart.then(|| {
             self.desktop
                 .read_native_dashboard_query_run_detail(&open.scope, id)

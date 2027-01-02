@@ -1,4 +1,3 @@
-//! Report editing uses the same geometry and field order as the Add drawer.
 use super::{Draft, PresentationDraft};
 use crate::ui::prelude::*;
 use crate::ui::select::Select;
@@ -381,9 +380,6 @@ fn select(
     apply: fn(&mut PresentationDraft, &str),
 ) -> El {
     let generation = p.generation;
-    // `from_pairs` keeps the label↔value mapping the kit answers with, so a
-    // choice hands back the wire value directly; the shared wrapper supplies
-    // the field appearance, the pointer-open reveal handling and the toggle.
     Select::from_pairs(key, labels.iter().zip(values).map(|(label, value)| (*value, *label)))
         .selected(selected)
         .label(label)

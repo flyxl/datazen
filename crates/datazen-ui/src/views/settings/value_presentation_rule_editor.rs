@@ -1,59 +1,4 @@
-//! Port of
-//! `packages/frontend/src/windows/settings/ValuePresentationRuleEditor.tsx`
-//! (T469) — the single global rule's edit form (issue-32 T08, PRD
-//! §3.1, design §5). It lives inside the ValuePresentation settings
-//! section's collapsible rule list, expanded for a new rule or an
-//! edit; it only edits a local draft, and the Save button hands the
-//! validated rule back to the panel (the panel writes the store on
-//! its own save).
-//!
-//! ## What maps where
-//!
-//! - The form → rule single source of truth is
-//!   `validateValuePresentationRule`: both the save and the sample
-//!   preview first build the form into unknown JSON
-//!   ([`form_to_rule_input`]) and validate it; an illegal expression
-//!   or configuration cannot save, and the pathed reasons list
-//!   in place (an inline error, not a global toast).
-//! - The sample preview runs the same road as the runtime: the
-//!   validated rule's options go through the contribution's
-//!   prepare / present ([`compute_rule_sample_preview`]). An
-//!   all-empty sample still allows configuring (the no-sample
-//!   hint) — it never invents real data.
-//! - The selects are the shared kit Select (the listbox trigger;
-//!   the React `data-testid` sits on the trigger, the options are
-//!   reachable through the wrapper's own contract); each choose is
-//!   guarded by the is-X type check ([`PatternMode::from_wire`] and
-//!   friends) exactly as React's `isPatternMode` etc.
-//! - The regex case switch: in regex mode the "ignore case"
-//!   checkbox is the flags `'i'`; no other flag is offered (the
-//!   restricted subset, see `valuePresentationRules`).
-//! - `update(patch)` (every edit clears the error) is
-//!   [`ValuePresentationRuleEditorState::edit_landed`] for text
-//!   edits (the kit's change event) and the `set_*` setters for
-//!   the choice / checkbox edits.
-//! - `handleSaveRule` is
-//!   [`ValuePresentationRuleEditorState::begin_save`]: the problems
-//!   sentence, the duplicate-name check against `otherNames`, then
-//!   the `onSave` slot.
-//!
-//! ## Keys
-//!
-//! The React `data-testid`s stay verbatim (`value-presentation-rule-
-//! editor`, `-name`, `-enabled`, `-connection`, `-database`,
-//! `-namespace`, the three `-table/column/type` `-mode`/`-value`/
-//! `-ignore-case` triples, `-interpretation`, `-format`,
-//! `-display-timezone`, `-display-iana-name`, `-source-timezone`,
-//! `-source-iana-name`, the seven `-sample-*` inputs,
-//! `-sample-preview`, `-sample-match`, `-error`, `-save`,
-//! `-cancel`).
-//!
-//! Known deltas: the mode select's `fitContent`/`shrink-0` is a
-//! fixed 110pt width; `title={label}` (the hover tooltip) has no
-//! Rune equivalent.
 
-// Production consumer: the ValuePresentation settings section mounts this
-// editor inline and persists its validated draft through the host adapter.
 mod view;
 pub use view::ValuePresentationRuleEditor;
 #[cfg(test)]
@@ -91,8 +36,6 @@ pub fn format_from_wire(value: &str) -> Option<FormatSerde> {
     FormatSerde::from_str(value)
 }
 
-/// `RuleFormState` — the local draft (React's plain-string fields
-/// are the `TextEdit`s the kit edits in place).
 #[derive(Clone, PartialEq)]
 pub struct RuleFormState {
     pub name: TextEdit,
@@ -125,8 +68,6 @@ pub struct RuleFormState {
 }
 
 impl RuleFormState {
-    /// `DEFAULT_FORM` with the column pattern defaulting to regex
-    /// (the others default to exact).
     pub fn default_form() -> Self {
         Self {
             name: TextEdit::default(),
@@ -166,8 +107,6 @@ impl Default for RuleFormState {
     }
 }
 
-/// A pattern field's three-way projection (mode, value, ignore
-/// case) from the rule's stored pattern.
 fn pattern_fields(
     pattern: Option<&ValuePresentationNamePattern>,
     default_mode: PatternMode,
@@ -185,7 +124,6 @@ fn pattern_fields(
     }
 }
 
-/// `formFromRule(rule)`.
 pub fn form_from_rule(rule: &ValuePresentationRule) -> RuleFormState {
     let r#match = &rule.r#match;
     let options = &rule.options;
@@ -226,9 +164,6 @@ pub fn form_from_rule(rule: &ValuePresentationRule) -> RuleFormState {
     }
 }
 
-/// `patternInput(mode, value, ignoreCase)` — `None` for a blank
-/// value; the trimmed exact value or the trimmed regex source with
-/// `'i'` only when ignore-case is on.
 pub fn pattern_input(mode: PatternMode, value: &str, ignore_case: bool) -> Option<Value> {
     let trimmed = value.trim();
     if trimmed.is_empty() {
@@ -243,7 +178,6 @@ pub fn pattern_input(mode: PatternMode, value: &str, ignore_case: bool) -> Optio
     }
 }
 
-/// A blank-trimmed `Option`.
 fn trim_opt(value: &str) -> Option<&str> {
     let trimmed = value.trim();
     if trimmed.is_empty() {
@@ -253,8 +187,6 @@ fn trim_opt(value: &str) -> Option<&str> {
     }
 }
 
-/// `formToRuleInput(form)` — the form assembled into the unknown
-/// JSON the single validator reads.
 pub fn form_to_rule_input(form: &RuleFormState) -> Value {
     let mut rule_match = json!({});
     for (field, text) in [
@@ -291,8 +223,6 @@ pub fn form_to_rule_input(form: &RuleFormState) -> Value {
         }
     }
 
-    // Keep a specified source zone for validation even if the interpretation
-    // just changed. The editor must still report incompatible fields.
     let options = TimestampOptions {
         interpretation: form.interpretation.into(),
         format: form.format,
@@ -310,25 +240,18 @@ pub fn form_to_rule_input(form: &RuleFormState) -> Value {
     })
 }
 
-/// `RuleSamplePreview`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RuleSamplePreview {
-    /// The sample inputs are blank — configuring stays allowed.
     NoSample,
-    /// No contribution is registered for the rule's renderer.
     Unavailable,
-    /// The rule does not match the sample's column context.
     NotMatched,
-    /// A hit: the presented text (and the interpretation it took).
     Matched {
         text: String,
         interpretation: Option<String>,
     },
-    /// A hit that left the value unchanged (with the reason).
     MatchedUnchanged { reason: Option<String> },
 }
 
-/// `computeRuleSamplePreview`'s inputs.
 pub struct RuleSampleInput<'a> {
     pub rule: &'a ValuePresentationRule,
     pub sample_value: &'a str,
@@ -342,8 +265,6 @@ pub struct RuleSampleInput<'a> {
     pub environment: PresentationEnvironment<'a>,
 }
 
-/// `computeRuleSamplePreview` — the sample preview runs the same
-/// road as the runtime (the contribution's prepare / present).
 pub fn compute_rule_sample_preview(input: &RuleSampleInput<'_>) -> RuleSamplePreview {
     let value = input.sample_value.trim();
     let column = input.sample_column.trim();
@@ -364,8 +285,6 @@ pub fn compute_rule_sample_preview(input: &RuleSampleInput<'_>) -> RuleSamplePre
     let Some(contribution) = &input.contribution else {
         return RuleSamplePreview::Unavailable;
     };
-    // The source context only exists when both the table and the
-    // connection are present (React's own condition).
     let source = match (input.sample_table, input.sample_connection_id) {
         (Some(table), Some(connection_id)) => Some(ColumnSource {
             connection_id,
@@ -397,9 +316,6 @@ pub fn compute_rule_sample_preview(input: &RuleSampleInput<'_>) -> RuleSamplePre
         },
         environment: input.environment,
     });
-    // The sample value rides as the raw string: unix parsing
-    // accepts integer strings, native/text are strings already —
-    // the same interpretation path as the runtime's present.
     let result = prepared.present(&Value::String(value.to_owned()));
     match result {
         PresentationResult::Text {
@@ -414,9 +330,6 @@ pub fn compute_rule_sample_preview(input: &RuleSampleInput<'_>) -> RuleSamplePre
 }
 
 crate::ui::select::select_slot! {
-    /// Which select is open (the kit contract: an enabled select opens
-    /// only through its on_toggle; the scrim closes through
-    /// on_close; a choose closes too).
     pub enum EditorSelect {
         TableMode,
         ColumnMode,
@@ -429,16 +342,11 @@ crate::ui::select::select_slot! {
     on ValuePresentationRuleEditorState;
 }
 
-/// The editor's state.
 #[derive(Clone, PartialEq, Default)]
 pub struct ValuePresentationRuleEditorState {
-    /// `null` = a new rule; `Some` = editing it (the title and the
-    /// form's initial value).
     pub initial_rule: Option<ValuePresentationRule>,
     pub form: RuleFormState,
-    /// The inline error (the save's refusal sentence).
     pub error: Option<String>,
-    /// The open select (None = all closed).
     pub open_select: Option<EditorSelect>,
 }
 
@@ -454,7 +362,6 @@ impl std::fmt::Debug for ValuePresentationRuleEditorState {
     }
 }
 
-/// Every committed choice clears the same inline validation message.
 macro_rules! draft_setters {
     ($($method:ident => $field:ident: $ty:ty;)*) => {
         $(pub fn $method(&mut self, value: $ty) {
@@ -465,8 +372,6 @@ macro_rules! draft_setters {
 }
 
 impl ValuePresentationRuleEditorState {
-    /// `useState(() => initialRule === null ? DEFAULT_FORM :
-    /// formFromRule(initialRule))`.
     pub fn new(initial_rule: Option<&ValuePresentationRule>) -> Self {
         Self {
             initial_rule: initial_rule.cloned(),
@@ -478,18 +383,14 @@ impl ValuePresentationRuleEditorState {
         }
     }
 
-    /// `update(patch)`'s error half — every landed edit clears it.
     pub fn edit_landed(&mut self) {
         self.error = None;
     }
 
-    /// The title: new vs edit.
     pub fn is_new(&self) -> bool {
         self.initial_rule.is_none()
     }
 
-    /// `showSourceTimeZone` — the source zone only exists for the
-    /// string-interpretation kinds.
     pub fn show_source_time_zone(&self) -> bool {
         matches!(
             self.form.interpretation,
@@ -497,13 +398,10 @@ impl ValuePresentationRuleEditorState {
         )
     }
 
-    /// The `useMemo`'s validation — the form assembled and run
-    /// through the single validator.
     pub fn validated(&self) -> ValuePresentationRuleValidation {
         validate_value_presentation_rule(&form_to_rule_input(&self.form))
     }
 
-    /// The `useMemo`'s sample preview over the validated rule.
     pub fn sample_preview(
         &self,
         contribution: Option<Rc<dyn ValuePresentationContribution>>,
@@ -526,9 +424,6 @@ impl ValuePresentationRuleEditorState {
         })
     }
 
-    /// `handleSaveRule`: the problems sentence (an invalid rule),
-    /// the duplicate-name check, then the validated rule for the
-    /// `onSave` slot.
     pub fn begin_save(&mut self, other_names: &[String]) -> Option<ValuePresentationRule> {
         match self.validated() {
             ValuePresentationRuleValidation::Err(problems) => {

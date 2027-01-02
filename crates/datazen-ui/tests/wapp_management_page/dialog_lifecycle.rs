@@ -2,12 +2,8 @@ use super::*;
 
 #[test]
 fn the_uninstall_confirm_asks_by_name_and_the_answers_route() {
-    // React (`WappManagementPage.test.tsx:284-309`): the uninstall press
-    // asks with the title and the message naming the wapp; confirm runs
-    // the store's remove, cancel keeps the wapp.
     let mut rt = page_runtime(vec![wapp()], (1440.0, 900.0), true);
 
-    // No ask is pending: nothing over the page.
     assert!(!has_key(&rt, "wapp-remove-dialog"), "no ask, no dialog");
 
     click(&mut rt, "extension-card-acme.bill-audit-uninstall");
@@ -15,9 +11,6 @@ fn the_uninstall_confirm_asks_by_name_and_the_answers_route() {
         has_key(&rt, "wapp-remove-dialog"),
         "the ask opened the confirm"
     );
-    // The dialog's mount reveal has to land before a press reaches it, as
-    // the live window's frames would (the rail-modals suite settles the
-    // same way before pressing inside a dialog).
     rt.settle_all();
     rt.frame(0.0);
     assert_eq!(
@@ -40,7 +33,6 @@ fn the_uninstall_confirm_asks_by_name_and_the_answers_route() {
         "the confirm answer carries the confirm label"
     );
 
-    // Cancel keeps the wapp: no error, the card stays, the dialog leaves.
     click(&mut rt, "extension-remove-cancel");
     assert!(
         !has_key(&rt, "wapp-remove-dialog"),
@@ -52,9 +44,6 @@ fn the_uninstall_confirm_asks_by_name_and_the_answers_route() {
     );
     assert!(!has_key(&rt, "extension-page-error"), "cancel runs nothing");
 
-    // Confirm runs the store's remove. This test adapter advertises the
-    // action but declines to start its worker, so the guarded error lands in
-    // the page's action slot. LiveAdapter success is covered separately.
     click(&mut rt, "extension-card-acme.bill-audit-uninstall");
     rt.settle_all();
     rt.frame(0.0);
@@ -72,9 +61,6 @@ fn the_uninstall_confirm_asks_by_name_and_the_answers_route() {
 
 #[test]
 fn escape_is_the_cancel_answer_and_a_settled_ask_cannot_settle_twice() {
-    // React wires `onClose={onCancel}`: the header close and Escape are the
-    // cancel answer; and the promise resolves one value only — a stray
-    // second answer changes nothing.
     let mut rt = page_runtime(vec![wapp()], (1440.0, 900.0), true);
 
     click(&mut rt, "extension-card-acme.bill-audit-uninstall");
@@ -90,7 +76,6 @@ fn escape_is_the_cancel_answer_and_a_settled_ask_cannot_settle_twice() {
     );
     assert!(rt.state.wapp_action_error.is_none(), "Escape ran no remove");
 
-    // A settled ask cannot settle twice: the stray answer lands on nothing.
     rt.state.answer_remove_wapp(true);
     assert!(
         rt.state.wapp_action_error.is_none(),

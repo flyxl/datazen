@@ -1,4 +1,3 @@
-//! AppState method implementations.
 
 use std::borrow::Cow;
 
@@ -101,22 +100,12 @@ impl AppState {
         if matches!(section, Section::Wapps | Section::WorkspacePages)
             && (!self.wapps_loaded || (entering && self.desktop.wapp_listing_is_read_only()))
         {
-            // Both modes use the same installed list. The native profile
-            // can change externally, so refresh when entering either page.
             self.fetch_wapps();
         }
         if section == Section::Workflows {
             if entering {
                 self.retire_workflow_editor_mount();
             }
-            // T145: React's page mount effect (`WorkflowPage.tsx:231-241`) —
-            // the real halves run: the workflow list (`loadWorkflows`) and
-            // the connections (`reloadConnections`, into the form's slot).
-            // The command seams stay: `workflowGetDir` keeps the dir slot
-            // empty (React's own conditional then hides the open-dir
-            // button), and the reload/listeners need their use cases. React
-            // refetches on every mount — the section entry is this build's
-            // mount — so no `loaded` guard here (the wapps page's own).
             self.fetch_workflow_list();
             self.reload_workflow_connections();
             if entering && self.desktop.workflow_read_only()
@@ -127,9 +116,6 @@ impl AppState {
         }
     }
 
-    /// Enter the full-window settings view, retaining the current mode and
-    /// its state. A deep link received while already in Settings changes the
-    /// subsection without losing the original return route.
     pub fn open_settings(&mut self, subsection: Option<&str>) {
         self.close_navigator_value_search();
         self.close_native_object_search();
@@ -166,13 +152,10 @@ impl AppState {
             self.cancel_query_editor_input();
         }
         self.retire_kv_database_picker();
-        // Direct entry and sidebar navigation must run the same section hooks.
         self.active = Section::Settings;
         self.set_settings_section(subsection.unwrap_or("general"));
     }
 
-    /// Reveal the previous mode without re-running the rail's explicit entry
-    /// actions (e.g. fetching dashboard widgets or refreshing connections).
     pub fn leave_settings(&mut self) {
         if self.active == Section::Settings {
             self.active = self
@@ -191,18 +174,6 @@ impl AppState {
         }
     }
 
-    /// Ask the desktop adapter for the connection list. A wired adapter's
-    /// list replaces the memory port's demo list; an unwired one answers with
-    /// the fixed error, which the connections page displays while the port's
-    /// list stays.
-    ///
-    /// T020: the fetch's own failure is kept separately in
-    /// [`Self::connections_load_error`] (the React store's `error`, the main
-    /// window's load gate), and a failed fetch keeps the previous list —
-    /// the zustand store writes only the error on failure
-    /// (`connectionStore.ts:121-127`), so its `connections` survive. The
-    /// unwired marker is not a load failure: the memory port answers by
-    /// design (see `app.rs`'s H3 note) and the page keeps its banner.
     pub fn sync_desktop_connections(&mut self) {
         self.load_desktop_connections(true);
     }
@@ -212,7 +183,6 @@ impl AppState {
     }
 
     fn load_desktop_connections(&mut self, refresh: bool) {
-        // The incoming inventory supersedes the UI owner even if it reuses that ID.
         self.cancel_connection_rename();
         self.navigator_connection_menu = None;
         crate::views::navigator::folder_live::refresh(self);
@@ -270,37 +240,26 @@ impl AppState {
         }
     }
 
-    /// Collapse or expand a catalog node. The tree starts expanded; collapsed
-    /// paths are UI state and survive catalog refreshes.
     pub fn toggle_expand(&mut self, path: &str) {
         if !self.collapsed.insert(path.to_owned()) {
             self.collapsed.remove(path);
         }
     }
 
-    /// The mounted readers borrow the live catalog, even when empty or
-    /// partially loaded. Only an absent live catalog uses the memory port.
     pub(crate) fn catalog_view(&self) -> Cow<'_, datazen_ui_api::Catalog> {
         self.desktop_catalog
             .as_ref()
             .map_or_else(|| Cow::Owned(self.workspace.catalog()), Cow::Borrowed)
     }
 
-    /// Owned snapshot for callers that need to keep the catalog.
     pub fn catalog(&self) -> datazen_ui_api::Catalog {
         self.catalog_view().into_owned()
     }
 
-    /// A session is open when either world says so: the memory port's, or the
-    /// live host's catalog (N3). The tree's buttons and the disconnect gate
-    /// on this, not on the port alone.
     pub fn session_open(&self) -> bool {
         self.workspace.session().is_some() || self.desktop_catalog.is_some()
     }
 
-    /// A1: whether a session is currently open for this connection id — the
-    /// live host's open session, or the memory port's. Drives the card
-    /// list's Connected pill and Open button.
     pub fn connection_is_open(&self, id: &str) -> bool {
         self.desktop_connection.as_deref() == Some(id)
             || self
@@ -309,10 +268,6 @@ impl AppState {
                 .is_some_and(|session| session.connection_id == id)
     }
 
-    /// Re-take the catalog. Collapsed nodes stay collapsed: they live here,
-    /// not in the port. A live session re-opens its connection through the
-    /// same job path that opened it (N3); the memory port's catalog is the
-    /// port's own truth and needs no ask.
     pub fn refresh_catalog(&mut self) {
         if self.sql_close_request.is_some()
             || crate::views::navigator_saved_delete::closing_live(self)
@@ -351,7 +306,6 @@ impl AppState {
                 return;
             }
         } else if self.selected_bound_table().is_some() {
-            // A queued legacy control cannot change a new bound inspection.
             return;
         }
         self.set_table_view(view);
@@ -378,17 +332,11 @@ impl AppState {
         if let Some((id, owner)) = bound {
             self.er_open_menu.remember_view(id, owner, view);
         }
-        // E1: a view switch re-asks for the selected table's structure —
-        // the views render the cache, and the switch is the refresh (the
-        // DDL drafts' apply refetches through the same path).
         if let Some(table) = self.selected_table() {
             self.begin_structure_read(&table);
         }
     }
 
-    /// The settings in force: the host's once it persists them (N8), the
-    /// memory port's while it does not. The adapter's read is memory-speed —
-    /// the host caches its document.
     pub fn open_connection(&mut self, id: &str) {
         if self.sql_close_request.is_some()
             || crate::views::navigator_saved_delete::closing_live(self)
@@ -406,10 +354,6 @@ impl AppState {
         self.cancel_connection_rename();
         self.failed_connection_open = None;
         self.desktop_error = None;
-        // N3: a live host opens the connection as a job — real driver IO off
-        // the frame loop. Until the catalog (or the failure sentence) lands
-        // the page stays put and says the connect is in flight; the memory
-        // port's instant path answers when the host declines.
         self.close_navigator_value_search();
         self.close_native_object_search();
         self.navigator_saved_delete.retire_focus_origin();
@@ -436,13 +380,9 @@ impl AppState {
         self.filter_column = 0;
         self.filter_editor = TextEdit::new(String::new());
         self.fk_breadcrumbs.clear();
-        // H4: the initial page goes through the same read path as every
-        // other one: the adapter's use case first, the port as the fallback.
         self.show_table("customers");
     }
 
-    /// Record a successfully opened connection in session UI state (A1). Not
-    /// persisted and no contract change; keeps the most recent entries first.
     pub fn record_recent_connection(&mut self, id: &str) {
         self.recent_connection_ids.retain(|existing| existing != id);
         self.recent_connection_ids.insert(0, id.to_owned());
@@ -553,8 +493,6 @@ impl AppState {
         {
             return true;
         }
-        // The host is not allowed to remove drafts. An input that somehow
-        // arrived outside the pending surface must still keep its document.
         if !self.sql_disconnect_idle() {
             self.sql_close_notice =
                 Some("The session changed while disconnecting; your drafts were kept.".into());
@@ -631,9 +569,6 @@ impl AppState {
         self.collapsed.clear();
         self.close_er();
         self.er_positions.clear();
-        // N1: a read the disconnect invalidates must not land later, and no
-        // loading marker outlives the session it belonged to. N3: the live
-        // catalog belongs to the session too.
         self.next_read_generation();
         self.table_loading = None;
         self.table_read_error = None;
@@ -653,7 +588,6 @@ impl AppState {
         self.query_history.reset_context();
         self.clear_catalog_views();
     }
-    // Keep the full identity on the tab for scoped Navigator and ER reads.
     pub(crate) fn open_bound_table_tab(
         &mut self,
         target: datazen_ui_api::NativeStructureTarget,
@@ -691,8 +625,6 @@ impl AppState {
     ) {
         let mut retired = Vec::new();
         self.table_drafts = Default::default();
-        // Rebinding replaces the exact session ownership, including of any
-        // retained table subtabs used by ER primary activation.
         self.er_open_menu.clear_table_views();
         let deferred = self.deferred_db_catalogs.as_ref();
         self.bound_table_tabs.retain(|id, target| {
@@ -701,8 +633,6 @@ impl AppState {
                     target.session = session;
                     return true;
                 }
-                // A published database name is not a published table list.
-                // Keep the tab, but leave its old session unbound until discovery.
                 if deferred.is_some_and(|pending| pending.contains_key(&target.database)) {
                     return true;
                 }
@@ -759,8 +689,6 @@ impl AppState {
     pub fn open_table_tab(&mut self, title: &str) -> Option<u32> {
         let id = self.tabs.open(TabKind::Table, title)?;
         self.sync_query_tool_target();
-        // E1: opening a table asks for its structure — the four views and
-        // the outbound FK navigation render the cached answer only.
         self.begin_structure_read(title);
         self.sync_grid_to_selected_tab();
         Some(id)
@@ -781,19 +709,6 @@ impl AppState {
         true
     }
 
-    /// T071 (segment-2's T070): the running-execution close host's ask entry —
-    /// React's gate closure `confirm({...})` inside
-    /// `RunningExecutionCloseHost.tsx`. The store cannot open a dialog, so it
-    /// asks this host, which holds the one pending request until the human
-    /// answers; each ask is a fresh mount (the epoch), so the prompt reopens
-    /// at the top and its copy mark resets. The store half — the ask queue
-    /// that serializes several closes behind one prompt
-    /// (`askRunningExecutionGate`, "close all" over several running tabs) —
-    /// is T396's port; the host assumes asks arrive serialized, as React's
-    /// `useConfirmDialog` does ("one at a time by construction").
-    ///
-    /// The native tab strip asks through the generation-bound running
-    /// query guard; other hosts can use the same dialog contract.
     pub fn ask_running_execution_close(
         &mut self,
         request: crate::views::RunningExecutionCloseRequest,
@@ -804,11 +719,6 @@ impl AppState {
         self.running_close_sql_copied_until = None;
     }
 
-    /// T071: the prompt's answer — React `handleClose(result)` plus the
-    /// promise's resolve: records `(request, allowed)` for the asker (`true`
-    /// is "stop and close", `false` keeps the tab) and takes the prompt down.
-    /// A second answer without a pending ask changes nothing, as React's
-    /// settled promise resolves only once.
     pub fn answer_running_execution_close(&mut self, allowed: bool) {
         if let Some(request) = self.running_close_request.take() {
             self.running_close_sql_copied_until = None;

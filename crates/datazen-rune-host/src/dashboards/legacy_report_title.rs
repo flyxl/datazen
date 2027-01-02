@@ -1,4 +1,3 @@
-//! Edit the selected widget's display title. This is not a workflow rename or SQL edit.
 use super::{
     host_scope,
     legacy_report_candidate::allowed_widget,
@@ -16,7 +15,6 @@ use std::{
     path::Path,
 };
 
-/// Owned by one mounted editor. Cancel drops the lease without a write.
 pub(crate) struct LegacyTitleLease {
     request: RunRequest,
     connection: String,

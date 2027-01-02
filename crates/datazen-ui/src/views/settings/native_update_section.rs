@@ -1,8 +1,3 @@
-//! Native Rune's updater channel and manual Releases action.
-//!
-//! The Rune host has no Tauri signed-updater plugin, so it follows the
-//! desktop `custom` build's manual channel and points to the public Releases
-//! page. The migrated update component owns the shared presentation.
 
 use rune::El;
 

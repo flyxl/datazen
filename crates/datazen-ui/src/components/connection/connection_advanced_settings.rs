@@ -1,60 +1,3 @@
-//! Port of `packages/frontend/src/components/connection/ConnectionAdvancedSettings.tsx`.
-//!
-//! An accordion of advanced connection options: an "advanced" section (SSL mode,
-//! read-only, colour tag and group) followed by a "tunnel" section (source,
-//! saved/inline tunnel, save-as). Each section is a chevron toggle; the chevron
-//! flips between `ICON_CHEVRON_RIGHT` (collapsed) and `ICON_CHEVRON_DOWN`
-//! (expanded), exactly like React's `ChevronRight`/`ChevronDown`.
-//!
-//! ## Representable surface / boundary
-//!
-//! The React file depends on ports that are **separate tasks** and are not
-//! ported here: `SshTunnelFields`, `HttpProxyTunnelFields`,
-//! `WebSocketTunnelFields`, `SaveTunnelDialog`, `shared::{COLOR_KEYS, Label}`,
-//! `openSettingsWindow` and `getDriverConnectionAdvanced`. They are modelled as
-//! minimal view-model fields and callbacks:
-//!
-//! - the tunnel field body is represented by a zero-size, `a11y_hidden` marker
-//!   `<key>-inline-fields-boundary` (the real field components will replace it);
-//! - `openSettingsWindow('tunnels')` becomes `AdvancedAction::OpenSettings`;
-//! - `setSaveDialogOpen(true)` becomes `AdvancedAction::SaveAs`;
-//! - `getDriverConnectionAdvanced` is always `None` here, so the plain SSL-mode
-//!   select is rendered whenever `vm.supports_ssl` (React's `else` branch);
-//! - `COLOR_KEYS` and `Label` are local constants/kit tokens rather than imports.
-//!
-//! All state (which sections are expanded, which select is open, every field
-//! value) lives in the owning `S` through [`AdvancedSettingsVm`]; every
-//! interaction is funnelled through one [`on_action`](ConnectionAdvancedSettings::on_action)
-//! callback so the caller's state stays the single source of truth.
-//!
-//! ## Key convention
-//!
-//! React `data-testid` values are kept verbatim with the default prefix
-//! `new-conn` (override with [`key`](ConnectionAdvancedSettings::key)). Nested
-//! kit selects derive `<key>-trigger` / `<key>-content` / `<key>-scrim` from the
-//! field key, so the SSL select is `<prefix>-ssl-mode-field` and its trigger is
-//! `<prefix>-ssl-mode-field-trigger`.
-//!
-//! | part                     | key                                  |
-//! |--------------------------|--------------------------------------|
-//! | root                     | `<prefix>`                           |
-//! | advanced toggle/chevron  | `<prefix>-advanced-toggle[-chevron]` |
-//! | advanced panel           | `<prefix>-advanced-panel`             |
-//! | SSL block / select       | `<prefix>-ssl-mode` / `-ssl-mode-field` |
-//! | read-only checkbox       | `<prefix>-read-only`                 |
-//! | colour tag / group       | `<prefix>-color-tag` / `-group`      |
-//! | tunnel toggle/chevron    | `<prefix>-tunnel-toggle[-chevron]`   |
-//! | tunnel panel             | `<prefix>-tunnel-panel`              |
-//! | tunnel-missing alert     | `<prefix>-tunnel-missing`            |
-//! | tunnel source select     | `<prefix>-tunnel-source-field`       |
-//! | tunnel empty / actions   | `<prefix>-tunnel-empty` / `-tunnel-create-entry` / `-tunnel-manage-entry` |
-//! | saved tunnel summary     | `<prefix>-saved-tunnel-summary`      |
-//! | unbind / save-as         | `<prefix>-tunnel-unbind` / `-tunnel-save-as` |
-//! | error banners            | `<prefix>-tunnel-error-saved` / `-tunnel-error-inline` |
-//!
-//! No colour literal is authored here: chrome tones come from `kit(dark)`.
-//! The seven colour-tag swatches parse the React hex **data** values with
-//! `rune::color::hex`; they are option data, not style tokens.
 
 use crate::ui::prelude::*;
 use std::rc::Rc;
@@ -67,7 +10,6 @@ use crate::ui::bind_action as press;
 use crate::ui::select::Select;
 use crate::ui::toggle::Checkbox;
 
-/// React `shared.tsx::COLOR_KEYS`: the tag value (a hex colour) and its i18n key.
 pub const COLOR_TAGS: [(&str, &str); 7] = [
     ("#ef4444", "newConn.colorRed"),
     ("#f59e0b", "newConn.colorOrange"),
@@ -79,7 +21,6 @@ pub const COLOR_TAGS: [(&str, &str); 7] = [
 ];
 
 crate::state_macros::named_enum! {
-    /// React `TunnelSource` union.
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub enum TunnelSource {
         None => "none",
@@ -99,7 +40,6 @@ impl TunnelSource {
     }
 }
 
-/// React `TunnelKind` union.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TunnelKind {
     Ssh,
@@ -119,7 +59,6 @@ impl TunnelKind {
 
     crate::ui::choice_labels! {
         fn value;
-        /// React `tunnelBadge`: the short label on the tunnel toggle.
         pub fn badge;
         {
             Ssh => ("ssh", "SSH"),
@@ -129,7 +68,6 @@ impl TunnelKind {
     }
 }
 
-/// React `form.savedTunnels[i]`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SavedTunnel {
     pub id: String,
@@ -137,8 +75,6 @@ pub struct SavedTunnel {
     pub kind: String,
 }
 
-/// Which select currently owns the app's open state. React lets each `Select`
-/// manage this internally; here it lives in `S` so tree/key probes can observe it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SelectKind {
     SslMode,
@@ -148,54 +84,40 @@ pub enum SelectKind {
     TunnelKind,
 }
 
-/// Every interaction the widget can ask the host to apply to `S`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum AdvancedAction {
     ToggleAdvanced,
     ToggleTunnel,
-    /// `None` closes whichever select is open.
     OpenSelect(Option<SelectKind>),
-    /// The chosen option's stored value (not its label).
     SslMode(String),
     ReadOnly(bool),
-    /// A colour-tag hex value.
     ColorTag(String),
-    /// A group option's stored value.
     Group(String),
     TunnelSource(TunnelSource),
     TunnelKind(TunnelKind),
-    /// `None` is React's `setTunnelId(value || null)` for the empty option.
     TunnelId(Option<String>),
     CreateEntry,
-    /// React `openSettingsWindow('tunnels')`.
     OpenSettings,
     Unbind,
-    /// React `setSaveDialogOpen(true)` (dialog is a separate task).
     SaveAs,
 }
 
-/// The view model. A caller stores this in its `S` and rebuilds it every frame;
-/// the widget never owns state.
 #[derive(Clone, Debug)]
 pub struct AdvancedSettingsVm {
     pub show_advanced: bool,
     pub show_tunnel: bool,
-    /// React `variant === 'window'`.
     pub is_window: bool,
     pub open: Option<SelectKind>,
     pub supports_ssl: bool,
     pub ssl_mode: String,
-    /// `(value, label)` in listbox order.
     pub ssl_options: Vec<(String, String)>,
     pub driver_read_only: bool,
     pub read_only: bool,
     pub color_tag: String,
-    /// `None` renders only the colour tag (React's non-grid branch).
     pub group_options: Option<Vec<(String, String)>>,
     pub group: String,
     pub tunnel_source: TunnelSource,
     pub tunnel_kind: TunnelKind,
-    /// React `form.effectiveTunnelKind` (the badge source).
     pub effective_tunnel_kind: Option<TunnelKind>,
     pub saved_tunnels: Vec<SavedTunnel>,
     pub tunnel_id: Option<String>,
@@ -207,7 +129,6 @@ pub struct AdvancedSettingsVm {
     pub supports_ssh: bool,
 }
 
-// test/initial-state convenience
 impl Default for AdvancedSettingsVm {
     fn default() -> Self {
         AdvancedSettingsVm {
@@ -217,7 +138,6 @@ impl Default for AdvancedSettingsVm {
             open: None,
             supports_ssl: true,
             ssl_mode: "prefer".to_owned(),
-            // React `useConnectionForm.ts:705-712` labels are "Disable — …" etc.
             ssl_options: vec![
                 (
                     "disable".to_owned(),
@@ -254,7 +174,6 @@ impl Default for AdvancedSettingsVm {
 
 type ActionFn<S> = Rc<dyn Fn(&mut S, AdvancedAction) + 'static>;
 
-/// Builder for the ported component.
 pub struct ConnectionAdvancedSettings<'a, S: 'static> {
     key: String,
     vm: &'a AdvancedSettingsVm,
@@ -271,7 +190,6 @@ impl<'a, S: 'static> ConnectionAdvancedSettings<'a, S> {
     }
 
     crate::ui::setters! {
-        /// Override the key prefix (defaults to the React test id prefix).
         pub key: impl Into<String> => Into::into;
     }
 
@@ -279,7 +197,6 @@ impl<'a, S: 'static> ConnectionAdvancedSettings<'a, S> {
         on_action(&mut S, AdvancedAction);
     }
 
-    /// Builds the whole accordion, pushing any open select listbox into `layer`.
     pub fn build(self, k: &Kit, layer: &mut Vec<El>) -> El {
         self.build_sections(k, layer, true)
     }
@@ -402,7 +319,6 @@ impl<'a, S: 'static> ConnectionAdvancedSettings<'a, S> {
                 Select::from_pairs(&field, choices).current(vm.tunnel_id.as_deref())
             }
             SelectKind::TunnelSource => {
-                // The kit has no disabled menu items. Hide the saved option until one exists.
                 let mut options = vec![("none", t("newConn.tunnelNone"))];
                 if !vm.saved_tunnels.is_empty() {
                     options.push(("saved", t("newConn.savedTunnel")));
@@ -428,7 +344,6 @@ impl<'a, S: 'static> ConnectionAdvancedSettings<'a, S> {
             AdvancedAction::OpenSelect,
             move |value| kind.action(value),
         );
-        // The saved tunnel wrapper carries the key on its outer summary.
         let container = if kind == SelectKind::SavedTunnel {
             col()
         } else {
@@ -455,8 +370,6 @@ impl<'a, S: 'static> ConnectionAdvancedSettings<'a, S> {
         panel.push_if(vm.supports_ssl, || {
             self.picker(k, layer, SelectKind::SslMode)
         });
-        // React's read-only checkbox: checked by the driver lock OR the user's
-        // choice; a locked driver disables it and swaps the hint text.
         let hint = if vm.driver_read_only {
             t("newConn.driverReadOnlyLocked")
         } else {
@@ -477,7 +390,6 @@ impl<'a, S: 'static> ConnectionAdvancedSettings<'a, S> {
             .build(k),
         );
 
-        // Colour tag swatches (React maps over COLOR_KEYS).
         let mut swatches = row().gap(8.0).flex_wrap();
         for (i, (value, i18n_key)) in COLOR_TAGS.iter().enumerate() {
             let swatch_color = rune::color::hex(value).unwrap_or(k.c.text_muted);
@@ -515,8 +427,6 @@ impl<'a, S: 'static> ConnectionAdvancedSettings<'a, S> {
                 .picker(k, layer, SelectKind::Group)
                 .grow(1.0)
                 .min_w(160.0);
-            // React uses a two-column grid at md and up; a wrapping row keeps both
-            // blocks inside the minimum 960pt window.
             panel = panel.child(
                 row()
                     .w_full()
@@ -535,10 +445,6 @@ impl<'a, S: 'static> ConnectionAdvancedSettings<'a, S> {
         let vm = &self.vm;
         let p = &self.key;
         let mut tpanel = self.panel(k, "tunnel");
-        // Deliberately NOT an ErrorBanner: React uses an amber *warning* here
-        // ("you picked a tunnel that no longer exists"). Routing it through the
-        // error component would mislabel it. The second sentence only appears
-        // when a saved tunnel is actually listed (React BUG-002).
         if vm.tunnel_ref_missing {
             let mut message = t("newConn.tunnelMissing").to_owned();
             if !vm.saved_tunnels.is_empty() {
@@ -563,7 +469,6 @@ impl<'a, S: 'static> ConnectionAdvancedSettings<'a, S> {
         }
 
         tpanel = tpanel.child(self.picker(k, layer, SelectKind::TunnelSource));
-        // Empty state: no saved tunnel and not yet configuring inline.
         if vm.tunnel_source != TunnelSource::Inline && vm.saved_tunnels.is_empty() {
             let create = button::small(t("newConn.tunnelCreateEntry"), ButtonVariant::Neutral)
                 .on_press(press(&self.on_action, AdvancedAction::CreateEntry))
@@ -616,9 +521,6 @@ impl<'a, S: 'static> ConnectionAdvancedSettings<'a, S> {
                     .child(self.badge(k, "saved-tunnel-kind", &st.kind)),
             );
         }
-        // Unbinding would refill inline fields from the stored entity; when it is
-        // gone there is nothing to refill, so the action is not offered (React
-        // tunnel-form-BUG-002). "None (direct)" remains the reachable exit.
         saved.push_if(!vm.tunnel_ref_missing, || {
             button::small(t("newConn.tunnelUnbind"), ButtonVariant::Neutral)
                 .disabled(vm.tunnel_busy)
@@ -642,7 +544,6 @@ impl<'a, S: 'static> ConnectionAdvancedSettings<'a, S> {
             .key(format!("{p}-inline-tunnel"))
             .gap(12.0)
             .child(self.picker(k, layer, SelectKind::TunnelKind))
-            // Boundary marker for the not-yet-ported tunnel field components.
             .child(
                 el().key(format!("{p}-inline-fields-boundary"))
                     .a11y_hidden(),

@@ -1,4 +1,3 @@
-//! Second-round independent recheck for T0-10 fixes (toast lifecycle host, hover-card anchor fit).
 
 use rune::{Cx, El, Env, Runtime};
 use rune_kit::toast_stack::ToastEffect;
@@ -31,7 +30,6 @@ fn click_center<S>(rt: &mut Runtime<S>, key: &str) {
     click_at(rt, r[0] + r[2] * 0.5, r[1] + r[3] * 0.5);
 }
 
-/// Key assertion: timed toast rendered from ToastHost is removed from the element tree after tick past due.
 #[test]
 fn retest_toast_element_removed_from_tree_after_expiry() {
     #[derive(Clone, Debug, Default, PartialEq)]
@@ -91,7 +89,6 @@ fn retest_toast_element_removed_from_tree_after_expiry() {
     assert_eq!(rt.state.host.entries().len(), 0, "host entry removed on expiry");
     assert_eq!(rt.state.closed, 1, "Closed effect handled once");
 
-    // Verify removal from the rendered element tree with post-expiry state.
     let mut gone = Runtime::new(
         S { host: rt.state.host.clone(), closed: rt.state.closed, now: rt.state.now },
         view,
@@ -110,7 +107,6 @@ fn retest_toast_element_removed_from_tree_after_expiry() {
     assert_eq!(rt.state.closed, 1, "Closed effect not re-fired on later ticks");
 }
 
-/// Key assertion: hover-card anchor row width matches trigger width (fit), not expanded across container.
 #[test]
 fn retest_hover_card_anchor_fits_trigger_width() {
     #[derive(Default)]
@@ -140,7 +136,6 @@ fn retest_hover_card_anchor_fits_trigger_width() {
     );
 }
 
-/// Outward placements remain inside window (independent check, four directions).
 #[test]
 fn retest_hover_card_outward_four_directions_inside_window() {
     #[derive(Default, Clone, Copy)]

@@ -1,34 +1,3 @@
-//! Port of `packages/frontend/src/windows/settings/PromptSettingsSection.tsx`
-//! (T369) — Settings → AI → 提示词.
-//!
-//! The AI prompt template editor: the driver filter (all drivers plus
-//! the DB_REGISTRY members — a host seam, the `driver_settings_section`
-//! ruling: the generated artifact stays host-supplied), the scenario
-//! cards (the label + the variables hint + the source badge default/
-//! driver/user, the 260-char preview, the edit form with its mono
-//! template field), the override save, and the user-source reset with
-//! its confirm dialog.
-//!
-//! The host owns all load/save/reset work. The section builds typed requests,
-//! accepts only host-delivered rows and exact resettable scope, and renders
-//! the feedback deadline. The window-level confirmation owner handles reset;
-//! the component itself never mounts a competing inline modal.
-//!
-//! ## Keys
-//!
-//! Derived from the section base: the root `prompt-settings-section`,
-//! the driver row `prompt-settings-driver` (the select's trigger
-//! `-trigger` per the kit), the feedback line `prompt-settings-feedback`,
-//! one card `prompt-card-{scenario}` (label `prompt-card-{scenario}-label`,
-//! badge `prompt-card-{scenario}-source`, edit `prompt-card-{scenario}-edit`,
-//! reset `prompt-card-{scenario}-reset`, preview `prompt-card-{scenario}-preview`,
-//! the form `prompt-card-{scenario}-form` with the field
-//! `prompt-edit-system`, save `prompt-edit-save`, cancel
-//! `prompt-edit-cancel`), and the confirm dialog the
-//! window-level confirmation host's own keys.
-//!
-//! The multi-line editor and its vertical size belong to the current draft;
-//! resizing does not modify the text or its persisted override.
 
 use crate::ui::field::FieldFrame;
 use std::rc::Rc;
@@ -48,8 +17,6 @@ use crate::ui::select::Select;
 use crate::views::settings::setting_hint::SettingHint;
 use crate::views::settings::settings_ui::{plain_row, section_title};
 
-/// `SCENARIO_VARIABLES`, verbatim (the `{{var}}` names each scenario's
-/// template may reference; the hint lists them).
 pub fn scenario_variables(scenario: PromptScenario) -> &'static [&'static str] {
     use PromptScenario as P;
     match scenario {
@@ -66,48 +33,29 @@ pub fn scenario_variables(scenario: PromptScenario) -> &'static [&'static str] {
     }
 }
 
-/// The preview's cut (`p.system.slice(0, 260)` plus the ellipsis).
 pub const PROMPT_PREVIEW_CUT: usize = 260;
-/// The feedback window (`setTimeout(…, 2000)`), in seconds.
 pub const PROMPT_FEEDBACK_WINDOW: f64 = 2.0;
-/// The all-drivers sentinel (the select's `*` value).
 pub const PROMPT_ALL_DRIVERS: &str = "*";
 
-// The original textarea is rows={8}, text-xs (16px leading), py-2 and
-// one CSS border at either end; the resize lower bound is min-h-[120px].
 const PROMPT_EDIT_DEFAULT_HEIGHT: f32 = 8.0 * 16.0 + 2.0 * 8.0 + 2.0;
 const PROMPT_EDIT_MIN_HEIGHT: f32 = 120.0;
 
-/// The section's state.
 #[derive(Clone, Debug, Default)]
 pub struct PromptSettingsSectionState {
-    /// `driverType` (the `*` sentinel reads as "all").
     pub driver_type: String,
-    /// `prompts` (the loaded list).
     pub prompts: Vec<PromptInfo>,
-    /// The host's exact resettable scenarios, not inherited global previews.
     resettable: Vec<PromptScenario>,
-    /// `editingIdx`.
     pub editing_idx: Option<usize>,
-    /// `editSystem`.
     pub edit_system: TextEdit,
     edit_height: Option<f32>,
-    /// `feedback` — the window's deadline (the saved / resetDone line).
     pub feedback_until: Option<f64>,
-    /// The feedback line's KEY (the render translates; a locale switch
-    /// mid-window cannot show the wrong language).
     pub feedback_key: Option<&'static str>,
-    /// The driver select's open flag (the kit's one-open rule).
     pub open_driver_select: bool,
-    /// The reset confirm's dialog state.
     pub confirm: ConfirmDialogState,
-    /// The typed reset awaiting the confirm's answer, with the exact scope
-    /// captured when the dialog opened.
     pub pending_reset: Option<NativePromptRequest>,
 }
 
 impl PromptSettingsSectionState {
-    /// React's start: the all-drivers sentinel.
     pub fn new() -> Self {
         Self {
             driver_type: PROMPT_ALL_DRIVERS.to_owned(),
@@ -115,7 +63,6 @@ impl PromptSettingsSectionState {
         }
     }
 
-    /// Apply the host's accepted reply: close the draft and start its feedback.
     pub fn accept_delivery(
         &mut self,
         answer: NativePromptView,
@@ -130,13 +77,10 @@ impl PromptSettingsSectionState {
         self.feedback_until = feedback.map(|_| now + PROMPT_FEEDBACK_WINDOW);
     }
 
-    /// The driver filter changed (`setDriverType`): the reload's
-    /// trigger is the host's (React's `useEffect [loadPrompts]`).
     pub fn set_driver_type(&mut self, value: &str) {
         self.driver_type = value.to_owned();
     }
 
-    /// `handleEdit(idx)`: open the form seeded with the row's system.
     pub fn begin_edit(&mut self, idx: usize) {
         if let Some(prompt) = self.prompts.get(idx) {
             self.editing_idx = Some(idx);
@@ -145,21 +89,17 @@ impl PromptSettingsSectionState {
         }
     }
 
-    /// The edit's cancel.
     pub fn cancel_edit(&mut self) {
         self.editing_idx = None;
         self.edit_height = None;
     }
 
-    /// The text area resize is transient and scoped to the open card.
     pub fn resize_draft(&mut self, idx: usize, height: f32) {
         if self.editing_idx == Some(idx) && !self.confirm.is_open() && height.is_finite() {
             self.edit_height = Some(height.max(PROMPT_EDIT_MIN_HEIGHT));
         }
     }
 
-    /// Request the current draft without closing it or reporting success before
-    /// the host's reply.
     pub fn save_request(&self) -> Option<NativePromptRequest> {
         let prompt = self.prompts.get(self.editing_idx?)?;
         Some(self.native_request(NativePromptChange::Save {
@@ -172,7 +112,6 @@ impl PromptSettingsSectionState {
         self.resettable.contains(&scenario)
     }
 
-    /// Open confirmation only for a host-authorized exact reset scope.
     pub fn begin_reset(&mut self, idx: usize) -> bool {
         let Some(prompt) = self.prompts.get(idx) else {
             return false;
@@ -208,7 +147,6 @@ impl PromptSettingsSectionState {
         self.pending_reset.take().filter(|_| ok)
     }
 
-    /// Whether the feedback line shows.
     pub fn feedback(&self, now: f64) -> Option<&'static str> {
         if self.feedback_until.is_some_and(|until| now < until) {
             self.feedback_key
@@ -218,16 +156,11 @@ impl PromptSettingsSectionState {
     }
 }
 
-/// `PromptSettingsSection()`: the section over the state, the host's
-/// driver registry, and the action slots.
 pub struct PromptSettingsSection<'a, S: 'static> {
     state: &'a PromptSettingsSectionState,
     dark: bool,
     now: f64,
-    /// The DB_REGISTRY entries (the host seam: `(value, label)` pairs;
-    /// the all-drivers option rides first).
     driver_options: &'a [(String, String)],
-    // the edit field's lens
     edit_system_edit: Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut TextEdit>,
     on_cancel: Option<Rc<dyn Fn(&mut S)>>,
     on_resize_draft: Option<Rc<dyn Fn(&mut S, usize, f32)>>,
@@ -237,24 +170,16 @@ pub struct PromptSettingsSection<'a, S: 'static> {
 
 crate::ui::callback_group! {
     Callbacks<S> for PromptSettingsSection<'_, S> {
-        /// The driver filter's choose (`setDriverType`).
         on_set_driver_type(&mut S, String);
-        /// The driver select's open toggle.
         on_toggle_driver_select(&mut S);
-        /// The driver select's close.
         on_close_driver_select(&mut S);
-        /// One card's edit button.
         on_begin_edit(&mut S, usize);
-        /// The edit form's save.
         on_save(&mut S);
-        /// One card's reset button (opens the confirm).
         on_begin_reset(&mut S, usize);
     }
 }
 
 impl<'a, S: 'static> PromptSettingsSection<'a, S> {
-    /// The section over the state, the clock, the driver options and
-    /// the edit lens.
     pub fn new(
         state: &'a PromptSettingsSectionState,
         dark: bool,
@@ -281,7 +206,6 @@ impl<'a, S: 'static> PromptSettingsSection<'a, S> {
     }
 
     crate::ui::callbacks! {
-        /// The current draft's local height, not a save or an adapter operation.
         on_resize_draft(&mut S, usize, f32);
     }
 
@@ -289,7 +213,6 @@ impl<'a, S: 'static> PromptSettingsSection<'a, S> {
         pub(super) busy: bool;
     }
 
-    /// The section body; only select and metadata overlays use `layer`.
     pub fn build(self, layer: &mut Vec<El>) -> El {
         let dark = self.dark;
         let k = kit(dark);
@@ -309,7 +232,6 @@ impl<'a, S: 'static> PromptSettingsSection<'a, S> {
             )),
         ));
 
-        // The driver filter.
         let mut select = Select::with_default_choice(
             "prompt-settings-driver",
             (PROMPT_ALL_DRIVERS, t("settings.prompts.allDrivers")),
@@ -336,8 +258,6 @@ impl<'a, S: 'static> PromptSettingsSection<'a, S> {
             });
         }
         let mut select_el = super::editor_syntax_live::stock_select_trigger(select, &k, layer);
-        // The stock combobox handles Space and Up/Down; the reference
-        // closed Select also opens with Return. Leave list activation to Rune.
         if !self.busy && !state.open_driver_select {
             if let Some(toggle) = self.callbacks.on_toggle_driver_select.as_ref() {
                 let toggle = Rc::clone(toggle);
@@ -357,13 +277,11 @@ impl<'a, S: 'static> PromptSettingsSection<'a, S> {
             select_el,
         ));
 
-        // The feedback line.
         body.push_some(state.feedback(self.now), |key| {
             k.success_text(t(key), TextStyle::new(12.0, 400.0))
                 .key("prompt-settings-feedback")
         });
 
-        // The scenario cards.
         let cards = state
             .prompts
             .iter()
@@ -374,7 +292,6 @@ impl<'a, S: 'static> PromptSettingsSection<'a, S> {
         body
     }
 
-    /// One scenario card.
     fn card(&self, k: &Kit, layer: &mut Vec<El>, idx: usize, prompt: &PromptInfo) -> El {
         let scenario = scenario_key(prompt.scenario);
         let head = layout::aligned_row(format!("prompt-card-{scenario}-head"), 8.0)
@@ -386,7 +303,6 @@ impl<'a, S: 'static> PromptSettingsSection<'a, S> {
         } else {
             Self::preview(k, scenario, &prompt.system)
         };
-        // One point of border is inside the CSS box.
         layout::stack(format!("prompt-card-{scenario}"), 8.0)
             .padding(13.0)
             .framed(k, k.radius.md, k.c.surface_base)
@@ -485,9 +401,6 @@ impl<'a, S: 'static> PromptSettingsSection<'a, S> {
                         line_break_lens(s).insert("\n");
                     });
         }
-        // Keep Rune's editor-aware nested scrolling/caret path. Only
-        // the viewport height is controlled by the grip; its field still
-        // lays out every line so it can be scrolled into view.
         let viewport = rune::auto_grow(field, 8, 8)
             .key("prompt-edit-system-scroll")
             .h(height)
@@ -567,7 +480,6 @@ impl<'a, S: 'static> PromptSettingsSection<'a, S> {
     }
 
     fn preview(k: &Kit, scenario: &str, system: &str) -> El {
-        // One lookahead determines truncation without scanning the rest of the template.
         let mut chars = system.chars();
         let mut preview: String = chars.by_ref().take(PROMPT_PREVIEW_CUT).collect();
         if chars.next().is_some() {
@@ -582,8 +494,6 @@ impl<'a, S: 'static> PromptSettingsSection<'a, S> {
             .fill(k.c.surface_weak)
             .scroll(ScrollSpec::default())
             .child(
-                // Put the padding inside the scrolling content so the
-                // final line can be scrolled fully into view.
                 layout::full_column(content)
                     .padding(8.0)
                     .pr(if overflow { 17.0 } else { 8.0 })
@@ -620,7 +530,6 @@ fn prompt_button<S: 'static>(
     }
 }
 
-/// The scenario's wire spelling (the card keys).
 pub(super) fn scenario_key(scenario: PromptScenario) -> &'static str {
     use PromptScenario as P;
     match scenario {
@@ -637,7 +546,6 @@ pub(super) fn scenario_key(scenario: PromptScenario) -> &'static str {
     }
 }
 
-/// `sourceLabel`'s key.
 fn source_label(source: PromptSource) -> &'static str {
     match source {
         PromptSource::Default => "settings.prompts.source.default",
@@ -646,7 +554,6 @@ fn source_label(source: PromptSource) -> &'static str {
     }
 }
 
-/// React uses a local borderless source pill, not the shared outlined Badge.
 fn prompt_source_badge(k: &Kit, scenario: &str, source: PromptSource) -> El {
     let key = format!("prompt-card-{scenario}-source");
     let label = t(source_label(source));

@@ -273,7 +273,6 @@ fn apply_picker_event(state: &mut AppState, tx: &mut Tx, event: DatePickerEvent)
             }
             DatePickerEffect::Selected(date) => pick_day(state, date, tx),
             DatePickerEffect::Dismiss => close_calendar(state, tx),
-            // This picker edits one cell and never starts a range.
             DatePickerEffect::RangeAnchor(_)
             | DatePickerEffect::RangeSelected(_)
             | DatePickerEffect::RangeCancelled => {}

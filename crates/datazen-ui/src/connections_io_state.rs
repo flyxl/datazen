@@ -1,4 +1,3 @@
-//! AppState method implementations.
 
 use crate::components::connection::connection_defaults::{db_meta, DEFAULT_ENGINE, LOOPBACK};
 use crate::state_def::{AppState, KvDraft, ProbeState};
@@ -9,10 +8,6 @@ use datazen_ui_api::{
 };
 use rune::{FileDialogOptions, FileDialogResult, TextEdit, Tx};
 
-/// Dialog-local drafts of non-secret fields. Passwords never enter this cache
-/// or cross from one engine to another. The host lives in `address` and the
-/// port in `port` — the join happens only when a draft leaves the form
-/// (see [`AppState::connection_form_draft`]).
 pub(crate) struct ConnectionFormSnapshot {
     name: String,
     address: String,
@@ -41,8 +36,6 @@ pub(crate) struct ConnectionEdit {
     ring: bool,
 }
 
-/// One dialog owns its create request. An unknown response is deliberately
-/// distinct from a rejected write: the same modal cannot blindly submit again.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum ConnectionSaveState {
     #[default]
@@ -208,7 +201,6 @@ impl AppState {
         draft.pending = false;
         match result {
             Ok(()) => {
-                // Reflect only the confirmed name; a general reload can materialize credentials.
                 if let Some(rows) = self.desktop_connections.as_mut() {
                     for row in rows.iter_mut().filter(|row| row.id == id) {
                         row.name.clone_from(&name);
@@ -225,8 +217,6 @@ impl AppState {
         self.connection_mutation_id
     }
 
-    /// Keep an unrelated open modal while reconciling an already committed
-    /// async mutation after its original dialog was retired.
     fn refresh_connections_after_mutation(&mut self) {
         if !self.desktop.refresh_connection_list() {
             let rows = self.desktop.list_connections();
@@ -234,7 +224,6 @@ impl AppState {
         }
     }
 
-    /// The export formats the dialog collects, in cycle order.
     pub const EXPORT_FORMATS: [&'static str; 3] = ["csv", "json", "sql"];
 
     pub(crate) fn can_edit_saved_connection(&self, id: &str) -> bool {
@@ -319,8 +308,6 @@ impl AppState {
         self.connection_driver_query = TextEdit::new("");
         self.invalidate_connection_probe();
         self.kv_draft = KvDraft::default();
-        // A new open is a new body for the dialog base, so its scroll viewport
-        // starts at the top (`Dialog::open_epoch`).
         self.connection_dialog_epoch = self.connection_dialog_epoch.wrapping_add(1);
         self.connection_error = None;
         self.connection_name = TextEdit::new(String::new());
@@ -374,8 +361,6 @@ impl AppState {
     }
 
     pub(crate) fn connection_driver_catalog_updated(&mut self, epoch: u64) {
-        // A catalog may arrive after the window is opened. Only initialize
-        // the default when the user has not yet entered another draft.
         if self.connection_dialog_open
             && self.connection_dialog_epoch == epoch
             && self.connection_edit.is_none()
@@ -406,8 +391,6 @@ impl AppState {
             self.switch_saved_connection_engine(engine);
             return;
         }
-        // The in-memory demo has no linked engine vocabulary; keep its old
-        // immediate form behavior and let the native driver own defaults.
         let engines = self.desktop.available_engines();
         if !engines.iter().any(|available| available == engine) {
             if engines.is_empty() && self.demo_fallback_allowed() {
@@ -429,8 +412,6 @@ impl AppState {
                 },
             );
         }
-        // An engine never visited starts from its own endpoint defaults; one
-        // without a TCP default keeps both endpoint fields empty.
         let default_endpoint = match self.desktop.default_connection_port(engine) {
             Some(port) => (LOOPBACK.to_owned(), port.to_string()),
             None => (String::new(), String::new()),
@@ -439,8 +420,6 @@ impl AppState {
             .connection_form_snapshots
             .remove(engine)
             .unwrap_or_else(|| ConnectionFormSnapshot {
-                // An unsaved name is harmless and can follow the first switch,
-                // but returning to an engine restores its own draft.
                 name: carried_name,
                 address: default_endpoint.0,
                 port: default_endpoint.1,
@@ -493,14 +472,7 @@ impl AppState {
     }
 
     fn connection_form_draft(&self, engine: String) -> datazen_ui_api::ConnectionDraft {
-        // The unsaved form owns the port in its own field (React's standard
-        // form); the wire contract carries it inside the address ("host" or
-        // "host:port"), so the new-connection draft joins the two here. A
-        // saved-connection edit passes its port separately through the options.
         let mut address = self.connection_address.text.trim().to_owned();
-        // A visible default port does not turn a missing host into an
-        // invalid pseudo-address; preserve the port's actual MissingAddress
-        // admission (and reject an empty network save before driver access).
         if self.connection_edit.is_none()
             && !address.is_empty()
             && !self.connection_port.text.trim().is_empty()
@@ -589,7 +561,6 @@ impl AppState {
         let mut draft = self.connection_form_draft(WORKBENCH_ENGINE.into());
         let port = self.connection_port.text.trim();
         if self.connection_edit.is_some() && !port.is_empty() {
-            // The dedicated Redis draft probe still accepts a combined endpoint.
             draft.address.push(':');
             draft.address.push_str(port);
         }
@@ -605,7 +576,6 @@ impl AppState {
         if !self.connection_form_can_submit() {
             return;
         }
-        // The linked engine list is a whitelist, not a mode signal.
         let engines = self.desktop.available_engines();
         let demo_fallback = self.demo_fallback_allowed();
         let engine = self.connection_engine.text.trim();
@@ -733,8 +703,6 @@ impl AppState {
                 || crate::i18n::t("newConn.saveUnconfirmed").to_owned(),
             ));
         }
-        // A write may already have landed. Refresh actual profiles rather than
-        // creating a second token, or deducing identity from a display name.
         self.refresh_connections_after_mutation();
     }
 
@@ -759,8 +727,6 @@ impl AppState {
             self.clear_disconnected_workspace();
         }
         if saved_on_desktop {
-            // Refresh the redacted list, without opening a session.
-            // A list failure is independent of the committed save.
             self.sync_desktop_connections();
         }
     }
@@ -777,9 +743,6 @@ impl AppState {
         crate::views::navigator::connection_export_live::close_import(self);
     }
 
-    /// The outbound foreign key of the focused cell's column (T5), with the
-    /// column's own pairing index. E1: the key list is the structure
-    /// cache's foreign-key segment — the job's answer, never a live read.
     pub fn export_format(&self) -> &'static str {
         Self::EXPORT_FORMATS[(self.export_format_index as usize) % Self::EXPORT_FORMATS.len()]
     }
@@ -798,15 +761,11 @@ impl AppState {
         self.export_error = Some(SETTINGS_EXPORT_UNAVAILABLE.into());
     }
 
-    /// A real export requires an explicit destination and the current table.
-    /// The synthetic job is limited to the explicitly selected demo workspace.
     pub fn begin_export_form(&mut self, tx: &mut Tx) {
         if !self.settings_table_export_available() {
             self.settings_export_unavailable();
             return;
         }
-        // A real host must have a loaded and selected table. A linked engine
-        // list is not evidence of export capability or demo ownership.
         let owner = if self.demo_fallback_allowed() {
             None
         } else {
@@ -863,8 +822,6 @@ impl AppState {
                 return;
             }
             Err(_) => {
-                // An interactive Export never implies consent to a different
-                // destination just because the platform dialog couldn't open.
                 self.export_error =
                     Some("The save dialog is unavailable; nothing was written.".into());
                 return;
@@ -909,7 +866,6 @@ impl AppState {
         }
     }
 
-    /// Progress belongs to its real host, or to the explicit demo only.
     pub fn job_progress(&mut self, job: u64) -> Option<ProgressSnapshot> {
         if !self.settings_table_export_available() {
             return None;
@@ -924,7 +880,6 @@ impl AppState {
         }
     }
 
-    /// Pull one progress snapshot. No streaming, no polling.
     pub fn refresh_export_progress(&mut self) {
         if let Some(job) = self.export_job {
             self.export_snapshot = self.job_progress(job);

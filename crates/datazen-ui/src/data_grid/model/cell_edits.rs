@@ -1,4 +1,3 @@
-//! Local cell drafts, inline editor transitions and owner-checked Quick Look staging.
 use super::{CellDraft, DataGrid, QuickLookWrite, Selection};
 use datazen_ui_api::NativeCellCopyKind;
 use rune::TextEdit;
@@ -42,7 +41,6 @@ impl DataGrid {
         self.editing = true;
     }
 
-    /// Cancel the transient cell editor without changing its staged or source value.
     pub fn cancel_edit(&mut self) {
         self.editing = false;
         self.editor.focused = false;
@@ -52,16 +50,12 @@ impl DataGrid {
         if !self.editing {
             return;
         }
-        // The typed editor only stages values through its validated key handler.
-        // Selection changes also call this method and must not stage raw dates.
         if super::super::temporal_edit::kind(self, self.focus).is_some() {
             self.cancel_edit();
             return;
         }
         self.stage_local_text(self.focus, self.editor.text.clone());
         self.editing = false;
-        // The editor element is about to unmount; an editor that keeps the IME
-        // focus eats Command keys that belong to the grid (copy, select-all).
         self.editor.focused = false;
     }
 
@@ -150,8 +144,6 @@ impl DataGrid {
         })
     }
 
-    /// Existing local draft path only. The modal independently proves the
-    /// live Table lease and ticket before calling this focused staging seam.
     pub(in crate::data_grid) fn can_stage_owned_text(
         &self,
         row: u32,
@@ -222,7 +214,6 @@ impl DataGrid {
             || self.drag_selection.is_some()
     }
 
-    /// Paste TSV with the focus cell as the top-left. Cells outside the grid are dropped.
     pub fn paste_tsv(&mut self, text: &str) {
         if !self.source_complete || self.is_row_selection() {
             return;

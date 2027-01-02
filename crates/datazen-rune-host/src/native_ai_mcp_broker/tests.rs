@@ -45,7 +45,6 @@ for line in sys.stdin:
 async fn exposes_and_calls_only_connected_servers_that_allow_ai() {
     let python = python().expect("python3 is available for isolated MCP tool tests");
     let directory = tempfile::tempdir().expect("temporary MCP settings directory");
-    // Older saved configs omit enabledForAi, which remains enabled by default.
     let config = fixture_config(python, None);
     crate::settings::save_native_mcp_client_configs(directory.path(), vec![config.clone()])
         .expect("save isolated MCP settings");

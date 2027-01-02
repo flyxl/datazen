@@ -1,48 +1,3 @@
-//! Independent audit of T009-S2 (the `AiChatPanel` `ChatBubble` ported in
-//! `574e39f7e`).
-//!
-//! Every expectation below is re-derived from the React source
-//! (`packages/frontend/src/components/ai/AiChatPanel.tsx:992–1210`,
-//! `packages/frontend/src/types/ai.ts:286,446`,
-//! `packages/frontend/src/locales/zh-CN/ai.ts`,
-//! `packages/frontend/src/components/ai/AiMessageContent.tsx:66`) with fresh
-//! vectors — different message ids, memory references, question ids and
-//! labels from the coder's tests — so a value copied from the implementation
-//! under test cannot pass by construction. Runtime facts are read off the
-//! laid-out element tree (`rt.elements()` rects / `item_selected` / `fill` /
-//! `opacity` / `loop_phase`) and the accessibility dump, never off the
-//! component's own report of itself. Geometry is double-observed: rect
-//! bounds + sibling overlap from `rt.elements()`, and hit-test centres from
-//! `rt.find()`, a second layout-engine channel.
-//!
-//! Findings recorded here (all non-blocking; see the audit report):
-//!
-//! * D1 — `open_memory_citation("")` opens the list, while React's
-//!   `handleMemoryCitationClick` returns early on an empty reference
-//!   (`if (!reference) return`). Unreachable from any real citation today:
-//!   the placeholder has no links, and T169's links are built from
-//!   non-empty `memory.reference` values. Pinned below so the behaviour
-//!   cannot silently change; fix with the T169 wiring (or a one-line
-//!   empty guard).
-//! * D2 — the tool / reasoning / memory toggles carry one icon (the
-//!   semantic glyph) where React shows a chevron plus the glyph; the
-//!   open/closed state rides the button's `expanded` slot and the state
-//!   word. Deliberate kit limitation, documented in the port's module
-//!   docs; the state is observable through `expanded` and the label.
-//! * D3 — React's expanded reasoning text and memory section carry a
-//!   left / top rule; Rune has no single-side border, so both render as
-//!   indented blocks without the rule. Documented in the port's module
-//!   docs; geometry unchanged.
-//!
-//! Deliberate divergences inherited from S1 and pinned, not failed:
-//!
-//! * Typing free text into a **multi-select** question and then pressing an
-//!   option replaces the draft with the single pick instead of spreading
-//!   the string into a character array as React's `toggleOption` would
-//!   (the React path is broken in that corner).
-//! * Content/reasoning gates use `is_empty()` only, no `trim()`, so the
-//!   S1-noted `trim` divergence (Rust keeps U+FEFF, JS strips it) cannot
-//!   change any gate here.
 
 use rune::{col, Color, Cx, El, Env, Key, KeyEvent, Mods, Runtime};
 
@@ -139,8 +94,6 @@ fn assert_in_window<S>(rt: &Runtime<S>, w: f32, h: f32, label: &str) {
     );
 }
 
-/// Second observation channel: every keyed element's hit-test centre (from
-/// `rt.find`, the pointer layer) must itself lie inside the window.
 fn assert_find_centres_in_window<S>(rt: &Runtime<S>, w: f32, h: f32, label: &str) {
     let mut outside = Vec::new();
     for e in rt.elements() {
@@ -220,7 +173,6 @@ fn assert_no_sibling_overlap<S>(rt: &Runtime<S>, label: &str) {
     );
 }
 
-// ---- fresh fixtures ----------------------------------------------------------
 
 fn assistant(content: &str) -> AiChatMessage {
     AiChatMessage::new(AiChatRole::Assistant, content)
@@ -234,8 +186,6 @@ fn system(content: &str) -> AiChatMessage {
     AiChatMessage::new(AiChatRole::System, content)
 }
 
-/// Fresh references: different ids, subjects, kinds and scopes from the
-/// coder's M1/M2 fixtures.
 fn memory_k3() -> AiMemoryReference {
     AiMemoryReference::new(
         "K3",
@@ -356,13 +306,9 @@ fn runtime(probe: AuditProbe, w: f32, h: f32) -> Runtime<AuditProbe> {
     rt
 }
 
-// ---- i18n: keys exist in zh-CN/ai.ts with these exact values ---------------
 
 #[test]
 fn audit_bubble_i18n_keys_exist_and_match_the_react_locale() {
-    // Values read from packages/frontend/src/locales/zh-CN/ai.ts:
-    // toolRole:165, collapsed:166, expanded:167, reasoning:157,
-    // memory.used:70, rememberThis:71, thinking:151, cancelled:29.
     for key in [
         "chat.toolRole",
         "chat.collapsed",
@@ -385,12 +331,9 @@ fn audit_bubble_i18n_keys_exist_and_match_the_react_locale() {
     assert_eq!(t("chat.cancelled"), "已停止生成。");
 }
 
-// ---- ICON_BOOK_OPEN: registry entry is the installed lucide glyph ----------
 
 #[test]
 fn audit_icon_book_open_matches_the_installed_lucide_book_open() {
-    // Paths verified against the repo's installed lucide-react@0.487.0
-    // (node_modules/lucide-react/dist/esm/icons/book-open.js).
     assert_eq!(ICON_BOOK_OPEN.name, "book-open");
     assert_eq!(ICON_BOOK_OPEN.view, 24.0);
     assert!(
@@ -407,7 +350,6 @@ fn audit_icon_book_open_matches_the_installed_lucide_book_open() {
     );
 }
 
-// ---- discipline: no bare unwrap/expect, no oklch, no todo in new code ------
 
 #[test]
 fn audit_product_source_has_no_bare_unwrap_expect_oklch_or_todo() {
@@ -430,16 +372,12 @@ fn audit_product_source_has_no_bare_unwrap_expect_oklch_or_todo() {
             "`{literal}` must not appear in the new product code"
         );
     }
-    // `unwrap_or_default` is the only `unwrap` shape present, and it is not
-    // a bare unwrap: the reasoning text falls back to "" when absent.
     assert!(code.contains("unwrap_or_default()"));
 }
 
-// ---- pure predicates: fresh vectors, including the system role -------------
 
 #[test]
 fn audit_predicates_match_react_gates_on_fresh_vectors() {
-    // Tool early return.
     assert!(ChatBubbleState::is_tool_bubble(&AiChatMessage::new(
         AiChatRole::Tool,
         "pg_dump --help"
@@ -450,7 +388,6 @@ fn audit_predicates_match_react_gates_on_fresh_vectors() {
     )));
     assert!(!ChatBubbleState::is_tool_bubble(&system("note")));
 
-    // Pulse: streaming + no content + non-empty reasoning.
     let pulsing = assistant("").reasoning("still thinking");
     assert!(ChatBubbleState::is_pulsing(&pulsing, true));
     assert!(!ChatBubbleState::is_pulsing(&pulsing, false));
@@ -458,14 +395,12 @@ fn audit_predicates_match_react_gates_on_fresh_vectors() {
         &assistant("").reasoning(" "),
         false
     ));
-    // A whitespace-only reasoning string is truthy in JS, so it pulses.
     assert!(ChatBubbleState::is_pulsing(
         &assistant("").reasoning(" "),
         true
     ));
     assert!(!ChatBubbleState::is_pulsing(&assistant(" "), true));
 
-    // Reasoning gate: " " is truthy, "" is falsy.
     assert!(ChatBubbleState::has_reasoning(
         &assistant("x").reasoning(" ")
     ));
@@ -473,21 +408,16 @@ fn audit_predicates_match_react_gates_on_fresh_vectors() {
         &assistant("x").reasoning("")
     ));
 
-    // Remember gate: the system role is not the user, so React offers it.
     let sys = system("here is the plan");
     assert!(ChatBubbleState::show_remember(&sys, false, true, true));
     assert!(!ChatBubbleState::show_remember(&sys, true, true, true));
     assert!(!ChatBubbleState::show_remember(&sys, false, false, true));
 
-    // Questions gate: system qualifies (!isUser), tool does not reach it
-    // in the render (early return) but the predicate itself is role-blind
-    // beyond `!= User`.
     let sys_q = system("pick one").questions(audit_questions());
     assert!(ChatBubbleState::has_questions(&sys_q, false));
     assert!(!ChatBubbleState::has_questions(&sys_q, true));
 }
 
-// ---- tool role: fresh content, a11y name, early-return consequences --------
 
 #[test]
 fn audit_tool_toggle_label_state_word_and_a11y_name() {
@@ -518,7 +448,6 @@ fn audit_tool_toggle_label_state_word_and_a11y_name() {
         texts(&rt).iter().any(|text| text == "pg_dump --help"),
         "expanded tool box shows the raw output"
     );
-    // The expanded box honours the 90% cap: content box is 928pt wide.
     let content = element(&rt, "chat-bubble-tool-content");
     assert!(
         content.rect[2] <= 0.9 * 928.0 + 1.0,
@@ -530,8 +459,6 @@ fn audit_tool_toggle_label_state_word_and_a11y_name() {
 
 #[test]
 fn audit_tool_early_return_skips_memory_remember_and_cancelled() {
-    // React's `if (isTool && message.content)` returns before the memory
-    // chip, the remember button and the cancelled marker are ever reached.
     let mut p = probe(
         AiChatMessage::new(AiChatRole::Tool, "tool output")
             .memory_used(vec![memory_k3()])
@@ -557,7 +484,6 @@ fn audit_tool_message_without_content_falls_through_to_the_normal_bubble() {
     assert!(has_key(&rt, "chat-bubble-reasoning"));
 }
 
-// ---- reasoning: keyboard, whitespace truthiness, user role ------------------
 
 #[test]
 fn audit_reasoning_toggle_works_by_keyboard_and_hides_until_open() {
@@ -593,16 +519,12 @@ fn audit_reasoning_toggle_works_by_keyboard_and_hides_until_open() {
 
 #[test]
 fn audit_whitespace_reasoning_is_truthy_and_shows_its_toggle() {
-    // JS `message.reasoning && …`: " " is truthy. Rune's `is_empty()` gate
-    // agrees, so the toggle renders for a whitespace-only reasoning.
     let rt = runtime(probe(assistant("done").reasoning(" ")), 960.0, 640.0);
     assert!(has_key(&rt, "chat-bubble-reasoning"));
 }
 
 #[test]
 fn audit_user_message_with_reasoning_still_shows_the_reasoning_section() {
-    // React gates the reasoning block on `message.reasoning` alone, not on
-    // the role — a user message with reasoning shows the toggle too.
     let mut rt = runtime(
         probe(user("my query").reasoning("user-side note")),
         960.0,
@@ -616,7 +538,6 @@ fn audit_user_message_with_reasoning_still_shows_the_reasoning_section() {
     );
 }
 
-// ---- content placeholder: SQL hooks stored, never called --------------------
 
 #[test]
 fn audit_placeholder_shows_fenced_sql_raw_and_never_calls_sql_hooks() {
@@ -641,8 +562,6 @@ fn audit_placeholder_shows_fenced_sql_raw_and_never_calls_sql_hooks() {
         "onInsertSql / onRunCode / onNewQuery are stored only, never called: {:?}",
         rt.state.sql_hook_calls
     );
-    // No citation link exists in the placeholder, so the cite hook cannot
-    // fire from the UI either.
     assert!(
         !texts(&rt).iter().any(|text| text.contains("#memory-")),
         "the placeholder carries no #memory- link to click"
@@ -651,20 +570,14 @@ fn audit_placeholder_shows_fenced_sql_raw_and_never_calls_sql_hooks() {
 
 #[test]
 fn audit_content_gates_use_emptiness_not_trimming() {
-    // Whitespace-only content is truthy in JS and non-empty in Rune.
     let ws = runtime(probe(assistant(" \t ")), 960.0, 640.0);
     assert!(has_key(&ws, "chat-bubble-content"));
-    // Two U+FEFFs: non-empty in both runtimes (JS trim would strip them,
-    // but the gate never trims — this is the S1 trim divergence made
-    // irrelevant, pinned for both spellings).
     let feff = runtime(probe(assistant("\u{feff}\u{feff}")), 960.0, 640.0);
     assert!(has_key(&feff, "chat-bubble-content"));
-    // Empty content renders no content node at all.
     let empty = runtime(probe(assistant("")), 960.0, 640.0);
     assert!(!has_key(&empty, "chat-bubble-content"));
 }
 
-// ---- streaming: spinner channels, pulse, and the no-reasoning case ---------
 
 #[test]
 fn audit_thinking_spinner_carries_its_label_and_vanishes_with_content() {
@@ -680,7 +593,6 @@ fn audit_thinking_spinner_carries_its_label_and_vanishes_with_content() {
     );
     assert!(texts(&rt).iter().any(|text| text == "思考中…"));
 
-    // Content arrived: no spinner, no pulse.
     let mut arrived = probe(assistant("partial answer").reasoning("still working"));
     arrived.streaming = true;
     let rt2 = runtime(arrived, 960.0, 640.0);
@@ -690,7 +602,6 @@ fn audit_thinking_spinner_carries_its_label_and_vanishes_with_content() {
 
 #[test]
 fn audit_streaming_without_reasoning_shows_neither_spinner_nor_pulse() {
-    // React: both the pulse class and the spinner require `message.reasoning`.
     let mut p = probe(assistant(""));
     p.streaming = true;
     let rt = runtime(p, 960.0, 640.0);
@@ -710,7 +621,6 @@ fn audit_pulse_actually_moves_opacity_over_a_full_period() {
         body.loop_phase.is_some(),
         "the streaming bubble carries a looping opacity track: {body:?}"
     );
-    // Sample the layout engine's reported opacity over a full 2s period.
     let mut seen_low = false;
     let mut seen_high = false;
     for _ in 0..120 {
@@ -727,14 +637,12 @@ fn audit_pulse_actually_moves_opacity_over_a_full_period() {
         seen_low && seen_high,
         "the pulse never moved: opacity stayed at one end for a full period"
     );
-    // Control: the same message settled stays opaque with no loop.
     let mut settled = runtime(probe(assistant("done").reasoning("digging")), 960.0, 640.0);
     assert_eq!(element(&settled, "chat-bubble-body").loop_phase, None);
     settled.frame(1.0);
     assert_eq!(element(&settled, "chat-bubble-body").opacity, 1.0);
 }
 
-// ---- memory: counts, rows, chip a11y, user gate -----------------------------
 
 fn memory_message() -> AiChatMessage {
     assistant("See [K3] and [K4] for details.").memory_used(vec![memory_k3(), memory_k4()])
@@ -791,7 +699,6 @@ fn audit_memory_list_rows_render_reference_subject_kind_and_scope() {
             "memory item shows {fragment:?}: {all:?}"
         );
     }
-    // The reference is rendered in the mono font, like React's font-mono span.
     let reference = element(&rt, "ai-memory-item-K3-reference");
     assert_eq!(reference.text.as_deref(), Some("[K3]"));
 }
@@ -808,8 +715,6 @@ fn audit_memory_chip_hidden_for_user_messages_even_with_memories() {
 
 #[test]
 fn audit_memory_chip_shows_for_the_system_role() {
-    // React gates the chip on `!isUser` only — a system message with
-    // memories shows it too.
     let rt = runtime(
         probe(system("note").memory_used(vec![memory_k3()])),
         960.0,
@@ -818,13 +723,9 @@ fn audit_memory_chip_shows_for_the_system_role() {
     assert!(has_key(&rt, "ai-memory-chip"));
 }
 
-// ---- citation jump: settle_all reproduction + empty-reference finding -------
 
 #[test]
 fn audit_direct_state_poke_needs_settle_all_before_it_renders() {
-    // Reproduces the coder's claim: poking `rt.state` directly does not
-    // mark the runtime dirty, so `frame` alone re-renders nothing and the
-    // list stays closed until `settle_all` runs.
     let mut rt = runtime(probe(memory_message()), 960.0, 640.0);
     assert!(!has_key(&rt, "ai-memory-expanded"));
     rt.state.bubble.open_memory_citation("K4");
@@ -853,7 +754,6 @@ fn audit_direct_state_poke_needs_settle_all_before_it_renders() {
 
 #[test]
 fn audit_citation_jump_to_an_unknown_reference_opens_but_selects_nothing() {
-    // React sets open regardless and its querySelector simply finds nothing.
     let mut state = ChatBubbleState::default();
     state.open_memory_citation("K99");
     assert!(state.memory_open());
@@ -869,11 +769,6 @@ fn audit_citation_jump_to_an_unknown_reference_opens_but_selects_nothing() {
 
 #[test]
 fn audit_empty_reference_jump_opens_the_list_unlike_react() {
-    // Finding D1, pinned: React's handler returns early on an empty
-    // reference (`if (!reference) return`), so the list stays closed.
-    // Rune opens it and focuses nothing. Unreachable from any real
-    // citation today (links are built from non-empty references), so this
-    // is recorded, not failed — fix with the T169 wiring.
     let mut state = ChatBubbleState::default();
     state.open_memory_citation("");
     assert!(
@@ -890,11 +785,9 @@ fn audit_empty_reference_jump_opens_the_list_unlike_react() {
     assert!(!element(&rt, "ai-memory-item-K4").item_selected);
 }
 
-// ---- remember: full matrix, repeat presses, system role ---------------------
 
 #[test]
 fn audit_remember_matrix_reports_only_when_every_conjunct_holds() {
-    // Positive: shown, click reports the exact message, twice on two clicks.
     let mut p = probe(assistant("keep this answer"));
     p.last_assistant = true;
     let mut rt = runtime(p, 960.0, 640.0);
@@ -914,7 +807,6 @@ fn audit_remember_matrix_reports_only_when_every_conjunct_holds() {
         "each press reports the message; React calls onRemember per click"
     );
 
-    // One missing conjunct each: hidden.
     let cases: Vec<(&str, AuditProbe)> = vec![
         ("not last", {
             let mut q = probe(assistant("keep this answer"));
@@ -954,14 +846,12 @@ fn audit_remember_matrix_reports_only_when_every_conjunct_holds() {
 
 #[test]
 fn audit_remember_shows_for_the_system_role_when_last_assistant() {
-    // React: `!isUser && isLastAssistant && …` — the system role qualifies.
     let mut p = probe(system("here is the plan"));
     p.last_assistant = true;
     let rt = runtime(p, 960.0, 640.0);
     assert!(has_key(&rt, "ai-memory-remember"));
 }
 
-// ---- cancelled: marker for user and system roles too ------------------------
 
 #[test]
 fn audit_cancelled_marker_shows_for_user_and_system_roles() {
@@ -977,13 +867,9 @@ fn audit_cancelled_marker_shows_for_user_and_system_roles() {
     assert!(!has_key(&not_cancelled, "chat-message-cancelled"));
 }
 
-// ---- questions: wiring seam, fresh payload, S1 divergence inherited ----------
 
 #[test]
 fn audit_questions_block_needs_the_with_questions_wiring() {
-    // React renders the block only when `onAnswerQuestions` is supplied;
-    // Rune's equivalent is `with_questions`. Without the wiring the block
-    // stays hidden even when every other gate holds.
     let mut p = probe(assistant("Which one?").questions(audit_questions()));
     p.last_assistant = true;
     p.wire_questions = false;
@@ -1024,8 +910,6 @@ fn audit_questions_block_forwards_a_fresh_payload_and_hides_while_streaming() {
 
 #[test]
 fn audit_questions_block_renders_for_the_system_role_when_last_assistant() {
-    // React: `hasQuestions && isLastAssistant && onAnswerQuestions` — the
-    // system role is not the user, so it qualifies.
     let mut p = probe(system("pick one").questions(audit_questions()));
     p.last_assistant = true;
     let rt = runtime(p, 960.0, 640.0);
@@ -1035,9 +919,6 @@ fn audit_questions_block_renders_for_the_system_role_when_last_assistant() {
 
 #[test]
 fn audit_multi_select_free_text_then_option_replaces_the_draft() {
-    // S1's divergence, inherited through the reuse: React would spread the
-    // typed string into a character array; Rune replaces the draft with the
-    // single selection.
     let mut p = probe(assistant("Which one?").questions(audit_questions()));
     p.last_assistant = true;
     let mut rt = runtime(p, 960.0, 640.0);
@@ -1059,7 +940,6 @@ fn audit_multi_select_free_text_then_option_replaces_the_draft() {
     );
 }
 
-// ---- alignment and geometry: fresh vectors, dual channel ---------------------
 
 #[test]
 fn audit_user_bubble_right_assistant_left_with_fresh_short_text() {

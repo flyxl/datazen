@@ -1,6 +1,3 @@
-//! Optional in-process read/accept contract for qualified SQLite Table Data.
-//! No strings here are SQL. The host must independently verify the physical
-//! source, configured preference, prior accepted page and each positive cell.
 use std::num::NonZeroU64;
 
 use crate::native_navigator_objects::Attachment;
@@ -78,15 +75,12 @@ pub struct Ack {
     pub ticket: Ticket,
 }
 
-/// Optional, application-wide setting for the qualified Native renderer only.
-/// A passive read never reserves a review or claims a refused value is Off.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SettingsView {
     Writable { enabled: bool },
     Refused,
 }
 
-/// One-use, in-process protected-settings revision, not the data paint epoch.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SettingsRevision(NonZeroU64);
 

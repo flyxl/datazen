@@ -1,9 +1,3 @@
-//! T193: `components/connection/FileConnectionFields.tsx` ported to Rune.
-//!
-//! Probes mount the real field group and drive it through the injected host
-//! port; every rendered assertion reads the runtime element tree. State-machine
-//! assertions read the explicit `FileFieldsState` and its outputs, never a value
-//! the component writes for the test to read.
 
 use rune::{col, Cx, El, Env, Runtime, TextEdit};
 
@@ -126,7 +120,6 @@ fn packages() -> Vec<AdbPackage> {
         .collect()
 }
 
-// --- 1. path field / browse --------------------------------------------------
 
 #[test]
 fn path_field_keeps_t103_keys_and_browse_uses_the_host_port() {
@@ -154,7 +147,6 @@ fn path_picked_output_updates_the_form_database() {
     assert!(fields.apply(FileFieldsEvent::PathPicked(None)).is_empty(), "a cancelled pick is a no-op");
 }
 
-// --- 2. ADB mode / packages --------------------------------------------------
 
 #[test]
 fn toggling_adb_lists_packages_once_and_empty_answer_shows_the_exact_error() {
@@ -212,7 +204,6 @@ fn choosing_a_package_loads_its_databases_and_resets_the_previous_choice() {
     assert_eq!(fields.error, t("newConn.adbNoDatabases"));
 }
 
-// --- 3. pull flow ------------------------------------------------------------
 
 #[test]
 fn pull_sets_the_saved_database_and_translates_its_failure() {
@@ -260,7 +251,6 @@ fn error_and_success_messages_render_with_their_exact_keys() {
     assert!(!has_key(&rt, "new-conn-adb-pull"), "no selection -> no pull button");
 }
 
-// --- 4. geometry -------------------------------------------------------------
 
 #[test]
 fn fields_and_adb_panel_fit_both_window_sizes_and_both_palettes() {

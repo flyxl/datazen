@@ -1,4 +1,3 @@
-//! Export an accepted native table page or stream its exact relation.
 use std::path::PathBuf;
 
 use crate::{native_batch_export::DataFormat, NativeStructureTarget};

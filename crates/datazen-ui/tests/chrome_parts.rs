@@ -1,4 +1,3 @@
-//! T0-11 chrome small parts: Spinner / Badge / Tabs / ToolbarButton / ToolbarShell / Label.
 
 use rune::{col, row, text, Cx, El, Env, Key, KeyEvent, Mods, Runtime};
 
@@ -56,7 +55,6 @@ fn assert_in_window<S>(rt: &Runtime<S>, w: f32, h: f32, label: &str) {
     );
 }
 
-// ---- Spinner -----------------------------------------------------------------
 
 #[derive(Default, Clone)]
 struct SpinnerProbe;
@@ -137,7 +135,6 @@ fn spinner_sizes_render_and_stay_in_window() {
     }
 }
 
-// ---- Badge -------------------------------------------------------------------
 
 #[derive(Default, Clone)]
 struct BadgeProbe;
@@ -229,7 +226,6 @@ fn badge_long_text_does_not_break_parent_bounds() {
     }
 }
 
-// ---- Tabs --------------------------------------------------------------------
 
 #[derive(Clone)]
 struct TabsProbe {
@@ -307,7 +303,7 @@ fn tabs_panel_mode_renders_roles_and_roving_tabindex() {
 fn tabs_keyboard_left_right_home_end_switch_active_tab() {
     let mut rt = Runtime::new(TabsProbe::default(), tabs_panel_view, (960.0, 640.0), env());
     rt.frame(0.0);
-    click(&mut rt, "tabs-tab-a"); // focus/select active
+    click(&mut rt, "tabs-tab-a");
     press(&mut rt, Key::Right);
     assert_eq!(rt.state.active, "b", "Right -> next");
     click(&mut rt, "tabs-tab-b");
@@ -335,7 +331,6 @@ fn tabs_bar_only_mode_renders_tablist_root_without_panel() {
     }
 }
 
-// ---- ToolbarButton / ToolbarShell -------------------------------------------
 
 #[derive(Default, Clone)]
 struct ToolProbe {
@@ -408,7 +403,6 @@ fn toolbar_shell_groups_and_stays_in_window_at_small_size() {
         let mut rt = Runtime::new(ToolProbe::default(), toolbar_many_view, (w, h), env());
         rt.frame(0.0);
         assert_in_window(&rt, w, h, &format!("toolbar many {w}x{h}"));
-        // no horizontal overflow of container/root content beyond window
         let bar = element(&rt, "tbar").rect;
         assert!(
             bar[0] >= -1.0 && bar[0] + bar[2] <= w + 1.0,
@@ -417,7 +411,6 @@ fn toolbar_shell_groups_and_stays_in_window_at_small_size() {
     }
 }
 
-// ---- Label -------------------------------------------------------------------
 
 #[derive(Default, Clone)]
 struct LabelProbe;
@@ -460,7 +453,6 @@ fn label_renders_text_required_marker_and_hint() {
     }
 }
 
-// ---- Tabs defects (focus_selected, panel label, Enter/Space activation) ------
 
 #[test]
 fn tabs_expose_selected_state_for_active_tab_and_unselected_for_others() {

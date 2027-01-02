@@ -1,7 +1,3 @@
-//! Strict local document inspection. Ordinary serde_json::Value erases earlier
-//! duplicate keys; file-backed edits must refuse ambiguous documents instead.
-//! Each caller retains its own byte limits, shape checks, locking and raw-byte
-//! publication path. This parser never rewrites an inspected document.
 pub(crate) struct UniqueJson(pub(crate) serde_json::Value);
 
 impl<'de> serde::Deserialize<'de> for UniqueJson {

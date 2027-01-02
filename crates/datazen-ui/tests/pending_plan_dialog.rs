@@ -1,7 +1,3 @@
-//! T492: `PendingPlanDialog` — the once-only count description, statement
-//! order/preview keys, fingerprint, warnings, the close action and rect
-//! geometry at both window sizes in both themes. The close callback is
-//! recorded; no fake IPC or command runs.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -67,8 +63,6 @@ fn view(s: &Scene, _cx: &mut Cx<Scene>) -> El {
 }
 
 fn settle(rt: &mut Runtime<Scene>) {
-    // Rune fades newly mounted modal panels in; let the entrance finish so its
-    // footer button is opaque and takes pointer events.
     for _ in 0..120 {
         rt.frame(1.0 / 60.0);
     }

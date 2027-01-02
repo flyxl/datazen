@@ -76,7 +76,6 @@ fn the_er_page_draws_the_current_schema_and_collapses_wide_tables() {
         "analytics is another schema"
     );
 
-    // A wide table in its own schema collapses to the count.
     runtime.state.open_table_tab("catalog").unwrap();
     runtime.settle_all();
     runtime.frame(0.0);
@@ -152,7 +151,6 @@ fn er_boxes_drag_and_the_position_survives_rerenders() {
         "before {before:?} after {after:?}"
     );
 
-    // A plain rerender keeps the position.
     runtime.frame(1.0);
     let kept = runtime.presented("er-box-customers").unwrap().0;
     assert!(
@@ -298,7 +296,6 @@ fn applying_the_drafts_lands_and_a_failure_keeps_them() {
         "the port recorded the apply"
     );
 
-    // A read-only table refuses: the drafts stay, the official list is untouched.
     runtime.state.open_table_tab("orders").unwrap();
     runtime.settle_all();
     runtime.frame(1.0);
@@ -414,7 +411,6 @@ fn the_page_size_setting_drives_the_grid_paging() {
         "the write went through the port"
     );
 
-    // Leave through the same Settings chrome that the user sees.
     click_settings_regression(&mut runtime, "settings-back");
     assert_eq!(runtime.state.active, Section::Workspace);
     runtime.update(|state, _| state.next_table_page());
@@ -524,7 +520,6 @@ fn connection_dialog_renders_grouped_sections() {
         "connection group rendered"
     );
     assert!(runtime.find("connection-name-input").is_some());
-    // The engine lives in the type sidebar, never in the form body.
     assert!(
         runtime.find("connection-engine-option-postgresql").is_some(),
         "the sidebar lists the default engines"
@@ -534,8 +529,6 @@ fn connection_dialog_renders_grouped_sections() {
         "no free-text engine input to mistype"
     );
     assert!(runtime.find("connection-address-input").is_some());
-    // React's standard form renders the port as its own required field for
-    // new connections, not only for edits.
     assert!(
         runtime.find("connection-port-input").is_some(),
         "the new-connection form has a port field"
@@ -543,7 +536,6 @@ fn connection_dialog_renders_grouped_sections() {
     assert!(runtime.find("connection-database-input").is_some());
     assert!(runtime.find("connection-username-input").is_some());
     assert!(runtime.find("connection-password-input").is_some());
-    // The demo host cannot tunnel: no tunnel section, no inline SSH fields.
     assert!(
         runtime.find("connection-section-ssh").is_none(),
         "no tunnel section without host support"
@@ -556,7 +548,6 @@ fn connection_dialog_renders_grouped_sections() {
     runtime.state.close_connection_dialog();
     runtime.frame(0.0);
     assert!(!runtime.state.connection_dialog_open, "dialog closes");
-    // form lives inside the dialog; closed means dialog not open and no inline form.
     assert!(
         runtime.find("connection-new").is_some(),
         "new connection action remains available"
@@ -689,8 +680,6 @@ fn snippets_add_update_delete_and_duplicate_names_are_refused() {
     assert!(runtime.state.workspace.snippets().is_empty());
 }
 
-/// A host adapter that owns snippet storage (T3): the panel reads it
-/// host-first and the writes land in it, not the memory port.
 
 #[test]
 fn the_snippets_panel_reads_and_writes_the_host_store_first() {
@@ -715,8 +704,6 @@ fn the_snippets_panel_reads_and_writes_the_host_store_first() {
     runtime.frame(0.0);
     assert!(runtime.find("settings-snippets").is_some());
 
-    // The host's snippet is what the panel lists — the memory port stays
-    // untouched.
     assert!(
         runtime.find("snippet-row-0").is_some(),
         "the host snippet is listed"
@@ -726,7 +713,6 @@ fn the_snippets_panel_reads_and_writes_the_host_store_first() {
         "the memory port stays empty"
     );
 
-    // A real Add form retries the same draft without having to re-enter it.
     fill_snippet_add(&mut runtime, "from the form", "SELECT 2");
     snippet_press(&mut runtime, "snippet-save");
     assert!(runtime.find("snippet-edit-dialog").is_some());
@@ -794,7 +780,6 @@ fn an_export_without_a_range_gets_no_job() {
     assert!(runtime.find("export-job").is_some());
     assert!(runtime.find("export-error").is_none());
 
-    // The format chip cycles.
     let (x, y) = runtime.find("export-format").unwrap();
     runtime.pointer_down(x, y);
     runtime.pointer_up(x, y);
@@ -802,8 +787,6 @@ fn an_export_without_a_range_gets_no_job() {
     assert_eq!(runtime.state.export_format(), "json");
 }
 
-/// A host adapter that records export and backup requests (T2) and owns
-/// their job snapshots.
 
 #[test]
 fn an_export_uses_the_picked_save_path() {

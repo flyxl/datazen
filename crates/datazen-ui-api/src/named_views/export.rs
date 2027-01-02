@@ -11,8 +11,6 @@ pub fn build_named_view_export(views: &[NamedView], exported_at: &str) -> NamedV
     }
 }
 
-// This is the file boundary: keep the same serde field validation while
-// taking the already-owned operand values, rather than cloning each subtree.
 fn take_field<T: DeserializeOwned>(entry: &mut Value, key: &str) -> Option<T> {
     serde_json::from_value(entry.get_mut(key)?.take()).ok()
 }

@@ -1,4 +1,3 @@
-//! Actual borrowed HistoryEntryCard uses the same paint and callback machinery.
 
 use super::*;
 use datazen_ui::components::history::HistoryEntryAction;
@@ -139,8 +138,6 @@ fn borrowed_card_avoids_copying_the_entire_retained_record_before_paint() {
     let mut state = scene(true);
     state.row.record.sql = "SELECT 'long retained statement';".repeat(2_000);
     state.row.record.error_message = Some("retained error".repeat(500));
-    // These two paths share the new card painter. The owned path still
-    // includes the whole record clone previously required before rendering.
     let owned = || {
         card(
             HistoryEntryCard::new(state.row.clone(), state.name.clone()),

@@ -1,4 +1,3 @@
-//! Approval presentation belongs to the main window and decisions belong to the host.
 
 use std::sync::mpsc::TryRecvError;
 use std::time::Duration;
@@ -55,7 +54,6 @@ pub(crate) fn now_ms() -> i64 {
 pub(crate) fn overlay(base: El, state: &AppState) -> El {
     let mut layer = Vec::new();
     let dark = state.dark_theme();
-    // MCP's approval layer has priority over an AI write review.
     AiWriteProposalHost::new(&state.ai_write_proposal)
         .host_mut(|state: &mut AppState| &mut state.ai_write_proposal)
         .build(dark, &mut layer);
@@ -117,7 +115,6 @@ impl AppState {
                 self.submit_mcp(&id, McpApprovalDecision::Timeout);
             }
         }
-        // This opt-in host port can receive events before any dialog is open.
         tx.wake_after(Duration::from_millis(100));
         dirty
     }
@@ -191,8 +188,6 @@ impl AppState {
             else {
                 return false;
             };
-            // The countdown shown in the last frame may have expired just
-            // before this input. The host checks the same deadline again.
             if proposal.expired() {
                 proposal.apply_failed(t("ai.write.expired"));
                 return true;

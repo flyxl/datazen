@@ -1,4 +1,3 @@
-//! Per-tab, fetch-free Field Filter for the real SQLite Table Data panel.
 use crate::ui::button::KeyedButton;
 use std::{collections::BTreeMap, rc::Rc};
 
@@ -237,8 +236,6 @@ fn vm(state: &AppState) -> ui::TableColumnFilterVm {
     }
 }
 
-/// Return the actual inline trigger, and mount the anchored popup in the
-/// window layer (outside the grid's clipped scroll container).
 pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) -> Option<El> {
     Owner::active_read_grid(state)?;
     let vm = vm(state);

@@ -1,4 +1,3 @@
-//! Table-scoped import using the production file database worker.
 use crate::ui::layout::Flexible;
 use std::{path::PathBuf, rc::Rc, time::Duration};
 
@@ -29,7 +28,6 @@ struct Open {
     opener: String,
     source: Option<PathBuf>,
     vm: ImportDialogVm,
-    // A re-parse or a replaced file revokes the prior review immediately.
     review: Option<CsvImportReview>,
     pending: Option<u32>,
     picker: Option<String>,

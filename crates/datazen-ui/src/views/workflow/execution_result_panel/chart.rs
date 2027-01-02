@@ -1,4 +1,3 @@
-//! The real chart in an expanded historical step.
 use rune::Transition;
 use std::cell::{OnceCell, RefCell};
 use std::rc::Rc;
@@ -18,7 +17,6 @@ use crate::views::workflow::{result_chart::StepChartData, step_result_utils::Ste
 const HEIGHT: f32 = 260.0;
 const SAMPLE_LIMIT: usize = 1000;
 
-/// One step's UI state, never shared with another historical report or run tab.
 #[derive(Default)]
 pub struct StepUi {
     pub expanded: bool,
@@ -111,8 +109,6 @@ pub(super) fn frame<S: 'static>(
         );
     }
 
-    // A saved report is immutable. Keep the bounded chart projection for
-    // this step instead of re-decoding JSON cells after every toolbar press.
     let plot = ui
         .data
         .get_or_init(|| Box::new(StepChartData::new(preview)));
@@ -127,8 +123,6 @@ pub(super) fn frame<S: 'static>(
     let change = move |state: &mut S, action| {
         dispatch(state, index, action);
     };
-    // The shared 208pt axis panel leaves no drawable plot in the default
-    // sidebar. Only the inline history chart starts with its axes folded.
     let axes_collapsed = ui.axes_collapsed.unwrap_or(!ui.full_screen);
     let axis_scope = if ui.full_screen {
         OVERLAY_KEY.to_owned()
@@ -147,7 +141,6 @@ pub(super) fn frame<S: 'static>(
 
     let chart = ChartView::<S>::new(&plot.result, &plot.pipeline, &config)
         .renderer_factory(move |kind| renderers.renderer(kind))
-        // This read-only history surface doesn't offer a destination picker.
         .show_export(false)
         .wrap_toolbar(true)
         .split_view(ui.split)

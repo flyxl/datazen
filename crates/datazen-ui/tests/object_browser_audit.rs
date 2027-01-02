@@ -1,4 +1,3 @@
-//! Typed receipt ownership and the actual read-only definition state.
 use datazen_ui::views::object_browser::{ObjectBrowserVm, KINDS};
 use datazen_ui_api::{native_navigator_objects::SchemaObject, ObjectKind};
 use std::rc::Rc;

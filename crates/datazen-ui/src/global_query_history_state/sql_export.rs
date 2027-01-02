@@ -1,4 +1,3 @@
-//! Visible-row selection and explicitly chosen SQL file export.
 use super::GlobalQueryHistoryState;
 use crate::components::history::{
     global_query_history_dialog::{visible_entries, visible_rows},
@@ -43,7 +42,6 @@ impl GlobalQueryHistoryState {
 }
 
 impl AppState {
-    // SQL file saves share one host delivery channel with history exports.
     pub(crate) fn next_sql_export_id(&mut self) -> Option<u64> {
         let serial = &mut self.global_query_history.export_serial;
         *serial = serial.checked_add(1)?;

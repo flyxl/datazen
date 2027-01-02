@@ -2,7 +2,6 @@ use std::rc::Rc;
 
 use crate::ui::prelude::*;
 
-/// The migrated field-row action for opening the shared column display dialog.
 pub(super) fn build<S: 'static>(
     k: &Kit,
     field_name: &str,

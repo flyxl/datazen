@@ -1,22 +1,3 @@
-//! Independent audit for T247 (the WelcomeStep Rune port).
-//!
-//! Tester-written: the coder's module is treated as a black box and every
-//! assertion below comes from re-reading
-//! `packages/frontend/src/windows/onboarding/steps/WelcomeStep.tsx` (plus
-//! the wizard's `{state.step === 's0' && <WelcomeStep … />}` mount and
-//! `__tests__/OnboardingWizard.test.tsx`): the `w-full max-w-[640px]`
-//! column, the heading/subtitle i18n and rhythm, the three stacked entry
-//! cards in React's order (import / manual / sample) with their accent
-//! icon wells, the FASTEST pill on the import card alone, the
-//! detected-client sub-line behind its `{app}` placeholder, and the three
-//! entry actions. Runtime evidence comes from `Runtime::elements()`
-//! (runtime layout) with the step mounted exactly as production mounts it
-//! — as the wizard's S0 seat inside the T072 window — never from a value
-//! the component reports about itself. The cards' `selectedEntry` chrome
-//! (the import card's accent border/ring alphas) and the hover fills are
-//! paint-only in Rune's probe (no border/shadow in `ElementInfo`), so the
-//! selection asserts pin what stays observable: the same tree, the same
-//! actions, in both selection states.
 
 use rune::{Cx, El, Env, Runtime};
 
@@ -26,7 +7,6 @@ use datazen_ui::views::onboarding::onboarding_window::OnboardingWindow;
 use datazen_ui::views::onboarding::onboarding_wizard::{Entry, ImportApp, OnboardingWizard, Step};
 use datazen_ui::views::onboarding::steps::welcome_step::{WelcomeStep, STEP_MAX_W};
 
-/// The default onboarding window (960×720 — the T021/T072 audits' default).
 const W: f32 = 960.0;
 const H: f32 = 720.0;
 
@@ -45,7 +25,6 @@ fn base() -> Scene {
     Scene {
         step: Step::S0,
         detected_app: None,
-        // React's fresh journey: `INITIAL_STATE.entry === 'manual'`.
         selected_entry: Entry::Manual,
         dark: true,
         import_fired: 0,
@@ -55,7 +34,6 @@ fn base() -> Scene {
 }
 
 fn view(s: &Scene, _cx: &mut Cx<Scene>) -> El {
-    // The step the wizard hands its entry dispatches, built per frame.
     let mut step = WelcomeStep::<Scene>::new(s.selected_entry)
         .on_import(|s: &mut Scene| s.import_fired += 1)
         .on_manual(|s: &mut Scene| s.manual_fired += 1)
@@ -63,8 +41,6 @@ fn view(s: &Scene, _cx: &mut Cx<Scene>) -> El {
     if let Some(app) = s.detected_app {
         step = step.detected_app(app);
     }
-    // The production mounting: the wizard's S0 seat inside the T072 window
-    // (the seat itself gates on the step, exactly as React's conditional).
     let wizard = OnboardingWizard::<Scene>::new().step(s.step).welcome(step.build(s.dark));
     OnboardingWindow::<Scene>::new().wizard(wizard.build()).build(s.dark)
 }
@@ -98,7 +74,6 @@ fn text_of(rt: &Runtime<Scene>, key: &str) -> String {
     maybe(rt, key).and_then(|e| e.text).unwrap_or_default()
 }
 
-/// The first text element under the element keyed `key`.
 fn label_under(rt: &Runtime<Scene>, key: &str) -> String {
     let Some(el) = maybe(rt, key) else {
         return String::new();
@@ -111,16 +86,12 @@ fn label_under(rt: &Runtime<Scene>, key: &str) -> String {
         .unwrap_or_default()
 }
 
-/// Advance the clock past the kit's enter/hover motion (~0.4s) so freshly
-/// mounted parts read their full geometry (the sibling audits' helper).
 fn settle(rt: &mut Runtime<Scene>) {
     for _ in 0..24 {
         rt.frame(1.0 / 60.0);
     }
 }
 
-/// Click the element keyed `key` (pointer move first — hit-testing follows
-/// the pointer; the T107 lesson).
 fn press(rt: &mut Runtime<Scene>, key: &str) {
     let (x, y) = rt.find(key).unwrap_or_else(|| panic!("{key} is laid out"));
     rt.pointer_move(x, y);
@@ -130,10 +101,7 @@ fn press(rt: &mut Runtime<Scene>, key: &str) {
     settle(rt);
 }
 
-// ---- the wizard's S0 mount -------------------------------------------------------
 
-/// React: `{state.step === 's0' && <WelcomeStep … />}` — the step exists
-/// only on S0, inside the wizard's S0 seat.
 #[test]
 fn the_step_renders_only_on_s0() {
     for step in [Step::S1, Step::S2, Step::S3] {
@@ -155,10 +123,7 @@ fn the_step_renders_only_on_s0() {
     }
 }
 
-// ---- the step column -------------------------------------------------------------
 
-/// React root: `w-full max-w-[640px]` — full width up to the 640px (480pt)
-/// cap; the cards fill the capped column, the header starts at its left.
 #[test]
 fn the_step_column_caps_at_640px() {
     for dark in [true, false] {
@@ -178,14 +143,11 @@ fn the_step_column_caps_at_640px() {
         assert_eq!(cards.rect[0], root.rect[0], "dark={dark}: the cards are left-aligned");
         assert!((import.rect[2] - STEP_MAX_W).abs() < 0.5, "dark={dark}: the import card fills the column");
         assert!((sample.rect[2] - STEP_MAX_W).abs() < 0.5, "dark={dark}: the sample card fills the column");
-        // The column starts at the seat's left edge (React's content row
-        // left-aligns its single child).
         let seat = maybe(&rt, "onboarding-wizard-step-s0").expect("the S0 seat");
         assert_eq!(root.rect[0], seat.rect[0], "dark={dark}: left-aligned in the seat");
     }
 }
 
-/// Nothing renders outside the window horizontally, in either theme.
 #[test]
 fn every_part_stays_inside_the_window_horizontally() {
     for dark in [true, false] {
@@ -203,11 +165,7 @@ fn every_part_stays_inside_the_window_horizontally() {
     }
 }
 
-// ---- the header ------------------------------------------------------------------
 
-/// The heading and the subtitle are the `onboarding.s0.*` pack entries, in
-/// React's rhythm: `mb-2.5` (7.5pt) between them, `mb-7` (21pt) to the
-/// cards, the subtitle capped at 56ch — narrower than the column.
 #[test]
 fn the_header_reads_the_s0_pack() {
     for dark in [true, false] {
@@ -238,10 +196,7 @@ fn the_header_reads_the_s0_pack() {
     }
 }
 
-// ---- the three cards ---------------------------------------------------------------
 
-/// The three cards stack in React's order — import, manual, sample —
-/// `gap-3` (12pt) apart, each with its own pack title and description.
 #[test]
 fn the_three_cards_stack_in_react_order() {
     let mut rt = rt(Scene { ..base() });
@@ -266,13 +221,10 @@ fn the_three_cards_stack_in_react_order() {
         assert_eq!(text_of(&rt, &format!("{testid}-desc")), t(desc_key), "{testid}'s description");
         previous_bottom = Some(card.rect[1] + card.rect[3]);
     }
-    // The import card's title is the semibold `text-fg` ink.
     let title = maybe(&rt, "onboarding-entry-import-title").expect("the import title");
     assert_eq!(title.text_color, Some(kit(true).c.text_base), "text-fg");
 }
 
-/// Every card's icon well: the 40px (30pt) accent square — `rounded-[11px]`,
-/// `bg-accent/12` — leading the text column.
 #[test]
 fn the_icon_wells_lead_the_cards() {
     for dark in [true, false] {
@@ -302,9 +254,6 @@ fn the_icon_wells_lead_the_cards() {
     }
 }
 
-/// The FASTEST pill rides the import card alone: `rounded-full bg-accent`
-/// with the uppercase pack text in the on-accent ink, between the text
-/// column and the trailing arrow.
 #[test]
 fn the_fastest_pill_rides_only_the_import_card() {
     for dark in [true, false] {
@@ -346,7 +295,6 @@ fn the_fastest_pill_rides_only_the_import_card() {
             (center(label.rect, 1) - center(pill.rect, 1) - 1.0).abs() < 0.1,
             "dark={dark}: the line box is offset 1px to center the visible capitals"
         );
-        // The pill sits between the text column and the arrow.
         let text = maybe(&rt, "onboarding-entry-import-text").expect("the text column");
         let arrow = maybe(&rt, "onboarding-entry-import-arrow").expect("the trailing arrow");
         assert!(
@@ -356,20 +304,13 @@ fn the_fastest_pill_rides_only_the_import_card() {
     }
 }
 
-/// The detected-client sub-line: absent until a client config is found,
-/// then the `importDetectedApp` pack entry with the client's own display
-/// name in the `{app}` placeholder, under the description in the green
-/// mono ink.
 #[test]
 fn the_detected_line_reports_the_found_client() {
-    // Nothing detected (or detection not finished): no third line.
     {
         let rt = rt(Scene { ..base() });
         assert!(!has(&rt, "onboarding-detected-app"), "no detected line without a client");
-        // The manual and sample cards never carry it either.
         assert!(!has(&rt, "onboarding-entry-manual-detected"), "only the import card can");
     }
-    // A DBeaver config on this machine.
     {
         let mut rt = rt(Scene { detected_app: Some(ImportApp::Dbeaver), ..base() });
         settle(&mut rt);
@@ -386,7 +327,6 @@ fn the_detected_line_reports_the_found_client() {
             "the detected line starts mt-0.5 (1.5pt) below the description"
         );
     }
-    // Every client label renders (the CONNECTION_IMPORT_APP_LABEL map).
     for (app, label) in [
         (ImportApp::Dbx, "DBX"),
         (ImportApp::Navicat, "Navicat"),
@@ -403,9 +343,6 @@ fn the_detected_line_reports_the_found_client() {
     }
 }
 
-/// The selected entry keeps the tree intact: whichever entry the machine
-/// has picked, all three cards stay mounted and pressable (the border/ring
-/// sharpening is paint-only in the probe — see the module docs).
 #[test]
 fn every_entry_state_keeps_the_cards_pressable() {
     for selected in [Entry::Manual, Entry::Import, Entry::Sample] {
@@ -423,7 +360,6 @@ fn every_entry_state_keeps_the_cards_pressable() {
     }
 }
 
-/// The three cards are raw buttons: focusable and role button.
 #[test]
 fn the_cards_are_buttons() {
     let mut rt = rt(Scene { ..base() });

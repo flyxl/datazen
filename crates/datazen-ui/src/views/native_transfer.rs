@@ -1,4 +1,3 @@
-//! Live SQLite transfer, schema diff and sync preview, separate from demo tools.
 use super::{
     data_transfer::column_mapping_editor::ColumnMappingEditor, transfer_forms::backup_section,
 };
@@ -77,8 +76,6 @@ pub(super) fn button(
     tool_button(key, label, theme).on_press(on_press)
 }
 
-/// The Tools tool button with a Tx-aware press, for the actions that
-/// open another window (the detached Backup window's opener).
 pub(super) fn button_tx(
     key: impl Into<String>,
     label: impl Into<String>,
@@ -458,8 +455,6 @@ fn transfer_content(
     (page, layer)
 }
 
-/// A successful read-only result is scoped to the exact catalog pair that
-/// produced it. The endpoint controller retires the result on either change.
 fn compared_tables(state: &AppState, key: &str, theme: tok::Theme) -> Option<El> {
     let name = |side: TransferSide, fallback: &str| {
         let choice = &state.native_transfer.side(side).catalog.as_ref()?.choice;
@@ -473,8 +468,6 @@ fn compared_tables(state: &AppState, key: &str, theme: tok::Theme) -> Option<El>
     Some(label(key, format!("{source} → {target}"), theme))
 }
 
-// Only compare known objects. The inline panel treats an absent object
-// comparison as incomplete; the wizard reports its unresolved reasons.
 fn has_schema_changes(diff: &datazen_ui_api::native_transfer::NativeSchemaDiff) -> bool {
     !diff.missing_on_target.is_empty()
         || !diff.extra_on_target.is_empty()

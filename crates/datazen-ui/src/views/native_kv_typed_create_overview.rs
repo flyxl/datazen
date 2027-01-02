@@ -1,4 +1,3 @@
-//! New-key jump from the overview, including the first scoped database attach.
 use super::{
     foreground, open_draft, route, AppState, DatabaseToolRoute, Draft, Kind, KvWorkbench, LAUNCHER,
 };
@@ -49,8 +48,6 @@ pub(super) fn overview_target(vm: &KvWorkbench) -> Option<OverviewTarget> {
         return None;
     }
     let db = vm.pane.db_index.filter(|db| vm.databases.contains(db))?;
-    // Overview hides the active-tab bit. Match the retained current pane's
-    // exact database/tab, never a default/first-reported or parked other DB.
     let (_, pane_id, _) = vm.database_tabs().find(|(index, _, _)| *index == db)?;
     let (connection, generation) = vm.tab_owner();
     Some(OverviewTarget {
@@ -110,7 +107,6 @@ pub(in super::super) fn overview_launcher(
             }) {
                 return;
             }
-            // Reuse the exact acknowledged database and its existing tab.
             s.kv_choose_db(expected.db);
             let Some(vm) = super::current(s) else { return };
             let Some((active, db)) = route(vm) else {

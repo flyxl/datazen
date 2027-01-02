@@ -1,23 +1,3 @@
-//! Connection-table export dialog, ported from
-//! `packages/frontend/src/windows/connection/ExportDialog.tsx` and its shared
-//! `lib/exportDialogShared.ts` option builders.
-//!
-//! React is a form with format/scope selects, a shared column picker and a
-//! four-state status machine (form / exporting / success / aborted). The Rune
-//! port keeps that structure as a host-owned [`ExportVm`] and emits
-//! [`ExportAction`]s; the host executes the export and feeds [`ExportResult`]s
-//! back. No fake IPC, no threads.
-//!
-//! The actual navigator export and DataTable export both mount the shared
-//! `ExportColumnPicker`. The caller owns its selected-column state and
-//! supplies the real picker; the host executes the export and returns results.
-//!
-//! ## Keys
-//!
-//! Actual dialog keys: `content-view-export-dialog` with `-body`,
-//! `-format`, `-scope`, `-format-disabled-reason-<i>`, `-summary`, `-error`,
-//! `-success`, `-aborted`, `-confirm`, `-cancel`, `-close`, and
-//! `-cancel-export`. The shared picker's prefix is `<root>-columns`.
 
 use crate::ui::prelude::*;
 use std::rc::Rc;
@@ -33,7 +13,6 @@ use crate::ui::select::Select;
 
 pub(crate) const ROOT: &str = "content-view-export-dialog";
 
-/// One column offered by the picker.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ExportColumn {
     pub name: String,
@@ -42,7 +21,6 @@ pub struct ExportColumn {
 }
 
 crate::state_macros::named_enum! {
-    /// React `ExportScope`.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub enum ExportScope {
         #[default]
@@ -69,7 +47,6 @@ impl ExportScope {
 
 pub use crate::components::export::ExportFormStatus as ExportStatus;
 
-/// One format option with its availability and i18n reason.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FormatOption {
     pub format: DataFormat,
@@ -77,7 +54,6 @@ pub struct FormatOption {
     pub reason_key: Option<&'static str>,
 }
 
-/// The full view snapshot the host fills.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ExportVm {
     pub table_name: String,
@@ -95,7 +71,6 @@ pub struct ExportVm {
 
     pub format: DataFormat,
     pub scope: ExportScope,
-    /// Rune's Select needs its open state from the caller; React keeps it inside.
     pub format_select_open: bool,
     pub scope_select_open: bool,
     pub selected_cols: Vec<String>,
@@ -107,15 +82,12 @@ pub struct ExportVm {
 }
 
 impl ExportVm {
-    /// React `allowEntire = !locked && supportsFullTableExport && dbSessionId`.
     pub fn allow_entire(&self) -> bool {
         self.capability != DataExportCapability::None
             && self.capability.supports_full_table()
             && self.db_session_id.as_ref().is_some_and(|id| !id.is_empty())
     }
 
-    /// React's default-scope correction: a scope the driver cannot serve falls
-    /// back to the page scope.
     pub fn effective_scope(&self) -> ExportScope {
         let requested = self.default_scope.unwrap_or(self.scope);
         if requested == ExportScope::EntireTable && !self.allow_entire() {
@@ -131,12 +103,9 @@ impl ExportVm {
         })
     }
 
-    /// React `buildExportFormatOptions` in the OBJECT option order. Disabled
-    /// options stay visible with their reason (DBR-06).
     pub fn format_options(&self) -> Vec<FormatOption> {
         let streaming = self.effective_scope().is_streaming();
         let has_key_column = self.has_key_column();
-        // React's OBJECT list omits TSV; all other formats keep ARRAY's order.
         ARRAY_EXPORT_FORMATS
             .into_iter()
             .filter(|format| *format != DataFormat::Tsv)
@@ -152,12 +121,10 @@ impl ExportVm {
             .collect()
     }
 
-    /// React `disabledFormatReasons`: each reason once, in option order.
     pub fn disabled_format_reasons(&self) -> Vec<&'static str> {
         disabled_reasons(&self.format_options())
     }
 
-    /// React `buildExportScopeOptions` labels.
     pub fn scope_labels(&self) -> Vec<(ExportScope, String, bool)> {
         if self.navigator {
             return vec![(
@@ -191,7 +158,6 @@ impl ExportVm {
         options
     }
 
-    /// React `rowCount`.
     pub fn row_count(&self) -> u64 {
         match self.effective_scope() {
             ExportScope::EntireTable => self.total_rows.unwrap_or(self.rows.len() as u64),
@@ -202,7 +168,6 @@ impl ExportVm {
         }
     }
 
-    /// React `exportLocked` and confirm disabled expression.
     pub fn export_locked(&self) -> bool {
         self.capability == DataExportCapability::None
     }
@@ -214,7 +179,6 @@ impl ExportVm {
             || (!self.columns.is_empty() && self.selected_cols.is_empty())
     }
 
-    /// Shared picker descriptors in the table's original column order.
     pub fn picker_columns(&self) -> Vec<ExportColumnPickerColumn> {
         self.columns
             .iter()
@@ -253,7 +217,6 @@ impl ExportVm {
         self.select_all();
     }
 
-    /// React's open effect: reset the form state, keeping the supplied columns.
     pub fn reset_on_open(&mut self) {
         self.status = ExportStatus::Form;
         self.error.clear();
@@ -263,7 +226,6 @@ impl ExportVm {
         self.select_all();
     }
 
-    /// React `handleExport` state transition before the host runs the command.
     pub fn begin_export(&mut self) {
         self.error.clear();
         self.exporting = true;
@@ -272,7 +234,6 @@ impl ExportVm {
         self.partial_deleted = false;
     }
 
-    /// React's export answer branches.
     pub fn apply_result(&mut self, result: ExportResult) {
         self.exporting = false;
         match result {
@@ -291,7 +252,6 @@ impl ExportVm {
     }
 }
 
-/// Host answer to a requested export.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ExportResult {
     Success,
@@ -300,7 +260,6 @@ pub enum ExportResult {
     Failed(String),
 }
 
-/// Host calls the dialog emits.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ExportAction {
     Close,
@@ -312,7 +271,6 @@ pub enum ExportAction {
     ResetDefault,
     Export,
     CancelExport,
-    /// Rune-only: the host owns each Select's open state.
     FormatSelectOpen(bool),
     ScopeSelectOpen(bool),
 }
@@ -332,7 +290,6 @@ fn emit<S: 'static>(
     }
 }
 
-/// Render the export dialog into `layer`.
 pub fn build<S: 'static>(
     vm: &ExportVm,
     on_action: Option<ActionFn<S>>,
@@ -362,8 +319,6 @@ pub(crate) fn build_tx<S: 'static>(
     }
     let k = &panel;
     let description = t("export.description").replace("{table}", &vm.table_name);
-    // Build the body first: Select listboxes go to the top-level layer so their
-    // option rows are not clipped by the dialog's scrolling body.
     let body_el = build_body(vm, &on_action, column_picker, dark, layer);
     let mut dialog = Dialog::new(ROOT, t("common.exportData"))
         .open(true)
@@ -505,7 +460,6 @@ fn build_body<S: 'static>(
             .wrap()
     });
 
-    // Format select + disabled reasons.
     let options = vm.format_options();
     let reasons = disabled_reasons(&options);
     let mut select = Select::from_pairs(
@@ -555,7 +509,6 @@ fn build_body<S: 'static>(
         );
     }
 
-    // Scope select.
     let scopes = vm.scope_labels();
     let mut scope_sel = Select::from_pairs(
         format!("{ROOT}-scope"),
@@ -595,10 +548,8 @@ fn build_body<S: 'static>(
         body.child(label).child(scope)
     };
 
-    // Column picker.
     body = body.child(column_picker);
 
-    // Summary.
     let counts = if vm.navigator && vm.total_rows.is_none() {
         format!(
             "{} · {} {}",

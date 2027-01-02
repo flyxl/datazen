@@ -1,5 +1,3 @@
-//! Native Query editor transaction decisions backed by the editor's pinned
-//! runtime session. The dialogs reuse the shared React-port components.
 
 use std::{
     rc::Rc,
@@ -17,7 +15,6 @@ use crate::{
     },
 };
 
-/// Commands for the current SQL worksheet, independent of the table editor's session.
 #[derive(Clone, Copy)]
 pub(crate) enum TransactionCommand {
     Begin,
@@ -172,8 +169,6 @@ impl AppState {
         self.issue_prepared_query(tab, sql.to_owned(), None, None);
     }
 
-    /// Hold an exact native query request for the shared unclosed-transaction
-    /// dialog. Statements requiring canonical review use that route first.
     pub(crate) fn defer_unclosed_native_transaction(
         &mut self,
         editor_tab: u32,
@@ -212,9 +207,6 @@ impl AppState {
         true
     }
 
-    /// Stage recovery while an editor transaction remains pinned after a query
-    /// failure. This matches React's prompt when the failed request still owns
-    /// the transaction, including the first server error that marks it aborted.
     pub(crate) fn stage_native_aborted_transaction(
         &mut self,
         editor_tab: u32,

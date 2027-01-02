@@ -1,11 +1,3 @@
-//! A JSON-file [`ConnectionRepository`] for the native host.
-//!
-//! The store is one object holding every connection config in user order
-//! plus the custom group list. Writes are atomic — a sibling temporary file
-//! is renamed over the store — so a crash mid-write leaves the previous
-//! file whole. A missing file is a fresh install (no connections); a file
-//! that exists but does not parse refuses reads and mutations, so user data
-//! is never silently replaced by an empty store.
 
 pub(crate) mod connection_edit;
 pub(crate) mod connection_rename;
@@ -36,7 +28,6 @@ use datazen_driver_api::ConnectionConfig;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-/// The file's shape. Field names follow `ConnectionConfig`'s camelCase.
 #[derive(serde::Serialize, serde::Deserialize, Clone, Default)]
 #[serde(rename_all = "camelCase")]
 struct StoreFile {
@@ -53,8 +44,6 @@ use crate::host_connection_scope as desktop_scope;
 
 pub struct FileConnectionRepository {
     path: PathBuf,
-    /// T10: the password encryption key, loaded on the first password that
-    /// needs one. A store without passwords never touches the keychain.
     key: Mutex<Option<[u8; 32]>>,
     load_key: fn(&Path, bool) -> Result<[u8; 32], String>,
 }
@@ -67,16 +56,11 @@ impl std::fmt::Debug for FileConnectionRepository {
 }
 
 impl FileConnectionRepository {
-    /// Open the store at `path`. A missing file opens empty — a fresh
-    /// install has no connections, which is not an error. A file that
-    /// exists but cannot be read or parsed is rejected before a CLI proceeds.
     pub fn open(path: &Path) -> Result<Self, String> {
         StoreFile::read(path).map_err(|error| error.to_string())?;
         Ok(Self::for_startup(path))
     }
 
-    /// Let the main window show inventory read errors and retry on the same
-    /// repository. Every mutation still reads the current document first.
     pub fn for_startup(path: &Path) -> Self {
         Self {
             path: path.to_owned(),
@@ -91,7 +75,6 @@ impl FileConnectionRepository {
         }
     }
 
-    /// Lexical check without reading or exposing the retained store path.
     #[cfg(target_os = "linux")]
     pub(crate) fn uses_connection_store(&self, expected: &Path) -> bool {
         self.path.as_os_str() == expected.as_os_str()

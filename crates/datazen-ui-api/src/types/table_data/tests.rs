@@ -28,15 +28,12 @@ fn a_table_read_pins_its_two_state_row_count_and_paging() {
         paging: None,
     };
     let wire = encode(&result);
-    // `?: T | null` legs keep explicit nulls — the response carries the
-    // keys even when it carries no fresh count.
     assert_eq!(wire["totalRows"], serde_json::Value::Null);
     assert_eq!(wire["totalRowsKind"], serde_json::Value::Null);
     assert_eq!(wire["paging"], serde_json::Value::Null);
     let back: TableDataResult = decode(wire);
     assert_eq!(back, result);
 
-    // The fresh-count spelling: `estimated`, with a paging decision.
     let fresh = TableDataResult {
         total_rows: Some(1_234_567),
         total_rows_kind: Some(CountStrategy::Estimated),
@@ -46,8 +43,6 @@ fn a_table_read_pins_its_two_state_row_count_and_paging() {
     let wire = encode(&fresh);
     assert_eq!(wire["totalRows"], 1_234_567);
     assert_eq!(wire["totalRowsKind"], "estimated");
-    // The offset-default story: an OLD backend payload (no keys at
-    // all) still decodes — the caller keeps its own values.
     let legacy: TableDataResult = decode(serde_json::json!({
         "columns": [],
         "rows": [],

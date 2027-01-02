@@ -1,5 +1,3 @@
-//! Owned by the serialized connection worker, never by a widget. Only the
-//! foreground mutex is visible to request dispatch and write authorization.
 use super::{native_kv, LiveSession};
 use datazen_driver_api::ConnectionConfig;
 use sha2::{Digest, Sha256};
@@ -17,8 +15,6 @@ pub(super) fn fingerprint(config: &ConnectionConfig) -> Result<Option<[u8; 32]>,
     if !datazen_driver_api::driver_is_key_value(&config.database_type) {
         return Ok(None);
     }
-    // Hash the complete saved record, not just its address. Stream it: no
-    // duplicate plaintext profile is cached, logged, or sent to the view.
     let mut digest = Sha256::new();
     serde_json::to_writer(&mut digest, config)
         .map_err(|_| "Cannot verify the saved key-value connection configuration.".to_owned())?;
@@ -66,9 +62,6 @@ impl Sessions {
             return Ok(false);
         };
         if active_same && active_stamp == Some(stamp) {
-            // Hide the old activation under the same lock that search
-            // admission uses, before any await. Reject old jobs via their
-            // captured activation; retire their reservations here.
             let mut previous = {
                 let mut active = live.lock().map_err(|_| UNAVAILABLE)?;
                 std::mem::take(&mut *active)
@@ -114,7 +107,6 @@ impl Sessions {
         let mut previous = {
             let mut active = live.lock().map_err(|_| UNAVAILABLE)?;
             if active.kv_config.is_none() {
-                // Preserve the existing single atomic SQL-session replacement.
                 let prior = std::mem::replace(&mut *active, replacement);
                 drop(active);
                 debug_assert!(prior.kv_epoch.is_none());
@@ -125,8 +117,6 @@ impl Sessions {
             }
             std::mem::take(&mut *active)
         };
-        // Only a retained owner reaches this point. If pausing fails, the
-        // requested session must go back under the exact key we removed.
         match previous.connection.clone() {
             Some(id) if native_kv::pause_for_retention(&mut previous).await => {
                 self.parked.insert(id, previous);

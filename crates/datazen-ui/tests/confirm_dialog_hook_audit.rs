@@ -1,18 +1,3 @@
-//! Independent audit for T038 (the useConfirmDialog Rune port).
-//!
-//! Tester-written: the coder's module is treated as a black box and every
-//! assertion below comes from re-reading
-//! `packages/frontend/src/hooks/useConfirmDialog.tsx`, the
-//! `packages/ui/src/ConfirmDialog.tsx` base it renders, and the React test
-//! `__tests__/useConfirmDialog.test.tsx`: nothing paints before a request,
-//! the options reach the dialog (title/message/badge/preview/description),
-//! OK resolves true and cancel false, and a superseded request can never
-//! be answered. Element evidence comes from `Runtime::elements()` (runtime
-//! layout), never from a value the component reports about itself; presses
-//! go through real pointer events.
-//!
-//! The state machine and the truncation helper are additionally
-//! mutation-proved out-of-tree (the scratch crate, runbook §3.4).
 
 use rune::{Cx, El, Env, Runtime};
 
@@ -36,7 +21,6 @@ fn options(title: &str, message: &str) -> ConfirmOptionsVm {
     }
 }
 
-// ---- the state machine (React's useState + the resolve identity) ---------
 
 #[test]
 fn open_hands_out_fresh_ids_and_paints() {
@@ -55,14 +39,12 @@ fn answering_the_pending_request_resolves_and_closes() {
     let id = state.open(options("T", "M"));
     assert_eq!(state.answer(id, true), Some(true), "OK resolves true");
     assert!(!state.is_open(), "the dialog closes");
-    // And it can reopen afterwards with a fresh id.
     let next = state.open(options("T2", "M2"));
     assert_eq!(state.answer(next, false), Some(false), "cancel resolves false");
 }
 
 #[test]
 fn a_superseded_request_can_never_be_answered() {
-    // React's setState replacement: the first resolver leaks unresolved.
     let mut state = ConfirmDialogState::default();
     let first = state.open(options("A", "a"));
     let second = state.open(options("B", "b"));
@@ -89,7 +71,6 @@ fn answer_pending_targets_the_live_request() {
     assert!(!state.is_open());
 }
 
-// ---- the preview truncation (packages/ui's truncateCodePreview) ----------
 
 #[test]
 fn short_previews_pass_through_verbatim() {
@@ -111,8 +92,6 @@ fn thirteen_lines_truncate_to_twelve() {
 
 #[test]
 fn a_long_single_line_stays_but_flags_truncated() {
-    // React quirk kept byte-for-byte: the slice keeps the (single) whole
-    // line — only the flag and the ellipsis mark the cut.
     let raw = "x".repeat(CODE_PREVIEW_MAX_CHARS + 1);
     let (text, truncated) = truncate_code_preview(&raw);
     assert!(truncated);
@@ -131,7 +110,6 @@ fn exactly_at_the_limits_is_not_truncated() {
     assert_eq!(text, exact);
 }
 
-// ---- runtime evidence -------------------------------------------------------
 
 #[derive(Clone)]
 struct Scene {
@@ -160,8 +138,6 @@ fn view(s: &Scene, _cx: &mut Cx<Scene>) -> El {
     let mut layer = Vec::new();
     ConfirmDialogHost::<Scene>::new(&s.confirm)
         .on_resolved(|s: &mut Scene, result: bool| {
-            // The host's resolver: answer by the live id (the dialog's own
-            // buttons always target the pending request).
             if let Some(resolved) = s.confirm.answer_pending(result) {
                 let id = s.confirm.pending_id;
                 s.results.push((id, resolved));
@@ -211,7 +187,6 @@ fn press(rt: &mut Runtime<Scene>, key: &str) {
 
 #[test]
 fn nothing_paints_before_a_request() {
-    // React test: queryByText('Test Title') is null.
     let rt = rt(Scene::base());
     assert!(maybe(&rt, "confirm-dialog").is_none());
     assert!(maybe(&rt, "confirm-dialog-ok").is_none());
@@ -224,13 +199,11 @@ fn the_request_options_reach_the_dialog() {
     assert!(maybe(&rt, "confirm-dialog").is_some());
     let title = maybe(&rt, "confirm-dialog-title").and_then(|e| e.text).unwrap_or_default();
     assert!(title.contains("Test Title"), "title: {title}");
-    // The message `<p>` is a keyed text (its `-message` column is a group).
     assert!(text_of(&rt, "confirm-dialog-message-text").contains("Test Message"));
 }
 
 #[test]
 fn ok_resolves_true_and_cancel_resolves_false() {
-    // React tests: the two button presses forward the two results.
     let (scene, _id) = Scene::with("T", "M");
     let mut ok_rt = rt(scene);
     press(&mut ok_rt, "confirm-dialog-ok");
@@ -246,7 +219,6 @@ fn ok_resolves_true_and_cancel_resolves_false() {
 
 #[test]
 fn the_advanced_options_render_their_parts() {
-    // React tests: badge, codePreview and description all pass through.
     let mut scene = Scene::base();
     scene.confirm.open(ConfirmOptionsVm {
         title: "Production SQL".to_owned(),
@@ -265,7 +237,6 @@ fn the_advanced_options_render_their_parts() {
         "the preview renders the SQL"
     );
     assert!(maybe(&rt, "confirm-dialog-copy-sql").is_some(), "the copy affordance");
-    // The description `<p>` is a keyed text (the `-body` column is a group).
     assert!(text_of(&rt, "confirm-dialog-description").contains("This will affect all rows."));
 }
 

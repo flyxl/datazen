@@ -41,7 +41,6 @@ fn export_jobs_write_real_csv_and_json() {
     let dir = temp_dir("export");
     let mut adapter = opened_adapter(&dir);
 
-    // CSV: the whole table, header and every row, quoted where needed.
     let job = adapter
         .start_export("users", "csv", "", None)
         .expect("the export starts");
@@ -59,7 +58,6 @@ fn export_jobs_write_real_csv_and_json() {
     assert_eq!(lines[1], "0,user-00", "the first row");
     assert_eq!(lines[60], "59,user-59", "the last row");
 
-    // A range the host cannot serve is refused honestly.
     let job = adapter
         .start_export("users", "csv", "rows 1-5", None)
         .expect("the job starts");
@@ -70,7 +68,6 @@ fn export_jobs_write_real_csv_and_json() {
         snapshot.log
     );
 
-    // A format the host has not wired is refused honestly.
     let job = adapter
         .start_export("users", "sql", "", None)
         .expect("the job starts");
@@ -81,7 +78,6 @@ fn export_jobs_write_real_csv_and_json() {
         snapshot.log
     );
 
-    // T2: a picked save path wins over the default directory naming.
     let picked = dir.join("picked-exports").join("users.csv");
     let job = adapter
         .start_export("users", "csv", "", Some(picked.to_str().unwrap()))

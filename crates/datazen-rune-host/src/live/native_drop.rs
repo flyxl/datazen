@@ -1,4 +1,3 @@
-//! Bind each navigator drop to the exact session, driver command and validated input.
 use super::{
     sql_jobs::{Access, SqlAction},
     LiveSession, QueuedSqlAdmission,
@@ -160,8 +159,6 @@ fn remove_database(session: &mut LiveSession, target: &NativeQueryToolTarget, da
     });
 }
 
-/// Reuse the live fallback after the configured database was dropped.
-/// A file location and a catalog namespace have different identities.
 pub(super) fn reconnect_database(live: &LiveSession, id: &str, configured: &str) -> Option<String> {
     if live.connection.as_deref() != Some(id)
         || !live.is_open()

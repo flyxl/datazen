@@ -1,5 +1,3 @@
-//! Workflow history in the mounted AI sidebar shares the host's local run
-//! history while keeping its navigation and detail separate from the page.
 use crate::ui::prelude::*;
 use std::{collections::BTreeMap, rc::Rc, sync::Arc};
 

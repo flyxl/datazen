@@ -1,6 +1,3 @@
-//! Source guard only: the obsolete unowned dialog shell must not return.
-//! Mounted behavior is covered in the actual dialog suites and in
-//! e2e/rune, not inferred from these source strings.
 
 #[test]
 fn real_connection_dialog_owners_remain_in_the_root_and_workspace() {

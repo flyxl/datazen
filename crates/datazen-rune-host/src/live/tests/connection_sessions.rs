@@ -45,7 +45,6 @@ fn sqlite_close_fifo_acknowledges_only_its_owned_attachment() {
         .block_on(driver.execute(&independent, "SELECT 1"))
         .is_ok());
 
-    // Same saved ID and public generation, genuinely new driver pool.
     assert!(adapter.begin_job(AdapterJob::OpenConnection {
         generation: 1,
         id: "live".into()
@@ -149,9 +148,6 @@ fn native_connection_open_refuses_saved_tunnel_instead_of_opening_direct() {
     assert_eq!(std::fs::read(&store_path).unwrap(), before);
 }
 
-/// E4: the host's registry admits the basic SKU's eleven factory ids —
-/// the static list is the host's whole driver declaration, and
-/// `available_types` answers exactly it.
 #[test]
 fn basic_admitted_registry_exposes_only_the_redis_settings_descriptor() {
     let dir = tempfile::tempdir().unwrap();
@@ -206,7 +202,6 @@ fn the_live_adapter_opens_a_real_sqlite_session_and_lists_its_tables() {
     let mut adapter = LiveAdapter::new(Arc::new(
         FileConnectionRepository::open(&store_path).unwrap(),
     ));
-    // The connection list still answers synchronously from the file.
     let listed = adapter.list_connections().unwrap();
     assert_eq!(listed.len(), 1);
     assert_eq!(listed[0].id, "live");
@@ -220,9 +215,6 @@ fn the_live_adapter_opens_a_real_sqlite_session_and_lists_its_tables() {
         "the live host takes the open job"
     );
     let catalog = poll_open(&mut adapter).expect("the session opens");
-    // sqlite: one database "main", one schema node named for the database
-    // (the driver has no schema level), both tables in sqlite_master's
-    // name order.
     assert_eq!(catalog.databases.len(), 1);
     assert_eq!(catalog.databases[0].name, "main");
     assert_eq!(catalog.databases[0].schemas.len(), 1);
@@ -237,7 +229,6 @@ fn the_live_adapter_opens_a_real_sqlite_session_and_lists_its_tables() {
         ]
     );
 
-    // The session stays for the reads and commits that follow (N4/N5).
     assert!(
         adapter.session().lock().unwrap().is_open(),
         "the live session is kept"
@@ -271,8 +262,6 @@ fn a_bad_database_file_answers_an_error_and_the_adapter_survives() {
     let error = poll_open(&mut adapter).expect_err("the bad file does not open");
     assert!(!error.is_empty(), "the failure carries a sentence: {error}");
 
-    // The adapter is not poisoned: the good connection opens after the
-    // failure, and the session replaces the never-opened one.
     assert!(adapter.begin_job(AdapterJob::OpenConnection {
         generation: 2,
         id: "good".into()
@@ -317,8 +306,6 @@ fn a_form_connection_lands_sealed_in_the_store() {
     };
     adapter.save_connection(&draft).expect("the form saves");
 
-    // The file holds the config with the password sealed (T10), never
-    // the plaintext; the remote fields all land.
     let raw = std::fs::read_to_string(&store_path).unwrap();
     assert!(raw.contains("postgresql"), "the engine lands: {raw}");
     assert!(raw.contains("db.example.com"), "the host lands: {raw}");
@@ -328,7 +315,6 @@ fn a_form_connection_lands_sealed_in_the_store() {
         "the password never lands in plaintext: {raw}"
     );
 
-    // The list serves it back under the slug the name mints.
     let listed = adapter.list_connections().unwrap();
     let saved = listed
         .iter()
@@ -346,8 +332,6 @@ fn a_form_connection_refuses_what_the_host_does_not_link() {
         Arc::new(crate::store::test_support::file_store(&store_path)),
         &dir,
     );
-    // An engine outside the registry's admission is refused before
-    // anything lands; the sentence names the linked set.
     let draft = ConnectionDraft {
         name: "Nope".into(),
         engine: "oracle".into(),
@@ -361,8 +345,6 @@ fn a_form_connection_refuses_what_the_host_does_not_link() {
         refused.contains("not among them"),
         "the sentence names it: {refused}"
     );
-    // The empty engine has no default on the live host — the registry
-    // admits types, not guesses.
     let empty = ConnectionDraft {
         engine: String::new(),
         ..draft
@@ -374,7 +356,6 @@ fn a_form_connection_refuses_what_the_host_does_not_link() {
         refused.contains("not among them"),
         "the empty engine refuses: {refused}"
     );
-    // A malformed port is a sentence, not a panic.
     let bad_port = ConnectionDraft {
         engine: "postgresql".into(),
         address: "db.example.com:not-a-port".into(),
@@ -392,8 +373,6 @@ fn a_form_connection_refuses_what_the_host_does_not_link() {
         "nothing landed"
     );
 
-    // The whitelist answers the linked set — the same eleven the
-    // registry admits (E4).
     assert!(adapter.available_engines().contains(&"sqlite".to_string()));
     assert!(adapter
         .available_engines()
@@ -403,8 +382,6 @@ fn a_form_connection_refuses_what_the_host_does_not_link() {
 
 #[test]
 fn remote_drivers_answer_honest_refusals_from_a_closed_port() {
-    // Resolve the actual driver without contacting any database service the
-    // developer may already have running on its usual port.
     let cases = [
         ("warehouse-pg", "postgresql"),
         ("warehouse-my", "mysql"),

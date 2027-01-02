@@ -1,8 +1,3 @@
-//! Independent audit for T538: `TableColumnFilter` port.
-//!
-//! Cover helper branches and states the coder does not drive, and pin two
-//! React contracts from `TableColumnFilter.tsx`/`.test.tsx` that the port
-//! appears to omit: `aria-expanded` on the toggle and outside-press close.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -149,7 +144,6 @@ fn disabled_toggle_is_inert_at_both_sizes_and_palettes() {
     }
 }
 
-// ----- React parity assertions -----
 
 #[test]
 fn react_toggle_exposes_aria_expanded() {
@@ -168,8 +162,6 @@ fn react_outside_press_closes_the_popover() {
     let mut s = vm();
     s.open = true;
     let mut rt = runtime(s, false, DESIGN);
-    // Bottom-left corner is outside both the toggle (top-left) and the
-    // right-anchored popover; React's document mousedown listener closes there.
     rt.pointer_down(10.0, DESIGN.1 - 10.0);
     rt.pointer_up(10.0, DESIGN.1 - 10.0);
     rt.frame(0.0);

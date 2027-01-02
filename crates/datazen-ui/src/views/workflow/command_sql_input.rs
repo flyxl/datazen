@@ -1,4 +1,3 @@
-//! Native text editing for the command catalog's `sql` schema field.
 
 use super::workflow_form::{input_edit_at, input_edit_text, input_edit_view, WorkflowFormSlots};
 use crate::ui::field::FieldFrame;

@@ -199,8 +199,6 @@ fn stable_target_retains_namespace_digest_and_never_stores_physical_identity() {
     assert!(!encoded.contains(&endpoint.identity));
     assert!(!encoded.contains("selected-db"));
     assert!(!encoded.contains("selected-schema"));
-    // Table selection is irrelevant to endpoint reauthorization as it is
-    // in the React window. Scope, profile and physical identity are not.
     let mut changed = endpoint.clone();
     changed.table = "another-table".into();
     assert_eq!(target(&changed).unwrap(), proof);
@@ -346,8 +344,6 @@ async fn restart_recovers_only_authorized_real_sqlite_scope_read_only_without_re
     )
     .await;
     drop(jobs);
-    // Reopen the durable real local job store: startup marks interrupted
-    // running jobs pending, and never dispatches a plan.
     let jobs = super::super::apply::jobs_host(directory.path())
         .await
         .unwrap();
@@ -403,8 +399,6 @@ async fn restart_recovers_only_authorized_real_sqlite_scope_read_only_without_re
         .unwrap_err(),
         SCOPE_MISMATCH
     );
-    // Change exactly the saved target ID to the decoy database while keeping
-    // the old UI receipt. Fresh driver identity must reject it.
     let mut changed = configs[1].clone();
     changed.database.clone_from(&configs[2].database);
     service
@@ -437,12 +431,6 @@ async fn restart_recovers_only_authorized_real_sqlite_scope_read_only_without_re
     assert_eq!(reopened.details(ctx, id).await.unwrap(), verified);
     let ui_pending = reopened.details(ctx, ui_id.clone()).await.unwrap();
     drop(reopened);
-    // The actual detached Native worker hydrates the typed recovery receipt
-    // and verifies it through its capability-bound Request/Response route.
-    // LiveAdapter owns its own Tokio Runtime, just as at Native startup.
-    // Create, poll and destroy it on the synchronous blocking worker, never
-    // while an unrelated #[tokio::test] runtime is being polled (including
-    // assertion unwinding). This keeps the genuine detached port lifecycle.
     let data_dir = directory.path().to_path_buf();
     let port_source = (*source).clone();
     let port_target = (*destination).clone();
@@ -469,7 +457,6 @@ async fn restart_recovers_only_authorized_real_sqlite_scope_read_only_without_re
         );
         assert_eq!(receipt.recovery_evidence, None);
 
-        // A real read-only comparison creates a plan before the recovery request.
         assert!(sync.begin_job(AdapterJob::NativeDataSync {
             epoch: 31,
             request: Request::Compare {
@@ -522,7 +509,6 @@ async fn restart_recovers_only_authorized_real_sqlite_scope_read_only_without_re
             Some(RecoveryEvidence::ScopeReauthorized)
         );
         assert!(receipt.state_version.unwrap() > pending_version.get());
-        // Recovery cannot resurrect a review minted before acknowledgement.
         assert!(sync.begin_job(AdapterJob::NativeDataSync {
             epoch: 33,
             request: Request::Preview {

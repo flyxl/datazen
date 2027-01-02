@@ -1,6 +1,3 @@
-//! Optional native query-workspace contribution. The default app installs none.
-//! The extension receives only scoped view data and may request an editor edit;
-//! query execution, credentials and the desktop adapter are not exposed.
 
 use crate::{AppState, Section};
 pub use datazen_ui_api::native_query_tool_metadata::{
@@ -11,7 +8,6 @@ use datazen_ui_api::{BuiltinLanguage, NativeQueryDatabase};
 use rune::{tok::Theme, El, TextEdit};
 use std::{any::Any, collections::BTreeMap, rc::Rc, sync::mpsc::TryRecvError};
 
-/// The stable panel target until the host replaces its connection or database.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct QueryToolScope {
     pub tab_id: u32,
@@ -23,8 +19,6 @@ pub struct QueryToolScope {
     pub connection_read_only: bool,
 }
 
-/// Query tabs do not bind a selected schema. Catalog and columns arrive
-/// through qualified metadata reads, never through navigator display groups.
 pub struct QueryToolContext<'a> {
     pub scope: &'a QueryToolScope,
     pub editor_revision: u64,
@@ -34,19 +28,14 @@ pub struct QueryToolContext<'a> {
 
 pub type QueryToolAction = Rc<dyn Any>;
 
-/// The renderer must bind callbacks through this host-owned function: Rune
-/// dispatches them to the application's root state, not a provider downcast.
 pub type BindQueryToolAction<'a> = dyn Fn(El, QueryToolAction) -> El + 'a;
 
-/// Private provider field identity, meaningful only for the captured mount.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct QueryToolFieldId(pub u64);
 
-/// Install Rune's native keyboard/IME binding, not an editor write effect.
 pub type BindQueryToolField<'a> = dyn Fn(El, QueryToolFieldId) -> El + 'a;
 
 pub struct QueryToolRead {
-    /// Unique within this mount; echoed only for the exact response.
     pub nonce: u64,
     pub kind: ReadKind,
 }
@@ -73,8 +62,6 @@ pub enum QueryToolEditResult {
     Rejected,
 }
 
-/// The only provider is installed by an opting-in native composition root.
-/// Provider callbacks are UI-only and must not block on database I/O.
 pub trait NativeQueryTool {
     fn entry_label(&self, scope: &QueryToolScope, language: BuiltinLanguage) -> Option<String>;
     fn open(&mut self, _context: &QueryToolContext<'_>) -> Option<QueryToolRead> {
@@ -100,8 +87,6 @@ pub trait NativeQueryTool {
         bind_field: &BindQueryToolField<'_>,
     ) -> El;
 
-    /// The provider may lend only its own current input buffer. A field
-    /// lookup grants no mutable access to the actual SQL editor or connector.
     fn field_mut(&mut self, _field: QueryToolFieldId) -> Option<&mut TextEdit> {
         None
     }
@@ -111,8 +96,6 @@ pub trait NativeQueryTool {
         context: &QueryToolContext<'_>,
         action: QueryToolAction,
     ) -> QueryToolEffect;
-    /// Return true to close on successful editor write. A rejection cannot
-    /// close the provider or discard its draft in the host.
     fn edit_finished(&mut self, _result: QueryToolEditResult) -> bool {
         true
     }
@@ -166,8 +149,6 @@ impl AppState {
         {
             return None;
         }
-        // Explicit per-tab targets must still appear in the adapter's live
-        // query database choices. Never silently reinterpret a stale target.
         if self.query_database_targets.contains_key(&tab_id) {
             let context = self.desktop.native_query_database_context()?;
             if context.current.connection_id != target.connection_id
@@ -279,9 +260,6 @@ impl AppState {
                 return edit;
             }
         }
-        // Rune's input handler requires a mutable buffer even when a stale
-        // event is delivered. Never fall back to the live SQL editor or the
-        // next tab's provider field. Do not retain data from prior callbacks.
         holder.discarded_field = TextEdit::default();
         &mut holder.discarded_field
     }

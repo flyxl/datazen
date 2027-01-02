@@ -1,4 +1,3 @@
-//! A single, driver-planned index operation on a catalog-owned table.
 use super::*;
 use datazen::execution::application::requests::{CommandCall, ExecuteAtTargetRequest};
 use datazen::execution::IdempotentOperation;
@@ -13,8 +12,6 @@ use datazen_ui_api::{
 const CHANGED: &str = "The index plan or connection changed. Review the action again.";
 const REVIEW_OWNER: &[u8] = b"datazen-native-index-review-owner-v1";
 
-/// Bind the exact draft and executable plan to the current host attachment.
-/// Length-prefixed fields preserve ordering and avoid a JSON transport roundtrip.
 fn review_proof(
     admission: &QueuedSqlAdmission,
     target: &NativeStructureTarget,
@@ -268,8 +265,6 @@ pub(super) async fn execute_plan(
             ExecuteAtTargetRequest {
                 target: ExecutionTarget::new(
                     ConnectionId::new(target.connection.clone()),
-                    // The driver plan qualifies the relation in SQL. The runtime
-                    // lease only needs the database, as for other native SQL calls.
                     datazen::connection::domain::NamespaceTarget::new(
                         Some(database),
                         None,

@@ -1,4 +1,3 @@
-//! Exact SQL/KV attachment cleanup and saved-owner proofs.
 use super::*;
 
 pub(super) fn csv_opened_identity(
@@ -62,8 +61,6 @@ pub(super) fn saved_sql_close_owner(
     })
 }
 
-/// This runs on the owning worker's FIFO, after earlier admitted work and
-/// before any later job can obtain the main attachment.
 pub(super) async fn close_owned_sql(
     live: &Mutex<LiveSession>,
     schemas: &Mutex<std::collections::HashMap<String, datazen_driver_api::TableSchema>>,
@@ -95,7 +92,6 @@ pub(super) async fn close_owned_sql(
     }
 }
 
-/// Runs after the profile write, on the same FIFO as opens and live requests.
 pub(super) async fn retire_edited_connection(
     live: &Arc<Mutex<LiveSession>>,
     schemas: &Mutex<std::collections::HashMap<String, datazen_driver_api::TableSchema>>,
@@ -266,9 +262,6 @@ pub(super) fn open_delivery(
     #[cfg(unix)]
     if catalog.is_ok() {
         recent.activated(recent_storage);
-        // The handle was connected with the config read from
-        // this very ticket. A post-open check only detects
-        // invalidation; it does not infer provenance by path.
         let attachment = worker_session.lock().ok().and_then(|session| {
             if session.generation != generation {
                 return None;

@@ -1,5 +1,3 @@
-//! T337: DocumentConnectionView port — composition keys, tab/sidebar branches,
-//! host actions, state rules and two-size/two-palette geometry via rects.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -108,7 +106,6 @@ fn assert_inside<S>(rt: &Runtime<S>, size: (f32, f32), label: &str) {
     );
 }
 
-// --- 1. composition keys and tabs -------------------------------------------
 
 #[test]
 fn header_and_documents_shell_pin_all_composition_keys() {
@@ -152,7 +149,6 @@ fn tab_and_sidebar_presses_emit_host_actions() {
     assert!(actions.contains(&DocAction::SelectCollection("users".to_owned())));
 }
 
-// --- 2. result / editor / errors --------------------------------------------
 
 #[test]
 fn result_table_and_detail_editor_render_with_exact_keys() {
@@ -220,7 +216,6 @@ fn filter_error_classification_keeps_filter_errors_separate() {
     assert!(vm.filter_error.is_empty() && vm.docs_error == "host refused");
 }
 
-// --- 3. query tab and state machine -----------------------------------------
 
 #[test]
 fn query_tab_pins_run_editor_and_empty_hint() {
@@ -272,7 +267,6 @@ fn collection_filter_is_a_soft_substring_match() {
     assert!(vm.filtered_collections().is_empty());
 }
 
-// --- 4. geometry -------------------------------------------------------------
 
 #[test]
 fn both_tabs_fit_both_sizes_and_both_palettes() {

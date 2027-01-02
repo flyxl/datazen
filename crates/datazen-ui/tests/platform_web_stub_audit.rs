@@ -1,24 +1,6 @@
-//! Independent T094 audit of the `platform/web/stub.ts` parity ruling recorded
-//! in `platform_web_stub.rs`. The ruling is X-class (no Rune product file), so
-//! the audit measures the two source files the ruling leans on directly, not
-//! the coder's own prose:
-//!
-//!   1. The React stub really declares all 12 `createWebPlatformServices`
-//!      methods, all 5 exported factories and the key browser behaviors — the
-//!      "complete mapping" claim is checked against the real source.
-//!   2. Rune's shared API really exposes no browser-platform ports (clipboard /
-//!      fullscreen / notification / window.open) — the "documented absence"
-//!      claim is honest only if the API truly has no such seam.
-//!   3. The coder's mapping table still lists every stub method, so dropping a
-//!      table row (a listed mutation target) turns a test red.
-//!
-//! No geometry/a11y observation applies: this ruling adds no Rune component,
-//! only a parity test module.
 
-/// The React source the ruling maps, embedded verbatim.
 const STUB_TS: &str = include_str!("../../../packages/frontend/src/platform/web/stub.ts");
 
-/// The coder's ruling-test source (for the mapping-table completeness guard).
 const RULING_MAPPING: &str = include_str!("contract-fixtures/platform_web_stub_mapping.md");
 
 const SERVICE_METHOD_DECLS: &[&str] = &[
@@ -44,9 +26,6 @@ const EXPORTED_FACTORIES: &[&str] = &[
     "export function assembleWebPlatformStub(",
 ];
 
-/// Browser-only identifiers that must not appear in the Rune shared API. The
-/// ruling maps them to "no equivalent / web shell owns it"; if one showed up
-/// in `DesktopAdapter`, that documented absence would be a lie.
 const BROWSER_ONLY_API_IDENTIFIERS: &[&str] = &[
     "clipboard",
     "ClipboardItem",
@@ -123,10 +102,6 @@ fn rune_shared_api_has_no_browser_platform_ports() {
     assert!(found_adapter, "DesktopAdapter trait must exist");
 }
 
-/// The coder's mapping table must still list every stub method and factory.
-/// We look only inside the table section (before the "Note:" paragraph that
-/// separately re-lists the names), so dropping a table row is actually caught
-/// rather than masked by the prose elsewhere in the file.
 #[test]
 fn ruling_mapping_table_lists_every_stub_method() {
     const HEADER: &str = "| React factory / method | Rune counterpart, or honest absence |";

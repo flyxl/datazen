@@ -146,7 +146,6 @@ fn save_shortcut_and_toolbar_save_the_document_without_closing_it() {
     wait_for_file(&mut rt);
     assert_eq!(rt.state.sql.doc(), "SELECT 'file test';");
     assert!(rt.state.close_tab(rt.state.tabs.selected().unwrap().id));
-    // Reopening a closed file must read the new disk contents.
     std::fs::write(&path, "SELECT 99;").unwrap();
     click(&mut rt, "sql-files");
     click(&mut rt, "hub-file-0");

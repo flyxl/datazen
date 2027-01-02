@@ -1,4 +1,3 @@
-//! File-backed workflow repository and the checked stock Add registry.
 
 use super::*;
 
@@ -21,7 +20,6 @@ impl FileWorkflowStore {
         })
     }
 
-    /// A stock Add shares the same cache and lock, but checks duplicate JSON keys.
     pub(crate) fn stock_add_registry(&self) -> WorkflowRegistry {
         let mut store = self.clone();
         store.strict_stock_append = true;
@@ -88,9 +86,6 @@ impl WorkflowDefinitionRepository for FileWorkflowStore {
             .state
             .lock()
             .map_err(|_| "The workflow store is unavailable.")?;
-        // A Dashboard SQL Save creates one fresh hidden recipe. Do not rewrite
-        // the entire cached workflows.json (or use its legacy fixed .tmp path)
-        // just to append this one row. Existing workflow updates are unchanged.
         if record.visibility == WorkflowVisibility::DashboardHidden
             && !records.iter().any(|existing| existing.id == record.id)
         {

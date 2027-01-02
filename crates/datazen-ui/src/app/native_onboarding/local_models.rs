@@ -4,7 +4,6 @@ use datazen_ui_api::{
     AiProviderType, ModelInfo,
 };
 
-/// No caller-supplied URL or provider metadata crosses this port.
 pub enum CatalogRequest {
     Local(LocalModelAction),
     OfficialOpenAi { api_key: String, validate: bool },
@@ -56,8 +55,6 @@ impl Journey {
                 && key.len() <= 4096
                 && key.bytes().all(|b| b.is_ascii_graphic());
         }
-        // The shared Ollama preset writes this fixed placeholder. Neither it
-        // nor any draft credential is copied into the local request.
         if !draft.is_ollama() || !matches!(draft.api_key.text.as_str(), "" | "ollama") {
             return false;
         }
@@ -177,7 +174,7 @@ mod tests {
         assert!(!s.show_unavailable_openai_catalog());
         assert!(!s.allows_catalog(false));
         s.ai_draft.api_key = TextEdit::new("fixture-only");
-        assert!(!s.allows_catalog(false)); // official account + custom endpoint
+        assert!(!s.allows_catalog(false));
         s.ai_draft.endpoint = TextEdit::new("https://api.openai.com/v1");
         assert!(s.allows_catalog(false));
         assert!(s.allows_catalog(true));

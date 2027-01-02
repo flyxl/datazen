@@ -1,10 +1,7 @@
-//! Effective pending-change counts and commit DTO projection, in row order.
 use super::{DataGrid, PendingDisplayCounts};
 use std::collections::{BTreeMap, HashSet};
 
 impl DataGrid {
-    /// Count changed cells and staged row deletions. A deleted row replaces
-    /// its cell drafts in this count until its deletion is undone.
     pub fn dirty_cells(&self) -> u32 {
         let edits = self.edits.iter().filter(|((row, col), value)| {
             !self.deleted_rows.contains_key(row)
@@ -17,9 +14,6 @@ impl DataGrid {
         (edits.count() + binary.count() + self.deleted_rows.len()) as u32
     }
 
-    /// Count the same effective rows as commit_batch without creating write
-    /// DTOs, original/PK Strings or binary replacements on each paint.
-    /// Invalid/missing columns suppress the summary just as the batch does.
     pub(crate) fn pending_display_counts(&self) -> Option<PendingDisplayCounts> {
         if self.table_label().is_empty() || !self.source_complete {
             return None;
@@ -42,8 +36,6 @@ impl DataGrid {
                 dirty += 1;
             }
         }
-        // stage_row_deletions verifies the actual RowEdit, keyed by its index;
-        // a staged deletion therefore suppresses that same row's cell drafts.
         let delete_rows = self
             .deleted_rows
             .values()
@@ -57,8 +49,6 @@ impl DataGrid {
         })
     }
 
-    /// The staged edits as one batch for the commit use case: (row, column
-    /// name, value), rows numbered as the loaded page numbers them.
     pub fn staged_edits(&self) -> Vec<(u32, String, String)> {
         if !self.source_complete {
             return Vec::new();
@@ -76,10 +66,6 @@ impl DataGrid {
         edits
     }
 
-    /// The staged edits as one commit batch (N6): each edited row addressed
-    /// by the primary-key values the page showed, each change carrying the
-    /// original the page loaded, to preserve the exact reviewed snapshot.
-    /// A live non-key compare-and-swap is a separate Core write contract.
     pub fn commit_batch(&self) -> Option<datazen_ui_api::CellEditBatch> {
         let table = self.table_label().to_owned();
         if table.is_empty() || !self.source_complete {

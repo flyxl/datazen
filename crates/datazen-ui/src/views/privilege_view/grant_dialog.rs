@@ -1,5 +1,3 @@
-//! The Grant Privileges dialog: user/database inputs, privilege checkboxes and
-//! host-injected grant/cancel actions. No IPC or async lives here.
 
 use crate::ui::prelude::*;
 use std::collections::BTreeSet;
@@ -11,7 +9,6 @@ use crate::ui::toggle::Checkbox;
 
 use super::model::{PrivilegeAction, PrivilegeHostPort};
 
-/// React `GrantDialog`'s local state.
 #[derive(Clone, Debug)]
 pub struct GrantDialogVm {
     pub username: TextEdit,
@@ -102,8 +99,6 @@ pub fn grant_dialog<S: 'static>(
                 )),
         );
 
-    // The privilege grid is a true checkbox list; toggles are host actions so
-    // the dialog never owns the persisted selection.
     let mut grid = layout::stack("priv-grant-privileges", 6.0);
     for group in options {
         if !group.label.is_empty() {

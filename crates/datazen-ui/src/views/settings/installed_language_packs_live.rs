@@ -47,8 +47,6 @@ pub(super) fn view(state: &AppState, theme: tok::Theme, dark: bool, layer: &mut 
             .help(t("settings.languagePacks.subtitle")),
         );
 
-    // The real Install button must stay above the list even when many packs are
-    // installed (or the list is unreadable). Never fabricate it for other hosts.
     if can_install {
         let empty = matches!(result, Ok(rows) if rows.is_empty());
         let hint = empty.then(|| t("settings.languagePacks.emptyHint"));
@@ -260,8 +258,6 @@ fn sample(state: &mut AppState, code: &str, label: &str) {
     {
         return;
     }
-    // Revalidate against this exact row. If it equals the already restored
-    // snapshot, keep the immutable Arc rather than a separate renderer copy.
     state.language_pack_preview.installed_sample = Some(
         state
             .desktop

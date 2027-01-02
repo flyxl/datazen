@@ -1,5 +1,3 @@
-//! A1.4: the rail's work and management groups at both widths
-//! and the real modal dialogs (import, connection form).
 
 use datazen_ui::test_support::*;
 
@@ -66,9 +64,6 @@ fn the_live_rail_matches_react_order_and_labels_at_both_widths() {
 
 #[test]
 fn the_rail_icons_are_the_react_lucide_set() {
-    // The rail draws React-aligned lucide icons for the primary sections and
-    // the toggle (WorkspaceModeSidebar: Database/Workflow/Gauge/LayoutGrid/
-    // Puzzle/Settings/PanelLeft*). Tools keeps its wrench icon.
     assert_eq!(
         datazen_ui::icons::section_icon(Section::Connections).name,
         "database"
@@ -120,8 +115,6 @@ fn the_import_dialog_is_a_modal_over_the_page() {
     runtime.pointer_up(x, y);
     runtime.frame(0.0);
 
-    // A real dialog floats: the scrim layer, its title, the choose-file
-    // press. The password field mounts after a file is picked.
     assert!(
         runtime.find("connection-share-dialog").is_some(),
         "the import dialog floats over the page"
@@ -139,7 +132,6 @@ fn the_import_dialog_is_a_modal_over_the_page() {
         "there is no password input until a file is selected"
     );
 
-    // The background is inert: a rail press does nothing while it is up.
     let (rail_x, rail_y) = runtime.find("rail-workspace").expect("the rail item");
     runtime.pointer_down(rail_x, rail_y);
     runtime.pointer_up(rail_x, rail_y);
@@ -150,7 +142,6 @@ fn the_import_dialog_is_a_modal_over_the_page() {
         "the rail stays inert under the dialog"
     );
 
-    // Escape dismisses.
     runtime.key(KeyEvent {
         key: Key::Escape,
         mods: Mods::default(),
@@ -165,9 +156,6 @@ fn the_import_dialog_is_a_modal_over_the_page() {
         "the dialog layer is gone"
     );
 
-    // It opens again, and Cancel dismisses it too. The dialog's mount
-    // reveal has to land before a press reaches it, as the live window's
-    // frames would (part_04 settles the same way before choosing a file).
     let (x, y) = runtime
         .find("import-connections")
         .expect("the import press again");
@@ -202,8 +190,6 @@ fn the_connection_dialog_is_a_modal_over_the_page() {
     runtime.frame(0.0);
     runtime.frame(0.0);
 
-    // A real dialog floats: the scrim layer, its title and header close,
-    // and the form rides inside it.
     assert!(
         runtime.find("connection-dialog").is_some(),
         "the connection dialog floats over the page"
@@ -221,7 +207,6 @@ fn the_connection_dialog_is_a_modal_over_the_page() {
         "the form rides the dialog"
     );
 
-    // The background is inert: a rail press does nothing while it is up.
     let (rail_x, rail_y) = runtime.find("rail-workspace").expect("the rail item");
     runtime.pointer_down(rail_x, rail_y);
     runtime.pointer_up(rail_x, rail_y);
@@ -232,7 +217,6 @@ fn the_connection_dialog_is_a_modal_over_the_page() {
         "the rail stays inert under the dialog"
     );
 
-    // Escape dismisses, and the page is reachable again.
     runtime.key(KeyEvent {
         key: Key::Escape,
         mods: Mods::default(),

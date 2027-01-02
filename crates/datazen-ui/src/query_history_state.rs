@@ -1,4 +1,3 @@
-//! Connection-scoped history for the live query sidebar.
 use crate::state_def::AppState;
 use crate::types::{QuerySidebarPanel, Section};
 use crate::views::query::query_sidebar_section::HistoryScope;
@@ -98,8 +97,6 @@ impl AppState {
             && self.query_loading.is_none()
     }
 
-    /// Apply only to the editor and History generation that rendered this row.
-    /// The history lookup deliberately uses the stable ID, not a painted index/preview.
     pub(crate) fn apply_toolbar_history(
         &mut self,
         owner: &crate::query_editor_tabs::QueryEditorViewport,
@@ -118,8 +115,6 @@ impl AppState {
             return false;
         };
         if self.sql.doc() != sql {
-            // Snapshot before any range/caret change, as the formatter does.
-            // Undo restores the old document and its actual selection in one step.
             let end = self.sql.doc().len();
             self.sql.push_history();
             self.sql.replace_range(0, end, &sql);
@@ -170,8 +165,6 @@ impl QueryHistoryState {
     }
 }
 
-/// The two independent docks. Saved Snippets retains its legacy drawer;
-/// the Query toolbar's transient Snippets popup has its own owner.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum QueryLibraryDock {
     Favorites,
@@ -246,7 +239,6 @@ impl AppState {
         }
     }
 
-    /// Opt-in renderer API; the old exclusive drawer must not call this.
     pub(crate) fn query_library_dock_is_open(&self, dock: QueryLibraryDock) -> bool {
         self.query_sidebar_shows(dock.sidebar())
     }
@@ -306,8 +298,6 @@ impl AppState {
         }
     }
 
-    // The saved-only Snippets drawer and the old whole-drawer close retain
-    // exclusive semantics. Do not use the latter for an individual dock X.
     fn retire_query_library_docks(&mut self) {
         let Some(docks) = self.query_library_docks.take() else {
             return;
@@ -337,8 +327,6 @@ impl AppState {
         }
         self.retire_query_library_docks();
         self.query_sidebar_open = false;
-        // Cancel only this region's transient drag if another input closes
-        // its pane, leaving the user's saved width and other splits alone.
         self.invalidate_query_sidebar_drag();
     }
 
@@ -346,8 +334,6 @@ impl AppState {
         if !self.current_query_accepts_library_action() {
             return;
         }
-        // For example Navigator reveals History without toggling Favorites
-        // off in the future dual renderer. Older renderers stay exclusive.
         if self.query_library_docks.is_some() {
             if let Some(dock) = QueryLibraryDock::from_sidebar(panel) {
                 self.open_query_library_dock(dock);
@@ -383,7 +369,7 @@ impl AppState {
         self.query_history.invalidate_projection();
         if use_search {
             self.query_history.toolbar.opted_in = true;
-            return; // The poll scheduler captures the exact selected owner.
+            return;
         }
         let Some(connection_id) = self.desktop_connection.clone() else {
             return;
@@ -401,8 +387,6 @@ impl AppState {
 
 impl AppState {
     pub(crate) fn uses_toolbar_history_search(&self) -> bool {
-        // The bundled full-range worker is currently Linux-only. Other
-        // targets keep the existing local filter over their legacy snapshot.
         if !cfg!(target_os = "linux") {
             return false;
         }
@@ -427,8 +411,6 @@ impl AppState {
         if snapshot.total <= snapshot.entries.len() as u64 {
             return false;
         }
-        // Only the real live SQL attachment can verify a potentially false
-        // fallback. A generic/fixture adapter retains its legacy snapshot.
         let Some(live) = self
             .live_toolbar_history_lease()
             .filter(|lease| lease.attachment.is_some())
@@ -537,8 +519,6 @@ impl AppState {
             h.toolbar.due = Some(now + 0.15);
         }
         if h.search.is_composing() {
-            // Key handling preserves the existing TextEdit, including its IME.
-            // A commit or cancel causes the next input-driven poll.
             if h.pending {
                 tx.wake_after(std::time::Duration::from_millis(40));
             }

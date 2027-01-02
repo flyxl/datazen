@@ -1,4 +1,3 @@
-//! Same actor, two independent histories and never two concurrent file leases.
 use super::{query_retention_error, FileQueryHistory, QueryRetentionReview};
 use crate::workflow_run_history::{
     retention_error, FileWorkflowRunHistory, WorkflowRetentionReview,
@@ -110,7 +109,7 @@ impl Controller {
                     return Err(Error::Stale);
                 }
                 let ticket = self.ticket.take().ok_or(Error::Stale)?;
-                ticket.verify_both()?; // both preflight read-only; not a cross-file atomic guarantee
+                ticket.verify_both()?;
                 let query_result = if ticket.query.count() == 0 {
                     ticket
                         .query

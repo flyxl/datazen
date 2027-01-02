@@ -1,8 +1,3 @@
-//! T192: `NamedViewMenu` — the six-state machine, save/apply/delete/rename flows,
-//! exact keys/i18n, and two-window/two-palette geometry.
-//!
-//! Every assertion observes the rendered tree or the effects returned by the
-//! pure `step` function after a real press/key event.
 
 use rune::{Cx, El, Env, Key, KeyEvent, Mods, Runtime, TextEdit};
 
@@ -157,7 +152,6 @@ fn type_into(rt: &mut Runtime<Probe>, key: &str, text: &str) {
     rt.frame(0.0);
 }
 
-// ---- The six states and their exits ------------------------------------------------------------
 
 #[test]
 fn starts_idle_with_no_panel_and_the_trigger_label() {
@@ -171,8 +165,6 @@ fn starts_idle_with_no_panel_and_the_trigger_label() {
     assert_eq!(element(&rt, "named-view-trigger").expanded, Some(false));
 }
 
-/// A closed live toolbar has no saved-view snapshot yet, but its trigger is
-/// exactly the existing idle presentation and dispatches the same intent.
 #[test]
 fn absent_model_uses_the_real_idle_trigger_without_a_panel() {
     fn view(_actions: &Vec<NamedViewAction>, _cx: &mut Cx<Vec<NamedViewAction>>) -> El {
@@ -261,13 +253,11 @@ fn importing_state_has_an_exit() {
     act(&mut rt, NamedViewAction::Import);
     assert_eq!(rt.state.vm.state, MenuState::Importing);
     assert!(has(&rt, "named-view-importing"));
-    // The host's file answer returns the menu to the list.
     on_list(&mut rt.state.vm, Vec::new());
     refresh(&mut rt);
     assert_eq!(rt.state.vm.state, MenuState::List);
 }
 
-// ---- Save / apply / dirty draft ---------------------------------------------------------------
 
 #[test]
 fn save_uses_applied_filters_and_a_dirty_draft_only_warns() {
@@ -330,7 +320,6 @@ fn a_taken_name_is_refused_before_the_host_is_asked() {
     assert!(view_names_equal("Open orders", "open ORDERS"));
 }
 
-// ---- List rows and the journey actions --------------------------------------------------------
 
 #[test]
 fn list_rows_expose_all_actions_and_apply_effect() {
@@ -396,7 +385,6 @@ fn rename_keeps_the_id_and_a_conflict_asks_for_overwrite() {
     );
     act(&mut rt, NamedViewAction::StartRename("view-1".to_owned()));
     assert!(has(&rt, "named-view-rename-input"));
-    // Starting a rename seeds the field with the old name; clear it before typing.
     rt.state.vm.rename_value.replace_text(String::new());
     refresh(&mut rt);
     type_into(&mut rt, "named-view-rename-input", "Open orders this week");
@@ -424,7 +412,6 @@ fn rename_keeps_the_id_and_a_conflict_asks_for_overwrite() {
     ));
 }
 
-// ---- Refusals, import and export --------------------------------------------------------------
 
 #[test]
 fn apply_refuses_unknown_operators_and_missing_columns() {
@@ -491,7 +478,6 @@ fn export_writes_a_scoped_file_name() {
     );
 }
 
-// ---- Geometry ----------------------------------------------------------------------------------
 
 fn env(dark: bool) -> Env {
     Env {

@@ -570,8 +570,6 @@ fn postgres_transfer_writes_only_to_selected_target_database() {
     let wait_deadline = Instant::now() + Duration::from_secs(10);
     let mut write_active = false;
     while Instant::now() < wait_deadline {
-        // Plan validation also queries cancel_records. Only the BEFORE INSERT
-        // trigger sleeps, so wait for that write before requesting cancellation.
         let active = postgres_rows(
             pg_port,
             "transfer_selected",
@@ -780,7 +778,6 @@ fn database_transfer_reviews_the_exact_edited_create_before_any_write() {
             .target_rows("SELECT name FROM sqlite_schema")
             .is_empty());
     }
-    // A failed review retires any earlier approval for the generated SQL.
     assert!(work
         .apply(&original, false)
         .unwrap_err()

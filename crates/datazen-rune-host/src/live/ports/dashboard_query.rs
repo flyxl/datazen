@@ -56,8 +56,6 @@ impl datazen_ui_api::ports::DashboardQueryPort for LiveAdapter {
         {
             return Err(Error::Stale);
         }
-        // A display mutation is admitted from a genuine currently readable
-        // artifact, never from the short-lived paint cache or a query/session.
         self.verify_retained_dashboard_view_artifact(&source)
             .ok_or(Error::Unavailable)?;
         let result = self

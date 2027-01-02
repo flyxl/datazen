@@ -1,10 +1,3 @@
-//! T241 independent audit — fresh vectors against the SQL syntax
-//! preview port, none shared with the coder tests: the seven presets'
-//! labels and the background/foreground presence matrix, the
-//! solarized twins' identical halves (the data's own quirk, verbatim),
-//! fresh colour vectors on the vscode-dark and dracula palettes, the
-//! span tiling's byte arithmetic on a wide and a narrow surface, and
-//! the unknown-id resolution through the mounted tree.
 
 use rune::{col, Cx, El, Env, Runtime};
 
@@ -17,9 +10,6 @@ fn hex(color: &str) -> rune::Color {
     rune::color::hex(color).unwrap_or_else(|| panic!("{color} is a hex colour"))
 }
 
-// ---------------------------------------------------------------------------
-// The preset table's verbatim shape
-// ---------------------------------------------------------------------------
 
 #[test]
 fn every_preset_label_is_the_react_string() {
@@ -46,20 +36,14 @@ fn the_background_and_foreground_presence_matches_the_react_table() {
     for preset in SQL_SYNTAX_PRESETS.iter() {
         let (bg, fg) = (preset.dark.get("background"), preset.dark.get("foreground"));
         match preset.id {
-            // The default relies on both fallbacks.
             "default" => assert!(bg.is_none() && fg.is_none()),
-            // VS Code dark+ carries its editor foreground but no
-            // background of its own (the theme sets only ink colours).
             "vscode-dark" => assert!(bg.is_none() && fg.is_some()),
-            // Every other preset paints its own surface.
             _ => assert!(
                 bg.is_some() && fg.is_some(),
                 "{} paints its own surface",
                 preset.id
             ),
         }
-        // Every light half matches its dark half's presence (the table
-        // never halves a preset).
         assert_eq!(
             preset.light.get("background").is_some(),
             preset.dark.get("background").is_some(),
@@ -77,9 +61,6 @@ fn the_background_and_foreground_presence_matches_the_react_table() {
 
 #[test]
 fn the_solarized_twins_carry_identical_halves() {
-    // The React table's quirk, verbatim: solarized-dark and
-    // solarized-light hold the same dark AND the same light palettes —
-    // the two entries differ only in name.
     let dark = preset_for("solarized-dark");
     let light = preset_for("solarized-light");
     assert_eq!(dark.dark, light.dark);
@@ -96,15 +77,10 @@ fn the_solarized_twins_carry_identical_halves() {
     );
 }
 
-// ---------------------------------------------------------------------------
-// Fresh colour vectors
-// ---------------------------------------------------------------------------
 
 #[test]
 fn the_vscode_dark_and_dracula_slots_paint_the_react_hexes() {
     let vscode = preset_for("vscode-dark");
-    // The VS Code dark+ family: the comment green (the italic pair is
-    // the comment line, both painted by the comment slot).
     let (_, spans) = sample_token_spans(&vscode.dark, foreground_of(&vscode.dark, true));
     let italic_colours: Vec<rune::Color> = spans
         .iter()
@@ -126,21 +102,14 @@ fn the_spans_tile_by_byte_range_with_the_leading_comment_pair_italic() {
     let preset = preset_for("solarized-light");
     let fg = foreground_of(&preset.light, false);
     let (source, spans) = sample_token_spans(&preset.light, fg);
-    // The first two tokens are the comment line; every later span is
-    // upright.
     assert!(spans[0].italic && spans[1].italic);
     assert!(!spans.iter().skip(2).any(|span| span.italic));
-    // The tiling's byte arithmetic: each span ends where the next
-    // begins, and the pair (2, 3) covers the comment's own text.
     assert_eq!(
         &source[spans[0].start as usize..spans[1].end as usize],
         "-- Sample query preview"
     );
 }
 
-// ---------------------------------------------------------------------------
-// The mounted tree
-// ---------------------------------------------------------------------------
 
 struct Scene {
     theme_id: String,
@@ -178,9 +147,6 @@ fn element<S: 'static>(rt: &Runtime<S>, key: &str) -> rune::ElementInfo {
 
 #[test]
 fn an_unknown_theme_mounts_the_default_palette() {
-    // Through the mounted tree, not just the lookup: the settings key
-    // may hold a stale id and the preview still paints (React's `??
-    // SQL_SYNTAX_PRESETS[0]`).
     let rt = runtime(
         Scene {
             theme_id: "legacy-theme".to_owned(),
@@ -222,9 +188,6 @@ fn the_github_dark_preview_paints_its_own_surface_in_both_palettes() {
 
 #[test]
 fn the_sample_wraps_at_a_narrow_surface_instead_of_clipping_wide() {
-    // The React `<pre>` scrolls horizontally; the rune text wraps
-    // inside the clipped rounded root, so every line stays visible
-    // on a narrow surface too.
     let rt = runtime(
         Scene {
             theme_id: "monokai".to_owned(),
@@ -239,13 +202,11 @@ fn the_sample_wraps_at_a_narrow_surface_instead_of_clipping_wide() {
         text.contains("ORDER BY total DESC;"),
         "the whole query is one text"
     );
-    // The wrapped pre grows taller than the five 20.4pt lines.
     assert!(
         pre.rect[3] > 5.0 * 20.4 + 24.0,
         "the wrap grows the pre: {}",
         pre.rect[3]
     );
-    // And it stays inside the clipped root.
     assert!(
         pre.rect[2] <= root.rect[2] + 0.5,
         "the pre stays inside the root"

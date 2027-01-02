@@ -1,6 +1,3 @@
-//! Workflow-only formatter backend. No UI/adapter wiring or Query session.
-//! Drive admission and delivery on a host worker, with the current cached
-//! formatter preferences. The caller owns visual draft/step identity.
 
 use datazen::execution::runtime::driver_registry::DriverRegistry;
 use datazen_driver_api::DriverCategory;
@@ -65,9 +62,6 @@ struct Accepted {
     admission: Admission,
 }
 
-/// Capacity one, never shared with the Query formatter. No document text is
-/// handed to the driver. A future visual caller must recheck its own draft,
-/// step, document bytes and selection before applying any delivery.
 pub struct WorkflowFormatter {
     worker: FormatterWorker,
     accepted: Option<Accepted>,

@@ -1,9 +1,3 @@
-//! T076-S2 independent audit of `ProgressLog`.
-//!
-//! The observations here do not call [`copy_text`], [`visible_range`] or
-//! [`ROW_HEIGHT`]. Row pitch is the laid-out rect delta. The virtual
-//! window is which line keys exist. The copied label is whatever the
-//! host flag renders, not what a press handler decided.
 
 use rune::{Cx, El, Env, Runtime};
 
@@ -104,7 +98,6 @@ fn audit_empty_log_spacer_has_no_chrome() {
     assert!(!has_key(&rt, "backup-progress-log-copy"));
     assert!(!has_key(&rt, "backup-progress-log-header"));
     assert!(line_keys(&rt).is_empty());
-    // A copied flag on an empty log must not invent the button.
     assert!(!any_text(&rt, t("backup.logCopied")));
 }
 
@@ -204,10 +197,6 @@ fn audit_unpinned_long_log_builds_the_head() {
 
 #[test]
 fn audit_progress_log_state_default_is_what_the_component_assumes() {
-    // The component defaults copied=false and auto_scroll=true. The
-    // state type's Default must still be that seed, or a host that
-    // passes `ProgressLogState::default()` into the two flags will
-    // disagree with a host that omits them.
     let state = ProgressLogState::default();
     assert!(!state.copied);
     assert!(state.auto_scroll);

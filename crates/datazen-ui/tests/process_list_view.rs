@@ -1,6 +1,3 @@
-//! T498: `ProcessListView` port — toolbar keys/copy, process rows, refresh and
-//! kill host actions (with React's confirm copy), selection/sort, empty/loading
-//! states and rect-based geometry at both window sizes in both themes.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -113,7 +110,6 @@ fn click<S>(rt: &mut Runtime<S>, key: &str) {
     rt.frame(1.0 / 60.0);
 }
 
-// --- pure helpers -------------------------------------------------------------
 
 #[test]
 fn process_column_labels_are_exact_keys_and_pid_is_found_case_insensitively() {
@@ -142,7 +138,6 @@ fn process_column_labels_are_exact_keys_and_pid_is_found_case_insensitively() {
     );
 }
 
-// --- keys, rows and toolbar ---------------------------------------------------
 
 #[test]
 fn toolbar_and_table_keys_and_copy_are_pinned() {
@@ -177,7 +172,6 @@ fn toolbar_and_table_keys_and_copy_are_pinned() {
         (element(&rt, "process-list-toolbar").rect[3] - 36.0).abs() <= 0.5,
         "toolbar keeps h-9"
     );
-    // Both process rows and the localized column headers are visible.
     let texts: Vec<String> = rt
         .elements()
         .iter()
@@ -211,7 +205,6 @@ fn kill_is_gated_on_a_selected_parsed_pid_row() {
     );
 }
 
-// --- host actions -------------------------------------------------------------
 
 #[test]
 fn refresh_emits_refresh_and_row_click_emits_select_row() {
@@ -233,7 +226,7 @@ fn refresh_emits_refresh_and_row_click_emits_select_row() {
 #[test]
 fn kill_carries_pid_and_react_confirm_copy() {
     let mut vm = ready();
-    vm.highlighted_row = Some(1); // rendered row 1 → pid 111
+    vm.highlighted_row = Some(1);
     let mut rt = runtime(scene(vm, true), DESIGN);
     click(&mut rt, "process-list-kill");
     let actions = rt.state.actions.borrow();
@@ -267,7 +260,6 @@ fn sort_strip_emits_sort_and_the_table_applies_it() {
         Some(&ProcessListAction::Sort(0))
     );
 
-    // With pid ascending the 111 row is first; with descending the 222 row is.
     let first_cell = |rt: &Runtime<Scene>| {
         element(rt, "process-list-table-cell-0-0-text")
             .text
@@ -288,7 +280,6 @@ fn sort_strip_emits_sort_and_the_table_applies_it() {
     );
 }
 
-// --- empty / loading / error --------------------------------------------------
 
 #[test]
 fn empty_result_shows_the_table_empty_state() {
@@ -320,7 +311,6 @@ fn loading_disables_refresh_and_error_is_shown() {
     );
 }
 
-// --- geometry -----------------------------------------------------------------
 
 #[test]
 fn geometry_fits_both_sizes_in_both_themes() {
@@ -348,9 +338,3 @@ fn geometry_fits_both_sizes_in_both_themes() {
         }
     }
 }
-
-// Reverse verification (mutation -> observed failure text -> restored):
-// 1. Wiring the sort strip to `Refresh` made `sort_strip_emits_sort_and_the_table_applies_it`
-//    fail with `left: Some(Refresh) right: Some(Sort(0))`.
-// 2. Dropping the highlighted-row gate from `can_kill` made `kill_is_gated_on_a_selected_parsed_pid_row`
-//    fail on `no selection: kill is disabled`.

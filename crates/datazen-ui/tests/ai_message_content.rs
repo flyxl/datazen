@@ -1,15 +1,3 @@
-//! T167: `components/ai/AiMessageContent.tsx` port — segment split,
-//! structured GFM blocks, `[M1]` citations, code-segment `AiCodeBlock`s,
-//! and the `ChatBubble` wiring that replaces the placeholder content.
-//!
-//! Pure-logic tests call `parse_message_segments` directly; runtime tests
-//! render the component (and the wired bubble) in a probe `Runtime` and
-//! read back the laid-out element tree — never the component's own report
-//! of itself. Inline styles (`bold` / `italic` / mono spans) are asserted
-//! through the text content they keep, the link dispatch through the
-//! runtime's pointer press, and the streaming pulse through the reported
-//! `loop_phase`, which comes from the render clock, not from the code
-//! under test.
 
 use std::rc::Rc;
 
@@ -37,10 +25,6 @@ fn click<S>(rt: &mut Runtime<S>, key: &str) {
     rt.frame(1.0 / 60.0);
 }
 
-/// Press the pointer on a link range by its id: `Runtime::find` falls back
-/// to the laid-out link boxes, so the press lands on the link's glyphs
-/// (`El::link` ranges take the pointer; the rest of the text is
-/// transparent to it) - no coordinate estimation.
 fn press_link<S>(rt: &mut Runtime<S>, link_id: &str) {
     let (x, y) = rt
         .find(link_id)
@@ -65,7 +49,6 @@ fn focused_key<S>(rt: &Runtime<S>) -> Option<String> {
         .and_then(|e| e.key)
 }
 
-/// Tab through the focus order until `key` is focused (at most 60 stops).
 fn focus_by_tab<S>(rt: &mut Runtime<S>, key: &str) {
     for _ in 0..60 {
         if focused_key(rt).as_deref() == Some(key) {
@@ -100,9 +83,6 @@ fn texts<S>(rt: &Runtime<S>) -> Vec<String> {
         .collect()
 }
 
-/// The probe host: the message code-block slots (one per fenced segment,
-/// as `ChatBubbleState::sync_code_blocks` seeds them) plus the event
-/// records the callbacks push.
 #[derive(Default)]
 struct Probe {
     dark: bool,
@@ -163,8 +143,6 @@ impl Probe {
     }
 }
 
-/// One text paragraph, a fenced SQL block, and a closing paragraph — the
-/// shape every mixed message has.
 const CONTENT: &str = "Here is the plan:\n\n- vacuum the table\n- then reindex\n\n```SQL\nSELECT 1;\n```\n\nDone. See [M1] and [M9].";
 
 fn runtime(probe: Probe, w: f32, h: f32) -> Runtime<Probe> {
@@ -174,7 +152,6 @@ fn runtime(probe: Probe, w: f32, h: f32) -> Runtime<Probe> {
     rt
 }
 
-// --- parse_message_segments (pure) ---
 
 #[test]
 fn parse_splits_text_code_text_in_order() {
@@ -215,8 +192,6 @@ fn parse_empty_content_yields_no_segments() {
 #[test]
 fn parse_adjacent_code_blocks_each_get_a_segment() {
     let segments = parse_message_segments("```sql\nSELECT 1\n```\n```python\nprint(1)\n```");
-    // The newline between the fences is its own text segment, exactly as
-    // React's `slice(lastIndex)` leaves it.
     assert_eq!(segments.len(), 3);
     assert_eq!(
         segments[0],
@@ -229,14 +204,11 @@ fn parse_adjacent_code_blocks_each_get_a_segment() {
     );
 }
 
-// --- the structured GFM renderer ---
 
 #[test]
 fn paragraph_bullet_list_and_heading_render_as_distinct_blocks() {
     let probe = Probe::with_slots("# Title\n\nplain text\n\n- one\n- two", "postgresql");
     let rt = runtime(probe, 960.0, 640.0);
-    // The heading, the paragraph and the two bullet rows are separate
-    // elements with distinct keys, laid out by the engine.
     assert!(has_key(&rt, "ai-message-content-rule") == false);
     assert!(texts(&rt).iter().any(|t| t.contains("Title")));
     assert!(texts(&rt).iter().any(|t| t.contains("plain text")));
@@ -260,9 +232,6 @@ fn quote_block_indents_and_mutes() {
     assert!(texts(&rt).iter().any(|t| t.contains("quoted wisdom")));
     let quote = element(&rt, "ai-message-content-quote-0");
     let quoted_text = element(&rt, "ai-message-content-q-0");
-    // The container sits at the page padding; the text sits the 12pt
-    // indent inside it (padding is on the container, so the child's x
-    // carries the indent).
     assert_eq!(quote.rect[0], 16.0, "the container is at the page padding");
     assert!(
         quoted_text.rect[0] >= quote.rect[0] + 11.5,
@@ -303,7 +272,6 @@ fn unclosed_inline_markup_while_streaming_stays_literal() {
     assert!(texts(&rt).iter().any(|t| t.contains("unclosed **bold")));
 }
 
-// --- citations and links ---
 
 #[test]
 fn citation_press_on_the_link_range_dispatches_the_reference() {
@@ -335,7 +303,6 @@ fn markdown_link_press_dispatches_on_open_link() {
         rt.state.opened_links,
         vec!["https://example.com/a".to_string()]
     );
-    // The label is the kept text; the URL is not part of it.
     assert!(texts(&rt).iter().all(|t| !t.contains("https://")));
 }
 
@@ -346,7 +313,6 @@ fn malformed_link_renders_as_literal_text() {
     assert!(texts(&rt).iter().any(|t| t.contains("[label](")));
 }
 
-// --- code segments ---
 
 #[test]
 fn code_segment_renders_the_code_block_tree_from_the_slot_snapshot() {
@@ -354,11 +320,7 @@ fn code_segment_renders_the_code_block_tree_from_the_slot_snapshot() {
     let mut rt = runtime(probe, 960.0, 640.0);
     assert!(has_key(&rt, "ai-message-content-code-0"));
     assert!(has_key(&rt, "ai-message-content-code-0-label"));
-    // The seeded dialect (mysql) shows in the block's dialect select —
-    // the slot snapshot, not the builder's default.
     assert!(texts(&rt).iter().any(|t| t.contains("mysql") || t.contains("MySQL")));
-    // React `showActions && !isStreaming`: the toolbar shows when not
-    // streaming. The insert button (SQL) renders and dispatches.
     click(&mut rt, "ai-message-content-code-0-insert");
     assert_eq!(rt.state.inserts, vec!["SELECT 1;".to_string()]);
 }
@@ -379,11 +341,8 @@ fn every_code_segment_gets_its_own_block_and_slot() {
 fn streaming_pulses_the_root_and_hides_the_code_toolbar() {
     let probe = Probe::with_slots("```sql\nSELECT 1\n```\n", "postgresql");
     let rt = runtime(probe, 960.0, 640.0);
-    // Non-streaming: no loop on the root.
     let content = element(&rt, "ai-message-content");
     assert!(content.loop_phase.is_none());
-    // (The streaming variant is exercised through the bubble wiring
-    // below, where `is_streaming` rides the message.)
 }
 
 #[test]
@@ -401,7 +360,6 @@ fn whitespace_only_text_segments_render_nothing() {
     assert!(texts(&rt).iter().filter(|t| !t.is_empty()).count() == 0);
 }
 
-// --- ChatBubbleState slot seeding ---
 
 #[test]
 fn sync_code_blocks_seeds_one_slot_per_closed_fence() {
@@ -420,7 +378,6 @@ fn sync_code_blocks_keeps_existing_slots_and_their_state() {
     state.sync_code_blocks("```sql\nSELECT 1\n```", "postgresql");
     state.code_blocks_mut()[0].toggle_fullscreen();
     state.sync_code_blocks("```sql\nSELECT 1\n```\n```sql\nSELECT 2\n```", "postgresql");
-    // The first slot keeps its state; the second arrives fresh.
     assert!(state.code_blocks()[0].fullscreen);
     assert!(!state.code_blocks()[1].fullscreen);
 }
@@ -432,7 +389,6 @@ fn sync_code_blocks_seeds_the_slot_dialect_from_the_seed_value() {
     assert_eq!(state.code_blocks()[0].selected_dialect.label(), "MySQL");
 }
 
-// --- the ChatBubble wiring ---
 
 fn message(content: &str) -> AiChatMessage {
     AiChatMessage::new(AiChatRole::Assistant, content).memory_used(vec![memory("M1")])
@@ -533,20 +489,9 @@ fn unwired_bubble_probe(content: &str) -> BubbleProbe {
 
 #[test]
 fn unwired_bubble_keeps_the_pre_t167_placeholder() {
-    // The wiring is what replaces the placeholder; a bubble built
-    // without it (the plain `ChatBubble::new` path every un-wired caller
-    // takes) keeps the placeholder. That path is exercised by the
-    // `ChatBubble` tests in `ai_chat_panel_bubble.rs`, which render with
-    // no `code_wiring` and pin `chat-bubble-content-placeholder` — so
-    // this test re-asserts it here for the content wiring boundary.
     let probe = unwired_bubble_probe("```sql\nSELECT 1\n```");
-    // (The bubble_view above always wires; the un-wired rendering is the
-    // other file's pinned case. This test pins the state side: slots
-    // exist even when the bubble is not wired, and the placeholder path
-    // is what an un-wired render produces.)
     assert_eq!(probe.bubble.code_blocks().len(), 1);
     let rt = bubble_runtime(probe, 960.0, 640.0);
-    // With the wiring set (as built here), the placeholder is gone:
     assert!(!has_key(&rt, "chat-bubble-content-placeholder"));
 }
 

@@ -1,38 +1,3 @@
-//! T102 independent audit: the `ChartView` container port, round two.
-//!
-//! The porter's own `chart_view.rs` suite (23 tests) was mutation-tested
-//! first: every mutant below survived it red-handed, and each pin here is
-//! written to kill its mutant. The observations stay tree-observed
-//! (`rt.elements()` rects, text, labels, fill, radius, text colour) plus the
-//! fake pipeline's call logs — never a value the view reports about itself.
-//!
-//! Pinned React behaviours (all anchors are
-//! `packages/frontend/src/components/chart/ChartView.tsx`):
-//!
-//! * `MAX_CHART_ROWS` is the literal 1000 (line 43) — the transform sees
-//!   exactly 1000 rows from 1000/1001/1002 input rows (96-100), while
-//!   `recommendChart` sees the UNCAPPED count (55-58), and the capped result
-//!   keeps the result's columns (`...result`, 97-99).
-//! * the early-return ladder's ORDER: `rows.length === 0` (131-133) outranks
-//!   the no-numeric-field check (135-137), and the memoised
-//!   `inferAllFields`/`recommendChart`/`transformData` calls happen above the
-//!   returns (54-108) — so even the empty arm asks the pipeline once.
-//! * an expanded view with an empty result renders only the empty pane: the
-//!   early return replaces the whole tree, portal included (131-137, 190-205).
-//! * the overlay canvas receives the FOLDED `renderConfig` (110-113, 281)
-//!   and NO `onDataPointClick` (281) — while the main canvas keeps the click
-//!   (180-185); every canvas receives the same full `data` (169-186, 281).
-//! * the overlay paints `bg-surface/95` (242), its bar is `px-4 py-2 gap-2`
-//!   (244) with the `text-sm font-medium` `text-fg` title (245), the literal
-//!   `PNG`/`SVG` captions in `text-xs text-fg-muted` (247-260) and the
-//!   `mx-1 h-4 w-px` hairline (261).
-//! * the split grid is `gap-2 p-2 md:grid-cols-2` (161) with `rounded` tiles
-//!   (165) and the `text-[11px] font-medium text-fg-muted` chip (166-168).
-//! * the axis panel slot receives the LIVE `config` — grouping intact — not
-//!   the folded render config, in both mounts (150-155, 274-279).
-//! * the toolbar is fed the live `splitView` (146) and the export dropdown's
-//!   dismissal routes through the view's own seam (the T059 strip's
-//!   `onClose` wiring).
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -53,7 +18,6 @@ use datazen_ui::components::chart::chart_view::{
 use datazen_ui::i18n::{has, t};
 use datazen_ui::ui::kit::kit;
 
-// ---- Harness ----------------------------------------------------------------
 
 fn env(dark: bool) -> Env {
     Env {
@@ -83,8 +47,6 @@ fn click<S>(rt: &mut Runtime<S>, key: &str) {
     rt.frame(0.0);
 }
 
-/// One renderer observation: what the canvas handed a renderer, including the
-/// data slice — the audit's addition over the porter's `RenderObs`.
 #[derive(Clone, Debug, PartialEq)]
 struct RenderObs {
     chart_type: ChartType,
@@ -95,8 +57,6 @@ struct RenderObs {
     data_len: usize,
 }
 
-/// One axis-slot observation: the React props the slot received, including the
-/// grouping — the audit's addition over the porter's `AxisObs`.
 #[derive(Clone, Debug, PartialEq)]
 struct AxisObs {
     field_count: usize,
@@ -106,9 +66,6 @@ struct AxisObs {
     change_wired: bool,
 }
 
-/// The stand-in pipeline: canned outputs plus logs of every call — including
-/// the row counts `recommend` was asked about, and the column count the
-/// transform's result carried.
 struct AuditPipeline {
     fields: Vec<ChartField>,
     recommendation: Option<ChartRecommendation>,
@@ -142,7 +99,6 @@ impl ChartPipeline for AuditPipeline {
     }
 }
 
-/// A renderer that records what it was handed and paints an honest marker.
 struct RecordingRenderer {
     pipeline: Rc<AuditPipeline>,
 }
@@ -167,7 +123,6 @@ impl<S: 'static> ChartRenderer<S> for RecordingRenderer {
     }
 }
 
-// ---- The probe ----------------------------------------------------------------
 
 #[derive(Clone)]
 struct AuditProbe {
@@ -202,7 +157,6 @@ fn field(name: &str, kind: InferredFieldType) -> ChartField {
     }
 }
 
-/// The plottable default: a categorical label and two numeric columns.
 fn default_fields() -> Vec<ChartField> {
     vec![
         field("label", InferredFieldType::Categorical),
@@ -211,7 +165,6 @@ fn default_fields() -> Vec<ChartField> {
     ]
 }
 
-/// A result with `row_count` rows over the default columns.
 fn rows_result(row_count: usize) -> StatementResult {
     StatementResult {
         columns: vec![
@@ -235,7 +188,6 @@ fn rows_result(row_count: usize) -> StatementResult {
     }
 }
 
-/// Five plot rows — the data handoff pins need real points to count.
 fn data_points(n: usize) -> Vec<ChartDataPoint> {
     (0..n)
         .map(|i| {
@@ -301,7 +253,6 @@ fn probe(result: StatementResult, fields: Vec<ChartField>) -> AuditProbe {
     }
 }
 
-/// A probe whose default derivation has already been applied by "the caller".
 fn mounted_probe() -> AuditProbe {
     let mut p = probe(rows_result(3), default_fields());
     let sync = datazen_ui::components::chart::chart_view::sync_config(
@@ -313,7 +264,6 @@ fn mounted_probe() -> AuditProbe {
     p
 }
 
-/// Two Y axes, the split-ready default.
 fn two_axis_probe() -> AuditProbe {
     let mut p = mounted_probe();
     p.config.y_axes = vec!["count".to_string(), "sum".to_string()];
@@ -323,8 +273,6 @@ fn two_axis_probe() -> AuditProbe {
     p
 }
 
-/// A grouped two-axis probe: `groupBy: "region"` with two pivot series keys
-/// and five data points — the config-fold and data-handoff pins' fixture.
 fn grouped_probe() -> AuditProbe {
     let mut p = mounted_probe();
     p.config.y_axes = vec!["count".to_string(), "sum".to_string()];
@@ -400,14 +348,9 @@ fn chart_runtime(probe: AuditProbe, size: (f32, f32)) -> Runtime<AuditProbe> {
     rt
 }
 
-// ---- The row cap, its arguments and its payload ---------------------------------
 
 #[test]
 fn the_row_cap_is_the_literal_1000_and_recommend_sees_the_uncapped_count() {
-    // React `MAX_CHART_ROWS = 1000` (ChartView.tsx:43) slices `rows` to
-    // exactly 1000 (96-100); `recommendChart(fields, result.rows.length)`
-    // runs over the UNCAPPED length (55-58); the capped result spreads
-    // `...result`, so its columns survive (97-99).
     for rows in [1000, 1001, 1002] {
         let p = probe(rows_result(rows), default_fields());
         let rt = chart_runtime(p, (960.0, 640.0));
@@ -437,14 +380,9 @@ fn the_row_cap_is_the_literal_1000_and_recommend_sees_the_uncapped_count() {
     }
 }
 
-// ---- The early-return ladder ----------------------------------------------------
 
 #[test]
 fn empty_rows_outrank_a_missing_numeric_column() {
-    // React checks `result.rows.length === 0` first (131-133) and the
-    // no-numeric-field branch second (135-137): a result that trips BOTH
-    // renders the noData pane. The memoised pipeline calls sit above the
-    // returns (54-58), so the empty arm still asks the pipeline once.
     let mut p = probe(
         StatementResult::default(),
         vec![field("label", InferredFieldType::Categorical)],
@@ -478,9 +416,6 @@ fn empty_rows_outrank_a_missing_numeric_column() {
 
 #[test]
 fn an_expanded_empty_result_mounts_no_overlay() {
-    // React's early return replaces the whole tree — the expand portal is
-    // inside the main return (190-205), so an expanded-but-empty view renders
-    // only the empty pane, portal included. Both empty arms behave this way.
     let arms: Vec<(StatementResult, Vec<ChartField>, &str)> = vec![
         (StatementResult::default(), default_fields(), "无数据可视化"),
         (
@@ -503,14 +438,9 @@ fn an_expanded_empty_result_mounts_no_overlay() {
     }
 }
 
-// ---- The overlay canvas seams ----------------------------------------------------
 
 #[test]
 fn the_overlay_canvas_renders_the_folded_config_without_a_click_handler() {
-    // React's overlay canvas is `<ChartCanvas key={paletteEpoch} data={data}
-    // config={renderConfig} />` (281): the FOLDED config (grouping cleared,
-    // yAxes = the pivot series, 110-113) and no `onDataPointClick` — while
-    // the main canvas behind it carries the click (180-185).
     let mut p = grouped_probe();
     p.expanded = true;
     p.wire_renderer = true;
@@ -540,9 +470,6 @@ fn the_overlay_canvas_renders_the_folded_config_without_a_click_handler() {
 
 #[test]
 fn every_canvas_mounts_the_full_transformed_data() {
-    // React hands `data={data}` — the one transformed series — to the split
-    // tiles (169-175), the single canvas (180-185) and the overlay (281):
-    // every canvas sees the same rows.
     let mut p = grouped_probe();
     p.split_view = true;
     p.expanded = true;
@@ -560,13 +487,9 @@ fn every_canvas_mounts_the_full_transformed_data() {
     assert!(!renders[2].compact, "the overlay canvas is not compact");
 }
 
-// ---- The overlay's paint ----------------------------------------------------------
 
 #[test]
 fn the_overlay_paints_the_95_percent_surface_over_the_window() {
-    // React `bg-surface/95` (242): the overlay's fill is the base surface at
-    // 95% alpha, in both appearances (the `backdrop-blur` half of the class
-    // is the port's documented drop).
     for dark in [true, false] {
         let mut p = two_axis_probe();
         p.dark = dark;
@@ -583,9 +506,6 @@ fn the_overlay_paints_the_95_percent_surface_over_the_window() {
 
 #[test]
 fn the_overlay_bar_geometry_and_typography_are_verbatim() {
-    // React's overlay bar (244): `px-4 py-2 gap-2 border-b border-edge` with
-    // the `text-sm font-medium` `text-fg` title (245) and the `mx-1 h-4 w-px`
-    // hairline before the close button (261).
     let mut p = two_axis_probe();
     p.expanded = true;
     let rt = chart_runtime(p, (960.0, 640.0));
@@ -596,7 +516,6 @@ fn the_overlay_bar_geometry_and_typography_are_verbatim() {
     let svg = element(&rt, OVERLAY_SVG_KEY);
     let sep = element(&rt, OVERLAY_SEP_KEY);
     let close = element(&rt, "chart-view-expand-close");
-    // px-4: the row's 16pt side padding, both sides.
     assert!(
         (title.rect[0] - bar.rect[0] - 16.0).abs() <= 0.5,
         "px-4: the title starts 16pt inside the bar: {:?} {:?}",
@@ -607,8 +526,6 @@ fn the_overlay_bar_geometry_and_typography_are_verbatim() {
         ((bar.rect[0] + bar.rect[2]) - (close.rect[0] + close.rect[2]) - 16.0).abs() <= 0.5,
         "px-4: the close button ends 16pt before the bar's right edge"
     );
-    // py-2: the row's 8pt top/bottom padding. The tallest child is the
-    // captioned export button (`py-1` + the 18pt text-xs line = 26pt).
     assert!(
         (png.rect[1] - bar.rect[1] - 8.0).abs() <= 0.5,
         "py-2: the tallest child starts 8pt below the bar's top: bar {:?} png {:?}",
@@ -619,26 +536,20 @@ fn the_overlay_bar_geometry_and_typography_are_verbatim() {
         ((bar.rect[1] + bar.rect[3]) - (png.rect[1] + png.rect[3]) - 8.0).abs() <= 0.5,
         "py-2: the tallest child ends 8pt above the bar's bottom"
     );
-    // The export button's own `py-1`: 4pt + 18pt caption + 4pt = 26pt.
     assert!(
         (png.rect[3] - 26.0).abs() <= 0.5,
         "py-1 + text-xs: the captioned button is 26pt tall: {:?}",
         png.rect
     );
-    // The close button's own `py-1` around the 14pt glyph = 22pt.
     assert!(
         (close.rect[3] - 22.0).abs() <= 0.5,
         "py-1 + h-3.5: the glyph-only close button is 22pt tall: {:?}",
         close.rect
     );
-    // gap-2 between the bar's children, and mx-1 around the hairline.
     assert!(
         (svg.rect[0] - (png.rect[0] + png.rect[2]) - 8.0).abs() <= 0.5,
         "gap-2: 8pt between the PNG and SVG buttons"
     );
-    // mx-1 around the hairline: the hairline's border box sits its own 4pt
-    // margin past the row's 8pt gap (12pt total), and the close button
-    // another 4pt margin + 8pt gap past it.
     assert!(
         (sep.rect[0] - (svg.rect[0] + svg.rect[2]) - 12.0).abs() <= 0.5,
         "gap-2 + mx-1: the hairline starts 12pt past the SVG button: svg {:?} sep {:?}",
@@ -649,7 +560,6 @@ fn the_overlay_bar_geometry_and_typography_are_verbatim() {
         (close.rect[0] - (sep.rect[0] + sep.rect[2]) - 12.0).abs() <= 0.5,
         "mx-1 + gap-2: the close button starts 12pt past the hairline"
     );
-    // `text-sm font-medium` = the 14pt/500 token with its 21pt line, `text-fg`.
     assert!(
         (title.rect[3] - 21.0).abs() <= 0.5,
         "text-sm font-medium: the title's 21pt line: {:?}",
@@ -664,9 +574,6 @@ fn the_overlay_bar_geometry_and_typography_are_verbatim() {
 
 #[test]
 fn the_overlay_export_buttons_paint_their_literal_captions() {
-    // React's two buttons render the literal `PNG`/`SVG` captions in
-    // `text-xs text-fg-muted` (247-260) — the a11y labels and the painted
-    // text are both the literal.
     let mut p = two_axis_probe();
     p.expanded = true;
     let rt = chart_runtime(p, (960.0, 640.0));
@@ -691,13 +598,9 @@ fn the_overlay_export_buttons_paint_their_literal_captions() {
     }
 }
 
-// ---- The split grid's paint --------------------------------------------------------
 
 #[test]
 fn the_split_grid_is_two_padded_gap_8_columns_of_rounded_tiles() {
-    // React `grid grid-cols-1 gap-2 p-2 md:grid-cols-2` (161): the grid
-    // reserves 8pt padding, 8pt gutters and exactly two equal columns (the
-    // `md:` breakpoint ruling), and each tile is `rounded` (165).
     let mut p = two_axis_probe();
     p.split_view = true;
     let rt = chart_runtime(p, (960.0, 640.0));
@@ -705,7 +608,6 @@ fn the_split_grid_is_two_padded_gap_8_columns_of_rounded_tiles() {
     let grid = element(&rt, SPLIT_GRID_KEY);
     let first = element(&rt, "chart-view-tile-count");
     let second = element(&rt, "chart-view-tile-sum");
-    // p-2: the tiles start 8pt inside the grid, and end 8pt before its edge.
     assert!(
         (first.rect[0] - grid.rect[0] - 8.0).abs() <= 0.5,
         "p-2: the first tile starts 8pt inside the grid: {:?} {:?}",
@@ -716,15 +618,12 @@ fn the_split_grid_is_two_padded_gap_8_columns_of_rounded_tiles() {
         ((grid.rect[0] + grid.rect[2]) - (second.rect[0] + second.rect[2]) - 8.0).abs() <= 0.5,
         "p-2: the last tile ends 8pt before the grid's right edge"
     );
-    // gap-2: the 8pt gutter between the two tiles.
     assert!(
         (second.rect[0] - (first.rect[0] + first.rect[2]) - 8.0).abs() <= 0.5,
         "gap-2: an 8pt gutter between the tiles: {:?} {:?}",
         first.rect,
         second.rect
     );
-    // md:grid-cols-2: two equal columns — each tile is half of the content
-    // width beside the 208pt axis panel (the grid spans 960 - 208 = 752pt).
     assert!(
         (first.rect[2] - 364.0).abs() <= 1.0,
         "md:grid-cols-2: each tile is (752 - 2*8 - 8)/2 = 364pt: {:?}",
@@ -734,7 +633,6 @@ fn the_split_grid_is_two_padded_gap_8_columns_of_rounded_tiles() {
         (first.rect[2] - second.rect[2]).abs() <= 1.0,
         "md:grid-cols-2: the two columns are equal"
     );
-    // `rounded` on the tile.
     assert_eq!(
         element(&rt, "chart-view-tile-count").radius,
         k.radius.sm,
@@ -744,8 +642,6 @@ fn the_split_grid_is_two_padded_gap_8_columns_of_rounded_tiles() {
 
 #[test]
 fn the_tile_chip_is_the_11px_medium_muted_axis_label() {
-    // React's tile chip (166-168): `text-[11px] font-medium text-fg-muted`
-    // — the 11pt/500 token with its 12pt line, in the muted foreground.
     let mut p = two_axis_probe();
     p.split_view = true;
     let rt = chart_runtime(p, (960.0, 640.0));
@@ -763,13 +659,9 @@ fn the_tile_chip_is_the_11px_medium_muted_axis_label() {
     );
 }
 
-// ---- The axis-configurator slot -----------------------------------------------------
 
 #[test]
 fn the_axis_slot_placeholder_paints_the_panel_surface() {
-    // The placeholder keeps the React AxisConfigurator panel's chrome
-    // (`flex w-52 shrink-0 flex-col border-r border-edge bg-surface-alt`):
-    // the `bg-surface-alt` fill and the note's muted foreground.
     let p = mounted_probe();
     let rt = chart_runtime(p, (960.0, 640.0));
     let k = kit(true);
@@ -787,9 +679,6 @@ fn the_axis_slot_placeholder_paints_the_panel_surface() {
 
 #[test]
 fn the_axis_slot_receives_the_live_config_with_the_grouping_intact() {
-    // React hands AxisConfigurator the LIVE `config` — grouping intact, the
-    // user's own y axes — in both mounts (150-155, 274-279); the folded
-    // renderConfig is the canvas's business alone (110-113).
     let mut p = grouped_probe();
     let log = Rc::clone(&p.axis_log);
     p.axis_slot = Some(make_axis_slot(log));
@@ -823,12 +712,9 @@ fn the_axis_slot_receives_the_live_config_with_the_grouping_intact() {
     assert!(has("chart.expandTitle"));
 }
 
-// ---- Wiring through the toolbar -------------------------------------------------------
 
 #[test]
 fn the_view_forwards_its_split_state_to_the_toolbar_button() {
-    // React `splitView={splitView}` (146): the toolbar's split button paints
-    // its pressed chip from the state the caller owns.
     let mut p = two_axis_probe();
     p.split_view = true;
     let rt = chart_runtime(p, (960.0, 640.0));
@@ -839,7 +725,6 @@ fn the_view_forwards_its_split_state_to_the_toolbar_button() {
         "the split button paints the accent chip while split"
     );
 
-    // Unsplit: the same button paints no accent fill.
     let p = two_axis_probe();
     let rt = chart_runtime(p, (960.0, 640.0));
     assert_ne!(
@@ -851,10 +736,6 @@ fn the_view_forwards_its_split_state_to_the_toolbar_button() {
 
 #[test]
 fn selecting_an_export_item_closes_the_dropdown_through_the_view_seam() {
-    // React's dropdown closes after an entry is chosen — and the view owns
-    // the dismissal seam the strip calls (the T059 `onClose` wiring). One
-    // press opens the panel, the entry's select routes the export AND the
-    // close back through the view, and the rebuild drops the panel.
     let p = two_axis_probe();
     let mut rt = chart_runtime(p, (960.0, 640.0));
     click(&mut rt, "chart-export-button");

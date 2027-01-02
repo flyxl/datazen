@@ -1,8 +1,3 @@
-//! Literal byte-range traversal for already validated local JSON documents.
-//! Storage callers retain their own accepted schema, duplicate-key policy,
-//! file revision, locks, and raw-byte publication authority.
-/// This scanner indexes ranges only in already serde-validated JSON, never
-/// interpreting/narrowing an unknown field's value or rewriting its bytes.
 pub(crate) struct SpanReader<'a, E> {
     invalid: fn() -> E,
     bytes: &'a [u8],

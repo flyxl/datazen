@@ -1,5 +1,3 @@
-//! Common insert-only, single-table plan. Workers supply the verified endpoints
-//! and any type adapters after checking their respective database capabilities.
 use super::{live_transfer_scope, transfer_support::TransferObservation};
 use datazen::migration::data_transfer::{
     column_ir_types_by_source, execute_transfer_data_with_write_observer,
@@ -61,8 +59,6 @@ pub(super) fn insert_job(
     })
 }
 
-/// A plan borrows the very connections whose schemas and identities were checked.
-/// It cannot outlive these handles or execute against a different pair.
 pub(super) struct Plan<'a> {
     pub(super) source: (&'a dyn DatabaseDriver, &'a ConnectionHandle),
     pub(super) target: (&'a dyn DatabaseDriver, &'a ConnectionHandle),

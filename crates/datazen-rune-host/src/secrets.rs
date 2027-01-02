@@ -1,42 +1,20 @@
-//! The host's password encryption key (T10): the 32-byte AES master key the
-//! connection store encrypts passwords with, and where it lives. The
-//! semantics are the desktop `key_backend`/`key_store` ladder, host-scoped:
-//!
-//! 1. `DATAZEN_NATIVE_KEYRING=file` → a `.key` file beside the store
-//!    (0600) — the headless and CI escape hatch.
-//! 2. unset / `keyring` → the OS keychain via the `keyring` crate (service
-//!    `datazen-native`, account `app-encryption-key`). A keyring that
-//!    cannot be reached falls back to a legacy `.key` file when one exists;
-//!    with neither, loading fails closed — a new key would leave existing
-//!    encrypted passwords unreadable.
-//!
-//! The backend is resolved once per key load, not per call: the environment
-//! cannot flip a running store's backend underneath a caller.
 
 use std::path::{Path, PathBuf};
 
-/// The keyring entry the master key lives in.
 pub const KEYRING_SERVICE: &str = "datazen-native";
 pub const KEYRING_ACCOUNT: &str = "app-encryption-key";
-/// The file backend's file, beside the connection store.
 const KEY_FILE: &str = ".key";
 
-/// Where the master key lives.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum KeyBackend {
-    /// A plaintext `.key` file (explicit opt-in).
     File,
-    /// The OS keychain via the `keyring` crate.
     Keyring,
 }
 
-/// Resolve the backend from the environment once. Unset and unrecognized
-/// values select the keyring — the desktop's default on Linux.
 pub fn resolve_key_backend() -> KeyBackend {
     backend_from_env_value(std::env::var("DATAZEN_NATIVE_KEYRING").as_deref().ok())
 }
 
-/// The pure mapping, so the rule itself is pinnable by a test.
 pub fn backend_from_env_value(value: Option<&str>) -> KeyBackend {
     match value {
         Some("file") => KeyBackend::File,
@@ -44,12 +22,10 @@ pub fn backend_from_env_value(value: Option<&str>) -> KeyBackend {
     }
 }
 
-/// Load or create the 32-byte master key from the given backend.
 pub fn load_or_create_master_key(data_dir: &Path, backend: KeyBackend) -> Result<[u8; 32], String> {
     load_master_key(data_dir, backend, true)
 }
 
-/// When a profile may already contain ciphertext, only an existing key may be used.
 pub(crate) fn load_master_key(
     data_dir: &Path,
     backend: KeyBackend,
@@ -65,7 +41,6 @@ pub(crate) fn load_master_key(
     }
 }
 
-/// Use the host's existing vault backends with a separate model-profile key.
 pub(crate) fn load_ai_profile_key(
     data_dir: &Path,
     backend: KeyBackend,
@@ -81,8 +56,6 @@ pub(crate) fn load_ai_profile_key(
     }
 }
 
-/// Archive validation only reads the destination key. In particular it
-/// must not migrate a legacy key or create a new one during validation.
 pub(crate) fn read_archive_key(data_dir: &Path, ai: bool) -> Result<[u8; 32], String> {
     if resolve_key_backend() == KeyBackend::File {
         return load_from_file(data_dir, false);
@@ -115,8 +88,6 @@ fn create_key_file(data_dir: &Path) -> Result<[u8; 32], String> {
     let key = generate_key();
     let write_error = |_| "could not create the password key file".to_string();
     std::fs::create_dir_all(data_dir).map_err(write_error)?;
-    // A NamedTempFile starts owner-only on Unix. Publish a fully written key
-    // without replacing a key another process may have installed meanwhile.
     let mut tmp = tempfile::NamedTempFile::new_in(data_dir).map_err(write_error)?;
     tmp.write_all(encode_key_b64(&key).as_bytes())
         .map_err(write_error)?;
@@ -187,7 +158,6 @@ fn resolve_keyring_key(
     match read {
         Ok(key_b64) => {
             let key = decode_key_b64(&key_b64)?;
-            // A different legacy file key may still be needed for recovery.
             if matches!(read_key_file(data_dir), Ok(Some(file_key)) if file_key == key) {
                 remove_key_file(data_dir);
             }
@@ -195,8 +165,6 @@ fn resolve_keyring_key(
         }
         Err(keyring::v1::Error::NoEntry) => {
             if let Some(key) = read_key_file(data_dir)? {
-                // Migrate the legacy file key into the keyring best-effort;
-                // the file stays when the keyring will not take it.
                 if store(&encode_key_b64(&key)).is_ok() {
                     remove_key_file(data_dir);
                 }
@@ -220,9 +188,6 @@ fn encode_key_b64(key: &[u8; 32]) -> String {
     base64::engine::general_purpose::STANDARD.encode(key)
 }
 
-/// The keyring failed: a legacy `.key` file is the documented escape hatch;
-/// with neither, fail closed — a new key would leave existing encrypted
-/// passwords unreadable.
 fn legacy_key_or_fail(data_dir: &Path) -> Result<[u8; 32], String> {
     if let Some(key) = read_key_file(data_dir)? {
         return Ok(key);

@@ -1,46 +1,23 @@
-//! T060: the `AiCodeBlock` state and pure helpers (`ai_code_block.rs`
-//! renders them).
-//!
-//! Everything here is host-independent: the SQL-dialect union, the
-//! `isSqlCodeBlock` / `looksLikeSql` detection (`lib/aiMessageBlocks.ts`),
-//! the header label, the `AiCodeBlockProps`, and the
-//! [`AiCodeBlockState`] that holds React's `useState` pieces plus the
-//! `useCopyFeedback` confirmation. The component in
-//! [`super::ai_code_block`] only builds the tree from these and the
-//! host's callbacks.
 
 use std::rc::Rc;
 
-/// How long the copied confirmation stays up before reverting to the copy
-/// icon (React `COPIED_FEEDBACK_MS`).
 pub const COPIED_FEEDBACK_MS: u64 = 1500;
 
-/// React `SQL_DIALECTS` (`AiCodeBlock.tsx`): the seven dialects the dialect
-/// select offers, in React's order.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum SqlDialect {
-    /// `postgresql` — also the `sqlDialect` prop default.
     #[default]
     PostgreSql,
-    /// `mysql`.
     MySql,
-    /// `sqlite`.
     Sqlite,
-    /// `mariadb`.
     MariaDb,
-    /// `sqlserver`.
     SqlServer,
-    /// `oracle`.
     Oracle,
-    /// `clickhouse`.
     ClickHouse,
 }
 
 impl SqlDialect {
     crate::ui::choice_labels! {
-        /// The value React stores (`SelectOption.value`).
         pub fn value;
-        /// The label React shows (`SelectOption.label`).
         pub fn label;
         {
             PostgreSql => ("postgresql", "PostgreSQL"),
@@ -51,12 +28,9 @@ impl SqlDialect {
             Oracle => ("oracle", "Oracle"),
             ClickHouse => ("clickhouse", "ClickHouse"),
         }
-        /// Every dialect, in the select's order.
         pub const ALL: [SqlDialect; 7];
     }
 
-    /// The stored value back to its dialect; `None` for a value React's
-    /// list does not know.
     pub fn from_value(value: &str) -> Option<Self> {
         Self::ALL
             .into_iter()
@@ -64,18 +38,12 @@ impl SqlDialect {
     }
 }
 
-/// React `SQL_KEYWORDS_RE` (`lib/aiMessageBlocks.ts`): the statement
-/// starters that make a block SQL-looking, matched case-insensitively
-/// against the first line.
 const SQL_KEYWORDS: [&str; 21] = [
     "SELECT", "INSERT", "UPDATE", "DELETE", "WITH", "CREATE", "ALTER", "DROP", "EXPLAIN", "SHOW",
     "DESCRIBE", "PRAGMA", "TRUNCATE", "GRANT", "REVOKE", "BEGIN", "COMMIT", "ROLLBACK", "SET",
     "USE", "VACUUM",
 ];
 
-/// React `isSqlCodeBlock` (`lib/aiMessageBlocks.ts`): a block is SQL when
-/// its language tag is a SQL language (case-insensitive) or its first line
-/// starts with a SQL keyword.
 pub fn is_sql_code_block(language: &str, code: &str) -> bool {
     const SQL_LANGUAGES: [&str; 6] = [
         "sql",
@@ -91,10 +59,6 @@ pub fn is_sql_code_block(language: &str, code: &str) -> bool {
     looks_like_sql(code)
 }
 
-/// React `looksLikeSql`: the first line, trimmed, starts with a SQL
-/// keyword followed by a word boundary. The leading alphabetic run is the
-/// candidate word, so `SELECTED` is not `SELECT`, and a digit or `_`
-/// immediately after the run defeats the boundary, exactly as `\b` does.
 pub fn looks_like_sql(code: &str) -> bool {
     let first_line = code.lines().next().unwrap_or("");
     let trimmed = first_line.trim_start();
@@ -115,8 +79,6 @@ pub fn looks_like_sql(code: &str) -> bool {
     SQL_KEYWORDS.contains(&word.to_ascii_uppercase().as_str())
 }
 
-/// React's header label: the language tag as given, else `sql` for a
-/// SQL-looking block, else `code`.
 pub fn code_block_label<'a>(language: &'a str, is_sql: bool) -> &'a str {
     if !language.is_empty() {
         language
@@ -127,13 +89,10 @@ pub fn code_block_label<'a>(language: &'a str, is_sql: bool) -> &'a str {
     }
 }
 
-/// The label as rendered: React uppercases it with CSS (`uppercase`).
 pub fn display_label(language: &str, is_sql: bool) -> String {
     code_block_label(language, is_sql).to_uppercase()
 }
 
-/// The language `onRunCode` receives: React passes `language || 'sql'`,
-/// even for a block that is only SQL-looking through its content.
 pub fn run_language<'a>(language: &'a str) -> &'a str {
     if language.is_empty() {
         "sql"
@@ -142,21 +101,12 @@ pub fn run_language<'a>(language: &'a str) -> &'a str {
     }
 }
 
-/// React's `useState` pieces plus the `useCopyFeedback` confirmation, kept
-/// in the app's state `S` because Rune has no component-local state.
 #[derive(Clone, Debug)]
 pub struct AiCodeBlockState {
-    /// React `fullscreen`.
     pub fullscreen: bool,
-    /// React `selectedDialect`, seeded from the `sqlDialect` prop.
     pub selected_dialect: SqlDialect,
-    /// Whether the dialect listbox is open.
     pub dialect_open: bool,
-    /// React `copied`: the confirmation is showing.
     pub copied: bool,
-    /// Monotonic id of the most recent copy request; `useCopyFeedback`'s
-    /// `requestIdRef`, so a late failure or timer cannot clear a newer
-    /// confirmation.
     pub copy_request: u64,
 }
 
@@ -173,8 +123,6 @@ impl Default for AiCodeBlockState {
 }
 
 impl AiCodeBlockState {
-    /// Seeds the dialect from the `sqlDialect` prop; an unknown value
-    /// falls back to PostgreSQL (see the module docs).
     pub fn new(sql_dialect: &str) -> Self {
         Self {
             selected_dialect: SqlDialect::from_value(sql_dialect).unwrap_or_default(),
@@ -182,41 +130,30 @@ impl AiCodeBlockState {
         }
     }
 
-    /// React `toggleFullscreen`: flips `fullscreen`.
     pub fn toggle_fullscreen(&mut self) {
         self.fullscreen = !self.fullscreen;
         self.dialect_open = false;
     }
 
-    /// React `handleDialectChange`: picks a dialect; the listbox closes
-    /// in the same press (the kit select closes on choose).
     pub fn set_dialect(&mut self, dialect: SqlDialect) {
         self.selected_dialect = dialect;
         self.dialect_open = false;
     }
 
-    /// The dialect trigger's press: opens or closes the listbox.
     pub fn toggle_dialect_open(&mut self) {
         self.dialect_open = !self.dialect_open;
     }
 
-    /// Presses outside and Escape close the listbox.
     pub fn close_dialect(&mut self) {
         self.dialect_open = false;
     }
 
-    /// React `copy`: the optimistic mark. Sets the confirmation, arms a
-    /// fresh full window (a second click owns a new request id), and
-    /// returns that id for the host's failure / expiry report.
     pub fn copy_pressed(&mut self) -> u64 {
         self.copy_request += 1;
         self.copied = true;
         self.copy_request
     }
 
-    /// The `COPIED_FEEDBACK_MS` timer firing: clears the confirmation
-    /// only when `request` is still the most recent one. Returns whether
-    /// it cleared.
     pub fn expire_copy_feedback(&mut self, request: u64) -> bool {
         if request == self.copy_request {
             self.copied = false;
@@ -226,10 +163,6 @@ impl AiCodeBlockState {
         }
     }
 
-    /// A failed clipboard write: rolls the confirmation back, only when
-    /// `request` is still the most recent one — a late failure cannot
-    /// erase a newer, successful confirmation. Returns whether it
-    /// rolled back.
     pub fn fail_copy(&mut self, request: u64) -> bool {
         if request == self.copy_request {
             self.copied = false;
@@ -240,34 +173,22 @@ impl AiCodeBlockState {
     }
 }
 
-/// React `AiCodeBlockProps` (`AiCodeBlock.tsx`); the callbacks live on the
-/// [`AiCodeBlock`] builder, not here, so a block can be described without
-/// naming its host.
 #[derive(Clone, Debug)]
 pub struct AiCodeBlockProps {
-    /// React `language`: the fenced block's tag, possibly empty.
     pub language: String,
-    /// React `code`: the block's text.
     pub code: String,
-    /// React `sqlDialect` (default `postgresql`): seeds
-    /// [`AiCodeBlockState::selected_dialect`].
     pub sql_dialect: SqlDialect,
-    /// React `showActions` (default `true`).
     pub show_actions: bool,
-    /// React `isStreaming` (default `false`).
     pub is_streaming: bool,
 }
 
 impl Default for AiCodeBlockProps {
-    /// An empty block with React's defaults.
     fn default() -> Self {
         Self::new("", "")
     }
 }
 
 impl AiCodeBlockProps {
-    /// A block with React's defaults: `postgresql` dialect, actions
-    /// shown, not streaming.
     pub fn new(language: impl Into<String>, code: impl Into<String>) -> Self {
         Self {
             language: language.into(),
@@ -279,19 +200,12 @@ impl AiCodeBlockProps {
     }
 
     crate::ui::setters! {
-        /// React `sqlDialect`.
         pub sql_dialect: SqlDialect;
-        /// React `showActions`.
         pub show_actions: bool;
-        /// React `isStreaming`.
         pub is_streaming: bool;
     }
 }
 
-/// Applies a dialect choice from the kit select: a known value picks the
-/// dialect, an unknown one leaves it alone (the kit only offers known
-/// values, so this guards a stale stored value rather than a row the
-/// listbox can show); the listbox closes either way.
 pub fn apply_dialect_choice<S>(
     set_dialect: SetDialectFn<S>,
     close_dialect: CloseDialectFn<S>,
@@ -304,22 +218,14 @@ pub fn apply_dialect_choice<S>(
     close_dialect(s);
 }
 
-/// Reads the block's state out of the app's `S` (a clone: the message
-/// wiring addresses one slot per rendered block, which a bare fn pointer
-/// cannot express — see `ai_message_content.rs`).
 pub type ReadCodeBlockStateFn<S> = Rc<dyn Fn(&S) -> AiCodeBlockState>;
 
-/// Flips `fullscreen` on the app's `S`.
 pub type ToggleFullscreenFn<S> = Rc<dyn Fn(&mut S)>;
 
-/// Picks a dialect on the app's `S`.
 pub type SetDialectFn<S> = Rc<dyn Fn(&mut S, SqlDialect)>;
 
-/// Opens or closes the dialect listbox on the app's `S`.
 pub type ToggleDialectOpenFn<S> = Rc<dyn Fn(&mut S)>;
 
-/// Closes the dialect listbox on the app's `S`.
 pub type CloseDialectFn<S> = Rc<dyn Fn(&mut S)>;
 
-/// The optimistic copy mark on the app's `S`; returns the request id.
 pub type CopyPressedFn<S> = Rc<dyn Fn(&mut S) -> u64>;

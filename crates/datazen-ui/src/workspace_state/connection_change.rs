@@ -1,5 +1,3 @@
-//! A bare table name has no identity outside the live catalog. Never project a
-//! former connection's table tab onto the first preview in the new database.
 use crate::data_grid::DataGrid;
 use crate::types::Section;
 use crate::{i18n::t, state_def::AppState, ui::result_message::MessageKind};
@@ -48,8 +46,6 @@ impl AppState {
         {
             return false;
         }
-        // Deselect before closing. Otherwise closing the active tab can trigger
-        // a read for its neighbour against the incoming session.
         if self.tabs.selected_table().is_some() {
             self.tabs.clear_selection();
         }
@@ -67,7 +63,6 @@ impl AppState {
         true
     }
 
-    // Structure, widget and foreign-key lookups all belong to the old catalog.
     pub(crate) fn clear_catalog_views(&mut self) {
         self.structures.clear();
         self.widget_bars.clear();
@@ -160,7 +155,6 @@ impl AppState {
                     if prefill {
                         crate::app::native_onboarding::prefill_sample(self, &id);
                     }
-                    // Do not automatically preview any table or run a query.
                     return;
                 }
                 if self
@@ -168,7 +162,6 @@ impl AppState {
                     .current(self)
                     .is_some_and(|owner| owner.document_reads)
                 {
-                    // A document catalog belongs to its collection pane, not the SQL table preview.
                     return;
                 }
                 if switched {
@@ -192,9 +185,6 @@ impl AppState {
             Err(sentence) => {
                 self.finish_history_row_open(generation, &id, false);
                 self.reconcile_failed_kv_open(&id);
-                // The Connections home replaces its lane with the full retry
-                // panel; the workspace keeps its live session, so the failure
-                // rides the dismissible notice (`connection_open_view`).
                 self.failed_connection_open = match self.active {
                     Section::Workspace => Some((id, sentence.clone())),
                     Section::Connections if self.desktop_connection.is_none() => {

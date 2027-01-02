@@ -1,7 +1,3 @@
-//! T247 audit (tester): independent checks of the result step, from
-//! separately-written scenes: the status role channel, the verdict color
-//! split observed through two fresh mounts, geometry at both sizes, and
-//! the light theme path.
 
 use rune::{col, Cx, El, Env, Runtime};
 

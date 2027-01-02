@@ -1,4 +1,3 @@
-//! Host wiring for the shared AI context and context-directory settings.
 
 use super::super::ai_settings_section::{AiSettingsSection, CONTEXT_DIR_SAVED_WINDOW};
 use super::{owns_model_settings, AppState};

@@ -1,4 +1,3 @@
-//! Application state definitions.
 
 use crate::components::ai::{AiChatPanelState, AiPendingDraft, AiWriteProposalHostState};
 use crate::data_grid::DataGrid;
@@ -53,21 +52,11 @@ crate::state_macros::state_with_defaults! {
         pub grid: DataGrid = DataGrid::new(),
         pub(crate) table_drafts: crate::workspace_state::table_drafts::TableDrafts,
         pub workspace: MemoryWorkspace = workspace,
-        /// All desktop operations go through the adapter.
         pub desktop: Box<dyn DesktopAdapter> = Box::new(UnimplementedAdapter),
-        /// Only explicit demo state has profiles before a host answers.
-        /// Preserve the last successful list if a refresh fails.
         pub desktop_connections: Option<Vec<ConnectionProfile>>,
-        /// The adapter's last error, displayed on the connections page.
         pub desktop_error: Option<String>,
-        /// A failed driver preference write, shown only in Settings → Extensions.
         pub(crate) native_driver_settings_error: Option<String>,
-        /// Only the connection list load error gates startup. Other adapter
-        /// failures (including opening a connection) stay in the page banner.
         pub connections_load_error: Option<String>,
-        /// The value-presentation registry (issue-32): filled by the shared
-        /// bootstrap chain (`start_shared_app_state`) with the bundled
-        /// contributions; the settings/snapshot layer reads it.
         pub value_presentation_registry:
             crate::support::value_presentation::registry::ValuePresentationRegistry,
         pub tabs: Tabs = Tabs::new(),
@@ -81,7 +70,6 @@ crate::state_macros::state_with_defaults! {
         pub(crate) query_database_switch: crate::query_database_switch::DatabaseSwitch,
         pub(crate) query_plan: Option<NativeExplainState>,
         pub query_database_targets: std::collections::HashMap<u32, datazen_ui_api::NativeQueryDatabase>,
-        /// The page the workspace last opened for the selected table tab.
         pub table_page: u32,
         pub(crate) table_page_sizes:
             std::collections::BTreeMap<u32, (crate::workspace_state::TablePageSizeOwner, u32)>,
@@ -90,11 +78,8 @@ crate::state_macros::state_with_defaults! {
         pub(crate) table_page_size_retry: Option<(crate::workspace_state::TablePageSizeOwner, u32)>,
         pub(crate) time_display_read: crate::workspace_state::time_display::TimeDisplayRead,
         pub(crate) table_page_size_offer: Option<(crate::workspace_state::TablePageSizeOwner, u32)>,
-        /// In-memory user-selected sort, scoped to a table tab in this session.
-        /// No entry means use the existing unsorted/default driver path.
         pub(crate) manual_table_sorts: std::collections::BTreeMap<u32, ColumnSort>,
         pub(crate) table_detail: crate::data_grid::detail::TableDetail,
-        /// React `ContentView`'s detail drawer state for the selected Query panel.
         pub(crate) query_detail_open: bool,
         pub(crate) table_freeze: crate::data_grid::freeze::TableFreeze,
         pub(crate) table_binary_load: crate::data_grid::binary_load::State,
@@ -103,15 +88,12 @@ crate::state_macros::state_with_defaults! {
         pub(crate) column_presentation:
             crate::data_grid::native_column_presentation::GridColumnPresentation,
         pub(crate) table_field_filter: crate::data_grid::field_filter::TableFieldFilter,
-        /// The filter the table page is opened with.
         pub filter: Option<ColumnFilter>,
         pub(crate) structured_logic: datazen_ui_api::FilterConnector = datazen_ui_api::FilterConnector::And,
         pub(crate) structured_filter: Vec<datazen_ui_api::FilterCondition>,
-        /// The column the filter bar targets, as an index into the loaded page.
         pub filter_column: u32,
         pub filter_editor: TextEdit = TextEdit::new(String::new()),
         pub(crate) filter_sql_request_id: u64,
-        /// Navigator/object-tree filter text (A1: value search/filter).
         pub(crate) navigator_saved_delete: crate::views::navigator_saved_delete::SavedDelete,
         pub(crate) navigator_saved_object_filter: crate::views::navigator_saved_object_filter::Slot,
         pub(crate) navigator_connection_menu: Option<crate::views::NavigatorConnectionMenuRequest>,
@@ -130,14 +112,10 @@ crate::state_macros::state_with_defaults! {
         pub(crate) navigator_objects: crate::views::navigator::native_objects::NavigatorObjects,
         pub(crate) navigator_connection_branch: Option<(String, String)>,
         pub(crate) native_folders: crate::views::navigator::folder_live::FolderUi,
-        /// Session-only recently opened connections (most recent first). UI state
-        /// for A1 tree hierarchy; not persisted and not part of any contract.
         pub recent_connection_ids: Vec<String>,
         pub results: QueryResultSession,
         pub(crate) query_chart_renderers: RendererCache<u32>,
-        /// A3: favorites/history/snippets sidebar inside the query workspace.
         pub query_sidebar_panel: QuerySidebarPanel = QuerySidebarPanel::Favorites,
-        /// Session-only disclosure. An idle editor starts with the full pane.
         pub(crate) query_sidebar_open: bool,
         pub(crate) query_library_docks: Option<crate::query_history_state::QueryLibraryDocks>,
         pub(crate) query_sidebar_drag_epoch: u64,
@@ -151,62 +129,39 @@ crate::state_macros::state_with_defaults! {
         pub(crate) query_completion_refresh_serial: u64,
         pub(crate) app_archive: crate::native_app_archive::ArchiveDialog,
         pub(crate) result_message: crate::native_result_message::NativeResultMessage,
-        /// The query generation: bumped by every run and every cancel. A result page
-        /// from a generation that is not the current one is dropped.
         pub query_generation: u32,
-        /// The table read generation (N1): bumped by every read request. A job
-        /// delivery from a generation that is not the current one is dropped.
         pub read_generation: u32,
-        /// A read job the host accepted and has not answered yet (N1). While it
-        /// is in flight the grid keeps its previous page and the footer says so.
         pub table_loading: Option<u32>,
         pub(crate) table_read_error: Option<String>,
         pub(crate) native_grid_export: crate::data_grid::native_export::NativeGridExport,
         pub(crate) table_next_probe: Option<crate::workspace_state::TableNextProbe>,
-        /// A commit job the host accepted and has not answered yet (N1). The
-        /// dirty marks stay until the delivery lands.
         pub commit_loading: Option<u32>,
         pub(crate) table_commit_error: Option<String>,
         pub(crate) edit_preview: crate::native_edit_preview::NativeEditPreview,
-        /// A query job the host accepted and has not answered yet (N1).
         pub query_loading: Option<u32>,
         pub(crate) native_query: Option<crate::native_query_close::NativeQuery>,
         pub(crate) native_query_transactions: crate::native_query_transactions::NativeQueryTransactions,
         pub(crate) native_table_transactions:
             crate::native_table_transactions::NativeTableTransactionState,
-        /// An open job the host accepted and has not answered yet (N3): the
-        /// connections page says so until the catalog or the failure lands.
         pub connect_loading: Option<u32>,
-        /// Saved connection whose host open job is still pending (N3).
         pub(crate) connecting_connection_id: Option<String>,
-        /// The saved connection whose most recent open attempt failed, together
-        /// with the host's user-facing failure sentence.
         pub(crate) failed_connection_open: Option<(String, String)>,
         #[cfg(any(target_os = "linux", target_os = "macos"))]
         pub(crate) onboarding_sample_open: Option<(u32, String, bool)>,
         pub(crate) sql_close_request: Option<datazen_ui_api::native_sql_close::Request>,
         pub(crate) sql_close_request_id: u64,
         pub(crate) sql_close_notice: Option<String>,
-        /// The live host's catalog once its open job answered one (N3); None
-        /// means the memory port's catalog is the truth (the demo path).
         pub desktop_catalog: Option<datazen_ui_api::Catalog>,
-        /// Some marks a progressively discovered catalog, even after every
-        /// listed database is ready. Relation tabs keep literal scoped identities.
         pub(crate) deferred_db_catalogs: Option<
             std::collections::BTreeMap<String, crate::workspace_state::catalog_deferred::DeferredDatabase>,
         >,
         pub(crate) native_kv: Option<crate::views::native_kv::KvWorkbench>,
         pub(crate) parked_redis:
             std::collections::BTreeMap<String, crate::views::native_kv::KvWorkbench>,
-        /// Never rendered. Absorbs late edits after the owning tab or control closes.
         pub(crate) detached_input: rune::TextEdit = rune::TextEdit::new(String::new()),
-        /// The live session's connection id (N3): the refresh path re-opens it.
         pub desktop_connection: Option<String>,
-        /// Catalog nodes the tree keeps collapsed, by path: "db" or "db/schema".
         pub collapsed: std::collections::BTreeSet<String>,
-        /// Which side of the selected table tab the workspace shows.
         pub table_view: TableView = TableView::Data,
-        /// The ER diagram's open schema, as (database, schema).
         pub(crate) er_metadata: crate::views::er::metadata::State,
         pub er_schema: Option<(String, String)>,
         pub(crate) er_database_tab: Option<crate::schema_workflows_state::ErDatabaseTab>,
@@ -222,21 +177,15 @@ crate::state_macros::state_with_defaults! {
         pub(crate) er_layered_cache: crate::views::er::mounted_layered::LayoutCache,
         pub(crate) er_collapsed_overrides: std::collections::BTreeMap<String, bool>,
         pub er_graph_interaction: crate::graph_canvas::GraphInteraction,
-        /// ER box positions per table, canvas points. UI state only, never the port.
         pub er_positions: std::collections::BTreeMap<String, (f32, f32)>,
-        /// The box being dragged: its table and where the gesture started.
-        /// Column-change drafts per table, kept until applied. UI state.
         pub column_drafts: std::collections::BTreeMap<String, Vec<ColumnDraft>>,
         pub(crate) native_column_submission: crate::views::structure::ColumnSubmission,
         pub(crate) connected_column_selection: Option<(u32, u32, String)>,
         pub draft_name: TextEdit = TextEdit::new(String::new()),
         pub draft_type: TextEdit = TextEdit::new(String::new()),
-        /// The settings page's inputs and its last rejected write.
         pub page_size_input: TextEdit = TextEdit::new(String::new()),
         pub max_rows_input: TextEdit = TextEdit::new(String::new()),
         pub settings_error: Option<String>,
-        /// Selected settings section (A6): grouped navigation + deep-link within
-        /// the settings page. Addressable by key so a specific section can be opened.
         pub(crate) settings_content: crate::views::settings_content_state::SettingsContentState,
         pub(crate) native_mcp_launch_permission: datazen_ui_api::NativeMcpLaunchPermission = datazen_ui_api::NativeMcpLaunchPermission::Unavailable,
         pub(crate) native_mcp_launch_saved: Option<bool>,
@@ -269,102 +218,50 @@ crate::state_macros::state_with_defaults! {
         pub(crate) prompt_settings: crate::views::prompts_live::LivePromptSettings,
         pub(crate) appearance_select: Option<usize>,
         pub(crate) appearance_error: Option<String>,
-        /// The theme toggle's popover state (React `ThemeToggle`'s `open` cell).
-        /// The titlebar owns the toggle, so the flag lives here next to the other
-        /// chrome cells instead of in a component that is rebuilt every frame.
         pub theme_toggle_open: bool,
-        /// The root owns menu state; both successful and failed loads use the same chrome.
         pub(crate) titlebar_menu: crate::components::menu_bar::MenuBarState,
-        /// A1: the connections home's filter input (name/engine/id search).
         pub connection_search: TextEdit = TextEdit::new(String::new()),
-        /// A1: the connections card list's expanded state (show all / show less).
         pub connections_show_all: bool,
-        /// T144: which home row owns the copy marker, and its real runtime deadline
-        /// (seconds). Cleared by `home_copy_tick` in the app poll; not a boolean.
         pub home_copied_id: Option<String>,
         pub home_copied_until: Option<f64>,
-        /// The connection form dialog is open over the home.
         pub connection_dialog_open: bool,
         pub(crate) connection_edit: Option<crate::connections_io_state::ConnectionEdit>,
         pub(crate) connection_rename: Option<crate::connections_io_state::ConnectionRename>,
-        /// The generation of a connection dialog open (`Dialog::open_epoch`):
-        /// bumped by `open_connection_dialog`, so a reopened dialog's body starts
-        /// at the top instead of at the offset it had before it closed.
         pub connection_dialog_epoch: u64,
         pub(crate) connection_mutation_id: u64,
         pub(crate) connection_save: crate::connections_io_state::ConnectionSaveState,
-        /// The import dialog (the React share dialog's import mode) is open.
         pub import_dialog_open: bool,
         pub(crate) navigator_connection_export: crate::views::navigator::connection_export_live::Slot,
-        /// T022: the install-wapp dialog (React `InstallWappDialog.tsx`) is open
-        /// over the window; the root modal layer (`views/modals.rs`) mounts it.
         pub install_wapp_open: bool,
-        /// The generation of an install-wapp dialog open (`Dialog::open_epoch`);
-        /// see [`Self::connection_dialog_epoch`].
         pub install_wapp_epoch: u64,
-        /// T022: the dialog's step (React's `InstallStep`): the pick step, then
-        /// the review of the inspected package. The host inspect seam that
-        /// advances it is the wapps management page wiring (T072).
         pub install_wapp_step: InstallWappStep = InstallWappStep::Select,
-        /// The host's reviewed display receipt, kept with its opaque pick token.
         pub install_wapp_preview: Option<datazen_ui_api::ReviewedWapp>,
-        /// T022: the pick→inspect pass is in flight (React's `inspecting`).
         pub install_wapp_inspecting: bool,
-        /// T022: the confirm→install pass is in flight (React's `installing`).
         pub install_wapp_installing: bool,
-        /// T022: the install flow's last error (the dialog's error branch).
         pub install_wapp_error: Option<String>,
-        /// T072: the wapp store's installed list (React `wappStore.wapps`),
-        /// filled by the most recent successful list for this adapter. AI tool
-        /// summaries are already authorized list metadata, not UI grants.
         pub wapps: Vec<WappSummary>,
-        /// T072: the store's `loaded` flag — the page's mount-time fetch gate
-        /// (React: `if (!loaded) void fetch()`).
         pub wapps_loaded: bool,
         pub(crate) wapps_snapshot_known: bool,
         pub(crate) wapps_pending: Option<u32>,
         pub(crate) wapps_generation: u32,
         pub(crate) wapps_list_problem: Option<datazen_ui_api::WappListError>,
-        /// T072: the store's `error` slot (a failed fetch, or the store-side
-        /// error of a failed toggle/uninstall command — React's store writes
-        /// only the error on failure and keeps the list).
         pub wapps_error: Option<String>,
-        /// T072: the page's search box (React's `search`, restored from the
-        /// workspace panel snapshot on mount — the state simply persists, so
-        /// the snapshot round-trip is a no-op of the same observable behaviour).
         pub wapp_search: TextEdit = TextEdit::new(String::new()),
-        /// T072: the page's filter chip (React's `filter`, defaulting to
-        /// Workspace the way the snapshot fallback does).
         pub wapp_filter: WappFilter = WappFilter::Workspace,
-        /// T072: the page's action error (React's `actionError` — a failed
-        /// toggle or uninstall the page caught).
         pub wapp_action_error: Option<String>,
-        /// One confirmed host action at a time; stale worker receipts are ignored.
         pub(crate) wapp_action_generation: u64,
         pub(crate) wapp_action_pending: Option<u64>,
-        /// T072: the uninstall confirmation's pending ask (React's
-        /// `useConfirmDialog` `{options, resolve}` state; the root modal layer
-        /// mounts the dialog while one is pending).
         pub wapp_remove_request: Option<WappRemoveRequest>,
-        /// T072: the generation of a remove-confirm open (`Dialog::open_epoch`);
-        /// see [`Self::connection_dialog_epoch`].
         pub wapp_remove_epoch: u64,
-        /// A Wapp page must receive an explicit host answer before a dedicated
-        /// stateful database session can open.
         pub(crate) wapp_session_approval:
             Option<crate::views::workspace::wapp_page_host::WappSessionApprovalRequest>,
-        /// Each approval prompt is a fresh modal body and focus origin.
         pub(crate) wapp_session_approval_epoch: u64,
-        /// Open Workspace App pages and their preserved per-tab shell state.
         pub(crate) workspace_tabs: crate::workspace_tabs_store::WorkspaceTabsStore,
         pub(crate) workspace_shell_states:
             std::collections::BTreeMap<String, crate::views::wapp_page_shell::WappPageShellState>,
         pub(crate) workspace_entry_cache: crate::views::wapp_page_shell::WappEntryCache,
-        /// Platform-owned isolated page surfaces, installed only by a host that
-        /// can enforce the sandbox and bridge boundary.
         pub(crate) wapp_page_surface_host:
             Option<std::rc::Rc<dyn crate::views::wapp_page_host::WappPageSurfaceHost>>,
-        /// Filters the driver list without changing the current form draft.
         pub(crate) connection_driver_query: TextEdit = TextEdit::new(""),
         pub connection_name: TextEdit = TextEdit::new(String::new()),
         pub connection_engine: TextEdit = TextEdit::new(String::new()),
@@ -373,29 +270,18 @@ crate::state_macros::state_with_defaults! {
         pub(crate) kv_draft: KvDraft,
         pub connection_address: TextEdit = TextEdit::new(String::new()),
         pub(crate) connection_port: TextEdit = TextEdit::new(""),
-        /// E5: the remote fields the live host maps onto its config; the
-        /// memory port ignores them.
         pub connection_username: TextEdit = TextEdit::new(String::new()),
         pub connection_password: TextEdit = TextEdit::new(String::new()),
         pub connection_database: TextEdit = TextEdit::new(String::new()),
         pub connection_error: Option<String>,
         pub(crate) connection_probe_id: u64,
         pub(crate) connection_probe: ProbeState<datazen_ui_api::ConnectionProbeError>,
-        /// The tunnel section's real editor (saved presets + inline drafts);
-        /// hosts without tunnel support render no section at all.
         pub(crate) connection_ssh_preset: crate::views::connection_ssh_preset::Editor,
-        /// The snippet form's fields and its last rejected write.
         pub snippet_error: Option<String>,
         pub(crate) native_snippet_add: crate::snippets_state::NativeSnippetAdd = crate::snippets_state::NativeSnippetAdd::default(),
         pub(crate) native_snippet_delete: crate::snippets_state::NativeSnippetDelete = crate::snippets_state::NativeSnippetDelete::default(),
-        /// Last attempted legacy Query Library row deletion outcome.
         pub favorite_error: Option<String>,
         pub(crate) native_query_favorite: crate::app::query_favorite::NativeQueryFavorite,
-        /// T7: the parsed connection import waiting on its confirm, and the
-        /// import path's outcome notice. The password serves the encrypted
-        /// export formats; the plain ones ignore it.
-        /// T4: the value search's form and state. The value and its mode ride
-        /// the job; the hits list is the scan's answer.
         pub navigator_value_search_session_generation: Option<u32>,
         pub(crate) native_object_search: crate::views::navigator::native_object_search::SearchState,
         pub(crate) native_value_search: crate::views::navigator::native_value_search::NativeValueSearch,
@@ -406,27 +292,14 @@ crate::state_macros::state_with_defaults! {
         pub value_search_loading: Option<u32>,
         pub value_search_error: Option<String>,
         pub value_search_hits: Vec<datazen_ui_api::ValueSearchHit>,
-        /// The value the loaded hits answered, so a locate filters by what was
-        /// searched, not by whatever the input holds since.
         pub value_search_query: String,
-        /// T5: the loaded table's inbound references (None until asked for).
         pub inbound_refs: Option<Vec<datazen_ui_api::InboundRef>>,
         pub fk_error: Option<String>,
-        /// A4: FK navigation breadcrumb trail (followed foreign-key jumps).
         pub fk_breadcrumbs: Vec<FkBreadcrumb>,
-        /// E3: the inbound generation — bumped by every ask. A delivery from a
-        /// scan the state has moved past is dropped.
         pub inbound_generation: u32,
-        /// E3: an inbound job the host accepted and has not answered yet.
         pub inbound_loading: Option<u32>,
-        /// E1: the structure generation — bumped by every structure request (a
-        /// table open, a view switch, an ER open). A structure delivery from a
-        /// generation the table's entry has moved past is dropped.
         pub structure_generation: u32,
         pub(crate) table_ddl_context: Option<(u32, rune::PointerPress)>,
-        /// E1: the loaded structures, per table — the four-part answer the
-        /// structure views and the outbound FK navigation read. Render
-        /// functions read this map only, never the adapter.
         pub(crate) bound_table_tabs:
             std::collections::BTreeMap<u32, datazen_ui_api::NativeStructureTarget>,
         pub(crate) bound_value_filters:
@@ -444,35 +317,26 @@ crate::state_macros::state_with_defaults! {
         pub structures: std::collections::BTreeMap<String, StructureState>,
         pub(crate) native_index_dialog: crate::views::native_indexes::IndexDialog,
         pub(crate) connected_fk_actions: Option<crate::workspace_state::ConnectedFkActions>,
-        /// E2: the widget-bars generation — bumped by every bars request (a
-        /// dashboards open, a widget save, a manual refresh).
         pub widget_bars_generation: u32,
         pub(crate) native_legacy_report_runs:
             crate::views::dashboard::native_legacy_report::LegacyReportRuns,
         pub(crate) native_dashboard_selection: crate::views::dashboard::native_selected::Selection,
-        /// E2: the loaded bars, per widget id — the bar chart's only read.
-        /// Render never queries the widget's data live.
         pub widget_bars: std::collections::BTreeMap<u64, WidgetBarsState>,
-        /// The export dialog's format, range and its job.
         pub export_format_index: u32,
         pub export_range: TextEdit = TextEdit::new(String::new()),
         pub export_job: Option<u64>,
         pub export_error: Option<String>,
-        /// The export job's last snapshot. Refreshed only on demand.
         pub export_snapshot: Option<ProgressSnapshot>,
-        /// The import wizard: 0 source step, 1 target step, 2 ready.
         pub import_step: u32,
         pub import_source: TextEdit = TextEdit::new(String::new()),
         pub import_target: TextEdit = TextEdit::new(String::new()),
         pub import_error: Option<String>,
         pub(crate) native_csv: crate::native_csv_state::NativeCsvState,
         pub(crate) table_csv_import: crate::views::native_table_import::TableImport,
-        /// The backup job and its last snapshot.
         pub(crate) backup_picker_open: bool,
         pub backup_job: Option<u64>,
         pub backup_snapshot: Option<ProgressSnapshot>,
         pub backup_error: Option<String>,
-        /// The host-backed migration wizard.
         pub(crate) native_transfer: crate::native_transfer_state::NativeTransferState,
         #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
         pub(crate) native_app_handle: Option<rune::AppHandle<AppState>>,
@@ -484,194 +348,80 @@ crate::state_macros::state_with_defaults! {
         pub(crate) native_transfer_window: Option<crate::app::native_sync_window::OpenWindow>,
         #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
         pub(crate) native_sync_child_lifetime: Option<crate::app::native_sync_window::Lifetime>,
-        /// The detached Backup window's singleton slot (WIN.backup): same
-        /// lifecycle contract as the migration tool windows.
         #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
         pub(crate) backup_window: Option<crate::app::native_backup_window::OpenWindow>,
         #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
         pub(crate) restore_window: Option<crate::app::native_backup_window::OpenWindow>,
         pub(crate) native_tools_backup_open: bool,
-        /// The widget form's fields and its last rejected save.
         pub widget_title: TextEdit = TextEdit::new(String::new()),
         pub widget_query: TextEdit = TextEdit::new(String::new()),
         pub widget_error: Option<String>,
         pub(crate) dashboard_create_error: Option<String>,
-        /// A native SQL report draft is transient, including across Settings.
         pub(crate) dashboard_report_open: bool,
         pub(crate) stock_sql_prepare_failed: bool,
         pub(crate) basic_dashboard_sql_draft:
             Option<crate::views::dashboard::native_basic_sql_draft::Draft>,
         pub(crate) dashboard_sql_add: Option<crate::views::dashboard::native_stock_create::Draft>,
-        /// Workflow admission and the most recently accepted run.
         pub(crate) workflow_runs: crate::schema_workflows_state::WorkflowRuns,
-        /// The standalone compact form has no edit tab and owns only its draft.
         pub(crate) compact_workflow_draft: WorkflowDraft = WorkflowDraft::empty(),
-        /// T070: the form's open listbox (React's `ui/Select` keeps its own open
-        /// state internally; immediate mode puts the one open select in `S`).
         pub workflow_form_open: Option<WorkflowFormSelect>,
-        /// T070: the command-input text areas' editing state (React's
-        /// `CommandInputEditor` locals), keyed `step<i>.<field>` / `step<i>.raw`.
         pub workflow_form_input_edits: std::collections::BTreeMap<String, TextEdit>,
-        /// T070: the connections the form offers (React's `connections` prop —
-        /// the page's `savedConnections`), filled by the page's
-        /// `reload_workflow_connections` (T145) and the form's probes.
         pub workflow_form_connections: Vec<WorkflowConnectionOption>,
-        /// Connection handles to immutable, shared driver command catalogs.
         pub workflow_form_commands:
             std::collections::BTreeMap<String, std::rc::Rc<[WorkflowCommandDefinition]>>,
-        /// T070: the loaded database lists per multi-db connection (React's
-        /// `databasesByConn`; the `listDatabasesDedicated` loader is T467's).
         pub workflow_form_databases: std::collections::BTreeMap<String, Vec<String>>,
-        /// T070: the connections whose database list is in flight (React's
-        /// `loadingDatabases`).
         pub workflow_form_databases_loading: std::collections::BTreeSet<String>,
-        /// T145: the page's workflow list (React `aiStore.workflows`) — the host
-        /// registry's lite projection, refilled by `fetch_workflow_list`
-        /// (`workflow_page_state.rs`).
         pub workflow_list: std::rc::Rc<[WorkflowListItem]>,
-        /// T145: the list's loading flag (React `workflowsLoading`).
         pub workflow_list_loading: bool,
         pub(crate) workflow_list_generation: u64,
         pub(crate) workflow_list_refresh_again: bool,
-        /// T145: the store's error slot (React `workflowError`) — the pane branch
-        /// the page renders while it is `Some`.
         pub workflow_store_error: Option<String>,
-        /// T145: the open panels (React `panels`) — run, edit, history and
-        /// ai-create, in open order.
         pub workflow_panels: Vec<WorkflowPanel>,
-        /// T145: the active panel id (React `activePanelId`).
         pub workflow_active_panel: Option<String>,
         pub(crate) workflow_csv: crate::views::workflow_page::result_csv::WorkflowCsvState,
-        /// T145: the active step index (React `activeStepIndex`) — the step the
-        /// detail view shows within the active panel's result.
         pub workflow_active_step: Option<usize>,
-        /// T145: the page's operation error (React `operationError`) — the strip
-        /// banner the sidebar renders.
         pub workflow_operation_error: Option<String>,
-        /// T145: the page's feedback line (React `feedback`).
         pub workflow_feedback: String,
         pub(crate) saved_edit_feedback: Option<Result<(), datazen_ui_api::native_workflow_edit::Error>>,
-        /// T145: the sidebar's side tab (React `sideTab`).
         pub workflow_side_tab: WorkflowSideTab = WorkflowSideTab::Workflows,
-        /// T145: the history items (React `historyItems`) — the list use case's
-        /// seam keeps them empty; the wiring's transition
-        /// (`workflow_history_loaded`) fills them.
         pub workflow_history_items: Vec<HistoryListItem>,
         pub(crate) workflow_history_read: crate::workflow_page_state::HistoryReadState,
-        /// T145: the run's variable inputs (React `variables`) — the field values
-        /// the run panel's inputs edit.
-        /// T145: the connection variable's select — the open dropdown's
-        /// variable name (the workflow form's select slots pattern).
         pub workflow_variable_select: Option<String>,
-        /// T145: the workflows dir (React `workflowsDir`) — the get-dir command
-        /// seam keeps it `None`, so React's own conditional hides the open-dir
-        /// button.
         pub workflow_dir: Option<String>,
-        /// In the standalone demo the report toggle remains session-only.
         pub(crate) workflow_session_step_order: WorkflowStepOrder = WorkflowStepOrder::Desc,
-        /// The report toolbar's preference write error, separate from run errors.
         pub(crate) workflow_step_order_error: Option<String>,
-        /// T145: the confirm dialog's pending ask (React `useConfirmDialog`'s
-        /// `{options, resolve}`; the root modal layer mounts the dialog while
-        /// one is pending).
         pub workflow_confirm_request: Option<WorkflowConfirmRequest>,
-        /// T145: the generation of a confirm-dialog open (`Dialog::open_epoch`).
         pub workflow_confirm_epoch: u64,
-        /// T145: the add-to-dashboard dialog is open — the pending mount the
-        /// modal layer shows (T018's dialog port swaps it).
         pub(crate) workflow_add_dashboard: crate::views::dashboard::native_attach::AttachState,
-        /// T145: the list row's secondary press — the context-menu seam's trigger
-        /// (the workflow id and the window point; the entries builder and the
-        /// native host are T646's).
         pub workflow_context_menu: Option<WorkflowContextMenuRequest>,
-        /// A standalone step's chart controls and configuration share one key.
         pub(crate) workflow_chart_steps:
             std::collections::BTreeMap<std::rc::Rc<str>, WorkflowStepChart>,
-        /// One active workflow chart's retained interaction state (panel id, step id).
         pub(crate) workflow_chart_renderers: RendererCache<(Option<String>, String)>,
         pub(crate) workflow_chart_axis_open: std::collections::HashMap<String, bool>,
         pub(crate) workflow_chart_axes_collapsed: bool,
         pub(crate) workflow_chart_export_id: u64,
         pub(crate) workflow_chart_image_export: Option<WorkflowChartExport>,
-        /// T145: the panel id counter (React's module-scope `panelCounter`).
         pub workflow_panel_counter: u32,
-        /// Live size for the splitter being dragged (L2): (region key, points).
-        /// While `Some`, `splitter_size` returns this instead of the persisted
-        /// value; a cancelled or finished drag clears it.
         pub splitter_preview: Option<(String, u32)>,
-        /// T071 (segment-2's T070): the running-execution close host's pending
-        /// ask — React `useConfirmDialog`'s single pending request, installed by
-        /// `RunningExecutionCloseHost` (the prompt behind "close a tab whose
-        /// query is still running"). `Some` while the confirm dialog is on
-        /// screen; `ask_running_execution_close` opens it.
         pub running_close_request: Option<RunningExecutionCloseRequest>,
-        /// T071: the prompt's open generation; each ask bumps it so a reopened
-        /// dialog starts at the top (`Dialog::open_epoch`).
         pub running_close_epoch: u64,
-        /// Last close request and the user's decision.
         pub running_close_outcome: Option<(RunningExecutionCloseRequest, bool)>,
-        /// Deadline for the running-close prompt's copied feedback.
         pub(crate) running_close_sql_copied_until: Option<f64>,
-        /// T009-S7: the AI assistant aside's open state. React's
-        /// `ContentView` holds `aiChatOpen` in `useState(false)`; the Rune
-        /// copy lives here so the toggle, the mount and the host sync all
-        /// read one flag. It survives section switches (unlike React, where
-        /// leaving the connection view unmounts `ContentView` and drops it)
-        /// — the panel re-mounts when the workspace returns, and the
-        /// unmount cancel still fires on the transition (see
-        /// `ai_chat_mounted`).
         pub ai_chat_open: bool,
-        /// Native SQL-generation panel state attached to the active query editor.
         pub(crate) query_nl2sql: crate::query_nl2sql::State,
-        /// AI diagnosis panel state for the selected failed query result.
         pub(crate) query_error_diagnosis: crate::workspace_state::query_error_diagnosis::State,
-        /// Context-validated retry confirmation for the selected failed query result.
         pub(crate) query_error_retry: crate::workspace_state::query_error_retry::State,
-        /// T009-S7: the assistant panel's owned state (S6's
-        /// `AiChatPanelState`). Constructed with an empty db session id:
-        /// the session key falls back to `'default'` exactly as React's
-        /// `computeSessionKey` does when `connectionId` and `dbSessionId`
-        /// are both empty, and the live connection id re-keys it through
-        /// `ensure_session` once a connection opens.
         pub ai_chat_panel: AiChatPanelState = AiChatPanelState::new(String::new()),
         pub(crate) native_ai_profiles: crate::views::native_ai_profiles::NativeAiSettings,
         pub(crate) ai_workflow_history: crate::views::compact_history::CompactHistory,
-        /// T009-S7: the host-owned stand-in for
-        /// `settingsConfig.memory.enabled` (React `lib/aiMemorySettings.ts`:
-        /// memory is opt-in, `defaultAiMemorySettings.enabled: false`, so an
-        /// unset config sends `'off'`). The host sync seeds the panel from
-        /// this field on every poll — never the panel VM's own `true`
-        /// default, which would read `'auto'` with no settings behind it
-        /// (tester S6 non-blocking #3). T088 replaces this field with the
-        /// real settings config.
         pub ai_memory_enabled: bool,
-        /// T009-S7: the pending AI draft request the host holds (React
-        /// `ContentView`'s `pendingDraftRequest`); cleared when the panel's
-        /// consumed-draft outbox acks it.
         pub ai_pending_draft: Option<AiPendingDraft>,
-        /// T009-S7: how many consumed-draft acks the host has applied, so
-        /// the outbox (which only grows) is read incrementally.
         pub ai_draft_acks_applied: usize,
-        /// T009-S7: the last draft the host issued to the panel, as
-        /// (request id, input-was-empty, was-configured). The host
-        /// re-issues `handle_draft_request` when the id changes, when the
-        /// input's emptiness flips, or when the configured flag flips —
-        /// mirroring React's draft effect, which re-runs on
-        /// `[draftRequest, isConfigured, isStreaming, input]` (streaming is
-        /// excluded: a re-issue after a stream ends is a no-op in the VM —
-        /// the processed mark blocks it — exactly as React's does).
         pub ai_draft_last_issue: Option<(String, bool, bool)>,
-        /// T009-S7: whether the panel was mounted on the last poll, so the
-        /// unmount cancel (`cancel_in_flight`, React's unmount effect)
-        /// fires once on the mounted → unmounted transition instead of on
-        /// every poll while the panel stays hidden.
         pub ai_chat_mounted: bool,
-        /// Main-window approval queues and owned decision operations.
         pub ai_write_proposal: AiWriteProposalHostState = AiWriteProposalHostState::new(),
         pub(crate) shell_feedback: crate::shell_feedback::ShellFeedback,
         pub(crate) app_approvals: crate::app_approvals::AppApprovals,
-        /// The system appearance preference, updated by the root view so helpers
-        /// like `dark_theme()` can fall back consistently when no theme is saved.
         pub system_dark: Cell<bool> = Cell::new(true),
     }
 }

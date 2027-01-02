@@ -5,8 +5,6 @@ fn commit_jobs_write_through_the_use_case_and_read_back() {
     let dir = temp_dir("commit");
     let mut adapter = opened_adapter(&dir);
 
-    // The page the grid would have loaded: the driver's primary key rides
-    // along (N6).
     assert!(adapter.begin_job(AdapterJob::ReadTable {
         generation: 2,
         table: "users".into(),
@@ -23,8 +21,6 @@ fn commit_jobs_write_through_the_use_case_and_read_back() {
         "the driver's PK rides the page"
     );
 
-    // One edited row, as the grid's commit batch would build it: the PK
-    // value the page showed, the original the page loaded, the new value.
     let batch = datazen_ui_api::CellEditBatch {
         requires_typed_page: false,
         table: "users".into(),
@@ -51,7 +47,6 @@ fn commit_jobs_write_through_the_use_case_and_read_back() {
     let landed = poll_commit(&mut adapter).expect("the commit lands");
     assert_eq!(landed, 1, "one row landed");
 
-    // The next read shows the stored value: a real UPDATE went through.
     assert!(adapter.begin_job(AdapterJob::ReadTable {
         generation: 4,
         table: "users".into(),
@@ -65,8 +60,6 @@ fn commit_jobs_write_through_the_use_case_and_read_back() {
     assert_eq!(page.rows[0][1], "renamed", "the committed value reads back");
     assert_eq!(page.rows[1][1], "user-01", "the other rows are untouched");
 
-    // A change to a column the table does not have is a failure sentence,
-    // not a silent no-op.
     let bad = datazen_ui_api::CellEditBatch {
         requires_typed_page: false,
         table: "users".into(),
@@ -145,7 +138,6 @@ fn reviewed_edit_cannot_follow_a_reopened_same_id_sqlite_pool() {
     }));
     poll_open(&mut adapter).expect("the same profile opens a different driver pool");
     let current = preview(&mut adapter, 21);
-    // Same plan digest and profile revision, but different ownership.
     assert_eq!(current.config_revision, previous.config_revision);
     assert_eq!(
         current.fingerprint.rsplit(':').next(),
@@ -262,8 +254,6 @@ fn edit_fifo_refuses_superseded_pool_before_preview_or_either_commit_route() {
 fn a_commit_without_identity_is_refused() {
     let dir = temp_dir("commit-no-identity");
     let mut adapter = opened_adapter(&dir);
-    // The PK column missing from the identity: the use case's own gate
-    // refuses it (grid.cell.noRowIdentity), not a host re-implementation.
     let batch = datazen_ui_api::CellEditBatch {
         requires_typed_page: false,
         table: "users".into(),

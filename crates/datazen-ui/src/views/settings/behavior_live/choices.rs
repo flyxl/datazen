@@ -1,5 +1,3 @@
-//! Pure validation for the currently mounted workflow-only cleanup form.
-//! A bad finite draft must never default to a broader or unbounded deletion.
 
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Mode {
@@ -28,8 +26,6 @@ fn custom_value(draft: &str) -> Option<u32> {
     (CUSTOM_MIN..=CUSTOM_MAX).contains(&days).then_some(days)
 }
 
-/// Step only a valid finite value. Invalid text stays invalid until corrected,
-/// never silently turning into a wider deletion plan.
 pub(super) fn step_custom_days(draft: &str, increment: bool) -> Option<u32> {
     let days = custom_value(draft)?;
     Some(if increment {

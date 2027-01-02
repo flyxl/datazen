@@ -1,5 +1,3 @@
-//! One-shot results from native workers. Only an empty, connected channel
-//! needs a wake-up. A delivered answer or a stopped worker retires the slot.
 use rune::Tx;
 use std::{
     sync::mpsc::{Receiver, TryRecvError},

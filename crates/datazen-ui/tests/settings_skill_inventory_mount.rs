@@ -1,4 +1,3 @@
-//! Native SkillsSection mount, save, browse and refresh wiring.
 use std::{
     cell::{Cell, RefCell},
     path::PathBuf,

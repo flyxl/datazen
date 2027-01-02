@@ -1,13 +1,3 @@
-//! Independent audit for T149 (the SchemaDiffObjectsStep Rune port).
-//!
-//! Tester-written: every assertion comes from re-reading
-//! `packages/frontend/src/windows/schema-diff/SchemaDiffObjectsStep.tsx`
-//! and the React tests (`__tests__/SchemaDiffPanels.test.tsx` — the
-//! target-only picker case — plus the step's own contract): the three
-//! branches (loading spinner / empty card / list), the count line's
-//! placeholders, the link buttons, per-row checkboxes carrying the name,
-//! and the origin badges' labels and colours. Element evidence comes from
-//! `Runtime::elements()`; presses go through real pointer events.
 
 use rune::{Cx, El, Env, Runtime};
 
@@ -94,7 +84,6 @@ fn press(rt: &mut Runtime<Scene>, key: &str) {
     rt.frame(0.0);
 }
 
-/// The loading branch: the centered 2xl accent spinner, no list.
 #[test]
 fn loading_branch_shows_the_spinner() {
     let mut scene = Scene::base();
@@ -103,14 +92,12 @@ fn loading_branch_shows_the_spinner() {
     assert!(maybe(&runtime, "schema-diff-objects-panel").is_some());
     assert!(maybe(&runtime, "schema-diff-objects-spinner-indicator").is_some());
     assert!(maybe(&runtime, "schema-diff-objects-list").is_none());
-    // py-12 (36pt) top and bottom around the centered spinner.
     let root = maybe(&runtime, "schema-diff-objects-panel").expect("root");
     let spinner = maybe(&runtime, "schema-diff-objects-spinner-indicator").expect("spinner");
     assert!(spinner.rect[1] - root.rect[1] >= 35.0, "py-12 top, got {}", spinner.rect[1] - root.rect[1]);
     assert!(root.rect[1] + root.rect[3] - (spinner.rect[1] + spinner.rect[3]) >= 35.0, "py-12 bottom");
 }
 
-/// The empty branch: the bordered card with the noTablesFound hint.
 #[test]
 fn empty_branch_shows_the_card() {
     let mut scene = Scene::base();
@@ -126,18 +113,15 @@ fn empty_branch_shows_the_card() {
     assert_eq!(card.fill, k.c.layer_01, "bg-surface-alt");
 }
 
-/// The count line formats {count}/{total} with the enabled rows.
 #[test]
 fn count_line_formats_placeholders() {
     let runtime = rt(Scene::base());
-    // users + legacy enabled = 2 of 3.
     let expected = t("schemaDiff.objectsSelected")
         .replace("{count}", "2")
         .replace("{total}", "3");
     assert_eq!(text_of(&runtime, "schema-diff-objects-count"), expected);
 }
 
-/// The link buttons press through (Select all / Deselect all).
 #[test]
 fn link_buttons_press() {
     let mut runtime = rt(Scene::base());
@@ -155,17 +139,13 @@ fn link_buttons_press() {
     );
 }
 
-/// The React picker test's core: target-only rows show their origin badge
-/// and stay unchecked.
 #[test]
 fn target_only_rows_show_danger_badge_and_stay_unchecked() {
     let runtime = rt(Scene::base());
     let k = kit(runtime.state.dark);
-    // The archive row's origin badge (React testid verbatim).
     let badge = maybe(&runtime, "schema-diff-table-origin-archive").expect("origin badge");
     assert_eq!(badge.text_color, Some(k.c.danger.fg), "target-only danger ink");
     assert_eq!(badge.text.as_deref(), Some(t("schemaDiff.targetOnly").to_uppercase().as_str()));
-    // The other origins render muted with their own labels.
     let users = maybe(&runtime, "schema-diff-table-origin-users").expect("both badge");
     assert_eq!(users.text_color, Some(k.c.text_muted));
     assert_eq!(
@@ -179,21 +159,14 @@ fn target_only_rows_show_danger_badge_and_stay_unchecked() {
     );
 }
 
-/// A row's checkbox press carries the row's name into onToggle.
 #[test]
 fn checkbox_press_carries_the_name() {
     let mut runtime = rt(Scene::base());
-    // The archive row is disabled (target-only): its checkbox still presses
-    // (React wires onChange regardless) and reports "archive".
     press(&mut runtime, "schema-diff-table-check-archive");
     press(&mut runtime, "schema-diff-table-check-users");
     assert_eq!(runtime.state.toggles, ["archive".to_owned(), "users".to_owned()]);
 }
 
-/// The list is the bordered surface-alt card with the rows in order.
-/// (The `divide-y` hairline between rows is a paint detail the runtime's
-/// element info does not expose — no `border` field — so the assertion is
-/// structural: the card's fill, and the rows stacked in table order.)
 #[test]
 fn list_is_the_bordered_card_with_rows_in_order() {
     let runtime = rt(Scene::base());

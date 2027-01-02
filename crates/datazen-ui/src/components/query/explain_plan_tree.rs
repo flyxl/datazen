@@ -1,45 +1,3 @@
-//! T030: `ExplainPlanTree.tsx` ported to Rune.
-//!
-//! React renders nothing when `planTree` is absent. Otherwise a small uppercase,
-//! muted title and a scrollable container (`max-h 280`, `overflow auto`, border,
-//! surface-alt fill, padding) hold a recursive `PlanTreeNode`. A branch row
-//! toggles on click and shows a chevron (down when open, right when closed); a
-//! leaf reserves a 12×12 empty lane and cannot be toggled. Rows carry a
-//! depth-driven left indent of 12pt per level, an optional `cost {:.2}` accent
-//! badge, an optional `rows {}` purple badge, and up to six `key: value` detail
-//! lines (key in fg-secondary, value in fg-muted).
-//!
-//! Rune is immediate mode, so there is no component-local `useState`. Expansion
-//! lives in the app's state `S` as a set of node ids that have been explicitly
-//! toggled away from their lazy default (`depth < 2`). [`is_node_expanded`]
-//! XORs that set with the depth default; [`toggle_node`] inserts/removes one id.
-//! The set is empty until the first click, so no tree walk is needed to seed it.
-//!
-//! The workspace borrows its received plan directly; collapsed descendants do
-//! not need a second view-model tree. Only mounted labels and callbacks own text.
-//!
-//! ## Keys (prefix defaults to `explain-plan-tree`)
-//!
-//! | part | key |
-//! |------|-----|
-//! | root | `<prefix>` (absent when the plan is `None`) |
-//! | title | `<prefix>-title` |
-//! | scroll container | `<prefix>-scroll` |
-//! | node wrapper | `<prefix>-node-<id>` |
-//! | row | `<prefix>-node-<id>-row` |
-//! | chevron lane | `<prefix>-node-<id>-chevron` |
-//! | chevron glyph | `<prefix>-node-<id>-glyph-down` / `-glyph-right` |
-//! | label | `<prefix>-node-<id>-label` |
-//! | cost badge | `<prefix>-node-<id>-cost` |
-//! | rows badge | `<prefix>-node-<id>-rows` |
-//! | body column | `<prefix>-node-<id>-body` |
-//! | header | `<prefix>-node-<id>-header` |
-//! | details column | `<prefix>-node-<id>-details` |
-//! | detail line | `<prefix>-node-<id>-detail-<i>` (first six only) |
-//! | detail key / value | `<prefix>-node-<id>-detail-<i>-key` / `-value` |
-//!
-//! Detail lines are keyed by index, not by `detail.key`, so two details with
-//! the same key cannot collide into duplicate element keys.
 
 use crate::ui::prelude::*;
 use std::{collections::HashSet, rc::Rc};
@@ -49,25 +7,18 @@ use rune::{el, Color, Key, KeyEvent, ScrollSpec};
 use crate::icons::{ICON_CHEVRON_DOWN, ICON_CHEVRON_RIGHT};
 use crate::ui::palette::code_palette;
 
-/// Node ids explicitly toggled away from their depth default. Empty means
-/// every node uses `depth < 2`.
 pub type ExpandOverrides = HashSet<String>;
 
 pub use datazen_ui_api::{ExplainPlanDetail, ExplainPlanNode};
 
-/// React's `useState(depth < 2)` default.
 pub fn default_expanded(depth: u32) -> bool {
     depth < 2
 }
 
-/// Whether a node is expanded: its lazy depth default, flipped when the id is
-/// present in the override set. A node with no children is never rendered as
-/// expandable, but the answer is still well-defined for tests and callers.
 pub fn is_node_expanded(overrides: &ExpandOverrides, id: &str, depth: u32) -> bool {
     default_expanded(depth) ^ overrides.contains(id)
 }
 
-/// Flip one node's expansion in `S` without seeding the whole tree.
 pub fn toggle_node(overrides: &mut ExpandOverrides, id: impl Into<String>) {
     let id = id.into();
     if !overrides.remove(&id) {
@@ -77,8 +28,6 @@ pub fn toggle_node(overrides: &mut ExpandOverrides, id: impl Into<String>) {
 
 type ToggleFn<S> = Rc<dyn Fn(&mut S, String)>;
 
-/// The explain plan tree. `read_overrides` and `toggle` locate the expansion
-/// state in the app's `S`; no expansion state is stored on this struct.
 pub struct ExplainPlanTree<'plan, S: 'static> {
     key: String,
     plan_tree: Option<&'plan ExplainPlanNode>,
@@ -103,26 +52,20 @@ impl<'plan, S: 'static> ExplainPlanTree<'plan, S> {
     }
 
     crate::ui::setters! {
-        /// Override the key prefix (two trees can then share one state slot safely
-        /// only if their node ids differ; ids are otherwise the identity).
         pub key: impl Into<String> => Into::into;
     }
 
-    /// Let a bounded outer output pane own the vertical scroll.
     pub(crate) fn scroll_in_parent(mut self) -> Self {
         self.scroll_in_parent = true;
         self
     }
 
-    /// Builds the tree, or `el()` (nothing) when there is no plan.
     pub fn build(self, s: &S, dark: bool) -> El {
         let Some(root) = self.plan_tree else {
             return el();
         };
         let k = kit(dark);
         let overrides = (self.read_overrides)(s);
-        // kit has no purple token; the syntax palette's violet ink is the
-        // closest reusable token for React's `purple-400` rows badge.
         let purple = code_palette(dark).keyword;
         let ctx = RenderCtx {
             k,
@@ -168,7 +111,6 @@ impl<'plan, S: 'static> ExplainPlanTree<'plan, S> {
     }
 }
 
-/// Immutable render inputs shared by the recursive row builder.
 struct RenderCtx<'a, S: 'static> {
     k: &'a Kit,
     prefix: &'a str,
@@ -180,16 +122,12 @@ struct RenderCtx<'a, S: 'static> {
     detail_font: TextStyle,
 }
 
-/// One `PlanTreeNode`: the wrapper owns the row and its (conditionally present)
-/// children, mirroring React's `<div className="selectable">`.
 fn render_node<S: 'static>(node: &ExplainPlanNode, depth: u32, ctx: &RenderCtx<'_, S>) -> El {
     let base = format!("{}-node-{}", ctx.prefix, node.id);
     let has_children = !node.children.is_empty();
     let expanded = has_children && is_node_expanded(ctx.overrides, &node.id, depth);
     let k = ctx.k;
 
-    // Chevron lane: a 12×12 glyph for branches, an empty 12×12 span for leaves.
-    // The glyph's key and type both change when a branch is toggled.
     let chevron = if has_children {
         let (glyph, glyph_key) = if expanded {
             (&ICON_CHEVRON_DOWN, format!("{base}-glyph-down"))
@@ -206,7 +144,6 @@ fn render_node<S: 'static>(node: &ExplainPlanNode, depth: u32, ctx: &RenderCtx<'
             .shrink()
     };
 
-    // Header: label + optional cost/rows badges.
     let mut header = layout::full_row(format!("{base}-header"))
         .flex_wrap()
         .items_center()
@@ -233,7 +170,6 @@ fn render_node<S: 'static>(node: &ExplainPlanNode, depth: u32, ctx: &RenderCtx<'
             .py(2.0)
     });
 
-    // Body: header followed by at most six `key: value` detail lines.
     let mut body = layout::split_column(format!("{base}-body"))
         .gap(2.0)
         .child(header);
@@ -261,7 +197,6 @@ fn render_node<S: 'static>(node: &ExplainPlanNode, depth: u32, ctx: &RenderCtx<'
         body = body.child(details);
     }
 
-    // Only a branch is clickable/focusable; a leaf row is inert as a toggle.
     let mut row_el = layout::full_row(format!("{base}-row"))
         .items_start()
         .gap(4.0)
@@ -279,8 +214,6 @@ fn render_node<S: 'static>(node: &ExplainPlanNode, depth: u32, ctx: &RenderCtx<'
             .hover(k.c.hover)
             .expanded(expanded)
             .on_press(move |s: &mut S| toggle(s, id.clone()));
-        // Rune already routes Space on a focused row to `on_press`; Enter is
-        // delivered only here, so the two paths cannot double-toggle.
         let id = node.id.clone();
         let toggle = Rc::clone(&ctx.toggle);
         row_el = row_el.on_key(move |s: &mut S, ev: &KeyEvent, _tx: &mut rune::Tx| {
@@ -293,8 +226,6 @@ fn render_node<S: 'static>(node: &ExplainPlanNode, depth: u32, ctx: &RenderCtx<'
         });
     }
 
-    // The wrapper is a column: React's `<div className="selectable">` stacks
-    // the row above its children. `el()` would default to a horizontal layout.
     let mut wrapper = layout::full_column(base.clone()).child(row_el);
     if expanded {
         let mut children = layout::full_column(format!("{base}-children"));

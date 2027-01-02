@@ -1,4 +1,3 @@
-//! Legacy JSON-row renderer, including its existing plan, edit and action contracts.
 use super::super::{
     column_presentation_plan::{build_column_presentation_plan, PresentationPlanColumn},
     table_header::Column,
@@ -15,20 +14,15 @@ use rune::{text_input, Key, KeyEvent, ScrollSpec};
 use serde_json::Value;
 use std::rc::Rc;
 
-/// The field row's rendering inputs, resolved once per frame.
 struct FieldRowInputs<'a> {
     column: &'a Column,
     value: Value,
     facts: FieldFacts,
-    /// The column's presentation plan (`presentationPlanByColumn.get(name)`).
     plan: Option<super::super::column_presentation_plan::ColumnPresentationPlan>,
-    /// `editable && onFieldEdit && rowIndex !== null` — the editor arms.
     on_commit: bool,
 }
 
 impl<'a, S: 'static> DetailPanel<'a, S> {
-    /// The scrollable field list: the no-columns-found line, or one field
-    /// row per visible column.
     pub(super) fn field_list(&self, k: &Kit, row: &Value, dark: bool) -> El {
         let visible = filtered_columns(self.columns, self.state.query_text());
         if visible.is_empty() {
@@ -47,8 +41,6 @@ impl<'a, S: 'static> DetailPanel<'a, S> {
             .grow(1.0)
             .scroll(ScrollSpec::default());
         for (index, column) in visible.into_iter().enumerate() {
-            // `row[col.name]` — a missing field is `undefined`, which the
-            // null verdicts cover (`Value::Null`).
             let value = row.get(&column.name).cloned().unwrap_or(Value::Null);
             let plan = self.plan_for_column(&column.name);
             let facts = field_facts(column.ty.as_deref(), &value);
@@ -66,10 +58,6 @@ impl<'a, S: 'static> DetailPanel<'a, S> {
         list
     }
 
-    /// The column's presentation plan, built from the same (columns, source,
-    /// snapshot) triple the grid builds from (issue-32 T05: the same input
-    /// yields the same plan, so the two read identically). `None` while no
-    /// snapshot or registry is wired.
     fn plan_for_column(
         &self,
         name: &str,
@@ -91,8 +79,6 @@ impl<'a, S: 'static> DetailPanel<'a, S> {
         ))
     }
 
-    /// One field row: the label line (name, type label, quick-look and
-    /// presentation entries), then the value arm.
     fn field_row(&self, inputs: &FieldRowInputs<'_>, index: usize, dark: bool) -> El {
         let k = kit(dark);
         let column = inputs.column;
@@ -106,9 +92,6 @@ impl<'a, S: 'static> DetailPanel<'a, S> {
             .py(FIELD_PAD_Y)
             .child(self.label_row(inputs, index, dark));
 
-        // The value arm, React's order: the editable display (click / Enter
-        // / Space enters the editor), the editor itself, the blob line, the
-        // read-only pre.
         let editing = self.state.field_editor(&column.name).is_some();
         if inputs.on_commit && !editing {
             field = field.child(self.display_container(inputs, index, dark));
@@ -123,8 +106,6 @@ impl<'a, S: 'static> DetailPanel<'a, S> {
         field
     }
 
-    /// The label row: the column name, the type label, the quick-look entry
-    /// and (when the host wired it) the presentation entry.
     fn label_row(&self, inputs: &FieldRowInputs<'_>, index: usize, dark: bool) -> El {
         let k = kit(dark);
         let column = inputs.column;
@@ -143,7 +124,6 @@ impl<'a, S: 'static> DetailPanel<'a, S> {
                     .help_when_truncated(column.name.clone()),
             );
 
-        // The trailing cluster: the type label, then the two entries.
         let mut cluster = row()
             .key(format!("detail-field-{index}-meta"))
             .shrink()
@@ -163,8 +143,6 @@ impl<'a, S: 'static> DetailPanel<'a, S> {
                 );
             }
         }
-        // The quick-look entry (DBR-05's drawer half): state + gate land
-        // here, the dialog itself with T378.
         if facts.can_quick_look {
             let mut quick = row()
                 .key(format!("detail-field-{index}-quick-look"))
@@ -190,8 +168,6 @@ impl<'a, S: 'static> DetailPanel<'a, S> {
             }
             cluster = cluster.child(quick);
         }
-        // The presentation entry (T09): React's `data-testid` shape is the
-        // element key here. It mounts only when the callback exists.
         if let Some(on_open) = &self.on_open_column_presentation {
             let mut presentation = row()
                 .key(format!("detail-field-presentation-{}", column.name))
@@ -216,9 +192,6 @@ impl<'a, S: 'static> DetailPanel<'a, S> {
         label
     }
 
-    /// BUG-005's display container: `role="button"`, press / Enter / Space
-    /// enters the editor. The content is the same pre/blob pair the
-    /// read-only arm paints.
     fn display_container(&self, inputs: &FieldRowInputs<'_>, index: usize, dark: bool) -> El {
         let k = kit(dark);
         let facts = &inputs.facts;
@@ -243,9 +216,6 @@ impl<'a, S: 'static> DetailPanel<'a, S> {
             container = container
                 .on_press(move |s: &mut S| host_press(s).enter_edit(&name_press, &value_press))
                 .on_key(move |s: &mut S, event: &KeyEvent, _tx: &mut Tx| {
-                    // React's Enter / Space activation on the display
-                    // container. Rune has no `Key::Space` — a plain space
-                    // arrives as `Text(" ")`.
                     let space = matches!(&event.key, Key::Text(text) if text == " ");
                     if matches!(event.key, Key::Enter) || space {
                         host_key(s).enter_edit(&name_key, &value_key);
@@ -258,9 +228,6 @@ impl<'a, S: 'static> DetailPanel<'a, S> {
         container
     }
 
-    /// The read-only `<pre>`: `NULL` italic muted, a presentation's `text`
-    /// result, pretty JSON, or the shared formatter — mono, wrapped
-    /// (`whitespace-pre-wrap break-all`), capped (`max-h-32`).
     fn value_pre(&self, inputs: &FieldRowInputs<'_>, k: &Kit) -> El {
         let facts = &inputs.facts;
         let text_content = displayed_text(facts, &inputs.value, inputs.plan.as_ref());
@@ -271,7 +238,6 @@ impl<'a, S: 'static> DetailPanel<'a, S> {
             .wrap()
             .wrap_anywhere();
         if facts.is_null {
-            // React's italic `NULL` in the muted ink.
             pre = pre.color(k.c.text_muted).font(k.ty.mono.italic());
         } else {
             pre = pre.color(k.c.text_base);
@@ -279,24 +245,11 @@ impl<'a, S: 'static> DetailPanel<'a, S> {
         pre
     }
 
-    /// The blob line: `BLOB 数据 · <n> 字节`, mono, italic, muted.
     fn blob_text(&self, inputs: &FieldRowInputs<'_>, k: &Kit) -> El {
         k.muted_text(blob_line(&inputs.value), k.ty.mono.italic())
             .key(format!("detail-field-{}-blob", inputs.column.name))
     }
 
-    /// The inline editor (BUG-005): a single-line field for short values, a
-    /// multiline one for long text. Return submits (the runtime's
-    /// `on_submit`): a short field's submit runs the commit chain and
-    /// returns the field to display; a long-text field's submit inserts the
-    /// newline React's editor inserts (the `ai_context_settings` shape).
-    ///
-    /// Escape is the runtime's field Escape — the caret blurs and nothing
-    /// else happens: Rune exposes no field-level Escape or blur hook (the
-    /// `column_mapping_editor` / T023-S3 precedent), so the editing entry
-    /// stays until a submit; the next activation re-seeds the local from
-    /// the value, which is React's restore. React's blur-commit is the same
-    /// documented deviation class: edits land on Enter only.
     fn inline_editor(&self, inputs: &FieldRowInputs<'_>, dark: bool) -> El {
         let k = kit(dark);
         let column = inputs.column;
@@ -321,8 +274,6 @@ impl<'a, S: 'static> DetailPanel<'a, S> {
         if !facts.is_long_text {
             field = field.single_line();
         }
-        // The editor's accessor: the field's TextEdit inside the drawer's
-        // own state.
         let host_edit = Rc::clone(host);
         let name = column.name.clone();
         field = field.on_edit(rune::edit_access(move |s: &mut S| {
@@ -332,11 +283,6 @@ impl<'a, S: 'static> DetailPanel<'a, S> {
                 .expect("the editing field mounts only while its edit state exists")
         }));
 
-        // Return's two meanings. A long-text field takes the newline
-        // (React's Enter inside `wrap="off"` textareas); a short field's
-        // submit is the commit: the pure chain decides, `onFieldEdit`
-        // delivers, and the field returns to display (BUG-005's
-        // commit-then-setEditing(false)).
         if facts.is_long_text {
             let host_newline = Rc::clone(host);
             let name = column.name.clone();
@@ -367,7 +313,6 @@ impl<'a, S: 'static> DetailPanel<'a, S> {
                     FieldCommit::Null => on_field_edit(s, row_index, &name, Value::Null),
                     FieldCommit::Value(value) => on_field_edit(s, row_index, &name, value),
                 }
-                // React's commit handler: onCommit then setEditing(false).
                 host_submit(s).exit_edit(&name);
             });
         }

@@ -1,4 +1,3 @@
-//! All renderer RGB channels are linear. Alpha is always unmodified.
 use rune::{color::srgb_decode, Color};
 
 pub(crate) fn srgb([r, g, b]: [f32; 3], a: f32) -> Color {
@@ -19,7 +18,6 @@ pub(crate) fn rgb(hex: u32) -> Color {
     srgb8([r, g, b], 1.0)
 }
 
-/// Rune's short-hex decoder indexes individual bytes.
 pub(crate) fn hex(value: &str) -> Option<Color> {
     if !value.is_ascii() {
         return None;

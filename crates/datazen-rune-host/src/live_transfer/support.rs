@@ -1,4 +1,3 @@
-//! Shared primitives for migration workers. Each caller owns its review and write policy.
 use crate::history::migration_run_support::TerminalTransfer;
 use datazen::connection::application::ConnectionService;
 use datazen::execution::runtime::driver_registry::DriverRegistry;
@@ -32,7 +31,6 @@ pub(super) async fn file_driver(
         .ok_or_else(|| local_db::DRIVER_UNAVAILABLE.into())
 }
 
-/// Release the handle on success and on every returned error, including a rejected review.
 pub(super) async fn with_connection<T, E>(
     driver: &dyn DatabaseDriver,
     config: &ConnectionConfig,
@@ -124,8 +122,6 @@ fn transfer_column_types(
         .collect()
 }
 
-/// Detached evidence from the existing transfer engine. The public Run reply
-/// is still the same row count or error; History observes the richer result.
 #[derive(Default)]
 pub(super) struct TransferObservation {
     write_started: AtomicBool,
@@ -138,7 +134,6 @@ impl TransferObservation {
     }
 
     pub(super) fn observe(&mut self, result: TransferExecutionResult) -> Result<u64, String> {
-        // Keep the previously shipped result projection for both engines.
         let reply = if result.tables.len() == 1
             && result.tables[0].outcome == Some(TableExecutionOutcome::Committed)
             && !result.cancelled

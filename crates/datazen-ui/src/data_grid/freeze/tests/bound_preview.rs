@@ -87,8 +87,6 @@ fn exact_bound_preview_uses_only_the_accepted_read_and_discards_a_retired_reply(
     deliver(&mut rt, &target, true);
     assert!(rt.state.bound_preview_plan().is_some());
     assert!(rt.find("filter-mode-rawSql").is_none());
-    // The read replaces the pending toolbar: settle the real presented
-    // control and use Rune's visible hit point, not its old unclipped centre.
     rt.try_click("filter-preview-sql").unwrap();
     rt.settle_all();
     rt.frame(0.0);

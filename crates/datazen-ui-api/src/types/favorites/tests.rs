@@ -24,8 +24,6 @@ fn a_favorite_round_trips_its_front_matter_fields() {
     let wire = encode(&favorite);
     assert_eq!(wire["id"], "01JD8ZQ5X7MW3R8Q2V8S4T6U9A");
     assert_eq!(wire["folder"], "reports/weekly");
-    // `keyword` is `?: string | null` — the key stays present with
-    // `null` for a known-absent value.
     assert_eq!(wire["keyword"], serde_json::Value::Null);
     let back: FavoriteQuery = decode(wire);
     assert_eq!(back, favorite);
@@ -33,8 +31,6 @@ fn a_favorite_round_trips_its_front_matter_fields() {
 
 #[test]
 fn the_minimal_front_matter_still_decodes() {
-    // The file-first switch's older front-matter carried only the five
-    // required fields — everything else reads as its absence.
     let minimal: FavoriteQuery = decode(serde_json::json!({
         "id": "01JD8ZQ5X7MW3R8Q2V8S4T6U9A",
         "connectionId": "c1",
@@ -46,7 +42,6 @@ fn the_minimal_front_matter_still_decodes() {
     assert!(minimal.database.is_none());
     assert!(minimal.keyword.is_none());
     assert!(minimal.folder.is_none());
-    // And a root-level favorite (no folder) round-trips the null wire.
     let wire = encode(&minimal);
     assert_eq!(wire["folder"], serde_json::Value::Null);
 }

@@ -27,8 +27,6 @@ async fn restart_recovers_only_exact_postgres_database_and_schema_without_writes
             false,
         ),
     ] {
-        // Both profiles default to a different database. The isolated marker
-        // is checked before using either profile or verifying selected scopes.
         let config: ConnectionConfig = serde_json::from_value(serde_json::json!({
             "id": id, "name": id, "databaseType": "postgresql",
             "database": "datazen_sync_default",
@@ -94,7 +92,6 @@ async fn restart_recovers_only_exact_postgres_database_and_schema_without_writes
         config.schema = Some(schema.into());
         config.read_only = true;
         let handle = driver.connect(&config).await.unwrap();
-        // Schema names are constants from this isolated fixture, not user input.
         let rows = driver
             .query(
                 &handle,

@@ -1,11 +1,3 @@
-//! T106: MigrationJobVerdictPanel — the shared P5 verdict surface.
-//!
-//! Real probes against the rendered element tree: every verdict state/copy key,
-//! counter arithmetic, boundary/artifact/recovery rows, the conditional blocks,
-//! the data-* mirrors rune cannot set natively, copy feedback with the pinned
-//! 1500ms wake deadline, and rect-based geometry at both sizes in both themes.
-//! Every assertion observes runtime elements, never a value the component
-//! reports about itself.
 
 use rune::{clipboard, col, row, Cx, El, Env, Runtime, Tx};
 
@@ -26,8 +18,6 @@ fn env() -> Env {
     }
 }
 
-/// Host state. `copied_until`/`now` mirror React's `useCopyFeedback` hook; the
-/// callback records `tx.clock() + 1.5` exactly as the future view will.
 #[derive(Clone)]
 struct Probe {
     vm: VerdictPanelVm<'static>,
@@ -109,8 +99,6 @@ fn click<S>(rt: &mut Runtime<S>, key: &str) {
     rt.frame(1.0 / 60.0);
 }
 
-/// Force a rebuild after mutating `state.now` (the runtime only re-renders a
-/// view on input, not on a bare frame — same technique as the copyable audit).
 fn sync<S: 'static>(rt: &mut Runtime<S>) {
     click(rt, "sync");
 }
@@ -139,7 +127,6 @@ fn assert_in_window<S>(rt: &Runtime<S>, w: f32, h: f32, label: &str) {
     );
 }
 
-/// A fully populated VM: every conditional block mounted at once.
 fn loaded_vm() -> VerdictPanelVm<'static> {
     VerdictPanelVm {
         verdict: MigrationJobVerdict {
@@ -311,8 +298,6 @@ fn cancel_dispositions_render_exact_keys_and_unknown_job_is_conditional() {
         assert_eq!(disposition.key(), key, "{name}: key mirror");
     }
 
-    // The unknown-job sentence is a separate *intent* sentence, shown only for
-    // `cancelRequested && cancelAcknowledged === false` (React's exact gate).
     let mut p = Probe::default();
     p.vm.cancel_requested = true;
     p.vm.cancel_acknowledged = false;
@@ -367,7 +352,6 @@ fn exact_typed_row_counts_keep_order_and_distinguish_missing_from_zero() {
         "only committed rows are confirmed"
     );
 
-    // Missing evidence is distinct from a confirmed zero.
     let mut p = Probe::default();
     p.vm.progress = Some(JobProgress {
         read: Some(0),
@@ -389,7 +373,6 @@ fn exact_typed_row_counts_keep_order_and_distinguish_missing_from_zero() {
         "missing committed bucket remains unknown"
     );
 
-    // Without a receipt there is no progress line and the count is unknown.
     let mut rt = Runtime::new(Probe::default(), view, (960.0, 640.0), env());
     rt.frame(0.0);
     assert!(
@@ -431,7 +414,6 @@ fn boundaries_artifacts_recovery_uncertainty_and_reconcile_render_from_the_vm() 
     let mut rt = Runtime::new(p, view, (960.0, 640.0), env());
     rt.frame(0.0);
 
-    // Three per-boundary rows with the exact React testid suffix.
     assert!(
         has_key(&rt, &format!("{PREFIX}-boundaries")),
         "boundaries list"
@@ -458,8 +440,6 @@ fn boundaries_artifacts_recovery_uncertainty_and_reconcile_render_from_the_vm() 
         );
     }
 
-    // Artifacts: React puts the same testid on every row; count by prefix,
-    // excluding the `-artifacts` list container.
     let artifact_prefix = format!("{PREFIX}-artifact");
     let artifacts_key = format!("{PREFIX}-artifacts");
     let artifact_rows: Vec<_> = keys_with_prefix(&rt, &artifact_prefix)
@@ -470,7 +450,6 @@ fn boundaries_artifacts_recovery_uncertainty_and_reconcile_render_from_the_vm() 
     assert!(texts(&rt).iter().any(|x| x == "transfer-sql-aaaa"));
     assert!(texts(&rt).iter().any(|x| x == "transfer-sql-bbbb"));
 
-    // Recovery verdict/reason/resume lines map backend codes to i18n text.
     let verdict = element(&rt, &format!("{PREFIX}-recovery-verdict"));
     let verdict_text = verdict.text.clone().unwrap_or_default();
     assert!(
@@ -495,7 +474,6 @@ fn boundaries_artifacts_recovery_uncertainty_and_reconcile_render_from_the_vm() 
         Some(format!("{}: 4", t("migration.verdict.resumeThrough")).as_str())
     );
 
-    // Uncertainty badge + reconcile + replayed are all mounted.
     let badge = element(&rt, &format!("{PREFIX}-uncertainty"));
     assert_eq!(
         badge.label.as_deref(),
@@ -551,8 +529,6 @@ fn raw_recovery_strings_and_the_uncertainty_none_path_do_not_fabricate_copy() {
         "no resume line without a through value"
     );
 
-    // Empty boundary list + no uncertainty: the no-boundaries sentence exists,
-    // but no `data-evidence-gap` marker.
     assert_eq!(
         element(&rt, &format!("{PREFIX}-boundaries-empty"))
             .text
@@ -564,7 +540,6 @@ fn raw_recovery_strings_and_the_uncertainty_none_path_do_not_fabricate_copy() {
         "no evidence gap"
     );
 
-    // Missing-evidence with an empty boundary list DOES mark the gap.
     let mut p = Probe::default();
     p.vm.verdict.uncertainty = UncertaintyReason::MissingEvidence;
     let mut rt = Runtime::new(p, view, (960.0, 640.0), env());
@@ -678,7 +653,6 @@ fn error_block_copies_the_exact_message_and_schedules_the_1500ms_feedback_wake()
     );
     let press_clock = rt.state.press_clock.expect("callback observed tx.clock()");
 
-    // Pin the real timed wake: the runtime must produce a frame ~1500ms out.
     let deadline = rt
         .wake_deadline()
         .expect("copy press schedules a feedback wake");
@@ -692,7 +666,6 @@ fn error_block_copies_the_exact_message_and_schedules_the_1500ms_feedback_wake()
         "copied_until must be press_clock + 1.5s: press={press_clock} until={until}"
     );
 
-    // Feedback is visible immediately, holds just before expiry, reverts at it.
     let label_of = |rt: &Runtime<Probe>| {
         element(rt, &format!("{PREFIX}-error-copy"))
             .label
@@ -722,7 +695,6 @@ fn error_block_copies_the_exact_message_and_schedules_the_1500ms_feedback_wake()
         "no copied label at expiry: {shown}"
     );
 
-    // No error prop => no error block at all (no silent empty alert).
     let mut rt = Runtime::new(Probe::default(), view, (960.0, 640.0), env());
     rt.frame(0.0);
     assert!(
@@ -767,8 +739,6 @@ fn geometry_holds_at_both_sizes_in_both_themes_with_every_block_mounted() {
                     "{w}x{h} dark={dark}: owned key appears once: {key}"
                 );
             }
-            // The only legitimate duplicate keys are the repeated artifact
-            // testid rows (React mounts the same testid on each artifact).
             for entry in rt.elements() {
                 if let Some(key) = entry.key.as_deref() {
                     if key.contains("#dup") {
@@ -782,16 +752,3 @@ fn geometry_holds_at_both_sizes_in_both_themes_with_every_block_mounted() {
         }
     }
 }
-
-// ---------------------------------------------------------------------------
-// Reverse verification (mutation -> observed failure text -> restored):
-//
-// 1. Changing `VerdictSeverity::Ok` to return `"migration.verdict.failed"`
-//    from `key()` made `all_four_severities_render_the_exact_status_text_and_tone`
-//    fail with: `assertion `left == right` failed: ok: exact status key text
-//    left: Some("未应用") right: Some("已完成")`. Restored the key mapping.
-// 2. Changing `CopyableError::copied(copied)` to `copied(false)` in the panel's
-//    error block made `error_block_copies_the_exact_message_and_schedules_the_1500ms_feedback_wake`
-//    fail with: `immediately copied: 复制`. Restored the `copied` wiring.
-//
-// Both assertions observe the rendered tree, so neither mutation could pass.

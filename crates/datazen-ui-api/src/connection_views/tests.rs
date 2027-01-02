@@ -1,6 +1,5 @@
 use super::*;
 
-/// A host that answers only what React requires every host to answer.
 #[derive(Default)]
 struct MinimalHost {
     log: Vec<String>,
@@ -61,8 +60,6 @@ fn the_required_actions_reach_the_host() {
 
 #[test]
 fn an_unwired_optional_action_is_a_no_op_like_the_react_optional_chaining() {
-    // React: `actions.openSqlFile?.()` on a host that provides nothing —
-    // nothing happens. The default bodies here are the same nothing.
     let mut host = MinimalHost::default();
     host.open_sql_file();
     host.create_table();
@@ -151,7 +148,6 @@ fn optional_fields_map_onto_option_like_the_react_contract() {
         hide_sidebar: Some(true),
         is_active: None,
     };
-    // Unset optionals stay unset rather than collapsing to a default.
     assert_eq!(props.is_active, None);
     assert_eq!(props.hide_sidebar, Some(true));
     assert_eq!(props.panel_id, "p-1");

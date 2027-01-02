@@ -1,13 +1,3 @@
-//! T023-S1: `ColumnMappingRow` — the leaf row of the data-transfer
-//! column-mapping table (`ColumnMappingEditor.tsx:442-524`).
-//!
-//! Probes the rendered element tree (keys, fixed widths, unmapped wash,
-//! two-theme/two-size geometry), drives the real kit controls through
-//! pointer/keyboard journeys (skip checkbox, target select, both text inputs
-//! via paste + Enter), and checks the pure helpers (`target_options`,
-//! `is_unmapped`, `ColumnMappingPatch::apply_to`) against the React source.
-//! Every assertion observes the runtime tree or the probe's recorded patches,
-//! not the component's own report.
 
 use rune::{col, Cx, El, Env, Key, KeyEvent, Mods, Runtime, TextEdit};
 
@@ -29,9 +19,6 @@ fn env(dark: bool) -> Env {
     }
 }
 
-/// Host state: the VM snapshot, the two `TextEdit` buffers the row edits
-/// into, and every patch the row commits. Callbacks write values back into
-/// the VM, exactly as the editor shell (T023-S2) will.
 #[derive(Clone)]
 struct Probe {
     vm: ColumnMappingRowVm,
@@ -52,7 +39,6 @@ fn row(source: &str, target: &str, skip: bool) -> TransferColumnMapping {
     }
 }
 
-/// A mapped select-branch row: `id -> id`, types shown.
 fn seeded() -> Probe {
     let mut vm = ColumnMappingRowVm::default();
     vm.row = row("id", "id", false);
@@ -75,7 +61,6 @@ fn seeded() -> Probe {
     }
 }
 
-/// An unmapped create-new row: no target yet, so the target input is empty.
 fn seeded_create_new() -> Probe {
     let mut p = seeded();
     p.vm.row = row("email", "", false);
@@ -177,7 +162,6 @@ fn the_two_i18n_keys_the_row_asks_for_resolve() {
 #[test]
 fn target_options_follows_the_react_order_rules() {
     let pick = "— pick —";
-    // Current among the columns: pick first, then the columns in order.
     assert_eq!(
         target_options(&["a".to_owned(), "b".to_owned()], "a", pick),
         vec![
@@ -186,7 +170,6 @@ fn target_options_follows_the_react_order_rules() {
             TargetOption::new("b", "b"),
         ]
     );
-    // Current outside the columns: pick, current, then the columns.
     assert_eq!(
         target_options(&["a".to_owned(), "b".to_owned()], "renamed", pick),
         vec![
@@ -196,12 +179,10 @@ fn target_options_follows_the_react_order_rules() {
             TargetOption::new("b", "b"),
         ]
     );
-    // Empty current is not prepended as a duplicate pick row.
     assert_eq!(
         target_options(&["a".to_owned()], "", pick),
         vec![TargetOption::new("", pick), TargetOption::new("a", "a"),]
     );
-    // No columns at all: just the pick row.
     assert_eq!(
         target_options(&[], "", pick),
         vec![TargetOption::new("", pick)]
@@ -263,8 +244,6 @@ fn the_select_branch_renders_the_react_keys_and_cells() {
         Some("INTEGER"),
         "source type text"
     );
-    // The trigger shows the chosen option's label, not the pick text: the
-    // label lives on a child of the trigger, so match by trigger path.
     let trigger = element(&rt, "data-transfer-target-select-id-field-trigger");
     assert!(
         rt.elements()
@@ -283,9 +262,6 @@ fn the_create_new_branch_renders_inputs_not_a_select() {
         !has_key(&rt, "data-transfer-target-select-email"),
         "create-new edits the name instead of picking it"
     );
-    // The native-type input carries React's literal placeholder — as the
-    // inner input's accessible label, never as element text (kit contract
-    // field_kit::placeholder_visible_when_empty_and_hidden_when_filled).
     let elements = rt.elements();
     let field = element(&rt, "data-transfer-target-type-email");
     let input = elements
@@ -315,18 +291,15 @@ fn the_fixed_cells_keep_the_react_widths_and_gaps() {
         let target_type = element(&rt, &format!("{ROOT}-target-type"));
         let skip = element(&rt, &format!("{ROOT}-skip-cell"));
 
-        // `px-3 py-1.5`: the row starts at the page edge, children 12pt in.
         assert_eq!(root.rect[0], 0.0);
         assert!(
             (source.rect[0] - 12.0).abs() <= 0.5,
             "px-3: {:?}",
             source.rect
         );
-        // `w-28` / `w-36` / `w-16`.
         assert_eq!(source_type.rect[2], 112.0, "w-28 source type");
         assert_eq!(target_type.rect[2], 144.0, "w-36 native type");
         assert_eq!(skip.rect[2], 64.0, "w-16 skip");
-        // `gap-3` (12pt) between every pair of siblings, in React order.
         for (left, right) in [
             (&source, &source_type),
             (&source_type, &target),
@@ -340,20 +313,12 @@ fn the_fixed_cells_keep_the_react_widths_and_gaps() {
                 right.rect
             );
         }
-        // The skip cell ends 12pt from the row's right edge (`px-3`).
         assert!(
             ((root.rect[0] + root.rect[2] - (skip.rect[0] + skip.rect[2])) - 12.0).abs() <= 0.5,
             "px-3 on the right: root {:?} skip {:?}",
             root.rect,
             skip.rect
         );
-        // `py-1.5` cannot be asserted as a 6pt offset in this probe:
-        // `build` ends in `rune_kit::root`, which forces the row to the full
-        // window height (816 here, the same shape as T010's bar), so the
-        // row's `items-center` centres the 40pt input instead of leaving
-        // 6pt above it. Assert the observable relative geometry instead:
-        // the input is vertically centred in the row, its centre aligns
-        // with the source text's centre, and it fills its cell's width.
         let input = element(&rt, "data-transfer-target-type-id");
         let input_cy = input.rect[1] + input.rect[3] / 2.0;
         let root_cy = root.rect[1] + root.rect[3] / 2.0;
@@ -413,7 +378,6 @@ fn the_unmapped_wash_appears_only_on_live_rows_without_a_target() {
 #[test]
 fn choosing_a_target_commits_the_column_and_clears_skip() {
     let mut rt = runtime(seeded(), DESIGN);
-    // Options are pick, id, name, email — option2 is "name".
     click(&mut rt, "data-transfer-target-select-id-field-trigger");
     assert!(has_key(&rt, "option2"), "the listbox opened");
     click(&mut rt, "option2");
@@ -530,7 +494,6 @@ fn submitting_a_blank_native_type_clears_the_override() {
 
 #[test]
 fn a_disabled_row_commits_nothing() {
-    // Select branch: the skip checkbox is inert and the select never opens.
     let mut probe = seeded();
     probe.vm.disabled = true;
     let mut rt = runtime(probe, DESIGN);
@@ -546,7 +509,6 @@ fn a_disabled_row_commits_nothing() {
         rt.state.patches
     );
 
-    // Create-new branch: the text inputs take no commit either.
     let mut probe = seeded_create_new();
     probe.vm.disabled = true;
     let mut rt = runtime(probe, DESIGN);

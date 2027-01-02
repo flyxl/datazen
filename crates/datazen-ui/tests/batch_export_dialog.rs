@@ -1,11 +1,3 @@
-//! T016: the batch-export dialog port
-//! (`components/connection/batch_export_dialog.rs`).
-//!
-//! Real probes against a mounted modal: open/close (Escape, header, footer),
-//! the table list, format selection, mode/output options, the export request,
-//! the four body states, the copyable error, unique keys, i18n (no key echo)
-//! and window bounds at 960×640 / 1440×816 in both themes. The scene holds the
-//! dialog VM in the app state `S`, exactly as a real host would.
 
 use rune::{clipboard, col, Cx, El, Env, Key, KeyEvent, Mods, Runtime, Tx};
 
@@ -21,7 +13,6 @@ const KEY: &str = "batch-export-dialog";
 struct Scene {
     vm: BatchExportVm,
     dark: bool,
-    // recorded callbacks
     closes: usize,
     toggled_tables: Vec<String>,
     select_all: usize,
@@ -190,7 +181,6 @@ fn scene_with_status(status: BatchExportStatus) -> Scene {
     scene
 }
 
-// ---- mount / open / close / i18n ---------------------------------------------
 
 #[test]
 fn the_dialog_mounts_its_shell_and_closes_on_escape_header_and_footer() {
@@ -247,7 +237,6 @@ fn the_title_and_labels_are_translated_and_do_not_echo_keys() {
         has_text(&rt, t("batchExport.export")),
         "the primary action shows its translated label"
     );
-    // No `t()` key literal is leaked into the rendered tree.
     let echoed = ["batchExport.title", "batchExport.selectTables", "common.selectAll"]
         .iter()
         .filter(|key| has_text(&rt, key))
@@ -256,7 +245,6 @@ fn the_title_and_labels_are_translated_and_do_not_echo_keys() {
     assert!(echoed.is_empty(), "i18n keys echoed verbatim: {echoed:?}");
 }
 
-// ---- table list --------------------------------------------------------------
 
 #[test]
 fn the_table_list_renders_from_the_vm_and_reports_toggles_and_bulk_actions() {
@@ -307,12 +295,10 @@ fn an_empty_table_list_shows_the_honest_empty_state_and_disables_export() {
     );
 }
 
-// ---- format selection --------------------------------------------------------
 
 #[test]
 fn choosing_a_format_opens_the_select_and_reports_the_stored_value() {
     let mut rt = runtime(Scene::default(), (1440.0, 816.0));
-    // The kit trigger derives from the wrapper's field key.
     let trigger = format!("{KEY}-format-field-trigger");
     assert!(has(&rt, &trigger), "the format select trigger is mounted");
     press(&mut rt, &trigger);
@@ -322,7 +308,6 @@ fn choosing_a_format_opens_the_select_and_reports_the_stored_value() {
         "the listbox is mounted once open"
     );
 
-    // DATA_FORMAT_OPTIONS order: csv(0), tsv(1), json(2), ...
     press(&mut rt, "option1");
     assert_eq!(
         rt.state.formats,
@@ -358,7 +343,6 @@ fn web_offers_only_csv_and_structure_only_hides_the_format_block() {
     web.vm.is_desktop = false;
     let mut rt = runtime(web, (1440.0, 816.0));
     press(&mut rt, &format!("{KEY}-format-field-trigger"));
-    // Web has a single option, so index 0 is the only row.
     assert!(has(&rt, "option0"), "CSV is offered on web");
     assert!(!has(&rt, "option1"), "no second format is offered on web");
     press(&mut rt, "option0");
@@ -375,12 +359,10 @@ fn web_offers_only_csv_and_structure_only_hides_the_format_block() {
     assert!(!has(&rt, &format!("{KEY}-format-field-trigger")));
 }
 
-// ---- mode / output options ---------------------------------------------------
 
 #[test]
 fn mode_and_output_radios_report_their_choices_and_reflect_selection() {
     let mut rt = runtime(Scene::default(), (1440.0, 816.0));
-    // The default mode is the third option (data_and_structure).
     assert!(
         element(&rt, &format!("{KEY}-mode-group-item-2")).item_selected,
         "the default mode is selected in the radio group"
@@ -392,7 +374,6 @@ fn mode_and_output_radios_report_their_choices_and_reflect_selection() {
         "choosing structure-only reports that mode"
     );
 
-    // React defaults desktop output to zip (`IS_DESKTOP_BUILD ? 'zip' : 'single'`).
     assert!(
         element(&rt, &format!("{KEY}-output-group-item-1")).item_selected,
         "zip output is the desktop default"
@@ -416,7 +397,6 @@ fn zip_output_is_disabled_on_web() {
     );
 }
 
-// ---- export action -----------------------------------------------------------
 
 #[test]
 fn the_export_button_fires_once_with_the_complete_request() {
@@ -461,7 +441,6 @@ fn escape_does_not_dismiss_while_exporting() {
     assert!(has(&rt, KEY), "the dialog stays mounted");
 }
 
-// ---- body states -------------------------------------------------------------
 
 #[test]
 fn success_and_both_aborted_states_render_distinct_messages() {
@@ -511,7 +490,6 @@ fn exporting_renders_a_spinner_and_honest_progress() {
     assert!(has(&rt, &format!("{KEY}-progress-fill")));
     assert!(has_text(&rt, t("batchExport.exporting")));
 
-    // No progress yet: no bar, just the exporting label.
     let bare = runtime(scene_with_status(BatchExportStatus::Exporting), (1440.0, 816.0));
     assert_eq!(
         text_of(&bare, &format!("{KEY}-exporting-text")),
@@ -520,14 +498,11 @@ fn exporting_renders_a_spinner_and_honest_progress() {
     assert!(!has(&bare, &format!("{KEY}-progress-track")));
 }
 
-// ---- copyable error ----------------------------------------------------------
 
 #[test]
 fn the_error_branch_is_an_alert_and_copies_the_exact_message() {
     let clipboard = clipboard::memory();
     let mut scene = Scene::default();
-    // Keep the form short so the error block is inside the dialog's scroll
-    // viewport and the copy control is directly pressable.
     scene.vm.tables.clear();
     scene.vm.selected.clear();
     scene.vm.error = Some("disk full".to_string());
@@ -547,7 +522,6 @@ fn the_error_branch_is_an_alert_and_copies_the_exact_message() {
     );
 }
 
-// ---- uniqueness / geometry ---------------------------------------------------
 
 #[test]
 fn the_dialog_keeps_unique_keys_and_stays_inside_both_windows_in_both_themes() {

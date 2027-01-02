@@ -2,10 +2,6 @@ use super::*;
 
 #[test]
 fn a_display_widget_round_trips_the_display_chart_extensions() {
-    // The facade's own ruling in motion: chartConfig is the DISPLAY
-    // ChartConfig, so the render-time timeDomain/timeTicks extensions
-    // survive the facade's wire (they would be dropped by serde on
-    // the way into the backend's storage).
     let widget = DashboardWidget {
         id: String::from("widget-1"),
         title: String::from("CPU"),
@@ -81,8 +77,6 @@ fn a_display_widget_round_trips_the_display_chart_extensions() {
     assert_eq!(encode(&widget), wire);
     let back: DashboardWidget = decode(wire);
     assert_eq!(back, widget);
-    // The bare widget: no chartConfig, no alert — both keys absent,
-    // in and out (the `?:` rule).
     let bare = DashboardWidget {
         id: String::from("widget-2"),
         title: String::from("Table"),
@@ -146,16 +140,13 @@ fn a_display_dashboard_round_trips_widgets_and_refresh_paused() {
         refresh_paused: Some(false),
     };
     let wire = encode(&dashboard);
-    // refreshPaused is `?:` — Some(false) writes the key as false…
     assert_eq!(wire["refreshPaused"], false);
-    // …and the widget's display extension rides along.
     assert_eq!(
         wire["widgets"][0]["chartConfig"]["timeDomain"],
         serde_json::json!([0.0, 60000.0])
     );
     let back: Dashboard = decode(wire);
     assert_eq!(back, dashboard);
-    // The draft state: refreshPaused absent → None, in and out.
     let draft = Dashboard {
         refresh_paused: None,
         ..dashboard
@@ -199,7 +190,6 @@ fn create_widget_params_round_trip_their_optional_legs() {
     let back: CreateWidgetFromSqlParams = decode(wire);
     assert_eq!(back, sql_params);
 
-    // Minimal: title and chartConfig absent — the keys vanish.
     let minimal = CreateWidgetFromSqlParams {
         dashboard_id: String::from("dash-1"),
         connection_id: String::from("c1"),
@@ -342,7 +332,6 @@ fn widget_runs_round_trip_their_opaque_and_optional_legs() {
     let back: WidgetRun = decode(wire);
     assert_eq!(back, run);
 
-    // The error run: `error` present; the alert legs absent.
     let errored: WidgetRun = decode(serde_json::json!({
         "id": "run-2",
         "dashboardId": "dash-1",
@@ -363,7 +352,6 @@ fn widget_runs_round_trip_their_opaque_and_optional_legs() {
     assert!(errored_wire.get("alertFired").is_none());
     assert!(errored_wire.get("alertValue").is_none());
 
-    // The run history index: alertFired is the only optional leg.
     let entry = RunIndexEntry {
         id: String::from("run-2"),
         started_at: String::from("2026-02-03T04:05:06Z"),
@@ -379,7 +367,6 @@ fn widget_runs_round_trip_their_opaque_and_optional_legs() {
         })
     );
 
-    // The workflow-delete gate's read: five required strings.
     let reference = DashboardWorkflowRef {
         workflow_id: String::from("wf-1"),
         dashboard_id: String::from("dash-1"),

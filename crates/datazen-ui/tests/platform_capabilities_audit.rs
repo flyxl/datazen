@@ -1,7 +1,3 @@
-//! Independent audit of T091.
-//!
-//! Web keeps `behavior` and drops `logging`. Desktop order starts at
-//! `general` and ends at `extensions`. Neither table uses `http`.
 
 use datazen_ui::platform::capabilities::{
     DESKTOP_CAPABILITIES, WEB_CAPABILITIES, VersionSource,

@@ -1,13 +1,3 @@
-//! T262 independent audit: fresh vectors, none shared with the coder
-//! file. The angles: the map's answered names round-trip through
-//! `kind()` (every catalog name answered by the resolver lands as the
-//! mounted glyph), the `?` badge's white ink, the placeholder label
-//! passing multi-byte and long labels verbatim (the badge never
-//! truncates — the resolver's slice is the resolver's), the default
-//! resolver's edge ids (`db.` with an empty type, a bare `db` without
-//! the dot), a failing picture decode still mounting the blank slot
-//! (no onError here, unlike WappIcon), and the status bar's geometry
-//! in light mode with a one-sided load.
 
 use std::rc::Rc;
 use std::sync::Arc;
@@ -68,7 +58,6 @@ fn text_of<S>(rt: &Runtime<S>, key: &str) -> String {
     maybe(rt, key).and_then(|e| e.text).unwrap_or_default()
 }
 
-/// A wire whose fixture is a genuinely failing decode (garbage bytes).
 fn broken_wire(href: &str) -> ThemedIconImages {
     let cache = ImageCache::new(Arc::new(|| {}));
     let image = cache.load(vec![0x7fu8; 16]);
@@ -80,9 +69,6 @@ fn broken_wire(href: &str) -> ThemedIconImages {
 
 #[test]
 fn every_catalog_name_the_resolver_answers_mounts_a_glyph() {
-    // Fresh angle on the map: not "does the map know the names" but
-    // "does every answered name actually mount a glyph" — the 20pt
-    // tail of the catalog, one mount each.
     for name in [
         "activity", "braces", "cable", "database-backup", "eye", "git-fork", "hash", "globe",
         "key-round", "message-square-text", "monitor", "moon", "mouse-pointer-click", "palette",
@@ -113,7 +99,6 @@ fn the_q_badge_paints_white_ink_on_the_slate_wash() {
         ..Default::default()
     };
     let rt = mount(scene);
-    // React 121: `text-white` on `bg-slate-600`.
     let label = maybe(&rt, "audit-icon-label").unwrap();
     assert_eq!(label.text, Some("?".to_owned()));
     assert_eq!(label.text_color, Some(kit(true).c.white));
@@ -121,8 +106,6 @@ fn the_q_badge_paints_white_ink_on_the_slate_wash() {
 
 #[test]
 fn the_placeholder_label_passes_verbatim_however_long() {
-    // The resolver's slice(0, 2) is the RESOLVER's business; the badge
-    // renders whatever label it is handed — multi-byte or long.
     for label in ["数据", "abcde", "Ω"] {
         let scene = Scene {
             id: "db.thing".to_owned(),
@@ -141,17 +124,14 @@ fn the_placeholder_label_passes_verbatim_however_long() {
 #[test]
 fn the_default_resolver_edges() {
     use datazen_ui::components::themed_icon::default_resolver;
-    // `db.` with an empty type: two characters of an empty string.
     assert_eq!(
         default_resolver("db."),
         ResolvedIcon::Placeholder { label: String::new(), tone: BadgeTone::Neutral }
     );
-    // A bare `db` without the dot is not a db id: the `?`.
     assert_eq!(
         default_resolver("db"),
         ResolvedIcon::Placeholder { label: "?".to_owned(), tone: BadgeTone::Neutral }
     );
-    // The prefix check is exact: `xdb.foo` is not a db id either.
     assert_eq!(
         default_resolver("xdb.foo"),
         ResolvedIcon::Placeholder { label: "?".to_owned(), tone: BadgeTone::Neutral }
@@ -160,11 +140,6 @@ fn the_default_resolver_edges() {
 
 #[test]
 fn a_failing_decode_still_mounts_the_blank_slot() {
-    // Unlike WappIcon (whose onError swaps the puzzle in), ThemedIcon
-    // has no onError in React — an `<img>` that fails shows nothing,
-    // and the element itself stays. A genuinely errored Image from the
-    // wire therefore still leaves the slot mounted (blank), the same
-    // element a decoding one would paint.
     let scene = Scene {
         id: "ui.logo".to_owned(),
         answer: Some(ResolvedIcon::Url("datazen://pack/broken.png".to_owned())),
@@ -180,9 +155,6 @@ fn a_failing_decode_still_mounts_the_blank_slot() {
 
 #[test]
 fn a_one_sided_status_bar_keeps_its_geometry_in_light_mode() {
-    // Only the left half loaded; the right slot still mounts at the
-    // padding edge, and the 40-point bar keeps its height in light
-    // mode.
     let scene = Scene { dark: false, ..Default::default() };
     let dark = scene.dark;
     let mut rt = Runtime::new(

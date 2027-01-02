@@ -1,8 +1,3 @@
-//! Live Editor keymap controls backed by the desktop settings document.
-//!
-//! The editable rows reuse the keymap definitions and card primitives from
-//! the React SettingsContent port. This module only binds that migrated UI to
-//! the Native settings store and its six runtime actions.
 
 use crate::ui::prelude::*;
 use datazen_ui_api::{

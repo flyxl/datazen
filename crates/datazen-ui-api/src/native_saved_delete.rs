@@ -1,4 +1,3 @@
-//! Desktop-only saved-profile deletion confirmation protocol.
 use std::sync::atomic::{AtomicU64, Ordering};
 
 static GENERATION: AtomicU64 = AtomicU64::new(0);

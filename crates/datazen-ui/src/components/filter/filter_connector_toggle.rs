@@ -1,39 +1,9 @@
-//! The connector of one condition: how it joins the condition before it.
-//!
-//! Ported 1:1 from `packages/frontend/src/components/filter/FilterConnectorToggle.tsx`.
-//!
-//! Two states of the same control:
-//!
-//! - **inherited** — the row has no connector of its own and follows the
-//!   request wide logic. The badge shows that value and says so in its title.
-//! - **explicit** — the row carries its own connector. Clicking a value makes
-//!   the row explicit, which is what takes the request wide logic out of the
-//!   picture.
-//!
-//! ## Key convention
-//!
-//! | part | key            |
-//! |------|----------------|
-//! | root | `<key>`        |
-//! | AND  | `<key>-and`    |
-//! | OR   | `<key>-or`     |
-//!
-//! ## Deviation
-//!
-//! React takes one `onSelect(connector)` callback; the Rune builder takes
-//! `.on_and(..)` / `.on_or(..)` because a Rune press handler receives only the
-//! state, not a per-button payload. The two callbacks are the same API surface
-//! with the payload baked in.
 
-// The filter panel view (T024) is the production consumer; until it lands the
-// component tests are the only callers, so the dead-code lint is silenced here
-// rather than in a crate-wide allow.
 
 use crate::ui::prelude::*;
 
 use super::filter_types::FilterConnector;
 
-/// Display text follows the active UI locale, independently of wire values.
 pub trait FilterConnectorLabel {
     fn label(self) -> &'static str;
 }
@@ -59,8 +29,6 @@ pub struct FilterConnectorToggle {
 }
 
 impl FilterConnectorToggle {
-    /// `index` is the row's `data-filter-index` in React; it is kept for the
-    /// caller's bookkeeping and does not change the drawing.
     pub fn new(
         key: impl Into<String>,
         index: usize,
@@ -79,20 +47,16 @@ impl FilterConnectorToggle {
     }
 
     crate::ui::setters! {
-        /// Whether the row carries its own connector (React `explicit`).
         pub explicit: bool;
-        /// Whether the effective connector differs from the request wide logic.
         pub differs_from_global: bool;
         pub disabled: bool;
     }
 
-    /// Called when `AND` is pressed.
     pub fn on_and<S: 'static>(mut self, f: impl Fn(&mut S) + 'static) -> Self {
         self.on_and = Some(Box::new(move |e: El| e.on_press(f)));
         self
     }
 
-    /// Called when `OR` is pressed.
     pub fn on_or<S: 'static>(mut self, f: impl Fn(&mut S) + 'static) -> Self {
         self.on_or = Some(Box::new(move |e: El| e.on_press(f)));
         self
@@ -172,8 +136,6 @@ impl FilterConnectorToggle {
             }
         }
 
-        // `index` is part of React's data attributes only; keeping the field
-        // read avoids a dead-code annotation while preserving the API.
         let _ = self.index;
         root.child(and).child(or)
     }

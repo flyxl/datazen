@@ -39,7 +39,6 @@ fn completion_metadata_is_valid_for_late_header_and_zero_rows() {
     let (columns, rows, _) = collect_query_chunks([wire(header)], 10, false).unwrap();
     assert_eq!(columns.len(), 1);
     assert!(rows.is_empty());
-    // An observed no-column statement is not an absent header.
     assert!(
         collect_query_chunks([wire(r#"{"statementIndex":0,"columns":[]}"#)], 10, false).is_ok()
     );

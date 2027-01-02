@@ -1,5 +1,3 @@
-//! Independent drafts for typed Native profile creation. The caller supplies
-//! no source ID. Never read another profile to complete omitted fields.
 use datazen::connection::dto::ProfileDraft;
 use datazen::shared::error::PortError;
 use datazen_driver_api::ConnectionConfig;
@@ -23,8 +21,6 @@ pub(super) fn config_from_draft(
         "database": draft.initial_namespace.database, "schema": draft.initial_namespace.schema
     });
     for (key, value) in draft.public_options {
-        // Same limited flat option vocabulary as Desktop's typed create.
-        // Reject unsupported routes rather than silently downgrading transport.
         if !matches!(
             key.as_str(),
             "host"

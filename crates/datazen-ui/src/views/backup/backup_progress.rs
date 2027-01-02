@@ -1,4 +1,3 @@
-//! Bind the shared backup and restore progress rules to the active UI language.
 
 use crate::i18n::t;
 use crate::views::BackupProgress;
@@ -30,13 +29,6 @@ pub fn append_progress_log(lines: &[String], next: &str) -> Vec<String> {
     api::append_progress_log(lines, next, Some(&translate))
 }
 
-/// `createProgressLogPump` (`backupProgress.ts`) without its timer:
-/// the pump owns the lines; [`BackupLogPump::reset`] replaces them,
-/// [`BackupLogPump::push`] appends through [`append_progress_log`],
-/// and [`BackupLogPump::flush`] applies them — in Rune that means the
-/// caller copies [`BackupLogPump::lines`] into the Vm, so flush is a
-/// no-op that exists to keep the React call sites 1:1. There is no
-/// 80 ms batching: a push is visible on the next frame.
 #[derive(Clone, Debug, Default)]
 pub struct BackupLogPump {
     lines: Vec<String>,
@@ -47,24 +39,17 @@ impl BackupLogPump {
         Self::default()
     }
 
-    /// The pump's lines, for the caller to copy into the Vm.
     pub fn lines(&self) -> &[String] {
         &self.lines
     }
 
-    /// `reset(initial)`: replace the log with `initial`, immediately
-    /// (React's `reset` also calls `setLines` at once).
     pub fn reset(&mut self, initial: Vec<String>) {
         self.lines = initial;
     }
 
-    /// `push(line)`: append through [`append_progress_log`].
     pub fn push(&mut self, line: &str) {
         self.lines = append_progress_log(&self.lines, line);
     }
 
-    /// `flush()`: apply the lines. A no-op here — the caller reads
-    /// [`BackupLogPump::lines`] after every pump step, so there is
-    /// nothing pending to apply.
     pub fn flush(&mut self) {}
 }

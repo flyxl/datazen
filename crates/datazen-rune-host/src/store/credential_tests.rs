@@ -390,8 +390,6 @@ fn migration_preserves_edits_committed_by_another_open_repository() {
 fn sparse_profiles_keep_unknown_nested_settings_through_migration_recovery_and_touch() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("connections.json");
-    // Deliberately hand-written, like an older store. Serializing a modern
-    // ConnectionConfig here would already have filled in every default.
     let mut expected = json!({
         "connections": [{
             "id": "sparse", "name": "Sparse", "databaseType": "sqlite",

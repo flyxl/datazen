@@ -1,4 +1,3 @@
-//! Native data-page and filter SQL preview wiring over the Core table-read API.
 
 use std::sync::{Arc, Mutex};
 
@@ -20,7 +19,6 @@ use super::{
     QueuedSqlAdmission,
 };
 
-/// Fresh metadata-only preview for the current exact relation.
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn preview_live_table(
     session: &Arc<Mutex<LiveSession>>,
@@ -131,11 +129,6 @@ pub(super) async fn preview_live_table(
     Ok(preview)
 }
 
-/// One page of a table through the existing read use case, over the live
-/// session (N4). The paging, sorting and filtering are served by the SQL the
-/// use case assembles — nothing here re-implements a read. The `Contains`
-/// filter and the single sort arrive in the UI's vocabulary and map to the
-/// use case's own conditions.
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn read_table(
     runtime: &Arc<RuntimeConnectionUseCases>,
@@ -207,10 +200,7 @@ pub(super) async fn read_table(
             descending: sort.descending,
         }]
     });
-    // The filter editor previews the accepted page, including its initial unfiltered read.
-    // A Navigator value search is a distinct owner and must never supply that preview.
     let retain_applied_plan = bound.is_none() && value_search.is_none() && file_source;
-    // Original binary bytes are available under the same ownership constraints.
     let allow_binary_preview = retain_applied_plan;
     let keep_cell_types = bound.is_none() || server_source;
     let filters = if let Some(search) = value_search {
@@ -274,14 +264,9 @@ pub(super) async fn read_table(
     .await
     .map_err(|error| error.to_string())?;
     let reuse_schema = bound.is_none() && read.schema_matches_page;
-    // Retained time-display uses an independent catalog observation after
-    // the read as part of the stock seed, not merely a warm UI cache.
     #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
     let reuse_schema = reuse_schema && observed_schema.is_none();
     let row_count = NativeTableRowCount::from_reported(read.total_rows, read.total_rows_kind);
-    // Native never sends a cursor. The core labels a seek-capable first
-    // page "Keyset", but that initial query has no predicate and offset 0.
-    // Its next request is still an offset request with the same page size.
     let bounded_offset = read.paging.as_ref().is_none_or(|info| {
         info.mode == datazen_driver_api::keyset::PagingMode::Offset || read.page == 0
     }) && driver.supports_offset()
@@ -289,7 +274,6 @@ pub(super) async fn read_table(
             .pagination_syntax(u64::from(read.page_size), u64::from(read.page_size))
             .clause
             .is_empty();
-    // The driver's primary-key answer (N6): edits are addressed by name.
     let primary_key = read
         .schema
         .columns
@@ -330,7 +314,6 @@ pub(super) async fn read_table(
             .map(|column| (column.name, column.data_type))
             .unzip()
     };
-    // Keep source type provenance before the existing UI text conversion.
     let cell_copy_kinds = if keep_cell_types {
         native_cell_presentation(&read.rows, allow_binary_preview)
     } else {
@@ -368,8 +351,6 @@ pub(super) async fn read_table(
             rows,
             page: read.page,
             page_size: read.page_size,
-            // The native consumer uses row_count above. Keep the legacy
-            // exact field for consumers that can only read a TablePage.
             total_rows: match row_count {
                 NativeTableRowCount::Exact(total) => u32::try_from(total).unwrap_or(u32::MAX),
                 _ => 0,

@@ -1,4 +1,3 @@
-//! Connection-bound input and output for a Native create-table preview.
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Request {

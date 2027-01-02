@@ -1,35 +1,6 @@
-//! Port of `packages/frontend/src/lib/sqlDialects/identifierQuoting.ts`.
-//!
-//! Identifier quoting and folding — pure functions over a resolved dialect
-//! profile. They live below both the SQL editor and the Visual Query
-//! Builder so that anything deriving a relation key folds and quotes
-//! identifiers identically: the metadata cache is keyed by the folded
-//! identity, so a second implementation would silently split one physical
-//! relation into two cache cells (the doc note the React file opens with).
-//!
-//! ## What maps where
-//!
-//! - React's `Set<string>` keyword table is a sorted `&[&str]` searched
-//!   with `binary_search` (the crate's `i18n.rs` pattern); membership is
-//!   what matters, not order.
-//! - `needsQuoting`'s `/^[A-Za-z_][A-Za-z0-9_$]*$/` test is a manual
-//!   scan over ASCII (no regex engine in this crate).
-//! - `foldIdentifier` takes the fold case directly (the primitive);
-//!   `dialect_profile::fold_identifier` resolves the profile and calls
-//!   here, so the fold exists exactly once.
-//! - `quoteIdentifierForDialect` honours `quoteStyle: 'none'` — the
-//!   passthrough — which is why [`QuoteStyle`] carries the `None`
-//!   variant even though no built-in profile uses it (a driver may
-//!   declare it).
-//!
-//! Known deltas: none behavioural — every keyword, rule and escaping
-//! string is the React file's verbatim.
 
 use super::dialect_profile::{FoldCase, QuoteStyle, SqlDialectProfile};
 
-/// React `SQL_RESERVED_IDENTIFIER_KEYWORDS` — the reserved words that
-/// force quoting, in the React file's (alphabetical) order so the
-/// `binary_search` membership test stays honest (a test pins sortedness).
 pub const SQL_RESERVED_IDENTIFIER_KEYWORDS: &[&str] = &[
     "all",
     "analyse",
@@ -141,15 +112,12 @@ pub const SQL_RESERVED_IDENTIFIER_KEYWORDS: &[&str] = &[
     "with",
 ];
 
-/// Membership in the reserved-keyword table (`Set.has`).
 pub fn is_reserved_keyword(word: &str) -> bool {
     SQL_RESERVED_IDENTIFIER_KEYWORDS
         .binary_search(&word)
         .is_ok()
 }
 
-/// React `foldIdentifier`: fold an unquoted identifier the way the
-/// dialect does (`lower` / `upper` / preserve).
 pub fn fold_identifier(value: &str, fold_case: FoldCase) -> String {
     match fold_case {
         FoldCase::Lower => value.to_lowercase(),
@@ -158,7 +126,6 @@ pub fn fold_identifier(value: &str, fold_case: FoldCase) -> String {
     }
 }
 
-/// `/^[A-Za-z_][A-Za-z0-9_$]*$/` — a plain SQL identifier spelling.
 fn is_plain_identifier(value: &str) -> bool {
     let mut chars = value.chars();
     match chars.next() {
@@ -168,9 +135,6 @@ fn is_plain_identifier(value: &str) -> bool {
     chars.all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '$')
 }
 
-/// React `needsQuoting`: whether the identifier must be quoted for the
-/// dialect — empty, non-plain spellings, reserved words (the shared table
-/// plus the dialect's extras), and case that folding would change.
 pub fn needs_quoting(
     value: &str,
     quote_style: QuoteStyle,
@@ -204,8 +168,6 @@ pub fn needs_quoting(
     false
 }
 
-/// React `escapeForQuote`: the doubling each quote style applies inside
-/// the wrapper (backtick and `none` style have no escape).
 fn escape_for_quote(value: &str, style: QuoteStyle) -> String {
     match style {
         QuoteStyle::Double => value.replace('"', "\"\""),
@@ -214,7 +176,6 @@ fn escape_for_quote(value: &str, style: QuoteStyle) -> String {
     }
 }
 
-/// React `wrapQuoted`: the identifier wrapped in the style's delimiters.
 pub fn wrap_quoted(value: &str, style: QuoteStyle) -> String {
     let escaped = escape_for_quote(value, style);
     match style {
@@ -225,8 +186,6 @@ pub fn wrap_quoted(value: &str, style: QuoteStyle) -> String {
     }
 }
 
-/// React `quoteIdentifierForDialect`: quote an identifier for a dialect,
-/// honouring `quoteStyle: 'none'` (the passthrough).
 pub fn quote_identifier_for_dialect(value: &str, profile: &SqlDialectProfile) -> String {
     if profile.quote_style == QuoteStyle::None {
         return value.to_owned();
@@ -239,14 +198,11 @@ pub mod tests {
 
     #[test]
     fn keyword_table_is_sorted_and_complete() {
-        // binary_search only answers membership on a sorted slice; pin it
-        // so a future keyword insertion cannot silently break lookups.
         let sorted = SQL_RESERVED_IDENTIFIER_KEYWORDS
             .windows(2)
             .all(|w| w[0] < w[1]);
         assert!(sorted, "the reserved-keyword table must stay sorted");
         assert_eq!(SQL_RESERVED_IDENTIFIER_KEYWORDS.len(), 108);
-        // Spot rows from both halves plus a near-miss.
         assert!(is_reserved_keyword("select"));
         assert!(is_reserved_keyword("with"));
         assert!(is_reserved_keyword("current_timestamp"));
@@ -263,7 +219,6 @@ pub mod tests {
 
     #[test]
     fn needs_quoting_covers_every_rule() {
-        // Empty always quotes; 'none' style never quotes.
         assert!(needs_quoting("", QuoteStyle::Double, FoldCase::Lower, None));
         assert!(!needs_quoting(
             "order",
@@ -271,7 +226,6 @@ pub mod tests {
             FoldCase::Lower,
             None
         ));
-        // Non-plain spellings quote.
         assert!(needs_quoting(
             "user table",
             QuoteStyle::Double,
@@ -302,7 +256,6 @@ pub mod tests {
             FoldCase::Lower,
             None
         ));
-        // Reserved words quote, whatever their casing (checked lowercased).
         assert!(needs_quoting(
             "SELECT",
             QuoteStyle::Double,
@@ -315,7 +268,6 @@ pub mod tests {
             FoldCase::Lower,
             None
         ));
-        // Extra reserved words quote only when provided.
         assert!(!needs_quoting(
             "snapshot",
             QuoteStyle::Double,
@@ -335,7 +287,6 @@ pub mod tests {
             FoldCase::Lower,
             Some(&extras)
         ));
-        // Case that folding would change quotes.
         assert!(needs_quoting(
             "Users",
             QuoteStyle::Double,
@@ -354,7 +305,6 @@ pub mod tests {
             FoldCase::Upper,
             None
         ));
-        // Preserve folds nothing, so plain names never quote.
         assert!(!needs_quoting(
             "Users",
             QuoteStyle::Bracket,
@@ -369,7 +319,6 @@ pub mod tests {
         assert_eq!(wrap_quoted("us]er", QuoteStyle::Bracket), "[us]]er]");
         assert_eq!(wrap_quoted("us`er", QuoteStyle::Backtick), "`us`er`");
         assert_eq!(wrap_quoted("plain", QuoteStyle::Double), "\"plain\"");
-        // 'none' returns the value untouched.
         assert_eq!(wrap_quoted("plain", QuoteStyle::None), "plain");
     }
 

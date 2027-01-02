@@ -39,13 +39,9 @@ fn message_roles_keep_the_react_literals() {
             Some(serde_json::json!(literal))
         );
     }
-    // A role outside the vocabulary is a contract violation (the T040
-    // corrupted-storage branch drops such messages).
     assert!(serde_json::from_value::<AiMessageRole>(serde_json::json!("robot")).is_err());
 }
 
-/// A fully-loaded live message round-trips: the pass-through fields
-/// carry their typed shapes under React's camelCase keys.
 #[test]
 fn a_chat_message_round_trips_its_typed_pass_through_fields() {
     let wire = serde_json::json!({
@@ -111,8 +107,6 @@ fn a_chat_message_round_trips_its_typed_pass_through_fields() {
     assert_eq!(serde_json::to_value(&message).ok(), Some(wire));
 }
 
-/// A bare message keeps the T040 wire spelling exactly: required keys
-/// only, every optional key absent.
 #[test]
 fn a_bare_chat_message_matches_the_t040_wire_bytes() {
     let message = AiChatMessage::new(AiMessageRole::User, "hello");
@@ -120,8 +114,6 @@ fn a_bare_chat_message_matches_the_t040_wire_bytes() {
         serde_json::to_value(&message).ok(),
         Some(serde_json::json!({ "role": "user", "content": "hello" }))
     );
-    // And the folded-null rule: a stored explicit null reads as
-    // absent (documented deviation from React's unchecked null).
     let folded: AiChatMessage = decode(serde_json::json!({
         "role": "assistant",
         "content": "r",
@@ -132,9 +124,6 @@ fn a_bare_chat_message_matches_the_t040_wire_bytes() {
         serde_json::to_value(&folded).ok(),
         Some(serde_json::json!({ "role": "assistant", "content": "r" }))
     );
-    // A malformed pass-through value fails the message decode instead
-    // of being carried unchecked (the drop policy's declared shape is
-    // now the full twin).
     assert!(serde_json::from_value::<AiChatMessage>(serde_json::json!({
         "role": "assistant",
         "content": "r",
@@ -143,8 +132,6 @@ fn a_bare_chat_message_matches_the_t040_wire_bytes() {
     .is_err());
 }
 
-/// The backend session family round-trips byte-identically to the
-/// T040 mirrors to preserve the storage and IPC formats.
 #[test]
 fn a_session_detail_round_trips_the_t040_wire() {
     let wire = serde_json::json!({
@@ -172,7 +159,6 @@ fn a_session_detail_round_trips_the_t040_wire() {
     assert_eq!(detail.message_count, 1);
     assert_eq!(detail.messages[0].status, AiMessageStatus::Complete);
     assert_eq!(serde_json::to_value(&detail).ok(), Some(wire));
-    // The summary projection keeps the base fields.
     let summary = detail.to_summary();
     assert_eq!(summary.id, "s1");
     assert_eq!(summary.session_key, "conn-1::db");
@@ -198,7 +184,6 @@ fn an_upsert_input_round_trips_the_append_spellings() {
     assert_eq!(input.messages[1].status, Some(AiMessageStatus::Failed));
     assert_eq!(serde_json::to_value(&input).ok(), Some(wire));
 
-    // The explicit replace spelling keeps the key present.
     let replace: AiSessionUpsertInput =
         decode(serde_json::json!({ "sessionKey": "k", "messages": [], "append": false }));
     assert_eq!(replace.append, Some(false));
@@ -221,7 +206,6 @@ fn a_live_session_defaults_to_the_constructor_shape() {
     assert!(session.messages.is_empty());
 }
 
-/// The attribution union round-trips React's discriminated spellings.
 #[test]
 fn attributions_round_trip_their_discriminated_spellings() {
     let independent: AiChatAttribution = decode(serde_json::json!({ "kind": "independent" }));
@@ -253,8 +237,6 @@ fn attributions_round_trip_their_discriminated_spellings() {
     );
 }
 
-/// The preview cells keep the four scalar spellings (untagged), and
-/// the context snapshot omits absent facts.
 #[test]
 fn preview_cells_and_context_snapshots_round_trip() {
     let wire = serde_json::json!({
@@ -271,8 +253,6 @@ fn preview_cells_and_context_snapshots_round_trip() {
     assert_eq!(preview.rows[0][0], AiPreviewCell::String("1".to_string()));
     assert_eq!(preview.rows[0][2], AiPreviewCell::Bool(true));
     assert_eq!(preview.rows[0][3], AiPreviewCell::Null);
-    // Number cells keep their exact wire spelling: the float stays a
-    // float, the integer stays an integer (no 7 → 7.0 re-spelling).
     assert_eq!(
         serde_json::to_value(&preview.rows[0][1]).ok(),
         Some(serde_json::json!(2.5))
@@ -326,7 +306,6 @@ fn stream_payloads_round_trip() {
     assert_eq!(chunk.memory_used.as_ref().map(Vec::len), Some(1));
     assert_eq!(serde_json::to_value(&chunk).ok(), Some(wire));
 
-    // The terminal cancelled chunk: `done && cancelled`.
     let terminal: StreamChunkPayload = decode(serde_json::json!({
         "requestId": "req-1",
         "content": "",
@@ -342,7 +321,6 @@ fn stream_payloads_round_trip() {
     assert_eq!(error.error, "boom");
 }
 
-/// Injection events and memory candidates carry the run's chips.
 #[test]
 fn injection_and_candidates_events_round_trip() {
     let event: AiChatInjectionEvent = decode(serde_json::json!({
@@ -372,7 +350,6 @@ fn injection_and_candidates_events_round_trip() {
     assert_eq!(candidates.candidates[0].reference, "M1");
 }
 
-/// Loaded skills round-trip the partial shape the loader produces.
 #[test]
 fn loaded_skills_round_trip() {
     let wire = serde_json::json!({ "name": "sql helper", "loadedAt": "2026-01-01T00:00:00Z" });
@@ -383,7 +360,6 @@ fn loaded_skills_round_trip() {
     assert_eq!(serde_json::to_value(&skill).ok(), Some(wire));
 }
 
-/// Tool results and question options keep their camelCase keys.
 #[test]
 fn tool_results_round_trip() {
     let result: AiToolResult =

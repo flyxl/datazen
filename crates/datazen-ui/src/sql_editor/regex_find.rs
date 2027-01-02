@@ -1,5 +1,3 @@
-//! The mounted Find commands submit only an immutable, bounded draft. A
-//! completion has no authority to focus the editor or edit a different tab.
 use super::{Sel, Selection, SqlEditor};
 use crate::{query_editor_tabs::QueryEditorViewport, AppState};
 use datazen_ui_api::native_query_regex::{
@@ -61,8 +59,6 @@ impl Lease {
     }
     fn request(&self, id: u64, op: Operation) -> Result<api::Request, Error> {
         let doc = Projection::new(&self.doc)?;
-        // A compound selection must not smuggle an edge inside a CRLF pair
-        // into the persisted undo state or an atomic replacement.
         for r in &self.selection.ranges {
             doc.to_normalized(r.from()..r.to())?;
         }
@@ -169,11 +165,6 @@ impl AppState {
         let Some(p) = &self.query_regex.pending else {
             return false;
         };
-        // A click must not deliver to a covered editor or re-focus a user
-        // who has since moved to the grid, navigator or another window.
-        // Kit keys its bound inner TextInput "input" on pointer focus. Never
-        // accept that generic key alone: unrelated fields use it too. Rune
-        // updates the exact draft's bound TextEdit on both focus and blur.
         let focused_dock_field = tx.focused() == Some("input")
             && (self.sql.find_input.focused || self.sql.replace_input.focused);
         let in_dock = focused_dock_field
@@ -258,8 +249,6 @@ pub(super) fn status(e: Error) -> Option<&'static str> {
     })
 }
 
-// ChangeSet.mapPos for a checked, ascending list of edits, in UTF-8 bytes.
-// A zero-width insertion at the edge of a range honors the edge's bias.
 struct Plan<'a> {
     edits: &'a [Edit],
     ends: Vec<usize>,
@@ -310,9 +299,6 @@ impl<'a> Plan<'a> {
             return Ok(Sel::caret(self.map(s.head, false)));
         }
         let (a, b) = (self.map(s.from(), true), self.map(s.to(), false));
-        // CM's internal ordered edges may invert when a replacement fully
-        // covers an arbitrary selected subrange. Refuse rather than invent
-        // an affinity for a Native selection that cannot represent it.
         if a > b {
             return Err(Error::UnsupportedRange);
         }

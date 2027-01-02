@@ -1,37 +1,9 @@
-//! The value editor of a range operator (`between` / `notBetween`): two bounds
-//! with an `AND` between them.
-//!
-//! Ported 1:1 from `packages/frontend/src/components/filter/FilterBetweenInput.tsx`.
-//!
-//! **The bounds are never swapped.** A user who typed the bounds in the wrong
-//! order gets a warning, not a silent correction: swapping them would turn a
-//! typo into a query with a different (and plausible looking) result.
-//!
-//! ## Key convention
-//!
-//! | part     | key                  |
-//! |----------|----------------------|
-//! | root     | `<key>`              |
-//! | lower    | `<key>-lower`        |
-//! | connector| `<key>-connector`    |
-//! | upper    | `<key>-upper`        |
-//! | warning  | `<key>-inverted`     |
-//!
-//! React gives both inputs the same `data-testid="filter-value"`; Rune keys
-//! must be unique in a window, so they are suffixed by bound.
 
-// The filter panel view (T024) is the production consumer; until it lands the
-// component tests are the only callers, so the dead-code lint is silenced here
-// rather than in a crate-wide allow.
 
 use rune::TextEdit;
 
 use crate::ui::prelude::*;
 
-/// A pair-bound editor over two text drafts.
-///
-/// The component edits the drafts directly (React's `onCommit` fires on every
-/// keystroke); the parent reads the two `TextEdit`s when it builds a query.
 pub struct FilterBetweenInput<'a, S> {
     key: String,
     lower: &'a TextEdit,
@@ -44,9 +16,6 @@ pub struct FilterBetweenInput<'a, S> {
 }
 
 impl<'a, S: 'static> FilterBetweenInput<'a, S> {
-    /// The editor of `lower` / `upper`, 28 points tall, 80 points wide, with
-    /// the caller's two draft accessors (a text field without `on_edit` cannot
-    /// take focus).
     pub fn new(
         key: impl Into<String>,
         lower: &'a TextEdit,
@@ -67,11 +36,8 @@ impl<'a, S: 'static> FilterBetweenInput<'a, S> {
     }
 
     crate::ui::setters! {
-        /// The hint shown inside both bounds (React `placeholder`).
         pub placeholder: impl Into<String> => Into::into;
-        /// The text between the two fields, e.g. `AND` (React `connectorLabel`).
         pub connector_label: impl Into<String> => Into::into;
-        /// The warning shown when the lower bound is above the upper bound.
         pub inverted_label: impl Into<String> => Into::into;
     }
 
@@ -110,11 +76,6 @@ impl<'a, S: 'static> FilterBetweenInput<'a, S> {
     }
 }
 
-/// Whether the lower bound is above the upper bound.
-///
-/// Only comparable values count: two numbers, or two timestamps the date
-/// parser understands. Everything else is left alone — a warning that shows up
-/// for a value pair that is not comparable is noise.
 pub fn is_inverted(lower: &str, upper: &str) -> bool {
     let low = lower.trim();
     let high = upper.trim();
@@ -132,9 +93,6 @@ pub fn is_inverted(lower: &str, upper: &str) -> bool {
     }
 }
 
-/// Seconds since the Unix epoch for the date/timestamp forms a filter bound
-/// usually holds. `Date.parse` in React accepts far more; a value the browser
-/// would date-parse but this parser leaves alone simply gets no warning.
 fn parse_instant(s: &str) -> Option<i64> {
     let (date, time) = match s.split_once(['T', ' ']) {
         Some((d, t)) => (d, Some(t)),
@@ -166,7 +124,6 @@ fn parse_instant(s: &str) -> Option<i64> {
     Some(days_from_civil(year, month, day) * 86_400 + hour * 3_600 + minute * 60 + second)
 }
 
-/// Howard Hinnant's `days_from_civil`, the proleptic Gregorian day count.
 fn days_from_civil(year: i32, month: u32, day: u32) -> i64 {
     let y = i64::from(year) - if month <= 2 { 1 } else { 0 };
     let era = if y >= 0 { y } else { y - 399 } / 400;

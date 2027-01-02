@@ -1,4 +1,3 @@
-//! Queue SQL operations with the session identity observed at enqueue time.
 use super::{HostJob, LiveAdapter, LiveSession, QueuedSqlAdmission};
 use datazen_driver_api::{DatabaseDriver, DriverCategory};
 use datazen_ui_api::NativeQueryToolTarget;
@@ -20,8 +19,6 @@ impl LiveAdapter {
     }
 }
 
-/// Only the SQL worker polls these futures. The channel carries a single-use
-/// operation, not the future itself, so it cannot start on the UI thread.
 pub(super) enum Worker<'a> {
     Ready(&'a tokio::runtime::Runtime, &'a Arc<Mutex<LiveSession>>),
     Unavailable,
@@ -67,8 +64,6 @@ pub(super) enum Access {
     Write,
 }
 
-/// Each menu action has its own messages, but uses the same session checks.
-/// The caller keeps the session locked until it has copied the matching handle.
 pub(super) struct SqlAction {
     pub unavailable: &'static str,
     pub changed: &'static str,

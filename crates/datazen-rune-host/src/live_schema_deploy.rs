@@ -1,4 +1,3 @@
-//! Detached file schema comparison, using the migration kernel's renderer and executor.
 use super::super::live_transfer;
 use datazen::connection::application::ConnectionService;
 use datazen::execution::runtime::driver_registry::DriverRegistry;
@@ -54,8 +53,6 @@ impl Prepared {
 }
 
 
-// The public review projects each statement and requirement one-for-one;
-// the retained kernel plan is sufficient for all execution admission checks.
 pub(super) fn admits_execution(
     plan: &SchemaDiffPlan,
     transaction_will_run: bool,
@@ -238,8 +235,6 @@ async fn execute(
 ) -> Result<DeployResult, String> {
     let (mut source, target) = read_profiles(service, &prepared.request).await?;
     let pair = &prepared.request.comparison;
-    // Reject a stale review using read-only handles before opening a connection
-    // with write permission. Check both snapshots again in the write transaction.
     live_transfer::with_read_tables(
         service,
         registry,

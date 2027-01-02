@@ -1,4 +1,3 @@
-//! Scoped history-retention enqueue transport.
 use super::*;
 
 #[cfg(unix)]

@@ -175,7 +175,6 @@ fn query_workspace_mount_is_opt_in_and_edit_is_undoable_without_execution() {
     assert_eq!(rt.state.query_generation, generation);
     assert!(rt.state.query_loading.is_none());
 
-    // The first keystroke after applying goes straight to the restored editor.
     rt.key(rune::KeyEvent {
         key: rune::Key::Text("x".into()),
         mods: Default::default(),
@@ -257,7 +256,7 @@ fn old_mounts_and_editor_aba_cannot_apply() {
     );
     state.sync_query_tool_target();
     assert!(!state.query_tool_mounted());
-    state.toggle_query_tool(&first); // stale toolbar callback cannot open
+    state.toggle_query_tool(&first);
     assert!(!state.query_tool_mounted());
     let (other, _) = state.query_tool_entry().unwrap();
     state.toggle_query_tool(&other);

@@ -1,4 +1,3 @@
-//! Rendering half of the `NamedViewMenu` port; see the parent module.
 
 use crate::ui::prelude::*;
 use std::rc::Rc;
@@ -11,7 +10,6 @@ use super::{
     is_name_taken, normalize_view_name, scoped, MenuState, NamedView, NamedViewAction, NamedViewVm,
 };
 
-// ---- Rendering ---------------------------------------------------------------------------------
 
 type ActionFn<S> = Rc<dyn Fn(&mut S, NamedViewAction, &mut Tx)>;
 type EditFn<S> = Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut TextEdit>;
@@ -32,8 +30,6 @@ fn bind<S: 'static>(f: &Option<EditFn<S>>) -> Option<EditFn<S>> {
     f.clone()
 }
 
-/// Builder for the ported component. The host keeps [`NamedViewVm`] in `S`;
-/// text drafts are bound through accessors so Rune can route keystrokes.
 pub struct NamedViewMenu<'a, S: 'static> {
     vm: Option<&'a NamedViewVm>,
     name_edit: Option<EditFn<S>>,
@@ -42,7 +38,6 @@ pub struct NamedViewMenu<'a, S: 'static> {
 }
 
 impl<'a, S: 'static> NamedViewMenu<'a, S> {
-    /// With no open menu, the trigger needs no table-state snapshot.
     pub fn new(vm: impl Into<Option<&'a NamedViewVm>>) -> Self {
         Self {
             vm: vm.into(),
@@ -441,9 +436,3 @@ fn view_row<S: 'static>(
         .center_y()
         .child(line)
 }
-
-// Leftover L1 (removal stage): when the filter table view mounts this menu,
-// keep the VM in its state slice, bind the two text accessors and translate the
-// effects to the host's named-view commands. No IPC, timer or thread is created
-// here. The export content is a deterministic stand-in until a Rust
-// `buildNamedViewExport` lands; the confirm dialogs are effects for the host.

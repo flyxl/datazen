@@ -185,7 +185,6 @@ fn actual_transfer_source_recordset_preserves_exact_scalar_and_composite_values_
                 .unwrap()
                 .primary_keys = vec!["id".into(), "note".into()];
         }
-        // A separate table's actual draft may coexist.
         let other = state
             .native_transfer
             .source_selections

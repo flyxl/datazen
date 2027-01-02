@@ -1,5 +1,3 @@
-//! Request ownership for a future Linux portal adapter. A portal request handle
-//! means only that submission succeeded, never that the directory opened.
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Owner {
@@ -40,7 +38,6 @@ impl PendingOpen {
         Some(ticket)
     }
 
-    // The caller must close the portal Request if it has its handle.
     fn retire(&mut self) -> Option<Ticket> {
         self.pending.take()
     }
@@ -114,7 +111,6 @@ mod service {
     }
 
     impl ContextOpen {
-        /// Only call in response to a click owned by the active Settings mount.
         pub(crate) fn begin(
             &mut self,
             anchor: &ProfileAnchor,
@@ -229,7 +225,6 @@ mod service {
                 .is_some_and(|(ticket, _, _)| ticket.owner == owner)
         }
 
-        /// Called only by the owner thread with its current mount/profile.
         pub(crate) fn poll(&mut self, anchor: &ProfileAnchor, owner: Owner) -> Option<Outcome> {
             use oneshot::error::TryRecvError;
             let (ticket, _, reply) = self.request.as_mut()?;
@@ -246,8 +241,6 @@ mod service {
             Some(outcome)
         }
 
-        /// Dropping the sender retires the queued operation and asks the
-        /// transport to close any outstanding portal request.
         pub(crate) fn retire(&mut self) {
             self.state.retire();
             self.request = None;

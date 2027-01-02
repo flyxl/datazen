@@ -1,15 +1,9 @@
-//! Read-only DDL for the typed object tab and object overview. Table DDL has
-//! its own genuine structure-read owner in `table`.
 use crate::icons::ICON_COPY;
 use crate::ui::prelude::*;
 use std::{rc::Rc, time::Duration};
 
 pub(crate) mod table;
 
-/// The worker supplies the definition or an error comment. One immutable
-/// string is retained by the actual object owner and shared with its Copy
-/// callback; only Rune's text paint and the explicit clipboard action need
-/// an owned string. No second state machine or empty identity is assembled.
 pub(crate) fn definition_text(result: Result<String, String>) -> Rc<String> {
     Rc::new(result.unwrap_or_else(|error| format!("-- {error}")))
 }

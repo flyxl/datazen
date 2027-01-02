@@ -271,8 +271,6 @@ pub(super) async fn prepare(
         batch_size: request.batch_size,
         stop_on_error: request.stop_on_error,
         use_target_default_collation: request.use_target_default_collation,
-        // This enables rendering the requested operations. The execution token
-        // separately requires an explicit confirmation for destructive modes.
         confirmed_destructive: write_mode.is_destructive(),
     };
     options.validate().map_err(|err| err.to_string())?;
@@ -579,8 +577,6 @@ pub(super) async fn prepare(
         .map_err(|_| "The selected target tables have an unsupported foreign-key dependency.")?;
     reorder_inspected_tables(&mut inspected, &order);
     reorder_preview_write_plans(&mut preview, &dependencies);
-    // Keep a digest of the generated plan before applying any editor changes.
-    // The window can then distinguish a DDL edit from catalog or scope drift.
     let generated_scope = transfer_support::fingerprint(&(
         &schema_fingerprint,
         &character_metadata,

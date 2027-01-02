@@ -1,5 +1,3 @@
-//! Durable grants and accepted occurrences. A crash leaves an accepted job
-//! without a confirmed result; it is never replayed.
 use datazen::dashboard::domain::types::WidgetRun;
 use datazen::monitor::domain::MonitorGrant;
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};

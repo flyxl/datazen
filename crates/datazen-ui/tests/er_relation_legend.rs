@@ -1,6 +1,3 @@
-//! T349: `ErRelationLegend` port — labels/counts, swatch strokes, toggle
-//! behavior and geometry at 960×640 / 1440×816 in both palettes. Observations
-//! come from the runtime element tree, not from the component's own constants.
 
 use std::rc::Rc;
 
@@ -94,7 +91,6 @@ fn legend_names_both_kinds_and_counts_them_separately() {
     ] {
         assert!(rendered.iter().any(|text| text == t(key)), "{key}: exact translated label");
     }
-    // The inferred count is disclosed on its own, never folded into the total.
     assert_eq!(element(&rt, "er-legend-declared-count").text.as_deref(), Some("7"));
     assert_eq!(element(&rt, PREDICTED_COUNT_KEY).text.as_deref(), Some("3"));
     assert!(!rendered.iter().any(|text| text == "10"), "no combined total is shown");

@@ -1,39 +1,3 @@
-//! Rune port of `packages/frontend/src/components/SqlSyntaxPreview.tsx`
-//! (136 lines, T241): the Settings page's static SQL syntax preview —
-//! the sample query painted with the selected preset's colours, no
-//! editor instance needed.
-//!
-//! The editor and both preview surfaces share the built-in syntax palettes.
-//!
-//! ## Token tagging
-//!
-//! `SAMPLE_TOKENS` mirrors the CodeMirror SQL parser's tagging, exactly
-//! as the React table does: dotted member access (`u.name`) is
-//! `name` + `propertyName`, bare identifiers and built-in functions
-//! (`COUNT`) are `name`, the clauses are `keyword`, and the literals
-//! / operators / punctuation are as expected.
-//!
-//! ## Rendering
-//!
-//! React's per-token `<span>`s become one `text` element with one
-//! `Span` per token (the `Span` API is the rune text model's coloured
-//! slice); the comment tokens carry the italic flag (`fontStyle:
-//! italic`). The `<pre overflow-x-auto>` is unwrapped mono text (the
-//! `ai_code_block` SQL arm's mapping) inside the rounded, clipped
-//! `overflow-hidden` root; `select-text` is `El::selectable(true)`.
-//!
-//! ## Key convention
-//!
-//! React gives none of these a `data-testid`, so the keys are new and
-//! documented here for the settings wiring task that mounts the preview:
-//!
-//! | part | key |
-//! |---|---|
-//! | root | `sql-syntax-preview` |
-//! | pre | `sql-syntax-preview-pre` |
-//!
-//! The live Settings picker shares this token map, with its own horizontally
-//! scrolling layout and the runtime palette from datazen-ui-api.
 
 use rune::{text, Color, El, Span};
 
@@ -44,8 +8,6 @@ pub fn preset_for(id: &str) -> &'static SqlSyntaxPreset {
     SqlSyntaxPreset::resolve(id)
 }
 
-/// React's background fallback: `palette.background ?? (dark ?
-/// '#1e1e1e' : '#ffffff')`.
 pub fn background_of(palette: &SqlSyntaxPalette, dark: bool) -> Color {
     palette
         .get("background")
@@ -54,8 +16,6 @@ pub fn background_of(palette: &SqlSyntaxPalette, dark: bool) -> Color {
         .unwrap_or(Color::WHITE)
 }
 
-/// React's foreground fallback: `palette.foreground ?? (dark ?
-/// '#d4d4d4' : '#000000')`.
 pub fn foreground_of(palette: &SqlSyntaxPalette, dark: bool) -> Color {
     palette
         .get("foreground")
@@ -64,8 +24,6 @@ pub fn foreground_of(palette: &SqlSyntaxPalette, dark: bool) -> Color {
         .unwrap_or(Color::BLACK)
 }
 
-/// One resolved slot colour: the preset's hex, or the foreground when
-/// the slot is absent (React's `palette[key] ?? fg`).
 pub fn slot_of(palette: &SqlSyntaxPalette, slot: &str, fg: Color) -> Color {
     match slot {
         "keyword" | "string" | "number" | "comment" | "operator" | "punctuation" | "typeName"
@@ -76,8 +34,6 @@ pub fn slot_of(palette: &SqlSyntaxPalette, slot: &str, fg: Color) -> Color {
     }
 }
 
-/// React `TokenDef.colorKey`: the six contract keys plus the four
-/// extended slots and the foreground fallback.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TokenColor {
     Comment,
@@ -94,7 +50,6 @@ pub enum TokenColor {
 }
 
 impl TokenColor {
-    /// The palette slot the key reads, or `None` for `foreground`.
     fn slot(self) -> Option<&'static str> {
         match self {
             Self::Comment => Some("comment"),
@@ -112,7 +67,6 @@ impl TokenColor {
     }
 }
 
-// Preserve CodeMirror's token boundaries, including comments and whitespace.
 const SAMPLE_TOKENS: &[(&str, TokenColor)] = &[
     ("-- ", TokenColor::Comment),
     ("Sample query preview", TokenColor::Comment),
@@ -169,8 +123,6 @@ const SAMPLE_TOKENS: &[(&str, TokenColor)] = &[
     (";", TokenColor::Punctuation),
 ];
 
-/// The preview: the sample query painted with the preset's colours.
-/// Build it with the selected `themeId` and the surface's dark flag.
 pub struct SqlSyntaxPreview {
     theme_id: String,
     dark: bool,
@@ -184,10 +136,6 @@ impl SqlSyntaxPreview {
         }
     }
 
-    /// The painted sample. React's root: `mt-2 overflow-hidden
-    /// rounded-lg border border-edge text-[12px] leading-[1.7]` over
-    /// the preset background, the `<pre>` unwrapped mono text with one
-    /// coloured span per token.
     pub fn build(&self) -> El {
         let k = kit(self.dark);
         let preset = preset_for(&self.theme_id);
@@ -200,7 +148,6 @@ impl SqlSyntaxPreview {
         let pre = text(source)
             .key("sql-syntax-preview-pre")
             .w_full()
-            // React: `px-4 py-3 font-mono select-text`, `margin: 0`.
             .px(16.0)
             .py(12.0)
             .font(k.ty.mono.lh(20.4))
@@ -219,10 +166,6 @@ impl SqlSyntaxPreview {
     }
 }
 
-/// The sample's one-text form: the tokens concatenated in order, each
-/// with its coloured span (the comment tokens italic). This is React's
-/// per-token `<span>` list as the text model's span list — one span
-/// per token, covering the text with no gaps or overlaps.
 pub fn sample_token_spans(palette: &SqlSyntaxPalette, fg: Color) -> (String, Vec<Span>) {
     let mut source = String::new();
     let mut spans = Vec::with_capacity(SAMPLE_TOKENS.len());

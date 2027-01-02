@@ -1,48 +1,3 @@
-//! The binary viewer: hex + ASCII dump of a byte payload.
-//!
-//! This is a reusable base ported from the hex-rendering part of
-//! `packages/ui/src/BinaryViewer.tsx` (`hexRows`). No `views/` caller uses it
-//! yet; it exists so later tasks can compose it instead of re-implementing hex
-//! display by hand.
-//!
-//! ## What it owns
-//!
-//! - A read-only hex + ASCII table: offset column (8 hex digits), whole-row hex
-//!   bytes text, and ASCII gutter, `row_bytes` bytes per line (default 16).
-//! - Hex row shape matches React `hexRows`: each present byte is `"xx "`, each
-//!   missing slot in the final (incomplete) row is `"   "`, and the row hex string
-//!   is `trimEnd()`ed. ASCII is the bare string of existing bytes only (no `|...|`
-//!   wrapper), with non-printable bytes rendered as `.`.
-//! - Body is clamped to `max_h(360.0)` and scrolls internally. Rendering is capped
-//!   at `MAX_HEX_ROWS` (4096) rows; when truncated a `{key}-hex-truncated` marker is
-//!   shown (4 KB / 256 rows is not truncated).
-//! - Empty input renders no data lines (zero rows).
-//!
-//! Everything visual comes from [`Kit`] (`k.ty.mono`, `c.*`, `k.radius.*`); no
-//! colour literals live here.
-//!
-//! ## What it leaves out
-//!
-//! - Image sniffing/preview and save-as-file actions (React-only concerns owned
-//!   by callers/host integration), and copy/export.
-//!
-//! ## Key convention and React mapping
-//!
-//! Caller passes a prefix key (e.g. `bv`).
-//!
-//! | React testid/suffix      | Rune key                | Notes |
-//! |--------------------------|-------------------------|-------|
-//! | `<key>`                  | `<key>`                 | Equivalent root container |
-//! | `<key>-hex`              | `<key>-hex`             | Equivalent hex/body container (scrollable, clamped) |
-//! | *(row, not keyed in React)* | `<key>-line-{i}`    | Rune-specific row container |
-//! | *(offset text)*          | `<key>-offset-{i}`      | 8-digit hex offset |
-//! | `<key>-hex-bytes`        | `<key>-hex-bytes-{i}`   | Whole-row hex string (React uses one testid for all rows; Rune keys per row for assertions) |
-//! | *(ascii text)*           | `<key>-ascii-{i}`       | Bare ASCII gutter string (no `|` wrapper), existing bytes only |
-//! | `<key>-hex-truncated`    | `<key>-hex-truncated`   | Truncation notice when `rows > MAX_HEX_ROWS` |
-//!
-//! Per-byte hex cell keys (`-hex-{i}-{j}`) are intentionally removed: hex is rendered
-//! as a single row string for React parity.
-// No `views/` caller uses this yet; it is a reusable base for later migration tasks.
 
 use crate::ui::kit::KitBorder;
 use crate::ui::layout;
@@ -51,12 +6,9 @@ use crate::ui::typography;
 use rune::El;
 use rune_kit::Kit;
 
-/// Default bytes rendered per row.
 pub const DEFAULT_ROW_BYTES: usize = 16;
-/// Max rows rendered for hex views (matches React), to keep large blobs bounded.
 pub const MAX_HEX_ROWS: usize = 4096;
 
-/// Hex + ASCII viewer for binary data.
 pub struct BinaryViewer {
     key: String,
     bytes: Vec<u8>,

@@ -1,4 +1,3 @@
-//! Binary save picker, completion and feedback for the exact live Quick Look ticket.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use super::current_field;
 use super::{quick_look, Ticket};

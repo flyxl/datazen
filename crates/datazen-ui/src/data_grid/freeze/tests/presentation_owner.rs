@@ -1,5 +1,3 @@
-//! Production-mounted Detail action and real column-header owner contract.
-//! The fixture supplies only a read-only settings port; no writer is invoked.
 use super::*;
 use crate::data_grid::native_column_presentation as presentation;
 use datazen_ui_api::native_navigator_objects::EditorProfile;
@@ -105,10 +103,6 @@ fn actual_detail_presentation_mounts_only_for_open_current_living_column() {
     assert!(mounted(&rt, DIALOG));
     assert_eq!(reads.get(), before + 2);
 
-    // A newer table read returns a real page without the old column.
-    // The previously captured owner is stale before the normal poll
-    // retires its dialog. Test both that old owner and a fresh missing-
-    // column request; neither can open or read presentation settings.
     rt.update(|s, _| {
         use datazen_ui_api::{NativeCellCopyKind, NativeTablePage, NativeTableRowCount};
         s.next_read_generation();

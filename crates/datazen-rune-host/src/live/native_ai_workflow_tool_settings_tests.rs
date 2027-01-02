@@ -10,7 +10,6 @@ fn adapter(data_dir: &Path) -> LiveAdapter {
         FileConnectionRepository::open(&data_dir.join("connections.json"))
             .unwrap_or_else(|error| panic!("open isolated connection repository: {error}")),
     );
-    // The registry deliberately refuses symlinks, including macOS's /var alias.
     LiveAdapter::with_data_dir(repository, &data_dir.canonicalize().unwrap())
 }
 

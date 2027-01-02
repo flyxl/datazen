@@ -88,7 +88,6 @@ impl<S: 'static> FilterEditor<'_, S> {
             input = input.on_edit(move |s: &mut S| edit(editing(s)));
             if let Some(submit) = pane.on_submit {
                 input = input.on_submit(move |s: &mut S, _| {
-                    // The last keystroke can arrive before the next render.
                     let value = edit(host(s)).text.clone();
                     if !loading && !value.trim().is_empty() {
                         submit(s, value);

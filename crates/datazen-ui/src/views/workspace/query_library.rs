@@ -1,4 +1,3 @@
-//! Compact, real disclosures for the existing Query Library views.
 
 use crate::i18n::t;
 use crate::icons::{ICON_CLOCK, ICON_CODE_2, ICON_QUERY_LIBRARY_BOOKMARK, ICON_REFRESH, ICON_X};
@@ -24,8 +23,6 @@ fn trigger_key(panel: QuerySidebarPanel) -> &'static str {
     }
 }
 
-/// A real close button also remains on the pane when the two saved
-/// splitter widths leave little room in the main toolbar.
 fn dock(panel: QuerySidebarPanel) -> Option<QueryLibraryDock> {
     match panel {
         Favorites => Some(QueryLibraryDock::Favorites),
@@ -57,7 +54,6 @@ pub(super) fn header(
         let select = |state: &mut AppState, tx: &mut Tx| {
             state.select_query_sidebar(Snippets);
             if state.query_sidebar_shows(Snippets) {
-                // The old drawer action replaces the disclosure's header.
                 tx.focus("query-library-close", tx.by_keys());
             }
         };
@@ -197,8 +193,6 @@ pub(super) fn content_width() -> Option<f32> {
         .filter(|width| width.is_finite() && *width > 0.0)
 }
 
-/// Keep the same keyed ancestor even when the row starts/stops scrolling:
-/// Rune scroll state is tied to the keyed path of the mounted scroll node.
 pub(super) fn dock_viewport(content: El, narrow: bool) -> El {
     const KEY: &str = "query-library-viewport";
     let viewport = crate::ui::layout::flexible_column(KEY)
@@ -229,7 +223,6 @@ pub(super) fn dock_viewport(content: El, narrow: bool) -> El {
         })
 }
 
-// This pass only allocates mounted widths. Do not persist these temporary sizes.
 pub(super) const DUAL_EDITOR_MIN: u32 = 280;
 const DUAL_GUTTERS: u32 = 2;
 pub(super) const DUAL_PANE_MIN: u32 = 160;
@@ -248,10 +241,6 @@ pub(super) enum DualWidthError {
     Insufficient { available: f32, minimum: u32 },
 }
 
-/// Round the available width down, never the floor up into an overflow. Keep
-/// both preferences if possible; otherwise take equal reductions while neither
-/// is at its minimum, then take any remaining reduction from the other pane.
-/// At an odd shared deficit the left gives up the extra point, deterministically.
 pub(super) fn dual_widths(
     content_width: f32,
     left_preferred: u32,

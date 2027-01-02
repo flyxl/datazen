@@ -1,4 +1,3 @@
-//! Platform capabilities and retained-row export.
 
 pub mod capabilities;
 pub mod env;

@@ -1,7 +1,5 @@
 use super::*;
 
-// The test driver uses a deliberately different separator. No engine
-// identity or connection is needed to exercise the host's policy.
 const EDITOR: QueryEditor = QueryEditor {
     implicit_database: None,
     split: |sql| match sql {

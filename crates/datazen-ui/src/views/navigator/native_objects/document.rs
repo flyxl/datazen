@@ -1,4 +1,3 @@
-//! Bind the existing document pane to the selected collection in the live catalog.
 use crate::ui::field::FieldFrame;
 use std::rc::Rc;
 

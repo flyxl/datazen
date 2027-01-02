@@ -1,4 +1,3 @@
-//! DDL contracts now mount the actual Table DDL and Navigator definition.
 #[path = "object_definition_fixture/mod.rs"]
 mod fixture;
 use datazen_ui::{i18n::t, views::home_copy_tick};
@@ -113,8 +112,6 @@ fn the_object_editor_composes_the_real_ddl_view() {
 }
 #[test]
 fn the_renderer_does_not_trim_definition_bytes() {
-    // The real driver rejects an unavailable definition; the display leaf
-    // still never trims any supplied definition bytes.
     let mut s = scene(ObjectKind::Trigger, None);
     s.definition.apply_ddl(Ok("  \n ".into()));
     let rt = object_rt(s, DESIGN, true);

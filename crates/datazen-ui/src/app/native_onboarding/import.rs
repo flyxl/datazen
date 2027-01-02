@@ -1,36 +1,3 @@
-//! The S1 import body's host wiring: the ported `ImportStep` (T177) over the
-//! T346 `useConnectionImport` machine. The source picker, the inline import
-//! fields and the submit footer, with the first-run window's real seams:
-//!
-//! - **The machine** is the T346 [`ImportState`] verbatim — the two-step file
-//!   flow (the first Submit picks a file, the second imports), the
-//!   generation-guarded detection and the password policy. The host drives it
-//!   through [`ImportState::step`] and executes the returned effects; the
-//!   persistent edit buffers (`ImportVm`'s `TextEdit`s) live in the journey
-//!   and sync with the machine's strings at each step boundary (React's
-//!   controlled inputs — the hook state is the source, the field holds the
-//!   caret).
-//! - **DetectPath** runs the kernel's known-config detection (T306's port,
-//!   now with the path) on a spare thread and feeds `Detected` back through
-//!   the machine's own generation guard.
-//! - **BrowsePath** opens the system folder/file dialog for the app-config
-//!   path (the child-handle hop — the action seams carry no `Tx`).
-//! - **ImportAtPath** is the first-run import's whole verification: the
-//!   kernel parse gate plus the read-only database test (the `verify` port,
-//!   one shot on a spare thread). Success reports through the machine's
-//!   `ImportOk`, whose event dispatches the wizard's `IMPORT_SUCCESS` in
-//!   place — exactly React's `handleSuccess`. The durable publish stays
-//!   deferred to the commit (the window's documented semantics): the
-//!   verified pair is stashed as the commit's proof, and the summary reports
-//!   `imported: 1` (the fresh profile has no rows to overwrite).
-//! - **ImportFromApp** answers the honest first-run boundary: reading a
-//!   client's local config is the main window's import flow, not the
-//!   first-run window's (`onboarding.native.importAppUnsupported`) — the
-//!   picker still renders every source with its detection checkmark, and
-//!   the data-path fields stay live (React parity for everything the window
-//!   can honestly do).
-//! - **The source switch** rebuilds the machine (React's hook remounts on
-//!   the new `source` prop): the step's `on_source_change` slot is the cue.
 use std::{path::PathBuf, sync::Arc};
 
 use crate::ui::field::TextField;
@@ -50,42 +17,25 @@ use crate::views::onboarding::{ImportApp, ImportSource};
 
 use super::{Journey, Proof};
 
-/// A verified import: the kernel-parsed export plus its read-only-tested
-/// database — the commit's `Choice::Import` proof — with the summary's
-/// source label.
 pub struct PickedImport {
     pub name: String,
     pub format: &'static str,
     pub token: Proof,
 }
 
-/// The import ports the first-run window owns.
 pub struct ImportPorts {
-    /// The T346 `ImportAtPath` effect: the kernel parse gate plus the
-    /// read-only database test, one shot (the deferred-commit import's
-    /// whole verification).
     pub verify: fn(PathBuf, String) -> Result<PickedImport, ()>,
 }
 
 crate::state_macros::state_with_defaults! {
-    /// The import halves the journey owns: the machine, its persistent edit
-    /// buffers and the verified stash.
     pub(super) struct ImportDraft {
-        /// S1-import active (the seat's mount flag).
         pub(super) requested: bool,
-        /// The T346 machine (the hook's state).
         machine: ImportState = ImportState::new(MachineSource::File, false),
-        /// The machine's edit buffers (the fields' persistent `TextEdit`s —
-        /// `to_vm` snapshots lose the caret, so the buffers live here).
         fields: ImportVm = ImportVm::default(),
-        /// The verified import (the commit's proof).
         stash: Option<PickedImport>,
         manual_file_active: bool,
         manual_file: TextEdit = TextEdit::new(String::new()),
         ports: Option<Arc<ImportPorts>>,
-        /// The verify thread's guard (the machine's own generations cover the
-        /// detect/browse answers; the import submit carries none, React relies
-        /// on unmount — the epoch is the port's equivalent).
         epoch: u64,
     }
 }
@@ -99,13 +49,10 @@ impl ImportDraft {
     }
 }
 
-/// The commit's `Choice::Import` payload: the verified import's proof
-/// (cloned — a failed commit must not consume it).
 pub(super) fn stash_token(draft: &ImportDraft) -> Option<Proof> {
     draft.stash.as_ref().map(|picked| picked.token.clone())
 }
 
-/// React's `ImportStrings` — the three translated strings the hook reads.
 fn strings() -> ImportStrings {
     ImportStrings {
         path_required: t("connShare.pathRequired").to_owned(),
@@ -116,7 +63,6 @@ fn strings() -> ImportStrings {
     }
 }
 
-/// The share dialog's source enum (the machine's) from the wizard's.
 fn machine_source(source: ImportSource) -> MachineSource {
     match source {
         ImportSource::File => MachineSource::File,
@@ -128,7 +74,6 @@ fn machine_source(source: ImportSource) -> MachineSource {
     }
 }
 
-/// The client source id behind a machine source (T306's probe key).
 fn source_id(source: MachineSource) -> &'static str {
     match source {
         MachineSource::File => "file",
@@ -140,12 +85,6 @@ fn source_id(source: MachineSource) -> &'static str {
     }
 }
 
-/// Reset the import halves for a fresh mount: the machine at the picked
-/// source (the wizard's `initialSource`), its detection effect armed. The
-/// verified stash SURVIVES — React's import already wrote at submit (the
-/// deferred port's write rides the commit), so a remount (the S2 back, a
-/// source switch) keeps the proof; only a journey exit ([`leave`]) drops
-/// it, and a later verified import replaces it.
 pub(super) fn reset(s: &mut Journey, source: ImportSource) {
     s.import.requested = true;
     s.import.manual_file_active = false;
@@ -169,13 +108,8 @@ pub(super) fn leave(s: &mut Journey) {
     s.import.stash = None;
 }
 
-/// The S1 import seat: the ported step over the step VM and the machine's
-/// snapshot (with the persistent edit buffers), the wizard's import result
-/// for the success banner and T306's detected apps for the checkmarks.
 pub(super) fn step(s: &Journey, dark: bool) -> rune::El {
     let mut imp = s.import.machine.to_vm(true);
-    // The persistent buffers keep the caret; the machine's strings are the
-    // value (React's controlled inputs).
     imp.password = s.import.fields.password.clone();
     imp.data_path = s.import.fields.data_path.clone();
     let mut built = ImportStep::<Journey>::new(s.import_vm.clone(), imp)
@@ -206,15 +140,10 @@ pub(super) fn step(s: &Journey, dark: bool) -> rune::El {
     built.build(dark)
 }
 
-/// The picker's `setSource` machine half: rebuild the machinery for the new
-/// source (React's hook remounts on the `source` prop) — the detection
-/// effect re-arms for an app source, the file flow starts clean.
 fn on_source_change(s: &mut Journey) {
     reset(s, s.import_vm.source);
 }
 
-/// The fields' actions: the browse buttons and the change-file button (the
-/// machine's `BrowsePath` / `PickImportFile` arms).
 fn on_action(s: &mut Journey, action: ImportAction) {
     match action {
         ImportAction::BrowsePath(kind) => drive(
@@ -232,7 +161,6 @@ fn on_action(s: &mut Journey, action: ImportAction) {
     }
 }
 
-/// `imp.submit()`: push the buffers into the machine, then drive `Submit`.
 fn on_submit(s: &mut Journey) {
     if !s.import.requested {
         return;
@@ -271,10 +199,6 @@ fn is_absolute_export_path(path: &str) -> bool {
         && path.len() <= 4096
 }
 
-/// Drive the machine with one input, then execute its effects and deliver
-/// its events. The buffer sync brackets the step: the user's edits flow in
-/// first (the controlled inputs), the machine's own writes flow back after
-/// (the detected/browsed path replaces the buffer's text).
 fn drive(s: &mut Journey, input: ImportInput) {
     let before = (
         s.import.machine.data_path().to_owned(),
@@ -295,7 +219,6 @@ fn drive(s: &mut Journey, input: ImportInput) {
     }
 }
 
-/// Execute one machine effect through the first-run ports.
 fn run_effect(s: &mut Journey, effect: ImportEffect) {
     match effect {
         ImportEffect::DetectPath { source, generation } => detect_path(s, source, generation),
@@ -311,19 +234,12 @@ fn run_effect(s: &mut Journey, effect: ImportEffect) {
             password: _,
             data_path: _,
         } => {
-            // The honest first-run boundary: reading a client's local config
-            // is the main window's import flow. The machine's `ImportFailed`
-            // would map the message through the IPC error table, so the
-            // boundary message lands as the local error directly.
             s.import
                 .machine
                 .set_local_error(t("onboarding.native.importAppUnsupported").to_owned());
         }
     }
 }
-/// Deliver one machine event: the success dispatches the wizard's
-/// `IMPORT_SUCCESS` in place (React's `handleSuccess` → `onImported`); the
-/// error's local line is already set by the machine.
 fn deliver_event(s: &mut Journey, event: ImportEvent) {
     match event {
         ImportEvent::Success(result) => dispatch_import_success(s, result),
@@ -331,9 +247,6 @@ fn deliver_event(s: &mut Journey, event: ImportEvent) {
     }
 }
 
-/// React's `handleSuccess`: the summary (the backend's format name when it
-/// reports one, else the picker's label) rides the wizard's in-place
-/// `IMPORT_SUCCESS` — step 1 stays until the footer's Continue.
 fn dispatch_import_success(s: &mut Journey, result: ImportResult) {
     let outcome = ImportOutcome {
         imported: result.imported as u32,
@@ -344,10 +257,6 @@ fn dispatch_import_success(s: &mut Journey, result: ImportResult) {
     s.state = wizard_reducer(&s.state, &WizardAction::ImportSuccess { result: summary });
 }
 
-/// The detection effect (T306's port with the path) on a spare thread; the
-/// answer rides the machine's own generation guard. Without the detect port
-/// or the child handle the effect degrades to `DetectFailed` (nothing
-/// detected) — the honest arm, never a stuck `detecting` flag.
 fn detect_path(s: &mut Journey, source: MachineSource, generation: u64) {
     let (Some(detect), Some(child)) = (s.detect.clone(), s.child.clone()) else {
         drive(s, ImportInput::DetectFailed { generation });
@@ -362,8 +271,6 @@ fn detect_path(s: &mut Journey, source: MachineSource, generation: u64) {
         });
 }
 
-/// The detection thread's delivery (the machine's generation guard is the
-/// staleness check — a stale answer is ignored by `Detected` itself).
 fn deliver_detected(s: &mut Journey, generation: u64, found: Option<String>) {
     if !s.import.requested {
         return;
@@ -381,9 +288,6 @@ fn deliver_detected(s: &mut Journey, generation: u64, found: Option<String>) {
     }
 }
 
-/// The app-config path browse: the folder (or file) dialog, answered through
-/// the machine's generation guard. The dialog request itself hops through
-/// the child handle (the action seams carry no `Tx`).
 fn browse_path(s: &mut Journey, kind: BrowseKind, generation: u64) {
     let Some(child) = s.child.clone() else { return };
     let title = t("onboarding.native.importBrowseFolderTitle").to_owned();
@@ -428,9 +332,6 @@ fn browse_path(s: &mut Journey, kind: BrowseKind, generation: u64) {
         });
 }
 
-/// The file flow's first Submit: the connection-export picker. A pick feeds
-/// `FilePicked` (the machine stores the file); a cancelled dialog reports
-/// `None` (React's `FilePicked(null)` arm).
 fn pick_import_file(s: &mut Journey) {
     let Some(child) = s.child.clone() else { return };
     let title = t("onboarding.native.importPickTitle").to_owned();
@@ -486,10 +387,6 @@ fn pick_import_file(s: &mut Journey) {
         });
 }
 
-/// The file flow's second Submit: the one-shot verification (the kernel
-/// parse gate plus the read-only database test) on a spare thread. The
-/// epoch guard drops a late answer the form no longer waits for; without
-/// the child handle the flow degrades to the machine's `ImportFailed`.
 fn import_at_path(s: &mut Journey, password: String, file: String) {
     let (Some(ports), Some(child)) = (s.import.ports.clone(), s.child.clone()) else {
         drive(s, ImportInput::ImportFailed(String::new()));
@@ -506,10 +403,6 @@ fn import_at_path(s: &mut Journey, password: String, file: String) {
         });
 }
 
-/// The verify thread's delivery: success stashes the proof and reports
-/// `ImportOk` (whose event dispatches the in-place `IMPORT_SUCCESS`); a
-/// rejection feeds the machine's `ImportFailed` (the generic IPC-failure
-/// message, exactly React's catch arm).
 fn deliver_verify(s: &mut Journey, epoch: u64, result: Result<PickedImport, ()>) {
     if s.import.epoch != epoch || !s.import.requested {
         return;
@@ -583,10 +476,6 @@ mod tests {
     fn a_verified_import_dispatches_import_success_in_place() {
         let mut s = import_journey(ok_ports());
         reset(&mut s, ImportSource::File);
-        // The two-step file flow: the pick stores the file, the submit emits
-        // the `ImportAtPath` effect (its thread needs the runloop, so the
-        // unit journey answers the delivery directly — the verify port's
-        // stub result).
         drive(
             &mut s,
             ImportInput::FilePicked(Some("/tmp/export.json".to_owned())),
@@ -637,7 +526,6 @@ mod tests {
             &mut s,
             ImportInput::FilePicked(Some("/tmp/export.json".to_owned())),
         );
-        // The form moved on (a reset bumps the epoch) — the late answer drops.
         reset(&mut s, ImportSource::File);
         let stale_epoch = s.import.epoch.wrapping_sub(1);
         deliver_verify(
@@ -658,7 +546,6 @@ mod tests {
         let mut s = import_journey(ok_ports());
         reset(&mut s, ImportSource::App(ImportApp::Dbeaver));
         assert!(s.import.machine.app_import());
-        // The detect thread needs the runloop; the delivery lands directly.
         deliver_detected(&mut s, 1, Some("/home/user/.dbeaver".into()));
         assert!(!s.import.machine.detecting());
         assert_eq!(s.import.machine.data_path(), "/home/user/.dbeaver");

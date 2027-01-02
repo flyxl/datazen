@@ -1,14 +1,8 @@
-//! Restricted regex grammar, engine normalization, validation and name matching.
 use super::{ValuePresentationNamePattern, MAX_PATTERN_LENGTH};
 
-/// Upper bound of `{n,m}` repetition counts.
 const MAX_REPETITION_COUNT: u64 = 100;
 
-// ---------------------------------------------------------------------------
-// Restricted regex: hand-validated expression subset
-// ---------------------------------------------------------------------------
 
-/// Per-node analysis flags the parser threads through.
 #[derive(Clone, Copy, Debug)]
 struct PatternNodeFlags {
     has_quantifier: bool,
@@ -30,9 +24,6 @@ fn merge_sequence_flags(terms: &[PatternNodeFlags]) -> PatternNodeFlags {
     }
 }
 
-/// The restricted-pattern parser (React `RestrictedPatternParser`): a
-/// cursor walker that accepts only the complexity-bounded subset and
-/// analyses quantifier / alternation / nullability as it goes.
 struct RestrictedPatternParser<'a> {
     source: &'a [u8],
     pos: usize,
@@ -58,7 +49,6 @@ impl<'a> RestrictedPatternParser<'a> {
         Ok(flags)
     }
 
-    /// alternation: branch ('|' branch)*; `in_group` selects the ')' end.
     fn parse_alternation(&mut self, in_group: bool) -> Result<PatternNodeFlags, String> {
         let mut branches = vec![self.parse_sequence(in_group)?];
         while self.peek() == Some(b'|') {
@@ -75,7 +65,6 @@ impl<'a> RestrictedPatternParser<'a> {
         })
     }
 
-    /// sequence: term*, stopping at '|' / ')' / end.
     fn parse_sequence(&mut self, in_group: bool) -> Result<PatternNodeFlags, String> {
         let mut terms: Vec<PatternNodeFlags> = Vec::new();
         loop {
@@ -94,14 +83,11 @@ impl<'a> RestrictedPatternParser<'a> {
         }
     }
 
-    /// term: atom + optional quantifier.
     fn parse_term(&mut self) -> Result<PatternNodeFlags, String> {
         let atom = self.parse_atom()?;
         let Some(min) = self.parse_quantifier()? else {
             return Ok(atom);
         };
-        // Quantified quantifiers / alternation groups / nullable groups are
-        // all rejected (see the module header's subset description).
         if atom.has_quantifier {
             return Err("nested quantifier is not allowed".to_string());
         }
@@ -118,9 +104,6 @@ impl<'a> RestrictedPatternParser<'a> {
         })
     }
 
-    /// Quantifier `*` `+` `?` `{n}` `{n,}` `{n,m}` with lazy `?` suffix.
-    /// Returns None when there is no quantifier. A `{` that is not a valid
-    /// repetition is left for the atom parser (literal).
     fn parse_quantifier(&mut self) -> Result<Option<u64>, String> {
         match self.peek() {
             Some(b'*') | Some(b'+') | Some(b'?') => {
@@ -152,7 +135,6 @@ impl<'a> RestrictedPatternParser<'a> {
         }
     }
 
-    /// `^\{(\d+)(,(\d*))?\}` at the cursor → (min, max, consumed width).
     fn peek_repetition(&self) -> Option<(u64, Option<u64>, usize)> {
         let bytes = &self.source[self.pos..];
         let mut i = 0;
@@ -165,7 +147,7 @@ impl<'a> RestrictedPatternParser<'a> {
             i += 1;
         }
         if i == min_digits_start {
-            return None; // `{,m}` is not a repetition — a literal for the atom parser
+            return None;
         }
         let min: u64 = std::str::from_utf8(&bytes[min_digits_start..i])
             .ok()?
@@ -195,14 +177,12 @@ impl<'a> RestrictedPatternParser<'a> {
         }
     }
 
-    /// The lazy marker: exactly one `?` after a quantifier.
     fn consume_lazy_marker(&mut self) {
         if self.peek() == Some(b'?') {
             self.pos += 1;
         }
     }
 
-    /// atom: group / class / anchor / escape / literal.
     fn parse_atom(&mut self) -> Result<PatternNodeFlags, String> {
         let non_nullable = PatternNodeFlags {
             has_quantifier: false,
@@ -214,8 +194,6 @@ impl<'a> RestrictedPatternParser<'a> {
             Some(b'(') => {
                 self.pos += 1;
                 if self.peek() == Some(b'?') {
-                    // Only the non-capturing `(?:` form; lookaround and every
-                    // other `(?…` construct is rejected.
                     if self.source.get(self.pos + 1) == Some(&b':') {
                         self.pos += 2;
                     } else {
@@ -225,7 +203,7 @@ impl<'a> RestrictedPatternParser<'a> {
                     }
                 }
                 let inner = self.parse_alternation(true)?;
-                self.pos += 1; // consume ')'
+                self.pos += 1;
                 Ok(inner)
             }
             Some(b'[') => {
@@ -245,9 +223,6 @@ impl<'a> RestrictedPatternParser<'a> {
                 Ok(non_nullable)
             }
             Some(b'{') => {
-                // A `{n,m}` text at term position is a quantifier without a
-                // preceding atom — JS refuses to compile it, so is this
-                // parser. Loose `{…}` forms are literals.
                 if let Some((_, _, width)) = self.peek_repetition() {
                     let _ = width;
                     return Err("repetition without a preceding atom".to_string());
@@ -255,11 +230,6 @@ impl<'a> RestrictedPatternParser<'a> {
                 self.consume_loose_brace();
                 Ok(non_nullable)
             }
-            // Quantifier characters at atom position are "nothing to
-            // repeat" — a SyntaxError in the JS engine (whose recompile
-            // is what rejected `a**` / `a+*` in React); the `regex` crate
-            // would accept them as nested repetition, so the walker
-            // enforces the JS verdict itself.
             Some(b'*') | Some(b'+') | Some(b'?') => {
                 Err("repetition without a preceding atom".to_string())
             }
@@ -270,8 +240,6 @@ impl<'a> RestrictedPatternParser<'a> {
         }
     }
 
-    /// A `{` that is not a strict repetition: consume `{…}` when it closes
-    /// loosely (`{,3}`, `{a,}`), otherwise the single `{` literal.
     fn consume_loose_brace(&mut self) {
         let bytes = &self.source[self.pos..];
         debug_assert_eq!(bytes.first(), Some(&b'{'));
@@ -292,14 +260,11 @@ impl<'a> RestrictedPatternParser<'a> {
         }
     }
 
-    /// character class: `[` … `]` with leading `]` literal, `^` negation,
-    /// escapes and ranges.
     fn parse_character_class(&mut self) -> Result<(), String> {
-        self.pos += 1; // consume '['
+        self.pos += 1;
         if self.peek() == Some(b'^') {
             self.pos += 1;
         }
-        // A ']' right after '[' (or '[^') is a literal, not the close.
         if self.peek() == Some(b']') {
             self.pos += 1;
         }
@@ -316,9 +281,8 @@ impl<'a> RestrictedPatternParser<'a> {
         }
     }
 
-    /// escape: whitelist only; backreferences and uncommon escapes reject.
     fn parse_escape(&mut self) -> Result<(), String> {
-        self.pos += 1; // consume '\'
+        self.pos += 1;
         let Some(esc) = self.peek() else {
             return Err("trailing backslash".to_string());
         };
@@ -349,8 +313,6 @@ impl<'a> RestrictedPatternParser<'a> {
             self.pos += 1;
             return Ok(());
         }
-        // Other punctuation escapes (\. \\ \- \/) are literals; letter
-        // escapes reject.
         if esc.is_ascii_alphabetic() {
             return Err(format!("unsupported escape \"\\{}\"", esc as char));
         }
@@ -363,15 +325,6 @@ impl<'a> RestrictedPatternParser<'a> {
     }
 }
 
-/// Compile adapter: JS-vs-`regex`-crate spelling differences.
-/// - `\0` (NUL) → `\x00` anywhere; `\b` inside a character class (JS
-///   backspace) → `\x08`. Escape pairs are consumed together.
-/// - A `{` that is NOT a strict `{n}`/`{n,}`/`{n,m}` repetition (the loose
-///   `{,3}`/`{a,}` forms the atom parser consumes as literals) is escaped
-///   to `\{`: the JS engine treats it as a literal brace, the `regex`
-///   crate would error on it. Strict repetitions pass through unchanged
-///   (the parser guarantees a preceding atom). Braces inside character
-///   classes are always literal and pass through.
 fn normalize_pattern_for_engine(source: &str) -> String {
     let bytes = source.as_bytes();
     let mut out = String::with_capacity(source.len() + 8);
@@ -401,7 +354,6 @@ fn normalize_pattern_for_engine(source: &str) -> String {
                 i += 1;
             }
             b']' => {
-                // A ']' that opens a class is a literal member.
                 if class_just_opened {
                     class_just_opened = false;
                 } else {
@@ -412,7 +364,6 @@ fn normalize_pattern_for_engine(source: &str) -> String {
             }
             b'{' if !in_class => {
                 if is_strict_repetition(&bytes[i..]) {
-                    // A real quantifier — copy the whole `{...}` group.
                     let mut end = i;
                     while end < bytes.len() && bytes[end] != b'}' {
                         end += 1;
@@ -421,14 +372,12 @@ fn normalize_pattern_for_engine(source: &str) -> String {
                     out.push_str(group);
                     i = end + 1;
                 } else {
-                    // Loose brace literal — escape it.
                     out.push_str("\\{");
                     i += 1;
                 }
                 class_just_opened = false;
             }
             _ => {
-                // Non-ASCII bytes pass through as whole UTF-8 chars.
                 let Some(ch) = source[i..].chars().next() else {
                     break;
                 };
@@ -441,8 +390,6 @@ fn normalize_pattern_for_engine(source: &str) -> String {
     out
 }
 
-/// `^\{\d+(,\d*)?\}` — the strict repetition shape (shared with the
-/// parser's `peek_repetition`).
 fn is_strict_repetition(bytes: &[u8]) -> bool {
     let mut i = 1;
     let digits_start = i;
@@ -461,8 +408,6 @@ fn is_strict_repetition(bytes: &[u8]) -> bool {
     i < bytes.len() && bytes[i] == b'}'
 }
 
-/// Validate that a regex source + flags belong to the restricted subset
-/// (never panics). Returns Err(reason) on rejection.
 pub fn validate_restricted_pattern(source: &str, flags: Option<&str>) -> Result<(), String> {
     match flags {
         None | Some("") | Some("i") => {}
@@ -479,16 +424,12 @@ pub fn validate_restricted_pattern(source: &str, flags: Option<&str>) -> Result<
     RestrictedPatternParser::new(source)
         .parse()
         .map_err(|reason| reason)?;
-    // A parsed expression always compiles; the defensive recompile still
-    // rejects anything the walker might have let through.
     if compile_pattern(source, flags).is_none() {
         return Err("pattern cannot be compiled".to_string());
     }
     Ok(())
 }
 
-/// Compile a (validated) pattern for matching. Unanchored substring
-/// semantics like `RegExp.test`; `i` flag → case-insensitive.
 fn compile_pattern(source: &str, flags: Option<&str>) -> Option<regex::Regex> {
     let normalized = normalize_pattern_for_engine(source);
     regex::RegexBuilder::new(&normalized)
@@ -497,13 +438,7 @@ fn compile_pattern(source: &str, flags: Option<&str>) -> Option<regex::Regex> {
         .ok()
 }
 
-// ---------------------------------------------------------------------------
-// Name-pattern matching (plan-build time only, never per row)
-// ---------------------------------------------------------------------------
 
-/// Match a name pattern: exact values compare whole; regexes are substring
-/// matches. An uncompilable pattern matches nothing (defensive — validated
-/// patterns always compile).
 pub fn match_name_pattern(pattern: &ValuePresentationNamePattern, value: &str) -> bool {
     match pattern {
         ValuePresentationNamePattern::Exact { value: exact } => exact == value,
@@ -515,8 +450,6 @@ pub fn match_name_pattern(pattern: &ValuePresentationNamePattern, value: &str) -
     }
 }
 
-/// Human-readable pattern description (rule-list summaries): the exact
-/// value verbatim, regexes as `/source/flags`.
 pub fn describe_name_pattern(pattern: &ValuePresentationNamePattern) -> String {
     match pattern {
         ValuePresentationNamePattern::Exact { value } => value.clone(),

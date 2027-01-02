@@ -1,4 +1,3 @@
-//! Keep a reviewed connection bound at the execution backend's final reads.
 use std::sync::Mutex;
 
 use datazen::execution::runtime::connection::ProviderError;

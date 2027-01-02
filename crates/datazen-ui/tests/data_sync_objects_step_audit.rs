@@ -1,8 +1,3 @@
-//! T177 audit (tester): independent checks of the objects step from
-//! separately-built scenes: geometry at both window sizes and both themes,
-//! the inspecting branch's precedence over the empty branch (rows empty
-//! while inspecting), and the disabled set passing through to the panel's
-//! row dimming.
 
 use std::collections::HashSet;
 
@@ -104,8 +99,6 @@ fn audit_geometry_both_sizes_both_branches() {
 
 #[test]
 fn audit_inspecting_precedes_the_empty_branch() {
-    // Inspecting with NO rows: the spinner wins — the empty branch stays
-    // hidden (React's conditional order).
     let state = AuditState {
         inspecting: true,
         ..AuditState::default()
@@ -135,14 +128,11 @@ fn audit_the_disabled_set_passes_through_to_the_row_dim() {
 
 #[test]
 fn audit_the_inspecting_branch_renders_in_light_theme_too() {
-    // The step's dark flag is host-chosen; light must not panic and must
-    // paint the same branch.
     let state = AuditState {
         inspecting: true,
         rows: vec![audit_table("users", DataSyncMappingStatus::Matched)],
         ..AuditState::default()
     };
-    // Build through the dark(false) path.
     let view = |state: &AuditState, _cx: &mut Cx<AuditState>| -> El {
         col().w_full().h_full().child(
             DataSyncObjectsStep::<AuditState>::new(

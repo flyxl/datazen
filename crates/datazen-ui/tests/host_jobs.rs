@@ -82,8 +82,6 @@ fn the_connection_form_saves_through_the_host_and_the_whitelist_refuses() {
     assert_eq!(draft.database, "analytics");
     assert_eq!(state.connection_name.text, "", "the form cleared");
 
-    // The whitelist: an engine the host does not link is refused before
-    // the host is asked; the sentence names the linked set.
     state.connection_engine = rune::TextEdit::new("oracle");
     state.connection_address = rune::TextEdit::new("db.example.com");
     state.save_connection_form();
@@ -97,8 +95,6 @@ fn the_connection_form_saves_through_the_host_and_the_whitelist_refuses() {
         "the sentence names it: {error}"
     );
 
-    // The empty engine asks for one — the live host links real types,
-    // not the memory port's demo default.
     state.connection_error = None;
     state.connection_engine = rune::TextEdit::new("  ");
     state.connection_address = rune::TextEdit::new("db.example.com");
@@ -255,8 +251,6 @@ fn a_stale_read_delivery_is_dropped() {
     runtime.settle_all();
     runtime.frame(0.0);
 
-    // Two reads in a row: the second supersedes the first, and both
-    // answers arrive together — the stale one first.
     runtime.state.desktop = Box::new(JobAdapter::new());
     runtime.state.reload_table_page();
     let stale = runtime.state.read_generation;
@@ -345,8 +339,6 @@ fn an_accepted_commit_job_keeps_the_dirty_marks_until_the_delivery() {
     runtime.state.commit_grid_edit();
     assert_eq!(runtime.state.grid.dirty_cells(), 1, "one staged edit");
 
-    // The host takes the batch as a job: the dirty marks stay and the
-    // footer says the save is in flight.
     runtime.state.desktop = Box::new(JobAdapter::new());
     runtime.state.commit_staged_edits();
     assert!(
@@ -365,8 +357,6 @@ fn an_accepted_commit_job_keeps_the_dirty_marks_until_the_delivery() {
         "the footer says the save is in flight"
     );
 
-    // The delivery lands: the marks clear through the reload the commit
-    // asked for (itself a job on this host, delivered two polls later).
     runtime.frame(0.0);
     assert!(
         runtime.state.commit_loading.is_none(),
@@ -436,8 +426,6 @@ fn an_accepted_open_job_fills_the_tree_with_the_live_catalog() {
     runtime.poll = Some(app_poll);
     runtime.frame(0.0);
 
-    // The live host takes the connect as a job: the connections page
-    // keeps its list and says the connect is in flight.
     runtime.state.desktop = Box::new(JobAdapter::new());
     let (x, y) = runtime.find("connection-local").expect("connection row");
     runtime.pointer_down(x, y);
@@ -457,8 +445,6 @@ fn an_accepted_open_job_fills_the_tree_with_the_live_catalog() {
         "the page says the connect runs"
     );
 
-    // The catalog lands: the workspace opens with the live tree, and the
-    // first table's read is itself a job on this host.
     runtime.frame(0.0);
     assert!(
         runtime.state.connect_loading.is_none(),
@@ -487,7 +473,6 @@ fn an_accepted_open_job_fills_the_tree_with_the_live_catalog() {
         "the memory port's demo tables are not the live tree"
     );
 
-    // Disconnect is scoped to the live saved connection's context menu.
     runtime.state.desktop_connections = Some(runtime.state.visible_connections());
     runtime.invalidate();
     runtime.frame(0.0);
@@ -570,8 +555,6 @@ fn the_commit_batch_addresses_rows_by_the_primary_key_with_originals() {
     use datazen_ui::data_grid::DataGrid;
     use datazen_ui_api::CellEditBatch;
 
-    // A page the live host would serve: a real primary key rides along
-    // (N6). The grid builds the commit batch from what it loaded.
     let mut grid = DataGrid::new();
     grid.load_page(&TablePage {
         table: "users".into(),
@@ -589,12 +572,8 @@ fn the_commit_batch_addresses_rows_by_the_primary_key_with_originals() {
         read_only: None,
     });
 
-    // Nothing staged: no batch.
     assert!(grid.commit_batch().is_none(), "no edits, no batch");
 
-    // Edit the first row's name and the second row's name.
-    // The editor opens with the cell's value; insert appends (the same
-    // semantics the B5 tests established).
     grid.select(0, 1);
     grid.begin_edit();
     grid.editor.insert("-carol");
@@ -630,10 +609,6 @@ fn the_commit_batch_addresses_rows_by_the_primary_key_with_originals() {
     );
     assert_eq!(batch.rows[1].changes[0].2.as_deref(), Some("bob-dave"));
 
-    // A page without a primary key builds identity-less rows: the host's
-    // commit use case refuses them, which is the honest answer (and the
-    // memory port's pages, which carry none, never take this path — the
-    // declined commit falls back to the port's staged edits).
     let mut keyless = DataGrid::new();
     keyless.load_page(&TablePage {
         table: "log".into(),
@@ -660,9 +635,6 @@ fn the_commit_batch_addresses_rows_by_the_primary_key_with_originals() {
 
 #[test]
 fn layout_sizes_round_trip_through_the_settings_ports() {
-    // The memory port answers while the demo desktop says not
-    // implemented: the helpers ride the same fallback as the scalar
-    // settings (L1).
     let mut state = AppState::default();
     assert_eq!(
         state.layout_size("navigator-width"),
@@ -681,7 +653,6 @@ fn layout_sizes_round_trip_through_the_settings_ports() {
     state.set_layout_size("editor-height", 320).unwrap();
     assert_eq!(state.layout_size("editor-height"), Some(320));
 
-    // One entry per region key, other regions coexist.
     let layouts = state
         .ui_settings()
         .into_iter()
@@ -689,8 +660,6 @@ fn layout_sizes_round_trip_through_the_settings_ports() {
         .count();
     assert_eq!(layouts, 2, "one entry per region");
 
-    // The port's rules apply on the UI path too: a bad key is refused
-    // and nothing is stored.
     let error = state.set_layout_size("Navigator", 280).unwrap_err();
     assert!(
         error.contains("layout key"),
@@ -703,9 +672,6 @@ fn layout_sizes_round_trip_through_the_settings_ports() {
 fn a_host_that_persists_settings_answers_the_reads_and_writes() {
     use datazen_ui_api::{Setting, SettingsApi};
 
-    // The host's settings answer once it persists them (N8): the page
-    // size the grid pages with comes from the host, and a write goes to
-    // the host — the memory port never sees it.
     struct SettingsHost {
         settings: Vec<Setting>,
         writes: Vec<Setting>,
@@ -741,7 +707,6 @@ fn a_host_that_persists_settings_answers_the_reads_and_writes() {
                 Setting::ContextDir { .. } => "contextDir".to_string(),
                 Setting::TablePageSize { .. } => "tablePageSize".to_string(),
                 Setting::QueryMaxRows { .. } => "queryMaxRows".to_string(),
-                // One slot per region key, like the memory port.
                 Setting::Layout { key, .. } => format!("layout:{key}"),
             };
             self.settings
@@ -776,18 +741,14 @@ fn a_host_that_persists_settings_answers_the_reads_and_writes() {
         writes: Vec::new(),
     });
 
-    // The grid pages with the host's page size, not the memory port's 25.
     assert_eq!(runtime.state.table_page_size(), 10);
 
-    // A write reaches the host and becomes the value in force.
     runtime
         .state
         .write_ui_setting(Setting::TablePageSize { rows: 40 })
         .unwrap();
     assert_eq!(runtime.state.table_page_size(), 40);
 
-    // The memory port behind the fallback is untouched: its own page
-    // size is still the demo's 25.
     assert_eq!(
         SettingsApi::read_settings(&runtime.state.workspace)
             .iter()
@@ -802,9 +763,6 @@ fn a_host_that_persists_settings_answers_the_reads_and_writes() {
 
 #[test]
 fn the_titlebar_renders_a_drag_band_label_and_theme_toggle() {
-    // L3: the self-drawn chrome sits at the top of the root with the
-    // section label and a theme toggle that flips through the settings
-    // port.
     let mut rt = runtime();
     rt.frame(0.0);
     let elements = rt.elements();
@@ -836,8 +794,6 @@ fn the_titlebar_renders_a_drag_band_label_and_theme_toggle() {
 
 #[test]
 fn the_rail_renders_sections_toggles_collapse_and_persists() {
-    // L4: 7 rail items + a collapse toggle; collapsed/expanded state
-    // persists through the layout settings port and the rail renders.
     let mut rt = runtime();
     rt.frame(0.0);
     let keys: Vec<String> = rt.elements().iter().filter_map(|e| e.key.clone()).collect();
@@ -869,8 +825,6 @@ fn the_rail_renders_sections_toggles_collapse_and_persists() {
         "old sidebar is gone"
     );
 
-    // Exact original WorkspaceModeSidebar defaults to icons when no
-    // preference has been stored. Toggle via the mounted UI.
     assert!(
         !rt.state.sidebar_expanded(),
         "icons only on a fresh install"
@@ -903,7 +857,6 @@ fn the_rail_renders_sections_toggles_collapse_and_persists() {
         Some(RAIL_WIDTH_COLLAPSED)
     );
 
-    // Explicit preferences keep winning over the fresh-profile default.
     let mut seeded = AppState::default();
     seeded
         .set_layout_size(SIDEBAR_RAIL_WIDTH_KEY, RAIL_WIDTH_EXPANDED)
@@ -917,9 +870,6 @@ fn the_rail_renders_sections_toggles_collapse_and_persists() {
 
 #[test]
 fn the_navigator_panel_holds_the_tree_and_persists_width() {
-    // L4: the navigator panel holds the connections/object trees and is
-    // resizable; its width persists through the layout port. The object
-    // tree is shown when a session/catalog is open.
     let mut rt = runtime();
     rt.state.desktop_catalog = Some(datazen_ui_api::Catalog {
         databases: Vec::new(),
@@ -959,7 +909,6 @@ fn the_navigator_panel_holds_the_tree_and_persists_width() {
         340,
         "persisted width reads back"
     );
-    // Out-of-range persisted values clamp to the resizable range.
     rt.state.set_layout_size(NAVIGATOR_WIDTH_KEY, 50).unwrap();
     assert_eq!(rt.state.navigator_width(), NAVIGATOR_WIDTH_MIN);
     rt.state.set_layout_size(NAVIGATOR_WIDTH_KEY, 9000).unwrap();
@@ -968,8 +917,6 @@ fn the_navigator_panel_holds_the_tree_and_persists_width() {
 
 #[test]
 fn navigator_filter_filters_object_tree_nodes() {
-    // A1 (tree): navigator exposes a filter input and the object tree
-    // narrows to matching nodes.
     let mut rt = runtime();
     rt.frame(0.0);
     assert!(
@@ -979,7 +926,6 @@ fn navigator_filter_filters_object_tree_nodes() {
         "navigator filter input present"
     );
 
-    // Seed a catalog so the tree has content to filter.
     rt.state.desktop_catalog = Some(datazen_ui_api::Catalog {
         databases: vec![datazen_ui_api::DatabaseNode {
             name: "app".into(),
@@ -1028,9 +974,6 @@ fn navigator_filter_filters_object_tree_nodes() {
 
 #[test]
 fn navigator_connections_tree_shows_recent_and_all_groups_and_filters() {
-    // A1 (tree): navigator shows a connections hierarchy with session-only
-    // Recent and All groups; filter applies to connection names and opening
-    // a connection records it as recent (UI state, no contract changes).
     let mut rt = runtime();
     rt.frame(0.0);
     let keys: Vec<String> = rt.elements().iter().filter_map(|e| e.key.clone()).collect();
@@ -1055,7 +998,6 @@ fn navigator_connections_tree_shows_recent_and_all_groups_and_filters() {
         "all-connections entry present: {keys:?}"
     );
 
-    // Opening records a session-only recent entry (UI state).
     rt.state.open_connection(&first.id);
     assert_eq!(
         rt.state.recent_connection_ids.first().map(String::as_str),
@@ -1071,7 +1013,6 @@ fn navigator_connections_tree_shows_recent_and_all_groups_and_filters() {
         "recent entry rendered: {keys:?}"
     );
 
-    // Filter applies to connections (value search in navigator).
     rt.state.navigator_filter = rune::TextEdit::new("zzznomatch-conn".to_owned());
     rt.invalidate();
     rt.frame(0.0);

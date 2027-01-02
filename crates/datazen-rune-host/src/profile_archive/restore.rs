@@ -35,9 +35,6 @@ pub(super) fn queue(root: &Path, source: &Path) -> Result<(), Failure> {
     sync_dir(scratch.path()).map_err(io_failure)?;
     fs::rename(scratch.path(), &pending).map_err(io_failure)?;
     if let Err(error) = sync_dir(root) {
-        // If the publication failed, withdraw the queue before reporting an
-        // error. If the rename already became durable and cannot be reversed,
-        // the visible transaction is the one the user confirmed.
         if fs::rename(&pending, scratch.path()).is_ok() {
             return Err(io_failure(error));
         }
@@ -107,8 +104,6 @@ fn detach_transfer_recovery(stage: &Path) -> io::Result<()> {
         return Ok(());
     };
     let mut changed = false;
-    // An archive can predate later commits or a successful recovery. Its
-    // history remains readable but cannot authorize another write.
     for run in &mut runs {
         if let Some(scope) = run
             .get_mut("transferRecoveryScope")
@@ -158,7 +153,6 @@ fn rollback(root: &Path, dir: &Path, manifest: &Manifest) -> io::Result<()> {
         if manifest.roots.contains(*name)
             && checked_metadata(&dir.join(NEW), Path::new(name))?.is_none()
         {
-            // The only operation that removes a staged entry is installing it.
             ensure_parent(&staged)?;
             move_entry(&destination, &staged)?;
         }
@@ -186,9 +180,6 @@ fn move_entry(source: &Path, destination: &Path) -> io::Result<()> {
 }
 
 fn retire(root: &Path, dir: &Path) -> io::Result<()> {
-    // Publish completion or rollback before removing any journal contents.
-    // The garbage allocation has a private random name and is safe to leave
-    // behind if a crash interrupts cleanup.
     let garbage = tempfile::tempdir_in(root)?;
     fs::rename(dir, garbage.path().join("retired"))?;
     sync_dir(root)

@@ -1,6 +1,3 @@
-//! Adapt the kernel's authorized registry projection to the UI contract.
-//! Both contracts retain their established external wire shapes; this
-//! in-process boundary needs no intermediate serialized value.
 use datazen::workspace_apps::summary::{
     WappAiToolSummary as CoreAiTool, WappPageSummary as CorePage, WappSummary as CoreSummary,
     WappThemeSummary as CoreTheme,
@@ -32,7 +29,6 @@ pub(super) fn from_core(summary: CoreSummary) -> Result<WappSummary, ()> {
             "session:stateful" => Ok(WappPermission::SessionStateful),
             "storage:local" => Ok(WappPermission::StorageLocal),
             "ui:notify" => Ok(WappPermission::UiNotify),
-            // Preserve the previous closed UI permission decoder's rejection.
             _ => Err(()),
         })
         .collect::<Result<_, _>>()?;
@@ -54,7 +50,6 @@ pub(super) fn from_core(summary: CoreSummary) -> Result<WappSummary, ()> {
             .into_iter()
             .map(|CoreTheme { id, name, modes }| WappThemeSummary { id, name, modes })
             .collect(),
-        // Core's serde contract omits an empty tool list and empty descriptions.
         ai_tools: (!ai_tools.is_empty()).then(|| {
             ai_tools
                 .into_iter()

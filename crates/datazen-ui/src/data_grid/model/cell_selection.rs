@@ -1,4 +1,3 @@
-//! Cell range, captured drag, focus navigation and Detail selection identity.
 use super::{DataGrid, DragSelection, Selection};
 
 impl DataGrid {
@@ -6,8 +5,6 @@ impl DataGrid {
         self.focus
     }
 
-    // The Detail owner depends on the logical row, not the selected column.
-    // The separate HeaderLease already covers the page and column projection.
     pub(super) fn detail_owner_row(&self) -> Option<u32> {
         match self.selection {
             Selection::None => None,
@@ -61,8 +58,6 @@ impl DataGrid {
         self.mark_detail_owner_change(before);
     }
 
-    /// Extend an existing cell range from its original anchor. A row
-    /// selection is not a cell anchor, so shift-click starts a new range.
     pub fn click_cell(&mut self, row: u32, col: u32, extend: bool) {
         if !extend
             || self.selection != Selection::Cells
@@ -78,8 +73,6 @@ impl DataGrid {
         self.mark_detail_owner_change(before);
     }
 
-    /// Only a real drag (not a click or an inline edit) takes ownership of the
-    /// cell selection. Save the previous selection so Escape can cancel it.
     pub(in crate::data_grid) fn begin_cell_drag(&mut self, row: u32, col: u32) -> bool {
         if self.editing || row >= self.rows || self.displayed_index(col).is_none() {
             return false;
@@ -117,8 +110,6 @@ impl DataGrid {
         }
     }
 
-    /// The scroll viewport deliberately cancels rather than extending through
-    /// recycled cells. The app also calls this when the grid is unmounted.
     pub(crate) fn cancel_table_drag_if_needed(&mut self, mounted: bool) -> bool {
         let displaced = self.drag_selection.as_ref().is_some_and(|drag| {
             let (x, y) = drag.scroll;
@@ -132,7 +123,6 @@ impl DataGrid {
         displaced
     }
 
-    /// Row identities survive a hidden projection, but it has no selected cells.
     pub fn has_selection(&self) -> bool {
         self.rows > 0
             && self.displayed_count() > 0

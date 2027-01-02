@@ -1,4 +1,3 @@
-//! Native SQL bind-parameter inputs and the shared execution substitution path.
 
 use crate::ui::layout;
 use crate::ui::typography::KitText;
@@ -15,9 +14,7 @@ use crate::{state_def::AppState, support::sql_dialects::dialect_profile::builtin
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct PreparedQuerySql {
     pub(crate) sql: String,
-    /// Keep parameterized SQL for query history and in-app summaries.
     pub(crate) history_sql: Option<String>,
-    /// Non-sensitive values eligible for the in-memory apply-history menu.
     pub(crate) history_values: Vec<(String, String)>,
 }
 
@@ -26,8 +23,6 @@ pub(crate) struct MissingParameter {
     pub(crate) label: String,
 }
 
-/// Render the compact panel above the editor. The input state belongs to the
-/// selected query tab, so switching tabs keeps each draft's parameter values.
 pub(crate) fn panel(state: &AppState, dark: bool) -> Option<El> {
     let policy = parameter_policy(state);
     let params = parse_sql_params(state.sql.doc(), Some(&policy));
@@ -242,8 +237,6 @@ pub(crate) fn record_history(state: &mut AppState, values: &[(String, String)]) 
     }
 }
 
-/// Resolve the same driver's built-in parameter policy used by the React
-/// registry. Unknown drivers use the generic template form, as React does.
 fn parameter_policy(state: &AppState) -> SqlParamDialectPolicy {
     let database_type = state
         .current_desktop_profile()

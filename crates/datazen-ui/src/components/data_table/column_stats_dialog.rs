@@ -1,42 +1,3 @@
-//! Column statistics dialog (DB-12): what the header menu's "Column Stats"
-//! opens, migrated from `packages/frontend/src/components/DataTable/ColumnStatsDialog.tsx`.
-//!
-//! The widget renders a [`ColumnStatsState`] and owns no fetching: the numbers
-//! are the server's aggregates, never the loaded page (the PRD's 100M-row
-//! acceptance case). A value the server did not report renders as an em dash —
-//! an honest "no value" beats a zero that was never meant.
-//!
-//! | part           | key                              |
-//! |----------------|----------------------------------|
-//! | panel          | `<key>`                          |
-//! | title          | `<key>-title`                    |
-//! | close          | `<key>-close`                    |
-//! | body           | `<key>-body`                     |
-//! | loading row    | `<key>-status`                   |
-//! | spinner        | `<key>-spinner`                  |
-//! | error banner   | `<key>-error`                    |
-//! | empty line     | `<key>-empty`                    |
-//! | stats block    | `<key>-stats`                    |
-//! | stat row       | `<key>-row-<i>`                  |
-//! | stat label     | `<key>-cell-<i>-label`           |
-//! | stat value     | `<key>-cell-<i>-value`           |
-//! | avg note       | `<key>-avg-note`                 |
-//!
-//! The panel, title, close and body keys come from [`Dialog`]; the component
-//! only adds body content. As in React, `idle` mounts nothing (the dialog is
-//! closed), `loading` shows a spinner with the loading label, `error` shows a
-//! danger banner (the caller's message, else the generic one) and `ready` shows
-//! the statistics rows: rows/non-null/nulls/distinct as grouped counts, min/max
-//! always, avg only when the column type supports it, plus the note explaining
-//! why avg is absent.
-//!
-//! ## Deviations from the React source (deliberate)
-//!
-//! - `toLocaleString()` becomes [`format_count`], a fixed comma grouping: the
-//!   native UI has one number format, not a locale-sensitive one.
-//! - The header close button's accessible label comes from [`Dialog`], which
-//!   still hardcodes "Close" instead of `common.close`; that is a base gap,
-//!   tracked outside this widget.
 
 use crate::ui::prelude::*;
 use rune::Align;
@@ -45,41 +6,25 @@ use crate::ui::banner::Banner;
 use crate::ui::dialog::Dialog;
 use crate::ui::spinner::{Spinner, SpinnerSize, SpinnerTone};
 
-/// Which part of the lifecycle the dialog renders.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ColumnStatsStatus {
-    /// No request is in flight and the dialog is closed.
     #[default]
     Idle,
-    /// The aggregate statement is running on the connection.
     Loading,
-    /// The aggregates arrived.
     Ready,
-    /// The aggregate statement failed.
     Error,
 }
 
-/// One server aggregate value, mirroring the frontend's `Value | null`.
-///
-/// `Null` means the server did not report a value (SQL NULL / not requested),
-/// which is not the same thing as an empty string: the dialog paints `—` for
-/// the former and `''` for the latter.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub enum StatsValue {
-    /// No value was reported.
     #[default]
     Null,
-    /// A text value; the empty string is a value, not a missing one.
     Text(String),
-    /// A numeric value, formatted like JavaScript's `String(value)`.
     Number(f64),
-    /// A boolean value.
     Bool(bool),
 }
 
 impl StatsValue {
-    /// React's `formatValue`: `null`/`undefined` → `—`, empty string → `''`,
-    /// anything else as the string form.
     pub fn format(&self) -> String {
         match self {
             Self::Null => "—".to_owned(),
@@ -91,45 +36,28 @@ impl StatsValue {
     }
 }
 
-/// The aggregates of one column. `None` counts are "the server had no value".
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ColumnStats {
-    /// `COUNT(*)` — the rows of the table, independent of the column.
     pub row_count: Option<i64>,
-    /// `COUNT(col)` — the non-null values of the column.
     pub non_null_count: Option<i64>,
-    /// `rowCount - nonNullCount` — the NULL cells of the column.
     pub null_count: Option<i64>,
-    /// `COUNT(DISTINCT col)`.
     pub distinct_count: Option<i64>,
-    /// `MIN(col)` as the server reported it.
     pub min: StatsValue,
-    /// `MAX(col)` as the server reported it.
     pub max: StatsValue,
-    /// `AVG(col)`; ignored when `supports_avg` is false.
     pub avg: StatsValue,
-    /// Whether `avg` was asked of the server at all.
     pub supports_avg: bool,
 }
 
-/// The hook's state, as far as the dialog reads it.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ColumnStatsState {
-    /// Which branch of the body renders.
     pub status: ColumnStatsStatus,
-    /// The column the numbers belong to; `None` while idle.
     pub column: Option<String>,
-    /// The aggregates; `None` until `ready`.
     pub stats: Option<ColumnStats>,
-    /// The failure text; `None` falls back to the generic message.
     pub error: Option<String>,
 }
 
-/// A close handler boxed so the component itself stays non-generic, the same
-/// shape `ui/table.rs` uses for its row wrappers.
 type CloseHook = Box<dyn FnOnce(Dialog) -> Dialog>;
 
-/// The column-statistics dialog panel.
 pub struct ColumnStatsDialog<'a> {
     key: &'a str,
     state: &'a ColumnStatsState,
@@ -137,8 +65,6 @@ pub struct ColumnStatsDialog<'a> {
 }
 
 impl<'a> ColumnStatsDialog<'a> {
-    /// A dialog for `state`, mounted under `key` (for example
-    /// `"column-stats-dialog"`).
     pub fn new(key: &'a str, state: &'a ColumnStatsState) -> Self {
         Self {
             key,
@@ -147,9 +73,6 @@ impl<'a> ColumnStatsDialog<'a> {
         }
     }
 
-    /// The dismissal policy: the header close control, Escape, and (when the
-    /// caller enables it) a press outside the panel. Without it nothing mounts,
-    /// exactly as [`Dialog`] behaves.
     pub fn on_close<S: 'static>(mut self, f: impl Fn(&mut S) + Clone + 'static) -> Self {
         self.close = Some(Box::new(move |dialog| dialog.on_close(f.clone())));
         self
@@ -166,8 +89,6 @@ impl<'a> ColumnStatsDialog<'a> {
         self
     }
 
-    /// The dialog title: `Column stats — <column>` while a column is known,
-    /// the bare title otherwise.
     fn title(&self) -> String {
         match self.state.column.as_deref() {
             Some(column) if !column.is_empty() => {
@@ -177,14 +98,9 @@ impl<'a> ColumnStatsDialog<'a> {
         }
     }
 
-    /// Paints the panel into the modal layer.
     pub fn build(self, dark: bool, layer: &mut Vec<El>) {
         let mut k = kit(dark).clone();
         k.c.bg_base = k.c.layer_02;
-        // React's dialog is as tall as its content: the loading block, one
-        // error line, or the statistics list. `.fit()` sized the panel before
-        // this port, so even a two-row loading state reserved a blank 368pt
-        // panel. The body cap keeps a tall list scrolling inside the window.
         let mut dialog = Dialog::new(self.key, self.title())
             .open(self.state.status != ColumnStatsStatus::Idle)
             .fit()
@@ -200,7 +116,6 @@ impl<'a> ColumnStatsDialog<'a> {
         dialog.build(&k, layer);
     }
 
-    /// The body children for the current status: one branch, never merged.
     fn body(&self, k: &Kit, dark: bool) -> Vec<El> {
         match self.state.status {
             ColumnStatsStatus::Idle => Vec::new(),
@@ -210,7 +125,6 @@ impl<'a> ColumnStatsDialog<'a> {
         }
     }
 
-    /// The spinner and its label, on one muted row (React's `py-6` block).
     fn loading_row(&self, dark: bool) -> El {
         let key = self.key;
         layout::full_row(format!("{key}-status"))
@@ -225,8 +139,6 @@ impl<'a> ColumnStatsDialog<'a> {
             )
     }
 
-    /// The failure line: the caller's message, else the generic one. `Banner`
-    /// paints the danger token and gives the row an `alert` role.
     fn error_banner(&self, k: &Kit) -> Option<El> {
         let message = self
             .state
@@ -236,14 +148,9 @@ impl<'a> ColumnStatsDialog<'a> {
         Banner::new(format!("{}-error", self.key), message).build(k)
     }
 
-    /// The `ready` branch: labels and values in a two-column list, or the
-    /// empty line when the hook reported no aggregate object at all.
     fn stats_block(&self, k: &Kit) -> El {
         let key = self.key;
         let Some(stats) = self.state.stats.as_ref() else {
-            // React renders no row at all for a missing aggregate object, and
-            // zh-CN has no `columnStats.empty` string: the empty container is
-            // the whole state, with no invented English line inside it.
             return layout::full_column(format!("{key}-empty")).min_w(288.0);
         };
 
@@ -261,7 +168,6 @@ impl<'a> ColumnStatsDialog<'a> {
         block
     }
 
-    /// One `label … value` row with React's bottom rule and truncating value.
     fn stat_row(&self, k: &Kit, index: usize, label: &str, value: &str, last: bool) -> El {
         let key = self.key;
         let mut line = row()
@@ -269,9 +175,6 @@ impl<'a> ColumnStatsDialog<'a> {
             .role("row")
             .w_full()
             .gap(24.0)
-            // React uses `items-baseline`; rune's row alignment only offers
-            // start/end/center/stretch, and the label and mono value share a
-            // line height, so centering keeps the two columns level.
             .items_center()
             .justify_between()
             .py(6.0)
@@ -305,7 +208,6 @@ impl<'a> ColumnStatsDialog<'a> {
                 .help_when_truncated(value.to_owned()),
             );
         if !last {
-            // React's `border-b border-edge/60` on every row but the last.
             line = line
                 .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_muted.alpha(0.6))
                 .border_layout();
@@ -314,8 +216,6 @@ impl<'a> ColumnStatsDialog<'a> {
     }
 }
 
-/// The label/value pairs in the React order: counts, min, max, then avg when
-/// the column type supports it.
 fn stats_rows(stats: &ColumnStats) -> Vec<(String, String)> {
     let mut rows = vec![
         (
@@ -343,14 +243,10 @@ fn stats_rows(stats: &ColumnStats) -> Vec<(String, String)> {
     rows
 }
 
-/// A count as the dialog paints it: grouped digits, or `—` when the server
-/// reported none.
 fn count_text(count: Option<i64>) -> String {
     count.map(format_count).unwrap_or_else(|| "—".to_owned())
 }
 
-/// `toLocaleString()`'s visible effect with one fixed format: thousands
-/// separated by commas.
 fn format_count(count: i64) -> String {
     let digits = count.unsigned_abs().to_string();
     let mut grouped = String::with_capacity(digits.len() + digits.len() / 3);

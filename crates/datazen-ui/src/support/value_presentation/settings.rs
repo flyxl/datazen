@@ -1,61 +1,3 @@
-//! Port of `packages/frontend/src/lib/valuePresentation/settings.ts`
-//! (issue-32 T06) — the persisted valuePresentation shape, its lenient
-//! parse and the in-memory snapshot builder.
-//!
-//! The shape landed with T037 (columnOverrides applies to it); this task
-//! (T182) fills in the parse layer and the snapshot builder, plus
-//! `registerBundledContributions.ts` (the startup registration point).
-//!
-//! ## Stored shape (React, versioned, renderer-id namespaced)
-//!
-//! ```text
-//! StoredValuePresentationSettings = {
-//!   version: number,
-//!   renderers: Record<string, StoredRendererSettings>,
-//!   rules?: ValuePresentationRule[],
-//!   columnOverrides?: Record<string, ColumnPresentationOverride>,
-//! }
-//! StoredRendererSettings = { enabled: boolean, options: TimestampOptions }
-//! ```
-//!
-//! Version adjudication (T08/T10): version stays 1 with optional
-//! additive fields; an unknown top-level version keeps its `version`
-//! value, is never parsed into rules/columnOverrides and is never written
-//! back with defaults.
-//!
-//! # Parse layer ([`parse_stored_value_presentation_settings`])
-//!
-//! Lenient at the host boundary (old backend payloads and corrupted local
-//! values must read, not crash): non-objects → the default; a non-number
-//! version → 1; non-object renderers → empty; renderer entries keep
-//! plain objects verbatim (no deep options validation — that happens at
-//! snapshot build, per contribution); `rules` / `columnOverrides` parse
-//! only at version 1 and only when the field is present (an old payload
-//! never gains an invented `rules: []`); an unknown version parses
-//! neither field.
-//!
-//! # Snapshot builder ([`build_value_presentation_snapshot`])
-//!
-//! - Unknown version → the empty snapshot (the store keeps its original;
-//!    never written back with defaults).
-//! - Per renderer entry: a missing contribution skips; `enabled !==
-//!   true` skips; the contribution's `validate_config` gates the entry —
-//!   ok puts `{config_version, config}` into `configs` and the id into
-//!   `enabled_renderer_ids` (enabled-but-invalid stays out of `configs`,
-//!   so the plan layer reports missing-config); a failed validation
-//!   skips (the store keeps the original).
-//! - `rules` ride the snapshot only while the timestamp renderer is
-//!   enabled (capability gate; rules carry their own options, so the
-//!   global options' validity is irrelevant).
-//! - `overrides` fill in without any enabled gate: a custom override
-//!   bypasses the switch by design (T04 adjudication), and raw needs no
-//!   switch either.
-//!
-//! # Known deltas (type-level)
-//!
-//! "Fresh objects instead of aliasing the shared default" is ownership:
-//! every parse returns a newly built value; there is no shared default to
-//! alias. `Object.freeze` likewise does not apply.
 
 use std::collections::BTreeMap;
 
@@ -72,42 +14,28 @@ use crate::support::value_presentation::timestamp_contribution::TIMESTAMP_CONTRI
 use crate::support::value_presentation::value_presentation_rules::validate_value_presentation_rules;
 use crate::support::value_presentation::value_presentation_rules::ValuePresentationRule;
 
-/// One renderer's stored settings: the global switch plus its options in
-/// the T02 TimestampOptions JSON shape (kept opaque here; deep validation
-/// happens at snapshot-build time per contribution).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct StoredRendererSettings {
     pub enabled: bool,
     pub options: serde_json::Value,
 }
 
-/// The versioned valuePresentation storage shape (T06 v1 + T08 rules +
-/// T10 columnOverrides, all optional additions — no version bump).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct StoredValuePresentationSettings {
     pub version: u64,
     pub renderers: BTreeMap<String, StoredRendererSettings>,
-    /// Optional; absent in old payloads (consumers treat it as empty).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rules: Option<Vec<ValuePresentationRule>>,
-    /// Optional; keys are [`crate::support::value_presentation::presentation_plan::column_override_key`]
-    /// strings, values store raw/custom only (inherit means no entry).
     #[serde(
         rename = "columnOverrides",
         default,
         skip_serializing_if = "Option::is_none"
     )]
     pub column_overrides: Option<BTreeMap<String, ColumnPresentationOverride>>,
-    /// Unknown fields ride along verbatim (React's `{...fresh}` spread):
-    /// an unknown top-level version's future fields must survive path
-    /// updates instead of being written back away.
     #[serde(flatten)]
     pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
-/// The v1 default stored value: everything off (a missing fields default
-/// to off, design §6). A fresh value every call — no shared default to
-/// accidentally mutate.
 pub fn default_value_presentation_settings() -> StoredValuePresentationSettings {
     StoredValuePresentationSettings {
         version: 1,
@@ -118,12 +46,7 @@ pub fn default_value_presentation_settings() -> StoredValuePresentationSettings 
     }
 }
 
-// ---------------------------------------------------------------------------
-// Lenient parse (host boundary)
-// ---------------------------------------------------------------------------
 
-/// Consume and leniently parse the received JSON into the stored shape (never panics):
-/// see the module header's parse-layer rules.
 pub fn parse_stored_value_presentation_settings(
     input: serde_json::Value,
 ) -> StoredValuePresentationSettings {
@@ -138,10 +61,6 @@ pub fn parse_stored_value_presentation_settings(
         }
         _ => 1,
     };
-    // The host already gave us the document. Consume members in the existing
-    // map order so opaque renderer options/extra fields keep their allocations
-    // and the same serialization order. Unknown versions still expose only
-    // their version and renderer entries, never future rules or overrides.
     for (key, value) in object {
         match key.as_str() {
             "version" => {}
@@ -177,20 +96,13 @@ pub fn parse_stored_value_presentation_settings(
     stored
 }
 
-// ---------------------------------------------------------------------------
-// Snapshot builder
-// ---------------------------------------------------------------------------
 
-/// Build the in-memory presentation snapshot from a stored value:
-/// see the module header's builder rules.
 pub fn build_value_presentation_snapshot(
     stored: &StoredValuePresentationSettings,
     environment: &PresentationEnvironmentSnapshot,
     registry: &ValuePresentationRegistry,
     revision: u64,
 ) -> ValuePresentationSnapshot {
-    // Unknown version: the empty snapshot; the original stays in the
-    // store and is never written back with defaults.
     if stored.version != 1 {
         return ValuePresentationSnapshot {
             revision,
@@ -225,14 +137,9 @@ pub fn build_value_presentation_snapshot(
                 enabled_renderer_ids.push(id.clone());
             }
             ConfigValidationResult::Err(_) => {
-                // Enabled but invalid: out of configs (the plan layer
-                // reports missing-config); the store keeps the original.
             }
         }
     }
-    // Rules ride the snapshot only while the timestamp renderer is
-    // enabled (capability gate). Rules carry their own options, so the
-    // global options' validity is irrelevant.
     let rules = match stored.renderers.get(TIMESTAMP_CONTRIBUTION_ID) {
         Some(entry) if entry.enabled => validate_value_presentation_rules(
             &serde_json::to_value(stored.rules.clone().unwrap_or_default())
@@ -240,8 +147,6 @@ pub fn build_value_presentation_snapshot(
         ),
         _ => Vec::new(),
     };
-    // Overrides fill in with no enabled gate: custom bypasses the switch
-    // (T04 adjudication), raw needs no switch.
     let overrides = validate_stored_column_overrides(
         &serde_json::to_value(stored.column_overrides.clone().unwrap_or_default())
             .unwrap_or(serde_json::Value::Object(Default::default())),

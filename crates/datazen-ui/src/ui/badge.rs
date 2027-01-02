@@ -1,16 +1,3 @@
-//! Badge: compact status/label chip.
-//!
-//! Ported from `packages/ui/src/Badge.tsx`. React exposes tones
-//! `neutral|success|warning|danger|accent` (no `dot` prop in current source).
-//!
-//! ## Key convention
-//!
-//! | part | key          |
-//! |------|--------------|
-//! | root | `<key>`      |
-//! | text | `<key>-text` |
-//!
-//! Long text truncates and the badge should not force a constrained parent wider.
 
 use crate::ui::layout::Flexible;
 use rune::{row, text, El, TextStyle};
@@ -29,11 +16,7 @@ pub struct Badge {
     key: String,
     label: String,
     tone: BadgeTone,
-    /// Caller padding override (React's `className` utilities over the base
-    /// box; `None` keeps the base's `px-2 py-0.5`).
     pad: Option<(f32, f32)>,
-    /// Caller font override (React's `className` `text-*`/`font-*`
-    /// utilities; `None` keeps the base's `text-[11px] font-semibold`).
     font: Option<TextStyle>,
 }
 
@@ -52,17 +35,12 @@ impl Badge {
         pub tone: BadgeTone;
     }
 
-    /// Padding override: `(px, py)` in points, for React callers that pass
-    /// `className` padding utilities over the badge (T067's shell chip:
-    /// `px-1.5 py-0`).
     pub fn pad(mut self, px: f32, py: f32) -> Self {
         self.pad = Some((px, py));
         self
     }
 
     crate::ui::setters! {
-        /// Font override, for React callers that pass `className` text utilities
-        /// over the badge (T067's shell chip: `text-[10px] font-normal`).
         pub font: TextStyle => Some;
     }
 

@@ -1,4 +1,3 @@
-//! Scope the ordinary Run Ask chooser to one mounted draft and live DB owner.
 use std::{ops::Range, rc::Rc};
 
 use datazen_ui_api::{native_navigator_objects::Attachment, NativeQueryDatabase};
@@ -40,7 +39,6 @@ impl Ask {
     }
 }
 
-/// The physical SQL route and its exact attachment at chooser/bypass time.
 #[derive(Clone, PartialEq, Eq)]
 pub(crate) struct AskOwner {
     pub(crate) attachment: Attachment,
@@ -107,7 +105,6 @@ impl AppState {
 
     fn query_supports_ask_ranges(&self) -> bool {
         self.desktop.supports_native_query_script()
-            // This probes the existing pure resolver, not SQL execution.
             && supports_exact_ranges(self.desktop.editor_statement_ranges(""))
     }
 
@@ -150,7 +147,6 @@ impl AppState {
     }
 
     pub(crate) fn request_query_run_ask(&mut self, tx: &mut Tx, opener: Opener) {
-        // A late Run racing a stale prompt must not start a new execution.
         if self.query_review_pending()
             || self.retire_stale_query_ask(tx)
             || self
@@ -184,7 +180,6 @@ impl AppState {
         let (Some(draft), Some(owner)) = (draft, owner) else {
             return;
         };
-        // Keep the existing single-selection restriction for ordinary Run.
         if self.sql.has_query_execution_selection() {
             self.run_query_ask_canonical(owner, tx, opener);
             return;
@@ -220,8 +215,6 @@ impl AppState {
             return;
         }
         self.query_editor_tabs.execution_ask.pending.arm(pending);
-        // Match React's initial dismiss control. Enter must not execute SQL
-        // before the user explicitly focuses one of the execution choices.
         tx.focus(CLOSE_KEY, false);
     }
 

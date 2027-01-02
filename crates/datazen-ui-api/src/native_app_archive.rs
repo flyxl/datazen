@@ -1,4 +1,3 @@
-//! Native application profile backup and restart-time restore port.
 
 use std::path::PathBuf;
 

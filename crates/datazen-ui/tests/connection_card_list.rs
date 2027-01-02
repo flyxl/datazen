@@ -1,6 +1,3 @@
-//! T409: `ConnectionCardList` port — keys, card/meta/status rendering, sorting,
-//! filter and paging, host callbacks, empty/loading states and geometry at
-//! 960×640 / 1440×816 in both palettes.
 
 use std::rc::Rc;
 
@@ -257,8 +254,6 @@ fn filter_and_clear_dispatch_and_empty_state_is_localized() {
         rt.state.vm.filter.text, "mysql",
         "the host owns the filter text"
     );
-    // Keystrokes land through the injected TextEdit accessor; the explicit
-    // filter callback is reported by controls such as the clear affordance.
 
     let mut rt = runtime(probe(1), (960.0, 640.0));
     rt.state.vm.filter = TextEdit::new("zzz-no-match".to_owned());
@@ -390,7 +385,6 @@ fn hovering_cards_and_actions_changes_paint_without_moving_or_connecting() {
             }
             assert!(
                 rt.instances.iter().any(|i| {
-                    // Rune snaps opposite edges independently, not the width and height.
                     i.rect
                         == [
                             before[0].round(),

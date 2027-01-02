@@ -1,4 +1,3 @@
-//! Text and structured cell serialization shared by the clipboard and query exports.
 use serde_json::{Map, Value};
 
 #[cfg(test)]

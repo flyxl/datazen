@@ -1,4 +1,3 @@
-//! Connect the mounted native chat drawer to the host's asynchronous stream.
 use std::time::Duration;
 
 use datazen_ui_api::native_ai_chat::{

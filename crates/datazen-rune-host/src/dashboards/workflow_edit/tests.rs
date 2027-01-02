@@ -308,8 +308,6 @@ fn workflow_edit_by_exact_id_preserves_same_name_peer_and_refuses_stale() {
     );
     assert_eq!(fs::read(&path).unwrap(), original);
 
-    // An unrelated connections file created, then atomically replaced
-    // since Open, cannot gate the workflow editor.
     fs::write(&connection_path, "{}\n").unwrap();
     #[cfg(unix)]
     {

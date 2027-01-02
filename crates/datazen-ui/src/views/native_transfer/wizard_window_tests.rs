@@ -1,5 +1,3 @@
-//! Exercise the same window body as app::native_sync_window, including
-//! the frame, controls, navigation guards and mounted overlay layer.
 
 use super::{view, MigrationStep::*, NativeTool::*};
 use crate::{
@@ -412,7 +410,6 @@ fn sync_recovery_button_uses_exact_receipt_version_and_selected_namespace_then_r
     let mut s = reviewed_sync(Preview);
     let requests = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
     s.desktop = Box::new(WindowAdapter { recovery_jobs: Some(requests.clone()), ..WindowAdapter::default() });
-    // Select only the two namespaces, with no table required for recovery.
     for side in [&mut s.native_transfer.source, &mut s.native_transfer.target] {
         side.catalog.as_mut().unwrap().choice.table = None;
     }
@@ -459,8 +456,6 @@ fn sync_recovery_button_uses_exact_receipt_version_and_selected_namespace_then_r
     rt.state.deliver_host_job(AdapterDelivery::NativeDataSync {
         epoch, result: Ok(Response::RecoveryVerified(verified.clone())),
     });
-    // Production poll_child returns dirty for host deliveries. This test
-    // injects them directly into state, so reproduce the same repaint.
     rt.invalidate();
     for _ in 0..4 { rt.frame(1.0 / 60.0); }
     assert_eq!(rt.state.native_transfer.sync_jobs[0], verified);
@@ -472,8 +467,6 @@ fn sync_recovery_button_uses_exact_receipt_version_and_selected_namespace_then_r
     assert!(has_text(&rt, t("migrationJob.recoveryManualReview")));
     assert_eq!(requests.borrow().len(), 1);
 
-    // A stale read result cannot replace the persisted newer receipt, and a
-    // later successful refresh clears the existing hydration error.
     rt.state.deliver_host_job(AdapterDelivery::NativeDataSyncJobsRead(Err("hydration red".into())));
     rt.state.deliver_host_job(AdapterDelivery::NativeDataSyncJobsRead(Ok(vec![receipt])));
     rt.invalidate();

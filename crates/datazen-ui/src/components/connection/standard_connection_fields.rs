@@ -1,16 +1,3 @@
-//! Port of `packages/frontend/src/components/connection/StandardConnectionFields.tsx`.
-//!
-//! The host / port / database / username / password block of a standard (or
-//! index) connection form. React takes the whole `ConnectionFormState` and
-//! calls its setters; Rune takes a small value mirror plus `TextEdit` accessors
-//! so keystrokes route back into the host's state slice. The optional
-//! `databaseField` prop is an `El` the caller supplies (React's
-//! `IndexConnectionFields`); when absent this component renders its own
-//! database field.
-//!
-//! Keys are the T103 stand-in's keys (`new-conn-host`, `-port`, `-database`,
-//! `-username`, `-password` and the `-error` nodes) — no rename, so the
-//! form-body tests keep their contract.
 
 use std::rc::Rc;
 
@@ -21,7 +8,6 @@ use crate::ui::prelude::*;
 
 type EditFn<S> = Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut TextEdit + 'static>;
 
-/// The subset of `ConnectionFormState` this component reads.
 #[derive(Clone, Copy)]
 pub struct StandardFieldsValue<'a> {
     pub host: &'a TextEdit,
@@ -35,7 +21,6 @@ pub struct StandardFieldsValue<'a> {
     pub has_username: bool,
 }
 
-/// Builder for the ported field group.
 pub struct StandardConnectionFields<'a, S: 'static> {
     value: StandardFieldsValue<'a>,
     host: Option<EditFn<S>>,
@@ -74,7 +59,6 @@ impl<'a, S: 'static> StandardConnectionFields<'a, S> {
 
     crate::ui::setters! {
         pub(crate) onboarding_width: Option<f32>;
-        /// React's `databaseField` prop.
         pub database_field: Option<El>;
     }
 
@@ -126,8 +110,6 @@ impl<'a, S: 'static> StandardConnectionFields<'a, S> {
             .min_w(210.0)
             .gap(4.0);
         if let Some(w) = self.onboarding_width {
-            // Width supplied by the onboarding pane, not desktop width. The
-            // centered form leaves 48px of inner padding, 2px border.
             let pane = w - (w * 0.43).clamp(110.0, 220.0) - 59.0;
             if pane >= 214.0 && key != "new-conn-database" {
                 block = block.min_w((pane - 12.0) / 2.0).gap(2.0);
@@ -161,7 +143,6 @@ impl<'a, S: 'static> StandardConnectionFields<'a, S> {
         }
     }
 
-    /// Build the fields in React order, ready to be appended to the form grid.
     pub fn build(self, dark: bool) -> Vec<El> {
         let mut out = Vec::new();
         out.push(self.field(
@@ -218,7 +199,3 @@ impl<'a, S: 'static> StandardConnectionFields<'a, S> {
         out
     }
 }
-
-// Leftover L1 (removal stage): when the shared `ConnectionFormState` contract
-// lands, replace `StandardFieldsValue` with it and drop the per-item allows;
-// the keys already match T103's stand-in so callers need no rename.

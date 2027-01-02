@@ -1,38 +1,3 @@
-//! Port of `packages/frontend/src/lib/valuePresentation/columnPresentation.ts`
-//! (issue-32 T09, design §5/§9, PRD §3.2) — the column-configuration
-//! panel's pure logic.
-//!
-//! Three jobs, no state:
-//!
-//! 1. **Override validation** ([`validate_column_presentation_override`]):
-//!    `inherit`/`raw` take no extra fields; `custom` only accepts the
-//!    timestamp renderer `datazen.timestamp` (any other rendererId is
-//!    refused rather than storing a config this panel cannot verify) and
-//!    its options go through the full T02 validation — illegal options
-//!    never save.
-//! 2. **Preview** ([`compute_column_presentation_preview`]): the same road
-//!    the runtime takes. `inherit` builds the plan with the column's
-//!    still-stored override stripped (T09-BUG-001: an inherit draft
-//!    previews the cleared state, so a pending-removal custom override
-//!    does not shadow the rules); `raw` answers the raw fallback; `custom`
-//!    goes validate → prepare → present. No source guessing for
-//!    sourceless columns.
-//! 3. **Sample values** ([`fallback_sample_for_column`]): the PRD §3.2
-//!    anchors by semantic kind (Unix ms 1705316400000, native
-//!    2026-01-15T14:30:00Z, wall text 2026-01-15 14:30:00, date, time) —
-//!    the caller's real row value wins whenever it has one.
-//!
-//! # What maps where
-//!
-//! - `Object.freeze` is elided (ownership); the canonical custom override
-//!   serializes its validated options back to the stored JSON shape
-//!   (byte-identical to React's canonical object).
-//! - `snapshotWithoutColumnOverride` returns an owned clone with the key
-//!   removed (React returns the same object when nothing changes — an
-//!   identity optimization ownership makes moot); the input snapshot is
-//!   never mutated, which is the part the T09-BUG-001 regression pins.
-//! - React's global-registry default parameter becomes an explicit
-//!   argument.
 
 use std::collections::BTreeMap;
 
@@ -50,7 +15,6 @@ use crate::support::value_presentation::presentation_plan::{
 };
 use crate::support::value_presentation::registry::ValuePresentationRegistry;
 
-/// `validate_column_presentation_override`'s result.
 #[derive(Debug, PartialEq)]
 pub enum ColumnPresentationOverrideValidation {
     Ok(ColumnPresentationOverride),
@@ -59,10 +23,6 @@ pub enum ColumnPresentationOverrideValidation {
 
 pub use crate::support::value_presentation::contracts::ColumnSourceBase;
 
-/// Complete structural validation of unknown JSON input. Success returns
-/// the canonical override (validated fields only — custom options come
-/// back normalized, never the raw unknown); failure returns every pathed
-/// problem.
 pub fn validate_column_presentation_override(
     input: &serde_json::Value,
 ) -> ColumnPresentationOverrideValidation {
@@ -72,8 +32,6 @@ pub fn validate_column_presentation_override(
     }
 }
 
-/// The dialog additionally treats U+FEFF as whitespace in renderer IDs.
-/// Persisted configurations retain their original whitespace policy.
 pub(crate) fn validate_override(
     input: &serde_json::Value,
     whitespace: fn(char) -> bool,
@@ -130,9 +88,6 @@ pub(crate) fn validate_override(
     candidate.filter(|_| problems.is_empty()).ok_or(problems)
 }
 
-/// The column's current override from the snapshot: `inherit` when there
-/// is no source (query results) or no entry. The source identity is the
-/// caller's; no guessing table sources from SQL aliases (PRD §3.2).
 pub fn column_override_from_snapshot(
     snapshot: &ValuePresentationSnapshot,
     source: Option<ColumnSourceBase<'_>>,
@@ -148,9 +103,6 @@ pub fn column_override_from_snapshot(
         .unwrap_or(ColumnPresentationOverride::Inherit)
 }
 
-/// A copy of the snapshot with this column's override removed
-/// (T09-BUG-001): an inherit draft previews against the cleared state.
-/// The input snapshot is never mutated.
 pub fn snapshot_without_column_override(
     snapshot: &ValuePresentationSnapshot,
     source: Option<ColumnSourceBase<'_>>,
@@ -171,10 +123,6 @@ pub fn snapshot_without_column_override(
     }
 }
 
-/// The PRD §3.2 anchor samples by semantic kind (only when the caller has
-/// no real row value): number → Unix milliseconds anchor, instant → the
-/// zoned anchor, local-datetime → wall text, date / time → their shapes;
-/// text / other have no temporal sample.
 pub fn fallback_sample_for_column(
     column: &PresentationPlanColumn<'_>,
 ) -> Option<serde_json::Value> {
@@ -188,8 +136,6 @@ pub fn fallback_sample_for_column(
     }
 }
 
-/// A sample value's display text: null stays NULL; arrays and objects
-/// render as compact JSON; scalars as their own text.
 pub fn format_column_presentation_sample_value(value: &serde_json::Value) -> String {
     match value {
         serde_json::Value::Null => "NULL".to_string(),
@@ -200,7 +146,6 @@ pub fn format_column_presentation_sample_value(value: &serde_json::Value) -> Str
     }
 }
 
-/// The panel preview result (the T07 preview shape).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ColumnPresentationPreview {
     Unavailable {
@@ -240,13 +185,9 @@ pub(crate) fn map_presentation_result(
     }
 }
 
-/// `compute_column_presentation_preview`'s input.
 pub struct ComputeColumnPresentationPreviewInput<'a> {
-    /// The candidate override (the panel draft); `inherit` previews the
-    /// currently-effective plan with the stored override stripped.
     pub candidate: &'a ColumnPresentationOverride,
     pub column: PresentationPlanColumn<'a>,
-    /// The table identity; absent for query-result columns.
     pub source: Option<ColumnSourceBase<'a>>,
     pub snapshot: &'a ValuePresentationSnapshot,
     pub environment: PresentationEnvironment<'a>,
@@ -254,10 +195,6 @@ pub struct ComputeColumnPresentationPreviewInput<'a> {
     pub registry: &'a ValuePresentationRegistry,
 }
 
-/// The column-configuration preview — the same road the runtime takes:
-/// inherit goes through the plan builder (with the stored override
-/// stripped), raw answers the raw fallback, custom goes
-/// validateConfig → prepare → present through the registry.
 pub fn compute_column_presentation_preview(
     input: &ComputeColumnPresentationPreviewInput<'_>,
 ) -> ColumnPresentationPreview {

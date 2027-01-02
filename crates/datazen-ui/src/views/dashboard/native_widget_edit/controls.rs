@@ -1,4 +1,3 @@
-//! Panel geometry and keyboard activation shared by the three report editors.
 use crate::ui::button::KeyedButton;
 use crate::ui::layout::Flexible;
 use crate::{

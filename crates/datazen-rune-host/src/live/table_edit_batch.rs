@@ -1,4 +1,3 @@
-//! Live table-edit staging proof, review, and commit delivery.
 use super::{
     live_table_transaction, table_edit_projection, table_page_receipt, HostAnswer, LiveSession,
     QueuedSqlAdmission, RuntimeChunks,
@@ -65,9 +64,6 @@ pub(super) fn preview_delivery(
     HostAnswer::Deliver(AdapterDelivery::CellPreviewRead { nonce, result })
 }
 
-/// The host's column source for the commit use case: the live session's
-/// driver answers `get_columns` — the same catalog the read path used, so
-/// the plan is built against the schema the page was read through.
 struct SessionColumns {
     session: Arc<Mutex<LiveSession>>,
 }
@@ -108,12 +104,6 @@ impl TableColumnSource for SessionColumns {
     }
 }
 
-/// Apply one commit batch through the existing edit use cases (N6):
-/// `preview_changes` builds the plan against the live schema — the identity
-/// checks and the fingerprint are the use case's, not a host re-implementation
-/// — and `commit_changes` executes it over the runtime in owned-session mode.
-/// A failure keeps the grid's dirty marks (the UI's side of the contract); the
-/// count that comes back is the rows that landed.
 type NativeEditPlan = datazen::table_editing::change_set::RowChangePlan;
 
 async fn build_edit_plan(
@@ -191,8 +181,6 @@ async fn build_edit_plan(
     Ok((driver, facts, columns, plan))
 }
 
-// New strict reviews bind the read generation as well as the existing
-// physical connection fingerprint. A re-read cannot inherit an earlier approval.
 fn cell_edit_review_prefix(
     owner: &QueuedSqlAdmission,
     generation: u32,
@@ -254,8 +242,6 @@ async fn commit_edits(
     if review.is_none() && batch.rows.iter().any(|row| row.delete_originals.is_some()) {
         return Err("Review the staged deletion before committing.".into());
     }
-    // A planner can inspect the driver/catalog, so reject another review
-    // owner before resolving either. A new plan is not an old approval.
     let checked = match review.as_ref() {
         Some(review) => {
             let prefix = cell_edit_review_prefix(owner, generation, batch.requires_typed_page)?;

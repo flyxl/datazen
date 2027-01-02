@@ -1,13 +1,9 @@
-//! Camera bounds and world-to-viewport transforms for graph consumers.
-//! The renderer and interaction reducer own events; this module owns only
-//! the viewport policy, zoom/pan computation and fitting to scene extents.
 use super::{GraphMetrics, GraphNode};
 use std::collections::HashMap;
 
 const MIN_ZOOM: f32 = 0.3;
 const MAX_ZOOM: f32 = 2.0;
 
-/// Keep ER's React Flow camera contract separate from every other consumer.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum GraphViewportPolicy {
     #[default]
@@ -42,7 +38,6 @@ impl GraphViewportPolicy {
 
     fn fit_padding(self, extent: f32) -> f32 {
         if self == Self::EntityRelationship {
-            // XYFlow fitView default padding .1, on each side.
             ((extent - extent / 1.1) * 0.5).floor()
         } else {
             24.0
@@ -148,8 +143,6 @@ impl GraphViewport {
         let mut pan_x = (w - (r + l) * zoom) * 0.5;
         let mut pan_y = (h - (b + t) * zoom) * 0.5;
         if policy == GraphViewportPolicy::EntityRelationship {
-            // The reference compensates only for a side whose actual fit
-            // padding fell short (normally zero except at the clamp).
             let [left, right, top, bottom] = [
                 (l * zoom + pan_x).floor(),
                 (w - r * zoom - pan_x).floor(),

@@ -1,4 +1,3 @@
-//! Saved-row Delete interaction state; never owns a repository or performs I/O.
 use crate::ui::layout::Flexible;
 use crate::ui::typography::KitText;
 use datazen_ui_api::native_sql_close::{Outcome as CloseOutcome, Owner as LiveOwner};
@@ -52,8 +51,6 @@ impl SavedDelete {
         Rc::clone(&self.inventory_revision)
     }
 
-    /// Superseding user navigation may continue unrelated work but loses
-    /// this confirmation's permission to move keyboard focus later.
     pub(crate) fn retire_focus_origin(&mut self) {
         self.focus_origin = None;
     }
@@ -117,8 +114,6 @@ impl SavedDelete {
         }
     }
 
-    /// Called only from the actual destructive confirmation button. The
-    /// caller must validate that the same inactive row is still current.
     pub(crate) fn confirm(
         &mut self,
         adapter: &mut dyn DesktopAdapter,
@@ -292,8 +287,6 @@ pub(crate) fn start(
     if !available(state, id, name) {
         return;
     }
-    // The only registered mount is the main Connections inventory. Request
-    // generations are independently allocated process-wide and never reused.
     let Some(live) = scope(state, id, name) else {
         return;
     };
@@ -303,8 +296,6 @@ pub(crate) fn start(
         .navigator_saved_delete
         .begin(&mut *state.desktop, MAIN_INVENTORY, id, name, live.clone())
         .err();
-    // Focus authorization is narrower than action admission. A same-ID/name
-    // row rendered from a previous inventory is not a known focus target.
     state.navigator_saved_delete.focus_origin = (error.is_none()
         && Rc::ptr_eq(
             &shown_inventory,
@@ -325,7 +316,6 @@ pub(crate) fn start(
     }
 }
 
-/// Hold the shared connection mutation slot through Preparing, Prompt and Committing.
 pub(crate) fn in_flight(state: &AppState) -> bool {
     state.navigator_saved_delete.phase.is_some()
 }
@@ -373,11 +363,7 @@ pub(crate) fn workspace_notice(state: &AppState) -> Option<&str> {
         .map(|notice| notice.message.as_str())
 }
 
-// Tx focus resolves against the newly committed tree, not the inert dialog.
 fn restore_focus(state: &AppState, tx: &mut Tx, origin: FocusOrigin, tree: bool) {
-    // The confirmed removal alters the current projection in place; it
-    // does not renew this marker. A separate list reload always renews it
-    // (even if a replacement has the same ID/name), so restore nothing.
     if !Rc::ptr_eq(
         &origin.inventory_revision,
         &state.navigator_saved_delete.inventory_revision,
@@ -432,8 +418,6 @@ fn tick_inner(state: &mut AppState, tx: Option<&mut Tx>) -> bool {
     let settlement = state.navigator_saved_delete.poll(&mut *state.desktop);
     match settlement {
         Some(Settlement::Removed(id, name)) => {
-            // Don't re-list (which can migrate credentials) and never remove a
-            // different visible replacement that arrived while settling.
             remove_projection(state, &id, &name);
             if let (Some(tx), Some(origin)) = (tx, state.navigator_saved_delete.focus_origin.take())
             {
@@ -444,7 +428,6 @@ fn tick_inner(state: &mut AppState, tx: Option<&mut Tx>) -> bool {
         Some(Settlement::Connected(live, close, removal, projection)) => {
             match close {
                 CloseOutcome::Closed | CloseOutcome::DetachedCleanupUnconfirmed => {
-                    // A late receipt must not reset a replacement workspace or draft.
                     let detached = owns_idle_workspace(state, &live)
                         && state
                             .desktop

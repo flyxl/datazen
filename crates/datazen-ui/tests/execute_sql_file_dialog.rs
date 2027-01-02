@@ -1,6 +1,3 @@
-//! T382: `ExecuteSqlFileDialog` port — keys, validation, host callbacks, the
-//! status state machine and full-window overlay geometry at 960×640 / 1440×816
-//! in both palettes. Observations come from the runtime element tree.
 
 use std::rc::Rc;
 
@@ -86,7 +83,6 @@ fn click<S>(rt: &mut Runtime<S>, key: &str) {
 
 #[test]
 fn dialog_mounts_the_react_and_slot_keys() {
-    // React mounts the status banner only for a non-empty message.
     let mut p = probe(Some("postgres"));
     p.vm.state.status_message = "ready".to_owned();
     let rt = runtime(p, (1440.0, 816.0));

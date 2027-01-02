@@ -1,4 +1,3 @@
-//! Opt-in Dashboard Workflow table controls. A check is metadata-only, never a run.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Target {
     pub board: String,
@@ -24,13 +23,10 @@ pub struct RunSummary {
     pub row_count: usize,
 }
 
-/// Exact selected column name from the authoritative qualified recipe.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ProjectionTable {
     pub column: String,
     pub rows: Vec<i64>,
-    /// Exact ordinary INTEGER columns, in SQL projection order. Each value
-    /// vector is aligned with the primary-key rows, including genuine NULLs.
     pub series: Vec<ProjectionNumericSeries>,
 }
 
@@ -44,7 +40,6 @@ pub struct ProjectionNumericSeries {
 pub enum Outcome {
     Unavailable,
     Qualified(Ticket),
-    /// Restores a previously stored result without submitting anything.
     QualifiedPending {
         ticket: Ticket,
         latest: Option<(String, ProjectionTable)>,
@@ -60,7 +55,6 @@ pub enum Outcome {
     },
 }
 
-/// A view choice changes no recipe, execution authority, or stored result.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum ProjectionDisplay {
@@ -72,7 +66,6 @@ pub enum ProjectionDisplay {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ProjectionPresentation {
     pub display: ProjectionDisplay,
-    /// None is the zero-based row index, not a fabricated database field.
     pub x_axis: Option<String>,
     pub y_axes: Vec<String>,
 }
@@ -86,8 +79,6 @@ impl ProjectionPresentationRevision {
     }
 }
 
-/// Qualified readback. No preferences yet means use the typed projection
-/// defaults. None at the API entry means unavailable, not defaults.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ProjectionPresentationSnapshot {
     pub revision: ProjectionPresentationRevision,

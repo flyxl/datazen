@@ -1,6 +1,3 @@
-//! Atomic compare-and-remove for explicitly confirmed saved-profile deletion.
-//! A host owner must retain this ticket privately and consume it only on the
-//! matching confirmation; neither admission nor cancellation writes the store.
 use super::{
     check_scope, ConnectionRepositoryError, ConnectionScope, FileConnectionRepository, StoreFile,
 };
@@ -13,8 +10,6 @@ pub(crate) use object_filter::SavedObjectFilterOutcome;
 pub(crate) struct SavedDeleteTicket {
     id: String,
     name: String,
-    // Original serialized row, not a revealed ConnectionConfig. Never print,
-    // transmit, or derive Debug/Serialize for this ticket.
     snapshot: serde_json::Value,
     #[cfg(unix)]
     file: std::fs::File,
@@ -116,9 +111,6 @@ impl FileConnectionRepository {
             .map(|pair| pair.map(|(ticket, ())| ticket))
     }
 
-    /// Resolve a passwordless or already sealed profile from the very record
-    /// captured for deletion. Legacy credentials still use the normal open
-    /// path so deferring an edit cannot suppress their migration.
     #[cfg(unix)]
     pub(crate) fn open_with_saved_revision(
         &self,
@@ -135,9 +127,6 @@ impl FileConnectionRepository {
         })
     }
 
-    // Read the exact config and retained revision together. A record whose
-    // normal read needs decryption/migration must use the ordinary open path;
-    // this feature cannot grant a report source to that session.
     #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report"))]
     pub(crate) fn report_open_with_saved_revision(
         &self,
@@ -165,7 +154,6 @@ impl FileConnectionRepository {
         let Some(file) = super::disk::open_delete_store_file(&self.path)? else {
             return Ok(None);
         };
-        // Parse directly from the retained inode, not by reopening its path.
         let store: StoreFile = serde_json::from_reader(&file).map_err(|err| {
             ConnectionRepositoryError::BackendUnavailable(format!(
                 "parse the connection store at line {}, column {}",
@@ -185,8 +173,6 @@ impl FileConnectionRepository {
         )))
     }
 
-    /// A non-mutating early check. The final write still revalidates under
-    /// the existing lock, because a cooperating save can land during close.
     #[cfg(unix)]
     pub(crate) fn saved_delete_ticket_current(
         &self,
@@ -202,8 +188,6 @@ impl FileConnectionRepository {
         )
     }
 
-    /// Bounded non-mutating stamp check for the one selected report. A
-    /// replacement fails even if its row and ID are byte-for-byte equal.
     #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report"))]
     pub(crate) fn report_open_ticket_current(
         &self,
@@ -237,11 +221,6 @@ impl FileConnectionRepository {
         Ok(snapshot(&store, i)? == ticket.snapshot)
     }
 
-    // The existing sidecar lock covers the check and atomic replacement.
-    // Retaining the file descriptor prevents inode reuse during the ticket
-    // lifetime. Any repository atomic replacement (even equal bytes) invalidates
-    // the ticket. An external in-place overwrite bypassing the sidecar lock
-    // is not a supported repository writer.
     #[cfg(unix)]
     pub(crate) fn commit_saved_delete(
         &self,

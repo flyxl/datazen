@@ -1,4 +1,3 @@
-//! A separate reviewed cleanup of Query and Workflow histories only.
 pub use crate::native_query_retention::{Choice, Error, Nonce, Owner, Request};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

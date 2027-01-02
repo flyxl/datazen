@@ -1,6 +1,3 @@
-//! Independent audit of the T0-09 table base (commit 7ca97f558): the kit-reuse
-//! claim, positional keys after sorting, selection paint, pointer/keyboard
-//! semantics, the no-handler tab order, and a 60-row bounded window.
 
 use datazen_ui::ui::table::{CellValue, Column, DataTable, Row};
 use rune::{col, text, Align, Cx, El, Env, Key, KeyEvent, Mods, Runtime};
@@ -115,8 +112,6 @@ fn rows3() -> Vec<Vec<&'static str>> {
     ]
 }
 
-/// A table with neither handler must not put its rows in the tab order: they
-/// are visible text, and a Tab stop that ignores Enter/Space is an empty shell.
 #[test]
 fn a_static_table_has_no_empty_tab_stops() {
     let mut state = Audit::default();
@@ -128,8 +123,6 @@ fn a_static_table_has_no_empty_tab_stops() {
     assert!(rt.state.activations.is_empty());
 }
 
-/// `on_activate` alone keeps rows as real Tab stops with a working Enter: the
-/// row is not an empty shell, and no container focus group is needed.
 #[test]
 fn activate_only_rows_are_tab_stops_with_a_working_enter() {
     let mut state = Audit::default();
@@ -144,8 +137,6 @@ fn activate_only_rows_are_tab_stops_with_a_working_enter() {
     assert_eq!(rt.state.activations, vec![1], "Enter reaches the row");
 }
 
-/// `on_select` alone makes the container the single tab stop and rows
-/// programmatic-only, and Enter/Space reach the focused rendered row.
 #[test]
 fn select_makes_the_container_the_only_tab_stop_and_enter_activates() {
     let mut state = Audit::default();
@@ -166,8 +157,6 @@ fn select_makes_the_container_the_only_tab_stop_and_enter_activates() {
     assert_eq!(rt.state.activations, vec![2, 2]);
 }
 
-/// Pointer semantics from the kit: one press selects and focuses, two presses
-/// also activate, and the callback sees the rendered index.
 #[test]
 fn pointer_selects_and_double_press_activates() {
     let mut state = Audit::default();
@@ -188,8 +177,6 @@ fn pointer_selects_and_double_press_activates() {
     assert_eq!(rt.state.activations, vec![1]);
 }
 
-/// Keys and data stay aligned after sorting: row/cell keys are positional in
-/// rendered order, and `row_key` maps them back to the app's keys.
 #[test]
 fn row_keys_and_cells_follow_the_rendered_order_after_sort() {
     let columns = columns();
@@ -228,8 +215,6 @@ fn row_keys_and_cells_follow_the_rendered_order_after_sort() {
     );
 }
 
-/// The selected fill is the kit's accent alpha, not a transparent no-op; the
-/// unselected rows paint nothing.
 #[test]
 fn selection_paints_a_visible_kit_accent() {
     let mut state = Audit::default();
@@ -254,10 +239,6 @@ fn selection_paints_a_visible_kit_accent() {
     assert_eq!(style.cell_pad, 10.0);
 }
 
-/// A 60-row table that grows inside 960x640 keeps its own nodes and its
-/// sibling inside the window; the overflow is the body's scroll, not layout
-/// spill. Without `grow` the table hugs all rows (the documented no-
-/// virtualisation limit), so this test only pins the bounded form.
 #[test]
 fn sixty_rows_scroll_inside_the_window_without_pushing_the_sibling_out() {
     let mut state = Audit::default();
@@ -281,9 +262,6 @@ fn sixty_rows_scroll_inside_the_window_without_pushing_the_sibling_out() {
     );
 }
 
-/// The documented limit: without a bounded parent the table is as tall as its
-/// rows, so a 60-row table is taller than 640 and any following sibling moves
-/// below the window. A caller that wants a viewport must use `grow`/`height`.
 #[test]
 fn without_grow_sixty_rows_take_their_intrinsic_height() {
     let mut state = Audit::default();
@@ -295,8 +273,6 @@ fn without_grow_sixty_rows_take_their_intrinsic_height() {
     assert!(root[3] > 640.0);
 }
 
-/// Every visible node of the table subtree stays inside the window at both
-/// supported sizes, with the table growing inside a padded column.
 #[test]
 fn the_table_subtree_stays_inside_the_window_at_both_sizes() {
     for (width, height) in [(960.0, 640.0), (1440.0, 816.0)] {
@@ -321,7 +297,6 @@ fn the_table_subtree_stays_inside_the_window_at_both_sizes() {
     }
 }
 
-/// A zero-row table mounts exactly the empty status row and no data row.
 #[test]
 fn a_zero_row_table_mounts_only_the_empty_status() {
     let state = Audit::default();

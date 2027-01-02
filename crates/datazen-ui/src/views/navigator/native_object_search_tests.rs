@@ -70,9 +70,6 @@ fn native_scope_rejects_queued_ambiguous_forged_and_stale_callbacks() {
     let epoch = state.native_object_search.epoch;
     let owner = Rc::clone(state.native_object_search.scope.as_ref().unwrap());
     let (position, result) = find(&state, "customers");
-    // Result identity is now a position in the immutable catalog snapshot.
-    // A forged relation fails the exact independently-checked locator, and
-    // the callback cannot pass its own database/schema/name DTO at all.
     assert!(!unique_open_target(
         state.desktop_catalog.as_ref().unwrap(),
         Relation {
@@ -88,12 +85,10 @@ fn native_scope_rejects_queued_ambiguous_forged_and_stale_callbacks() {
     state.open_native_object_search_result(epoch, &owner, usize::MAX);
     assert!(state.tabs.selected().is_none());
 
-    // A formerly unique row became ambiguous while the callback was queued.
     state.desktop_catalog = Some(catalog(true));
     state.open_native_object_search_result(epoch, &owner, position);
     assert!(state.tabs.selected().is_none());
 
-    // A unique name moved to a different schema; still must not open.
     let mut moved = catalog(false);
     moved.databases[0].schemas[0]
         .tables
@@ -392,7 +387,6 @@ fn native_object_search_autofocus_accepts_text_then_escape_restores_opener() {
             .map(|node| &node.path)
             .collect::<Vec<_>>()
     );
-    // No click/tap after opening: normal keyboard focus must already be here.
     rt.paste("recent");
     rt.frame(0.0);
     assert_eq!(rt.state.native_object_search.query.text, "recent");

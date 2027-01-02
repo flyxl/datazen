@@ -1,52 +1,3 @@
-//! T180: the `lib/chart/transform.ts` port — the chart family's data
-//! pipeline, from a `StatementResult` and a `ChartConfig` to the plot rows
-//! and the series keys.
-//!
-//! React's `transformData` is the seam `ChartView` injects as
-//! `ChartPipeline::transform` (see `chart_view.rs`); this module is the
-//! production implementation of that member, with the aggregate / pivot /
-//! sort walk kept branch-for-branch against the source:
-//!
-//! * `none` aggregation → [`transform_direct`]: one point per record, the x
-//!   value formatted (scatter's null-x becomes the row index), every y
-//!   coerced through `toNumber`, the group label stringified.
-//! * any other aggregation → [`transform_aggregated`]: group by the x value
-//!   (null reads as the literal `"__null__"` category, exactly the React
-//!   key), composite `x\0g` groups when a group-by is set, each y reduced by
-//!   [`aggregate`] — `count` counts the group's rows (nulls included, the
-//!   React `values.length`), `distinct_count` the group's distinct raw
-//!   values.
-//! * a group-by set → [`pivot_by_group`]: rows pivoted wide, one row per x
-//!   category in first-appearance order, one series per group × y with the
-//!   `g·y` composite key exactly when more than one y axis is in force.
-//! * the final [`sort_data`]: x sorts compare the stringified axis values
-//!   (codepoint order — the honest stand-in for `localeCompare`), y sorts
-//!   the numeric coercion with `0` for missing values.
-//!
-//! The numeric coercion and the number-to-string form reuse the engine
-//! family's own [`js_string`] / [`to_number`] (`renderers/
-//! area_chart_renderer.rs`, T166's ruling).
-//!
-//! ## Deliberate deviations from the React source
-//!
-//! * **Group order is first-appearance**, not `HashMap` order: React's
-//!   `Map` iterates in insertion order, so the port keeps an explicit
-//!   order list — a `BTreeMap` would alphabetize categories React left in
-//!   arrival order.
-//! * **`localeCompare` is codepoint order** (`str::cmp`): ICU collation is
-//!   not in the runtime; typical chart categories (identifiers, dates as
-//!   ISO strings) sort identically, and the difference is documented here
-//!   rather than silently approximated.
-//! * **`distinct_count` compares values, not references**: React's
-//!   `new Set(values)` distinguishes two equal non-scalar cells by
-//!   identity; the wire has already erased object identity, so two
-//!   [`StatementCell::NonScalar`] cells count once — the honest reading.
-//! * **A non-finite numeric string** (`"Infinity"` parses under Rust) reads
-//!   as `null` here, where JS's `Number("Infinity")` would keep it; the
-//!   only reachable inputs (JSON numbers) cannot carry it.
-//! * **Absent group/y cells** (rows shorter than the column list) map as
-//!   React's `undefined`: `?? ''` on the string side, `Null` on the value
-//!   side.
 
 use std::collections::HashMap;
 
@@ -56,27 +7,20 @@ use crate::components::chart::chart_canvas::{
 use crate::components::chart::chart_view::{StatementCell, StatementResult, TransformResult};
 use crate::components::chart::renderers::area_chart_renderer::{js_string, to_number};
 
-/// The pivot output's group label key (`'__group__'`).
 const GROUP_KEY: &str = "__group__";
-/// The index axis when no x column is chosen (`'__index'`).
 const INDEX_KEY: &str = "__index";
-/// The category a null x value groups under (`'__null__'`).
 const NULL_CATEGORY: &str = "__null__";
-/// The composite series key separator (`'·'`).
 const SERIES_SEPARATOR: &str = "·";
 
-/// React `transformData`: the full pipeline.
 pub fn transform_data(result: &StatementResult, config: &ChartConfig) -> TransformResult {
     transform_rows(result.columns.iter().map(|col| col.name.as_str()), &result.rows, config)
 }
 
-/// Chart lookup needs column labels, not an owned statement or SQL types.
 pub(crate) fn transform_rows<'a>(
     columns: impl ExactSizeIterator<Item = &'a str>,
     rows: &[Vec<StatementCell>],
     config: &ChartConfig,
 ) -> TransformResult {
-    // React builds name-keyed objects; we use one name → index map instead.
     let mut index = HashMap::with_capacity(columns.len());
     index.extend(columns.enumerate().map(|(i, name)| (name, i)));
 
@@ -96,8 +40,6 @@ pub(crate) fn transform_rows<'a>(
     }
 }
 
-/// The cell at `column` of a row — `None` when the column is unknown or the
-/// row is short (React's `undefined`).
 fn cell_at<'a>(
     row: &'a [StatementCell],
     index: &HashMap<&str, usize>,
@@ -106,20 +48,16 @@ fn cell_at<'a>(
     index.get(column).and_then(|i| row.get(*i))
 }
 
-/// `String(v ?? '')` over the raw cell space.
 fn cell_display(cell: Option<&StatementCell>) -> String {
     match cell {
         Some(StatementCell::Text(s)) => s.clone(),
         Some(StatementCell::Number(n)) => js_string(*n),
         Some(StatementCell::Bool(b)) => if *b { "true" } else { "false" }.to_owned(),
         Some(StatementCell::Null) | None => String::new(),
-        // JS `String({})` for the record branch; arrays join, but the
-        // non-scalar payload is opaque on the wire either way.
         Some(StatementCell::NonScalar) => "[object Object]".to_owned(),
     }
 }
 
-/// `toNumber` over the raw cell space (bool / null / objects fail).
 fn cell_to_number(cell: Option<&StatementCell>) -> Option<f64> {
     match cell {
         Some(StatementCell::Number(n)) => Some(*n),
@@ -128,8 +66,6 @@ fn cell_to_number(cell: Option<&StatementCell>) -> Option<f64> {
     }
 }
 
-/// `formatAxisValue`: numbers stay numbers, everything else stringifies
-/// (null / missing → the empty string).
 fn format_axis_value(cell: Option<&StatementCell>) -> ChartValue {
     match cell {
         Some(StatementCell::Number(n)) => ChartValue::Number(*n),
@@ -137,7 +73,6 @@ fn format_axis_value(cell: Option<&StatementCell>) -> ChartValue {
     }
 }
 
-/// The category key of the x cell: `String(rec[xAxis] ?? '__null__')`.
 fn x_category(cell: Option<&StatementCell>) -> String {
     match cell {
         Some(StatementCell::Null) | None => NULL_CATEGORY.to_owned(),
@@ -148,7 +83,6 @@ fn x_category(cell: Option<&StatementCell>) -> String {
     }
 }
 
-/// React `transformDirect` — one point per record.
 fn transform_direct(
     rows: &[Vec<StatementCell>],
     index: &HashMap<&str, usize>,
@@ -164,7 +98,6 @@ fn transform_direct(
                     if matches!(x_val, Some(StatementCell::Null) | None)
                         && config.chart_type == ChartType::Scatter
                     {
-                        // A scatter with a null x plots at the row index.
                         point.insert(x_axis.clone(), ChartValue::Number(idx as f64));
                     } else {
                         point.insert(x_axis.clone(), format_axis_value(x_val));
@@ -193,8 +126,6 @@ fn transform_direct(
         .collect()
 }
 
-/// React `transformAggregated` — one point per x (or x × group) category,
-/// each y reduced by [`aggregate`].
 fn transform_aggregated(
     rows: &[Vec<StatementCell>],
     index: &HashMap<&str, usize>,
@@ -204,7 +135,6 @@ fn transform_aggregated(
         return Vec::new();
     };
 
-    // First-appearance grouping, like React's `Map` iteration order.
     let mut order: Vec<String> = Vec::new();
     let mut groups: HashMap<String, Vec<usize>> = HashMap::new();
     let composite = config.group_by.clone();
@@ -226,12 +156,9 @@ fn transform_aggregated(
     order
         .into_iter()
         .map(|key| {
-            // React splits the composite key back at the `\0`.
             let (x_val, g_val) = match &composite {
                 Some(_) => match key.split_once('\0') {
                     Some((x, g)) => (x.to_owned(), g.to_owned()),
-                    // An x value that itself contained a `\0`: React's
-                    // `split('\0')` takes the first two pieces the same way.
                     None => (key.clone(), String::new()),
                 },
                 None => (key.clone(), String::new()),
@@ -259,14 +186,12 @@ fn transform_aggregated(
         .collect()
 }
 
-/// React `pivotByGroup` — one row per x category, one series per group × y.
 fn pivot_by_group(flat: &[ChartDataPoint], config: &ChartConfig) -> TransformResult {
     let x_key = config
         .x_axis
         .clone()
         .unwrap_or_else(|| INDEX_KEY.to_owned());
 
-    // The distinct group values, in first-appearance order.
     let mut group_values: Vec<String> = Vec::new();
     let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
     for point in flat {
@@ -284,7 +209,6 @@ fn pivot_by_group(flat: &[ChartDataPoint], config: &ChartConfig) -> TransformRes
         }
     };
 
-    // The pivot rows, keyed by the stringified x value.
     let mut pivot_order: Vec<String> = Vec::new();
     let mut pivot: HashMap<String, ChartDataPoint> = HashMap::new();
     for point in flat {
@@ -294,7 +218,6 @@ fn pivot_by_group(flat: &[ChartDataPoint], config: &ChartConfig) -> TransformRes
         };
         if !pivot.contains_key(&x_val) {
             let mut row = ChartDataPoint::new();
-            // React seeds the row with the ORIGINAL x value under the key.
             if let Some(x) = point.get(&x_key) {
                 row.insert(x_key.clone(), x.clone());
             }
@@ -331,7 +254,6 @@ fn pivot_by_group(flat: &[ChartDataPoint], config: &ChartConfig) -> TransformRes
     }
 }
 
-/// `String(point[key] ?? '')` over the point's value space.
 fn value_display(value: Option<&ChartValue>) -> String {
     match value {
         Some(ChartValue::Text(s)) => s.clone(),
@@ -340,7 +262,6 @@ fn value_display(value: Option<&ChartValue>) -> String {
     }
 }
 
-/// React `aggregate` — one reducer over the group's raw values.
 fn aggregate(values: &[Option<&StatementCell>], aggregation: AggregationType) -> Option<f64> {
     let nums: Vec<f64> = values
         .iter()
@@ -348,12 +269,9 @@ fn aggregate(values: &[Option<&StatementCell>], aggregation: AggregationType) ->
         .collect();
     match aggregation {
         AggregationType::Count => {
-            // React counts the group's rows, nulls included.
             return Some(values.len() as f64);
         }
         AggregationType::DistinctCount => {
-            // Distinct raw values by value (the module doc's reference
-            // ruling).
             let mut distinct: Vec<StatementCell> = Vec::new();
             for value in values.iter().flatten() {
                 if !distinct.iter().any(|seen| seen == *value) {
@@ -373,13 +291,10 @@ fn aggregate(values: &[Option<&StatementCell>], aggregation: AggregationType) ->
         AggregationType::Avg => Some(sum / nums.len() as f64),
         AggregationType::Min => Some(nums.iter().copied().fold(f64::INFINITY, f64::min)),
         AggregationType::Max => Some(nums.iter().copied().fold(f64::NEG_INFINITY, f64::max)),
-        // `none` never reaches the aggregated path; the TS default returns
-        // null for anything the enum does not name.
         AggregationType::None | AggregationType::Count | AggregationType::DistinctCount => None,
     }
 }
 
-/// React `sortData` — the final ordering, stable like V8's sort.
 fn sort_data(data: Vec<ChartDataPoint>, config: &ChartConfig) -> Vec<ChartDataPoint> {
     if config.sort_by == ChartSort::None {
         return data;
@@ -497,7 +412,6 @@ mod transform_tests {
         assert_eq!(out.data[0].get("x"), Some(&ChartValue::Number(0.0)));
         assert_eq!(out.data[1].get("x"), Some(&ChartValue::Text("b".into())));
 
-        // The same null x on a bar chart stringifies instead.
         let mut cfg = config(Some("x"), &["y"], AggregationType::None);
         cfg.chart_type = ChartType::Bar;
         let out = transform_data(&res, &cfg);
@@ -543,7 +457,6 @@ mod transform_tests {
 
     #[test]
     fn aggregate_reducers_match_the_react_table() {
-        // The owned cell list, adapted to the reducer's reference shape.
         let agg = |vals: Vec<StatementCell>, aggregation: AggregationType| {
             let refs: Vec<Option<&StatementCell>> = vals.iter().map(Some).collect();
             aggregate(&refs, aggregation)
@@ -554,11 +467,9 @@ mod transform_tests {
         assert_eq!(agg(nums.clone(), AggregationType::Min), Some(1.0));
         assert_eq!(agg(nums.clone(), AggregationType::Max), Some(3.0));
         assert_eq!(agg(nums.clone(), AggregationType::Count), Some(3.0));
-        // count includes null and non-numeric members.
         let with_nulls = vec![num(1.0), StatementCell::Null, text("x")];
         assert_eq!(agg(with_nulls.clone(), AggregationType::Count), Some(3.0));
         assert_eq!(agg(with_nulls.clone(), AggregationType::Sum), Some(1.0));
-        // distinct over raw values, not their numbers.
         let distinct = vec![text("a"), text("a"), text("b")];
         assert_eq!(
             agg(distinct.clone(), AggregationType::DistinctCount),
@@ -569,7 +480,6 @@ mod transform_tests {
             agg(distinct_nums.clone(), AggregationType::DistinctCount),
             Some(2.0)
         );
-        // No numeric member: every numeric reducer returns null.
         let empty = vec![StatementCell::Null, text("x")];
         assert_eq!(agg(empty.clone(), AggregationType::Sum), None);
         assert_eq!(agg(empty.clone(), AggregationType::Min), None);
@@ -589,15 +499,12 @@ mod transform_tests {
         let mut cfg = config(Some("x"), &["y"], AggregationType::None);
         cfg.group_by = Some("g".to_owned());
         let out = transform_data(&res, &cfg);
-        // One y axis → the series key is the bare group value.
         assert_eq!(out.series_keys, vec!["g1".to_owned(), "g2".to_owned()]);
         assert_eq!(out.data.len(), 2);
         assert_eq!(x_of(&out.data[0]), "a");
         assert_eq!(out.data[0].get("g1"), Some(&ChartValue::Number(1.0)));
         assert_eq!(out.data[0].get("g2"), Some(&ChartValue::Number(2.0)));
         assert_eq!(out.data[1].get("g1"), Some(&ChartValue::Number(3.0)));
-        // React never assigns the absent group's key on the pivot row —
-        // `undefined`, which reads as no entry here.
         assert_eq!(out.data[1].get("g2"), None);
     }
 
@@ -640,13 +547,10 @@ mod transform_tests {
         let mut cfg = config(Some("x"), &["y"], AggregationType::Sum);
         cfg.group_by = Some("g".to_owned());
         let out = transform_data(&res, &cfg);
-        // The flat pass aggregates (a,g1)=3, (a,g2)=3, (b,g1)=4; the pivot
-        // spreads them back over the x categories.
         assert_eq!(out.data.len(), 2);
         assert_eq!(out.data[0].get("g1"), Some(&ChartValue::Number(3.0)));
         assert_eq!(out.data[0].get("g2"), Some(&ChartValue::Number(3.0)));
         assert_eq!(out.data[1].get("g1"), Some(&ChartValue::Number(4.0)));
-        // (b, g2) never aggregated: the pivot row keeps no key for it.
         assert_eq!(out.data[1].get("g2"), None);
     }
 
@@ -712,7 +616,6 @@ mod transform_tests {
         );
         let cfg = config(Some("x"), &["y"], AggregationType::Sum);
         let out = transform_data(&res, &cfg);
-        // Only "2" aggregates; the sum over one numeric member is 2.
         assert_eq!(out.data.len(), 4);
         assert_eq!(out.data[0].get("y"), Some(&ChartValue::Number(2.0)));
         assert_eq!(out.data[1].get("y"), Some(&ChartValue::Null));

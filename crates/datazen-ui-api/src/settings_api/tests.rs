@@ -72,8 +72,6 @@ fn context_directory_setting_accepts_empty_and_bounded_paths() {
 fn layout_settings_validate_and_dedup_per_region_key() {
     let mut workspace = MemoryWorkspace::new();
 
-    // A valid size lands; the same region key replaces in place, a
-    // different region key coexists (L1).
     workspace
         .write_setting(Setting::Layout {
             key: "navigator-width".into(),
@@ -107,8 +105,6 @@ fn layout_settings_validate_and_dedup_per_region_key() {
         .count();
     assert_eq!(navigator, 1, "one entry per region key");
 
-    // The shared rules: bad keys and out-of-range sizes are refused, and
-    // nothing changes.
     let before = workspace.read_settings();
     for bad in [
         Setting::Layout {
@@ -143,7 +139,6 @@ fn layout_settings_validate_and_dedup_per_region_key() {
         "failed writes change nothing"
     );
 
-    // The shared validation speaks for the scalar settings too.
     assert!(Setting::TablePageSize { rows: 999 }.validate().is_err());
     assert!(Setting::QueryMaxRows { rows: 0 }.validate().is_err());
     assert!(Setting::Layout {

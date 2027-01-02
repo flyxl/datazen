@@ -1,7 +1,3 @@
-//! Consume driver schema facts into the mounted, immutable structure view.
-//!
-//! Callers retain attachment admission and decide whether FK rules can be
-//! used. DDL remains the existing driver command boundary.
 
 use super::live_table_targets::TableTarget;
 use datazen_driver_api::{

@@ -1,44 +1,3 @@
-//! Global query history dialog — port of
-//! `packages/frontend/src/components/history/GlobalQueryHistoryDialog.tsx`.
-//!
-//! A modal shell ([`Dialog`]) hosting the already-ported [`HistoryFilterBar`]
-//! and [`HistoryEntryCard`]. React's `useConnectionStore` and `queryCommands`
-//! are host concerns, not Rune's: this component takes a [`GlobalHistoryVm`]
-//! projection (connection options, a paged entry list, selection, loading and
-//! error state) plus callbacks that mutate the app state `S`. Every filter,
-//! action, copy, export, clear, notice and page change is a callback input.
-//!
-//! Structure follows React's JSX: header (title + close, from [`Dialog`]), the
-//! filter bar, an optional notice and truncation strip, the select-all / export
-//! / clear bar, the entry list (loading / error / empty / cards), and a
-//! pagination footer (a Rune extension — React asked for 200 rows in one read
-//! and showed only a truncation notice).
-//!
-//! Copy is owned by [`HistoryEntryCard`]'s `CopyButton` (from
-//! `ui/copyable.rs`): it writes the exact SQL to the clipboard and schedules
-//! the feedback wake; this dialog only records which row was copied in the VM
-//! so the card can show the `common.copied` label.
-//!
-//! ## Keys
-//!
-//! | part | key |
-//! |------|-----|
-//! | panel / title / close / body | `<key>`, `<key>-title`, `<key>-close`, `<key>-body` (from [`Dialog`]) |
-//! | filter bar | `history-filter-bar*` (from [`HistoryFilterBar`]) |
-//! | cards | `history-entry-card-{id}*` (from [`HistoryEntryCard`]) |
-//! | notice | `<key>-notice`, `<key>-notice-dismiss` |
-//! | truncation | `<key>-truncation` |
-//! | select all | `<key>-select-all` |
-//! | export | `<key>-export` |
-//! | clear / confirm / cancel | `<key>-clear`, `<key>-clear-confirm`, `<key>-clear-cancel` |
-//! | clear confirm text | `<key>-clear-confirm-text` |
-//! | loading | `<key>-loading` |
-//! | error | `<key>-error` |
-//! | empty | `<key>-empty`, `<key>-empty-icon`, `<key>-empty-text` |
-//! | pagination | `<key>-pagination`, `<key>-page-label`, `<key>-page-prev`, `<key>-page-next` |
-//!
-//! All colours, type and radii come from the kit palette; there are no raw
-//! colour literals here.
 
 use crate::ui::prelude::*;
 use std::rc::Rc;
@@ -55,16 +14,12 @@ use crate::icons::{ICON_CHEVRON_LEFT, ICON_CHEVRON_RIGHT, ICON_CLOCK, ICON_TRASH
 use crate::ui::banner::Banner;
 use crate::ui::dialog::Dialog;
 
-/// Retain the actual host row, including exact connection and record identity.
 pub use datazen_ui_api::GlobalQueryHistoryEntry as GlobalHistoryEntry;
 
-/// The paged result. `total` is the backend's honest count, so a short page is
-/// never presented as the whole list.
 #[derive(Clone, Debug)]
 pub struct HistoryPageVm {
     pub entries: Vec<GlobalHistoryEntry>,
     pub total: usize,
-    /// Zero-based current page.
     pub page: usize,
     pub page_size: usize,
 }
@@ -81,20 +36,16 @@ impl Default for HistoryPageVm {
 }
 
 crate::state_macros::state_with_defaults! {
-    /// Everything the dialog renders, kept in the app state `S` and projected here.
     #[derive(Clone, Debug)]
     pub struct GlobalHistoryVm {
         pub open: bool,
-        /// Bumped on each open so Rune resets the body's scroll offset.
         pub open_epoch: u64,
         pub query: HistoryQueryState = HistoryQueryState::default(),
         pub page: HistoryPageVm = HistoryPageVm::default(),
         pub loading: bool,
         pub error: Option<String>,
-        /// Deferred locale key for native async errors.
         pub error_key: Option<&'static str>,
         pub selected: Vec<String>,
-        /// The row whose copy feedback is currently visible.
         pub copied_id: Option<String>,
         pub notice: Option<String>,
         pub exported_count: Option<usize>,
@@ -102,13 +53,10 @@ crate::state_macros::state_with_defaults! {
         pub confirm_clear: bool,
         pub filter_open: HistoryFilterOpen = HistoryFilterOpen::None,
         pub connections: Vec<HistoryConnectionOption>,
-        /// Mirrors React's `canOpen = Boolean(onSelectQuery)`.
         pub can_open: bool,
     }
 }
 
-/// Builder for the global query-history dialog, generic over the app state `S`
-/// so every callback can write the state that actually owns the dialog's VM.
 pub struct GlobalQueryHistoryDialog<'a, S: 'static> {
     key: &'a str,
     vm: &'a GlobalHistoryVm,
@@ -123,28 +71,18 @@ pub struct GlobalQueryHistoryDialog<'a, S: 'static> {
 
 crate::ui::callback_group! {
     Callbacks<S> for GlobalQueryHistoryDialog<'_, S> {
-        /// Header close, Escape and outside-press all run this handler.
         on_close(&mut S);
-        /// React's `onSelectQuery`: the open action on a row. Its presence is also
-        /// what makes the card expose an Open control (via `vm.can_open`).
         on_select_query(&mut S, String);
-        /// Any filter change arrives as a complete new [`HistoryQueryState`].
         on_query(&mut S, HistoryQueryState);
         on_filter_open(&mut S, HistoryFilterOpen);
         on_toggle_select(&mut S, String);
-        /// Select-all / clear-selection toggle (the VM decides from `selected`).
         on_toggle_all(&mut S);
-        /// Favorite / delete / open actions. Copy is forwarded for parity, but the
-        /// clipboard write and feedback wake belong to the card's `CopyButton`.
         on_action(&mut S, HistoryEntryAction, String);
-        /// Recorded after the card has copied SQL; use it to set `vm.copied_id`.
         on_copy(&mut S, String, &mut Tx);
-        /// Enter the clear-history confirmation.
         on_clear(&mut S);
         on_confirm_clear_tx(&mut S, &mut Tx);
         on_cancel_clear_tx(&mut S, &mut Tx);
         on_dismiss_notice(&mut S);
-        /// Request a different (zero-based) page; the host then reloads entries.
         on_page_change(&mut S, usize);
         on_search_edit<'b>(&'b mut S) -> &'b mut TextEdit;
     }
@@ -165,20 +103,16 @@ impl<'a, S: 'static> GlobalQueryHistoryDialog<'a, S> {
         }
     }
 
-    /// Render a first-pass history reader without unimplemented mutations.
     pub fn read_only(mut self) -> Self {
         self.read_only = true;
         self
     }
 
-    /// Connections Home uses the compact reader while retaining the
-    /// viewport-bounded scrolling body for long lists and narrow windows.
     pub(crate) fn compact_connections_panel(mut self) -> Self {
         self.compact_connections_panel = true;
         self
     }
 
-    /// Match the keyboard activation of this owner's actual Close button.
     pub(crate) fn close_on_focused_enter(mut self) -> Self {
         self.focused_enter_close = true;
         self
@@ -194,7 +128,6 @@ impl<'a, S: 'static> GlobalQueryHistoryDialog<'a, S> {
         self
     }
 
-    /// The confirmed clear-history load/delete callback.
     pub fn on_confirm_clear(self, f: impl Fn(&mut S) + 'static) -> Self {
         self.on_confirm_clear_tx(move |s, _| f(s))
     }
@@ -203,8 +136,6 @@ impl<'a, S: 'static> GlobalQueryHistoryDialog<'a, S> {
         self.on_cancel_clear_tx(move |s, _| f(s))
     }
 
-    /// Paints the modal into `layer`. Dropdown overlays from the filter bar are
-    /// appended after the dialog so they sit above the scrim and panel.
     pub fn build(self, dark: bool, layer: &mut Vec<El>) {
         if !self.vm.open {
             return;
@@ -249,8 +180,6 @@ impl<'a, S: 'static> GlobalQueryHistoryDialog<'a, S> {
             dialog = dialog.footer(self.pagination(k));
         }
 
-        // `Dialog` mounts nothing without a dismissal handler; fall back to a
-        // no-op so a host that only wants a static preview still renders.
         match self.callbacks.on_close.clone() {
             Some(close) if self.focused_enter_close => {
                 dialog = dialog.on_close_tx_with_focused_enter(move |s: &mut S, _| close(s));
@@ -272,11 +201,7 @@ impl<'a, S: 'static> GlobalQueryHistoryDialog<'a, S> {
             bar = bar.on_search_edit(move |s: &mut S| edit(s));
         }
 
-        // Every filter change rewrites the whole query, mirroring React's
-        // immutable `setQuery({ ...q, field })` updates.
         if let Some(query) = self.callbacks.on_query.clone() {
-            // Each closure owns its own `Rc` clone so the shared callback can be
-            // bound to every filter control.
             {
                 let (q, cb) = (self.vm.query.clone(), query.clone());
                 bar = bar.on_set_connection(move |s: &mut S, id| {
@@ -335,8 +260,6 @@ impl<'a, S: 'static> GlobalQueryHistoryDialog<'a, S> {
             bar = bar.on_toggle_open(move |s: &mut S, which| open(s, which));
             bar = bar.on_close(move |s: &mut S| close(s, HistoryFilterOpen::None));
         } else {
-            // Select requires a toggle to be a live control; keep it inert but
-            // constructible for hosts that do not own filter-open state.
             bar = bar
                 .on_toggle_open(|_: &mut S, _: HistoryFilterOpen| {})
                 .on_close(|_: &mut S| {});
@@ -580,9 +503,6 @@ impl<'a, S: 'static> GlobalQueryHistoryDialog<'a, S> {
     }
 }
 
-/// The status filter is the only predicate the backend cannot evaluate, so
-/// it is applied here — delegated to `history_query::apply_status_filter`
-/// (the React helper's single source, T099).
 pub(crate) fn visible_entries(vm: &GlobalHistoryVm) -> impl Iterator<Item = &GlobalHistoryEntry> {
     visible_rows(&vm.page.entries, vm.query.status)
 }
@@ -596,8 +516,6 @@ pub(crate) fn visible_rows(
         .filter(move |row| super::history_query::status_matches(status, || row.record.success))
 }
 
-/// React's `truncationNotice`: the backend had more matches than it returned
-/// (`history_query::truncation_notice`, T099's single source).
 fn truncation(page: &HistoryPageVm) -> Option<(usize, usize)> {
     super::history_query::truncation_notice(page.entries.len(), page.total)
 }

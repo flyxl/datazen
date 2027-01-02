@@ -15,7 +15,7 @@ fn toolbar_search_rejects_old_generation_and_old_live_text_before_poll() {
     let mut tx = rune::Tx::default();
     assert!(s.tick_toolbar_history_search(1.0, &mut tx));
     assert!(s.query_history.toolbar.due.is_some());
-    assert!(!s.query_history.pending); // Not before the debounce deadline.
+    assert!(!s.query_history.pending);
     s.query_history.toolbar.due = None;
     s.query_history.pending = true;
     let generation = s.query_history.generation;
@@ -61,7 +61,7 @@ fn toolbar_search_rejects_old_generation_and_old_live_text_before_poll() {
     s.deliver_toolbar_history_search(retired, result());
     assert!(s.current_toolbar_history_search().is_none());
     s.query_history.search.clear();
-    assert!(s.uses_toolbar_history_search()); // Clearing is still full range.
+    assert!(s.uses_toolbar_history_search());
     assert!(s.current_toolbar_history_search().is_none());
     s.close_query_sidebar();
     assert!(!s.uses_toolbar_history_search());
@@ -69,7 +69,7 @@ fn toolbar_search_rejects_old_generation_and_old_live_text_before_poll() {
     s.select_query_sidebar(QuerySidebarPanel::History);
     s.close_query_sidebar();
     s.select_query_sidebar(QuerySidebarPanel::History);
-    assert!(s.uses_toolbar_history_search()); // Retained explicit All.
+    assert!(s.uses_toolbar_history_search());
 }
 
 #[test]
@@ -162,7 +162,7 @@ fn independent_docks_keep_live_history_across_favorites_and_retire_only_on_close
     state.open_query_library_dock(Favorites);
     assert!(state.query_sidebar_shows(QuerySidebarPanel::History));
     assert!(state.query_library_dock_is_open(Favorites));
-    state.open_query_library_dock(History); // idempotent reveal
+    state.open_query_library_dock(History);
     state.toggle_query_library_dock(Favorites);
     assert!(!state.query_library_dock_is_open(Favorites));
     assert!(state.query_library_dock_is_open(History));
@@ -263,8 +263,6 @@ fn closing_or_switching_the_visible_history_retires_its_pending_reply() {
     state.query_history.scope = HistoryScope::All;
     state.query_history.search = TextEdit::new("known statement");
 
-    // Simulate the already-started read's reply arriving after the actual
-    // close action; the current query/editor does not change.
     state.query_history.pending = true;
     let closed = state.query_history.generation;
     state.close_query_sidebar();

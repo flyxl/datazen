@@ -1,4 +1,3 @@
-//! Exact ASCII cursor parsing for zoned, UNIX and civil wall-clock values.
 use super::zone::positive_mod;
 use super::{
     epoch_ms_from_utc_parts, InstantParseResult, InstantParts, TemporalParseError, UnixUnit,
@@ -7,19 +6,13 @@ use super::{
 };
 use crate::support::formatters::days_in_month;
 
-/// JavaScript's `Number.MAX_SAFE_INTEGER` — the boundary of the `f64` input
-/// path in [`parse_unix_value`].
-const MAX_SAFE_INTEGER: f64 = 9_007_199_254_740_991.0; // 2^53 - 1
+const MAX_SAFE_INTEGER: f64 = 9_007_199_254_740_991.0;
 
-// ---------------------------------------------------------------------------
-// Hand-rolled cursor parsing (the React regex grammars, char for char)
-// ---------------------------------------------------------------------------
 
 fn is_digit(byte: u8) -> bool {
     byte.is_ascii_digit()
 }
 
-/// Read exactly `n` ASCII digits at `i`; `None` if fewer are available.
 fn digits(bytes: &[u8], i: &mut usize, n: usize) -> Option<u32> {
     if *i + n > bytes.len() || !bytes[*i..*i + n].iter().all(|&b| is_digit(b)) {
         return None;
@@ -32,7 +25,6 @@ fn digits(bytes: &[u8], i: &mut usize, n: usize) -> Option<u32> {
     Some(value)
 }
 
-/// `[+-]?\d{4,6}` — the extended-year field (sign optional, 4–6 digits).
 struct YearField {
     year: i32,
 }
@@ -60,10 +52,6 @@ fn parse_extended_year(bytes: &[u8], i: &mut usize) -> Option<YearField> {
     Some(YearField { year: sign * value })
 }
 
-/// Fractional seconds `\.\d+` → (digit count, nanos-within-second). The
-/// digit run may exceed 9 — the caller reports `FractionDigitsOutOfRange`,
-/// mirroring the regex `\d+` plus the length check. Only the first 9 digits
-/// feed the nanosecond value, so overlong runs never overflow the parse.
 fn parse_fraction(bytes: &[u8], i: &mut usize) -> Option<(usize, u32)> {
     debug_assert_eq!(bytes[*i], b'.');
     *i += 1;
@@ -72,7 +60,7 @@ fn parse_fraction(bytes: &[u8], i: &mut usize) -> Option<(usize, u32)> {
         *i += 1;
     }
     if *i == start {
-        return None; // `\d+` needs at least one digit
+        return None;
     }
     let text = std::str::from_utf8(&bytes[start..*i]).ok()?;
     let mut padded = text[..text.len().min(9)].to_owned();
@@ -83,8 +71,6 @@ fn parse_fraction(bytes: &[u8], i: &mut usize) -> Option<(usize, u32)> {
     Some((text.len(), nanos))
 }
 
-/// One of the three wall-clock shapes the wall parser accepts:
-/// `HH:MM`, `HH:MM:SS`, `HH:MM:SS.f…`.
 struct TimeField {
     hour: u32,
     minute: u32,
@@ -121,7 +107,6 @@ fn parse_time_field(bytes: &[u8], i: &mut usize) -> Option<TimeField> {
     })
 }
 
-/// The parsed shape of a zoned timestamp, before component validation.
 struct ZonedShape {
     year: i32,
     month: u32,
@@ -132,8 +117,6 @@ struct ZonedShape {
     offset_ms: i64,
 }
 
-/// `[+-]?\d{4,6}-\d{2}-\d{2}[Tt ]HH:MM(:SS(.f+)?)?(Z|z|[+-]\d{2}(:?\d{2})?)`
-/// consumed to the very end of the input. `None` = `invalid-format`.
 fn match_zoned_shape(text: &str) -> Option<ZonedShape> {
     let bytes = text.as_bytes();
     let mut i = 0;
@@ -161,7 +144,6 @@ fn match_zoned_shape(text: &str) -> Option<ZonedShape> {
         let mut j = 1;
         let offset_hour = digits(zone, &mut j, 2)?;
         let offset_minute = if zone.len() > 3 {
-            // `:?\d{2}` — exactly two more digits, optional colon before.
             if zone[j] == b':' {
                 j += 1;
             }
@@ -170,7 +152,7 @@ fn match_zoned_shape(text: &str) -> Option<ZonedShape> {
             0
         };
         if j != zone.len() {
-            return None; // trailing garbage after the offset
+            return None;
         }
         (
             offset_hour,
@@ -191,9 +173,6 @@ fn match_zoned_shape(text: &str) -> Option<ZonedShape> {
     })
 }
 
-/// Parse a zoned timestamp into an exact instant, keeping all fraction
-/// precision. Error precedence is React's verbatim: shape → month → day →
-/// hour → minute → second → fraction length → offset range → support range.
 pub fn parse_zoned_timestamp(text: &str) -> InstantParseResult {
     if text.is_empty() {
         return Err(TemporalParseError::EmptyInput);
@@ -219,8 +198,6 @@ pub fn parse_zoned_timestamp(text: &str) -> InstantParseResult {
     if shape.time.fraction_digits > 9 {
         return Err(TemporalParseError::FractionDigitsOutOfRange);
     }
-    // The offset's own range (React checks the parsed fields, so `+05:60`
-    // is invalid even though it combines to a whole hour).
     if shape.offset_hour > 23 || shape.offset_minute > 59 {
         return Err(TemporalParseError::InvalidOffset);
     }
@@ -235,15 +212,11 @@ pub fn parse_zoned_timestamp(text: &str) -> InstantParseResult {
         (nanos_within_second / 1_000_000) as u32,
     ) {
         Some(ms) => ms - shape.offset_ms,
-        // Six-digit garbage years beyond chrono's range — React's NaN path.
         None => return Err(TemporalParseError::OutOfRange),
     };
     if !(MIN_SUPPORTED_EPOCH_MS..=MAX_SUPPORTED_EPOCH_MS).contains(&epoch_ms) {
         return Err(TemporalParseError::OutOfRange);
     }
-    // Split invariant: first 3 fraction digits go into epoch_ms (already
-    // there via the millisecond field), the last 6 are sub_second_nanos.
-    // Offsets are whole seconds, so the millisecond alignment survives.
     Ok(InstantParts {
         epoch_ms,
         sub_second_nanos: (nanos_within_second % 1_000_000) as u32,
@@ -251,9 +224,6 @@ pub fn parse_zoned_timestamp(text: &str) -> InstantParseResult {
     })
 }
 
-/// Parse a Unix timestamp. `f64` inputs must be safe integers (the JSON
-/// number path); strings go through `i128` so seconds→milliseconds never
-/// loses precision (React's BigInt domain).
 pub fn parse_unix_value(value: UnixValue, unit: UnixUnit) -> InstantParseResult {
     let multiplier: i128 = match unit {
         UnixUnit::Seconds => 1000,
@@ -261,8 +231,6 @@ pub fn parse_unix_value(value: UnixValue, unit: UnixUnit) -> InstantParseResult 
     };
     let ms_big: i128 = match value {
         UnixValue::Number(number) => {
-            // NaN / ±Infinity / fractional / beyond 2^53-1 are all rejected
-            // with the same code as Number.isSafeInteger.
             if !number.is_finite() || number.fract() != 0.0 || number.abs() > MAX_SAFE_INTEGER {
                 return Err(TemporalParseError::NotSafeInteger);
             }
@@ -283,9 +251,6 @@ pub fn parse_unix_value(value: UnixValue, unit: UnixUnit) -> InstantParseResult 
             if j != bytes.len() || j == digit_start {
                 return Err(TemporalParseError::InvalidIntegerSyntax);
             }
-            // Syntax is pre-validated, so a parse failure can only be an
-            // i128 overflow — far beyond the support bounds either way
-            // (React's BigInt path reports the same out-of-range).
             let parsed: i128 = text.parse().map_err(|_| TemporalParseError::OutOfRange)?;
             parsed
                 .checked_mul(multiplier)
@@ -296,9 +261,6 @@ pub fn parse_unix_value(value: UnixValue, unit: UnixUnit) -> InstantParseResult 
         return Err(TemporalParseError::OutOfRange);
     }
     let epoch_ms = ms_big as i64;
-    // BUG-003: a nonzero millisecond remainder must report 3 fraction
-    // digits or the iso/iso-tz output silently drops it; negative epochs
-    // take the positive-modulo path (−1 ms → civil 999 ms → 3 digits).
     let fraction_digits = if positive_mod(epoch_ms, 1000) == 0 {
         0
     } else {
@@ -311,16 +273,12 @@ pub fn parse_unix_value(value: UnixValue, unit: UnixUnit) -> InstantParseResult 
     })
 }
 
-/// Parse zone-free text into wall components — three shapes (datetime /
-/// date / time), never any zone interpretation. Zone-bearing text is
-/// `invalid-format` here; it belongs to [`parse_zoned_timestamp`].
 pub fn parse_wall_clock_text(text: &str) -> WallClockTextParse {
     if text.is_empty() {
         return WallClockTextParse::Err(TemporalParseError::EmptyInput);
     }
     let bytes = text.as_bytes();
 
-    // datetime: date + [Tt ] + time, consumed to the end.
     let mut i = 0;
     if let Some(year_field) = parse_extended_year(bytes, &mut i) {
         if bytes.get(i) == Some(&b'-') {
@@ -348,7 +306,6 @@ pub fn parse_wall_clock_text(text: &str) -> WallClockTextParse {
         }
     }
 
-    // date-only.
     let mut i = 0;
     if let Some(year_field) = parse_extended_year(bytes, &mut i) {
         if bytes.get(i) == Some(&b'-') {
@@ -376,7 +333,6 @@ pub fn parse_wall_clock_text(text: &str) -> WallClockTextParse {
         }
     }
 
-    // time-only.
     let mut i = 0;
     if let Some(time) = parse_time_field(bytes, &mut i) {
         if i == bytes.len() {
@@ -405,7 +361,6 @@ pub fn parse_wall_clock_text(text: &str) -> WallClockTextParse {
     WallClockTextParse::Err(TemporalParseError::InvalidFormat)
 }
 
-/// datetime shape → validated components (React's `buildWallComponents`).
 fn wall_components_or_err(year: i32, month: u32, day: u32, time: TimeField) -> WallClockTextParse {
     if !(1..=12).contains(&month) {
         return WallClockTextParse::Err(TemporalParseError::InvalidMonth);

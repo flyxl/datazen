@@ -1,4 +1,3 @@
-//! Read a text draft from a user-dropped file without starting SQL execution.
 use std::{io::Read, path::PathBuf, sync::mpsc};
 
 const LIMIT: u64 = 2 * 1024 * 1024;

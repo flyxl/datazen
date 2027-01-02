@@ -1,5 +1,3 @@
-//! The explicit completion chord on events actually delivered by Rune.
-//! No global shortcut, OS override, Window-menu chord or Option dead keys.
 use rune::{Key, KeyEvent, Mods, PhysicalKeyCode, Tx};
 
 pub(crate) fn is_manual_completion_key(event: &KeyEvent, tx: &Tx) -> bool {
@@ -15,8 +13,6 @@ fn completion_chord(key: &Key, mods: Mods, physical: Option<PhysicalKeyCode>, ma
     if mods.alt || mods.shift {
         return false;
     }
-    // Winit's cmd mirrors Control off macOS and Command on macOS.
-    // Preserve CodeMirror's raw Control-Space option on macOS too.
     let exact_modifier = if mac {
         (mods.ctrl && !mods.cmd && !mods.logo) || (!mods.ctrl && (mods.cmd || mods.logo))
     } else {

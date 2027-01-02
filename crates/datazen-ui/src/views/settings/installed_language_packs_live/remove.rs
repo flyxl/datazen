@@ -151,8 +151,6 @@ fn confirm(state: &mut AppState, tx: &mut Tx, generation: &Rc<()>) {
     } else if result == Err(Error::StaleReview) {
         tx.focus(CANCEL, tx.by_keys() || tx.focus_visible());
     } else if pending.was_active && state.desktop.native_active_custom_language().is_none() {
-        // The fallback may have committed before removal failed. A retry
-        // no longer needs to update the built-in language preference.
         if let Some(current) = state.language_pack_preview.removal.pending.as_mut() {
             current.was_active = false;
         }

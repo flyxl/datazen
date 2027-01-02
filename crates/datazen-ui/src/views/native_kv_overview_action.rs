@@ -1,4 +1,3 @@
-//! Shared Redis overview shortcut styling for navigation and New key.
 use rune::{
     tok::{self},
     El,

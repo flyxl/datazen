@@ -2,8 +2,6 @@ use super::*;
 use std::sync::Mutex;
 use std::time::Duration;
 
-// The production worker is intentionally single-flight. Keep these fixtures
-// from racing each other for that slot under Rust's parallel test runner.
 static INVENTORY_TEST_LOCK: Mutex<()> = Mutex::new(());
 
 fn settings(custom_dir: Option<String>) -> AiSkillsSettings {

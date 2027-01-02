@@ -1,5 +1,3 @@
-//! An optional, reviewed global settings write for the qualified Native
-//! renderer. No render, mount, departure or cancellation writes the setting.
 use crate::ui::prelude::*;
 use crate::{i18n::t, state_def::AppState, ui::dialog::on_activate};
 use datazen_ui_api::{
@@ -125,8 +123,6 @@ fn save(state: &mut AppState, tx: &mut Tx, serial: u64, review: SettingsReview) 
         return;
     }
 
-    // Remove the in-flight action before dispatch. The host CAS also
-    // consumes/revalidates its exact revision independently.
     let panel = &mut state.settings_content.native_time_display;
     panel.review = None;
     panel.route_serial = panel.route_serial.wrapping_add(1);
@@ -240,7 +236,6 @@ pub(super) fn view(state: &AppState, status: SettingsView, k: &Kit) -> El {
             }
             Zh => "无法验证已保存的配置，或此处不支持该配置。继续显示原始值，不会更改任何设置。",
         };
-        // No unchecked/disabled switch that could masquerade as verified Off.
         return body.child(prose("settings-time-display-refused", refused).role("status"));
     };
     let committed = match (language, enabled) {
@@ -296,8 +291,6 @@ pub(super) fn view(state: &AppState, status: SettingsView, k: &Kit) -> El {
         }));
     }
     if let Some(notice) = panel.notice {
-        // Never leave a success announcement beside a later incompatible
-        // or differently committed authoritative state.
         body.push_if(
             !matches!(notice, Notice::Saved(value) if value != enabled),
             || prose("settings-time-display-notice", message(language, notice)).role("status"),
@@ -527,8 +520,6 @@ mod tests {
         click(&mut rt, START);
         let stale = port.pending.get().unwrap().revision;
         port.view.set(Some(SettingsView::Refused));
-        // Send the click to the stale mounted Save before rendering the newly
-        // refused snapshot. Either the click or poll must retire, neither writes.
         click(&mut rt, SAVE);
         assert!(port.calls.borrow().contains(&Call::Retire(stale)));
         assert_eq!(port.write_count(), 0);

@@ -44,8 +44,6 @@ fn sqlite_backup_window_writes_gzip_and_keeps_the_source_intact() {
             .await
             .unwrap();
     });
-    // A writable profile must not put a rollback-journal database into WAL
-    // just because a backup reopens it on the worker thread.
     rusqlite::Connection::open(&source)
         .unwrap()
         .pragma_update(None, "journal_mode", "DELETE")
@@ -220,7 +218,6 @@ fn server_backup_window_streams_selected_database(
         .start_backup_window_backup(&wrong, &output, true, &[])
         .is_err());
     if cancel_while_locked {
-        // The fixture holds ACCESS EXCLUSIVE before creating this marker.
         assert!(fixture.join("source-locked").is_file());
         let cancellation_dir = fixture.join("cancelled");
         std::fs::create_dir(&cancellation_dir).unwrap();
@@ -233,7 +230,6 @@ fn server_backup_window_streams_selected_database(
         runtime.block_on(async {
             let driver = host_registry().get(&engine.into()).await.unwrap();
             let mut observer_config = config.clone();
-            // The observer's short-lived runtime must not own the backup's control pool.
             observer_config.id = "backup-fixture-observer".into();
             let observer = driver.connect(&observer_config).await.unwrap();
             loop {

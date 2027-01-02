@@ -1,4 +1,3 @@
-//! Redis key detail pane and database navigation tabs.
 use super::super::EditMode;
 use super::tools;
 use super::{
@@ -180,9 +179,6 @@ pub(super) fn detail(state: &KvWorkbench, theme: tok::Theme, dark: bool) -> El {
         header = header.child(kit.base_text("Key details", type_::LABEL));
     }
     let mut body = layout::stack("native-kv-detail-content", 8.0).padding(12.0);
-    // ScrollXY deliberately gives its child unrestricted intrinsic width.
-    // String mode wraps within the actual pane; other typed detail grids
-    // retain their existing horizontal scrolling.
     if state
         .detail
         .as_ref()
@@ -324,8 +320,6 @@ fn edit_panel(state: &KvWorkbench, theme: tok::Theme, dark: bool) -> El {
     if value.ttl == -2 {
         return col();
     }
-    // The detail body scrolls horizontally; flex-wrap needs the viewport
-    // width rather than the scroll content's unbounded intrinsic width.
     let width = rune::memo::layout_with("native-kv-detail", |rect| rect[2].floor())
         .filter(|width| *width > 0.0)
         .map_or(240.0, |width| (width - 24.0).max(1.0));

@@ -7,7 +7,6 @@ fn repository(leaf: Value) -> (tempfile::TempDir, PathBuf, FileConnectionReposit
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("connections.json");
     let mut row = serde_json::to_value(sqlite_config("target", None)).unwrap();
-    // Test only opaque placeholders; a secret migration or key read would panic.
     row["password"] = json!("opaque synthetic sealed token");
     row["passwordFormat"] = json!("aes-256-gcm-v1");
     row["options"] = json!({"peerOption":{"leave":[1,2]}, "objectFilter":leaf});
@@ -136,8 +135,6 @@ fn malformed_filter_and_replaced_record_never_write() {
     ));
     assert_eq!(fs::read(&path).unwrap(), bytes);
 
-    // Replacement with identical bytes still invalidates the retained
-    // revision (old descriptor cannot be reused while ticket is owned).
     let replacement = dir.path().join("replacement.json");
     fs::write(&replacement, &bytes).unwrap();
     fs::rename(&replacement, &path).unwrap();

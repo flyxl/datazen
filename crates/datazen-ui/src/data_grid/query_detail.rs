@@ -1,5 +1,3 @@
-//! Read the selected query result through its own editor/result owner.
-//! No Table write authority, JSON row projection, or database read is added.
 use crate::{
     components::data_table::detail_panel::{DetailPanel, DetailPanelState, OwnedField},
     AppState,
@@ -107,8 +105,6 @@ fn selected_row(state: &AppState, current: Owner) -> Option<(&super::DataGrid, u
     .then_some((grid, grid.original_row(row)))
 }
 
-/// One actual selected result owns the read-only explanation. Closed or
-/// selectionless drawers leave the current grid's notice exactly as before.
 pub(crate) fn owns_result_reason(state: &AppState) -> bool {
     owner(state)
         .and_then(|current| selected_row(state, current))

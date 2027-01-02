@@ -13,8 +13,6 @@ fn opted_in_legacy_report_real_adapter_queue_retires_old_and_returns_exact_row()
     std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
     let db = dir.join("live.db");
     create_sqlite_file(&db);
-    // Set up only this synthetic existing database with rollback journal,
-    // independent of the report's real read-only connection and guards.
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -159,8 +157,6 @@ fn opted_in_legacy_report_real_adapter_queue_retires_old_and_returns_exact_row()
         })
     };
     let history_before = histories();
-    // One real open remains active. Replace its database *at the same
-    // pathname* with an identical copy: equal bytes are NOT identity.
     let original = dir.join("live-original.db");
     std::fs::rename(&db, &original).unwrap();
     std::fs::copy(&original, &db).unwrap();
@@ -189,9 +185,6 @@ fn opted_in_legacy_report_real_adapter_queue_retires_old_and_returns_exact_row()
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
     assert_eq!(histories(), history_before);
-    // Restore the original inode, isolate the second case: an independent
-    // writer switches the same public profile ID to a different file
-    // while the originally opened A handle and its generation remain live.
     std::fs::rename(&original, &db).unwrap();
     let other = dir.join("other.db");
     std::fs::copy(&db, &other).unwrap();
@@ -412,8 +405,6 @@ fn legacy_dashboard_mounted_light_reports_follow_compiled_capability() {
             assert!(rt.find(&format!("{selected}-idle")).is_some());
             assert!(rt.find(&format!("{other}-idle")).is_some());
             assert!(rt.find(&format!("{selected}-output-rows")).is_none());
-            // A real selected card (two deliberately share a title) opens the
-            // title-only drawer. Cancel must not trigger Test/Run or write history.
             let edit = format!("dashboard-widget-title-edit-{selected_widget}");
             let history_before = report_history_files(&dir);
             report_click(&mut rt, &edit);
@@ -540,9 +531,6 @@ fn legacy_dashboard_mounted_light_reports_follow_compiled_capability() {
             let widgets = persisted["widgets"].as_array().unwrap();
             assert_eq!(widgets.len(), 2);
             assert!(widgets.iter().all(|w| w["refreshMode"] == "manual"));
-            // A saved manual chart is not a request to execute SQL on mount.
-            // Check the dispatch generation as well as the mounted idle UI;
-            // absence of a chart alone would not prove that no read began.
             assert_eq!(rt.state.widget_bars_generation, bars_generation_before);
             assert!(rt.state.widget_bars.is_empty());
             for widget in [id, sibling] {
@@ -553,8 +541,6 @@ fn legacy_dashboard_mounted_light_reports_follow_compiled_capability() {
             assert_eq!(std::fs::read(dir.join("dashboards.json")).unwrap(), board);
             assert_eq!(std::fs::read(&db).unwrap(), original);
 
-            // The ordinary Basic toolbar's actual Refresh All action must still
-            // execute the two saved manual reports, not just show chart shells.
             report_click(&mut rt, "widget-refresh");
             report_wait(&mut rt, &format!("widget-chart-{sibling}"));
             report_wait(&mut rt, &format!("widget-chart-{id}"));
@@ -641,8 +627,6 @@ fn legacy_widget_bars_refuses_disabled_card_but_reads_enabled_sibling() {
     b.enabled = false;
     dashboard_rules::save_dashboard(&scope, adapter.dashboard_store.as_ref(), board).unwrap();
 
-    // Both normal read jobs are admitted to the worker; trusted host
-    // eligibility, not UI visibility, decides whether the query runs.
     assert!(adapter.begin_job(AdapterJob::WidgetBars {
         generation: 2,
         id: second
@@ -676,8 +660,6 @@ fn widget_bars_jobs_answer_from_sqlite() {
         "the query's two columns are the chart"
     );
 
-    // E2: the synchronous bars path stays closed — the query is
-    // unbounded IO and never the frame loop's to wait for.
     let refused = adapter.widget_bars(id).expect_err("the sync path refuses");
     assert!(
         refused.contains("bars job"),
@@ -721,8 +703,6 @@ fn a_widget_survives_a_restart_and_its_bars_read_the_live_database() {
     });
     poll_open(&mut adapter).expect("the session opens");
 
-    // A fresh install answers no widgets; the port's title contract
-    // holds on the host path too.
     assert!(adapter.dashboard_widgets().unwrap().is_empty());
     assert!(adapter.save_dashboard_widget("  ", "SELECT 1").is_err());
 
@@ -741,9 +721,6 @@ fn a_widget_survives_a_restart_and_its_bars_read_the_live_database() {
     assert_eq!(widgets[0].title, "First four");
     assert_eq!(widgets[0].kind, "bar");
 
-    // The bars are the live query's rows: the first column is the
-    // label, the second the value — through the bars job (E2); the
-    // synchronous path stays closed for good.
     assert!(
         adapter.widget_bars(id).is_err(),
         "the sync bars path refuses (E2)"
@@ -761,7 +738,6 @@ fn a_widget_survives_a_restart_and_its_bars_read_the_live_database() {
         "the chart reads the live database"
     );
 
-    // A restart keeps the widget and its chart answers again.
     let mut adapter = LiveAdapter::with_data_dir(
         Arc::new(FileConnectionRepository::open(&store_path).unwrap()),
         &dir,

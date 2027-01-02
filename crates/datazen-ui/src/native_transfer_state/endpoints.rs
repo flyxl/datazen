@@ -1,4 +1,3 @@
-//! Endpoint selection, qualified catalog ownership and stale-read delivery.
 use super::{
     EndpointState, MigrationSource, MigrationStep, NativeTool, NativeTransferState, SyncRecoveryScope,
 };

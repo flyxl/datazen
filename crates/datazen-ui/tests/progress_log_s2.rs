@@ -1,6 +1,3 @@
-//! T076-S2: `ProgressLog` component tests — empty spacer, copy label,
-//! copy press, row geometry, and the virtual window
-//! (`views/backup/progress_log.rs`).
 
 use rune::{Cx, El, Env, Runtime};
 
@@ -46,9 +43,6 @@ fn view(scene: &Scene, _cx: &mut Cx<Scene>) -> El {
             }
         })
         .build(kit(scene.dark));
-    // A fixed box so the virtual list has a real viewport. The log
-    // grows inside it; without a bound the column would size to its
-    // content and the windowing assertion would be meaningless.
     rune::col().w_full().h(VIEWPORT.1).child(page)
 }
 
@@ -142,7 +136,6 @@ fn copy_press_records_the_joined_text_and_flips_the_label() {
 
 #[test]
 fn a_single_empty_line_does_not_copy() {
-    // React `if (!text) return`: one empty line joins to "" and copies nothing.
     let mut rt = mount(Scene::new(&[""]));
     click(&mut rt, "backup-progress-log-copy");
     assert!(rt.state.copies.is_empty());
@@ -159,8 +152,6 @@ fn a_long_log_mounts_the_window_and_not_the_whole_list() {
         copies: Vec::new(),
         dark: true,
     };
-    // Default auto-scroll is pinned, so the viewport opens at the bottom
-    // (`stick_bottom`): the tail is built, the head is not.
     let rt = mount(scene);
     assert!(
         has_key(&rt, "backup-progress-log-line-399"),
@@ -187,7 +178,6 @@ fn a_long_log_mounts_the_window_and_not_the_whole_list() {
     );
     assert!(mounted > 2, "mounted {mounted} rows; the window collapsed");
 
-    // Unpinned opens at the top: the head is built, the tail is not.
     let mut unpinned = ProgressLogState::new();
     unpinned.auto_scroll = false;
     let rt = mount(Scene {

@@ -73,13 +73,11 @@ fn ssh_tunnel_config_round_trips_with_a_recursive_jump_hop() {
     assert_eq!(wire["authMethod"], "private_key");
     assert_eq!(wire["privateKeyPath"], "~/.ssh/id_ed25519");
     assert_eq!(wire["jump"]["host"], "bastion.example.com");
-    // `?:` credentials stay absent when unset.
     assert!(wire.get("password").is_none());
     assert!(wire.get("passphrase").is_none());
     assert!(wire["jump"].get("jump").is_none());
     let back: SshTunnelConfig = decode(wire);
     assert_eq!(back, tunnel);
-    // The password union member still round-trips when present.
     let with_password = SshTunnelConfig {
         password: Some("hunter2".into()),
         ..ssh_tunnel(None)
@@ -100,7 +98,6 @@ fn saved_tunnels_reference_one_of_the_three_real_strategies() {
     let wire = encode(&tunnel);
     assert_eq!(wire["kind"], "ssh");
     assert_eq!(wire["ssh"]["authMethod"], "private_key");
-    // Only one leg is populated; the others stay absent.
     assert!(wire.get("httpProxy").is_none());
     assert!(wire.get("websocket").is_none());
     let back: SavedTunnel = decode(wire);
@@ -109,9 +106,6 @@ fn saved_tunnels_reference_one_of_the_three_real_strategies() {
 
 #[test]
 fn websocket_tunnels_round_trip_their_camel_case_wire() {
-    // The one struct of the file the coder's tests never serialized —
-    // a mutant that dropped this struct's camelCase rename (or its
-    // `?:` skips) survived the whole round untouched.
     let mut headers = BTreeMap::new();
     headers.insert("X-Datazen".to_owned(), "1".to_owned());
     let tunnel = WebSocketTunnelConfig {
@@ -132,7 +126,6 @@ fn websocket_tunnels_round_trip_their_camel_case_wire() {
     assert_eq!(wire["mode"], "datazen_v1");
     let back: WebSocketTunnelConfig = decode(wire);
     assert_eq!(back, tunnel);
-    // Bare relay: exactly the two required keys — the `?:` legs absent.
     let bare = WebSocketTunnelConfig {
         enabled: true,
         url: "wss://relay.example.com/v1/tunnel".to_owned(),
@@ -153,9 +146,6 @@ fn websocket_tunnels_round_trip_their_camel_case_wire() {
 
 #[test]
 fn saved_tunnels_carry_their_tunnel_legs_under_the_facade_keys() {
-    // The coder's saved-tunnel pin kept every leg `None`, so a dropped
-    // camelCase rename on the struct survived — the single-word keys
-    // don't show it; `httpProxy` and the websocket leg's fields do.
     let http = SavedTunnel {
         id: "t2".into(),
         name: "Prod Proxy".into(),
@@ -211,9 +201,6 @@ fn saved_tunnels_carry_their_tunnel_legs_under_the_facade_keys() {
 
 #[test]
 fn a_bare_http_proxy_tunnel_serializes_to_exactly_its_four_required_keys() {
-    // The coder's full-connection pin only asserted specific keys, so
-    // dropping the `?:` skips on username/password/headers survived —
-    // `None` would have ridden the wire as explicit nulls unnoticed.
     let bare = HttpProxyTunnelConfig {
         enabled: true,
         host: "proxy.example.com".into(),

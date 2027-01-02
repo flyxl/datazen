@@ -862,7 +862,6 @@ fn postgres_compare_and_deploy_use_explicit_source_and_target_namespaces() {
             "ALTER TABLE \"qa_selected\".\"entries\" ADD COLUMN \"wanted\""
         ), "{:?}", review.statements);
         assert!(!review.statements[0].sql.contains("decoy"));
-        // Review and rejected ambiguous/scope requests must not write DDL.
         assert_eq!(driver.query(&checker, columns).await.unwrap().rows, before);
         assert_eq!(driver.query(&selected_handle, selected_columns).await.unwrap().rows,
             [vec![Some(Value::String("id".into()))]]);

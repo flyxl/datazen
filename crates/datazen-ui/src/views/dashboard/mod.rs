@@ -1,17 +1,9 @@
-//! Dashboard creation, selection, report editing and run history.
 
 pub mod add_to_dashboard_dialog;
 pub mod chart_widget_tile;
 pub mod dashboard_panel;
-// T146: the scheduled-refresh authorization card (grant load, the
-// authorized-until status line, the authorize/revoke guards).
 pub mod monitor_schedule_authorization;
-// T175: the run-history drawer (the right-anchored overlay with the run
-// index list and the loaded run's chart/table states).
 pub mod run_history_drawer;
-// T201: the widget editor drawer (the right-anchored form over the widget
-// config — title, source, refresh, the T146 monitor card, view mode, chart
-// axes, the alert rule — with the save guards and the dirty comparison).
 pub(crate) mod native_basic_sql_draft;
 pub(crate) mod native_stock_create;
 mod report_database_field;

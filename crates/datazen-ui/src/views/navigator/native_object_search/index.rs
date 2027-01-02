@@ -1,5 +1,3 @@
-//! The immutable relation-only snapshot captured by an actual search session.
-//! Sort its positions once; changing the query only borrows the needed hits.
 use std::{cmp::Ordering, collections::HashMap};
 
 use datazen_ui_api::{Catalog, ConnectionProfile, DatabaseNode, NativeRelationKind, SchemaNode};
@@ -72,9 +70,6 @@ fn ascii_cmp(a: &str, b: &str) -> Ordering {
 
 impl SearchIndex {
     pub(super) fn capture(catalog: &Catalog, profile: Option<&ConnectionProfile>) -> Self {
-        // Count all raw occurrences, including invalid labels, hidden schemas
-        // and table/view collisions. Only an exact unique raw name can open
-        // via the existing Navigator relation route.
         let mut counts = HashMap::<&str, usize>::new();
         for schema in catalog
             .databases
@@ -133,8 +128,6 @@ impl SearchIndex {
                 });
             }
         }
-        // Stable original order when ASCII-folded keys compare equal. The
-        // connection label/id were common to every old native result.
         order.sort_by(
             |&a, &b| match (a.relation(&snapshot), b.relation(&snapshot)) {
                 (Some(x), Some(y)) => ascii_cmp(x.database, y.database)
@@ -178,9 +171,6 @@ impl SearchIndex {
                 if query.is_empty() {
                     return Some((position, relation, None));
                 }
-                // The Native producer never supplied host, column, or standalone
-                // objects. Table and object were the same literal name and object
-                // was first, so the old match reason is unchanged.
                 let fields = [
                     ("name", self.connection_name.as_deref().unwrap_or("")),
                     ("database", relation.database),

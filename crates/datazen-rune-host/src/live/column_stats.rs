@@ -1,4 +1,3 @@
-//! Read a column aggregate through the live relation's existing connection.
 use std::sync::{Arc, Mutex};
 
 use datazen_driver_api::SqlTarget;

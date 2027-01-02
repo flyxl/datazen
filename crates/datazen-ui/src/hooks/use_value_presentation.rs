@@ -1,44 +1,4 @@
-//! Port of `packages/frontend/src/hooks/useValuePresentation.ts` (T445)
-//! — the host presentation pipeline wiring hook (issue-32 T04,
-//! design §7).
-//!
-//! 面板层共享 hook：列计划通过本 hook 产出，再由 T05 经 props /
-//! context 注入 DataTable 与 DetailPanel；组件本身不直接读 Store
-//! 或 IPC。
-//!
-//! ## What maps where
-//!
-//! - The `useSyncExternalStore` subscription (subscribe +
-//!   getSnapshot → revision) is the [`ValuePresentationHookState`]'s
-//!   `contribution_revision` + [`Self::note_registry_revision`]: the
-//!   host observes the registry (the shared
-//!   `support/value_presentation/registry.rs`) and reports its
-//!   revision; a register/unregister bumps it and the next
-//!   reconcile rebuilds.
-//! - The `plans` memo whose ONLY dependency is the cache key is
-//!   [`Self::reconcile`]: the key (T157's
-//!   `compute_presentation_plan_cache_key`) already covers every
-//!   invalidation factor — source identity, per-column metadata,
-//!   the config revision, the contribution revision, locale,
-//!   localTimeZone — so the key unchanged means the plans unchanged
-//!   and prepare is NOT rebuilt (the React file's own eslint note,
-//!   the load-bearing rule of this hook).
-//! - `planByColumn`'s first-wins map is
-//!   [`Self::plan_by_column`] (same-named columns keep the first
-//!   plan; the plans list itself keeps one per input, in input
-//!   order).
-//! - `presentValue` is [`Self::present_value`]: a missing plan
-//!   answers `unchanged("no-plan")` (the React literal's shape).
-//! - The hook reads no store, DOM, IPC or file: the snapshot is a
-//!   parameter (T06 supplies it from the store).
-//!
-//! Known deltas: the registry default (`valuePresentationRegistry`)
-//! is the host's wiring — the port takes the revision report
-//! through the note method, so any registry instance drives it
-//! identically; the `source`'s `Omit<ColumnSource, 'column'>` is
-//! shared borrowed table identity (the plan builder fills the column).
 
-// The Native grid reconciles these plans from its actual snapshot on poll.
 #![allow(dead_code)]
 
 use std::collections::HashMap;
@@ -51,19 +11,10 @@ use crate::support::value_presentation::presentation_plan::{
 };
 use crate::support::value_presentation::registry::ValuePresentationRegistry;
 
-/// The hook's output bundle (the `UseValuePresentationResult` shape,
-/// owned): the plans, the first-wins map, the revisions and the key.
-/// (The plans hold boxed presenters — no derive; the manual Debug
-/// prints the plan faces only.)
 pub struct ValuePresentationPlans {
-    /// One plan per input column, in input order.
     pub plans: Vec<ColumnPresentationPlan>,
-    /// Same-named columns keep the first plan.
     pub plan_by_column: HashMap<String, usize>,
-    /// The registry revision the plans were built under.
     pub contribution_revision: u64,
-    /// The cache key the plans were built for (the memo's own
-    /// dependency — equal key, equal plans).
     pub cache_key: PresentationPlanCacheKey,
 }
 
@@ -84,13 +35,9 @@ impl std::fmt::Debug for ValuePresentationPlans {
     }
 }
 
-/// `useValuePresentation()`'s state machine.
 #[derive(Debug, Default)]
 pub struct ValuePresentationHookState {
-    /// The registry revision last observed (the external store's
-    /// snapshot).
     contribution_revision: u64,
-    /// The last build (the memo's output; `None` = never built).
     built: Option<ValuePresentationPlans>,
 }
 
@@ -99,19 +46,14 @@ impl ValuePresentationHookState {
         Self::default()
     }
 
-    /// The registry's revision report (the external store's change
-    /// notification): a bump invalidates the next reconcile (the
-    /// cache key covers it).
     pub fn note_registry_revision(&mut self, revision: u64) {
         self.contribution_revision = revision;
     }
 
-    /// The observed registry revision (`contributionRevision`).
     pub fn contribution_revision(&self) -> u64 {
         self.contribution_revision
     }
 
-    /// The plans (empty before the first build; the memo's output).
     pub fn plans(&self) -> &[ColumnPresentationPlan] {
         self.built
             .as_ref()
@@ -119,7 +61,6 @@ impl ValuePresentationHookState {
             .unwrap_or(&[])
     }
 
-    /// `planByColumn`: the first plan for a column name.
     pub fn plan_by_column(&self, column_name: &str) -> Option<&ColumnPresentationPlan> {
         let built = self.built.as_ref()?;
         built
@@ -128,15 +69,10 @@ impl ValuePresentationHookState {
             .and_then(|index| built.plans.get(*index))
     }
 
-    /// The key of the last successful plan build, if any.
     pub fn cache_key(&self) -> Option<&PresentationPlanCacheKey> {
         self.built.as_ref().map(|built| &built.cache_key)
     }
 
-    /// Compare the borrowed inputs against the owned memo key and
-    /// rebuild the plans ONLY when the key changed (the React
-    /// rule: 键不变即计划不变，不逐渲染重建 prepare). Answers whether
-    /// the build ran.
     pub fn reconcile<'a>(
         &mut self,
         columns: Vec<PresentationPlanColumn<'a>>,
@@ -166,12 +102,8 @@ impl ValuePresentationHookState {
                 source: input.source,
                 snapshot,
             },
-            // The registry the host wires (the default
-            // `valuePresentationRegistry` in React); the plan builder
-            // reads its contributions through it.
             &with_default_contributions(),
         );
-        // The first-wins map.
         let mut plan_by_column: HashMap<String, usize> = HashMap::new();
         for (index, plan) in plans.iter().enumerate() {
             plan_by_column
@@ -187,9 +119,6 @@ impl ValuePresentationHookState {
         true
     }
 
-    /// `presentValue`: the column's plan presents the value; a
-    /// missing plan answers `unchanged("no-plan")` (the React
-    /// literal).
     pub fn present_value(
         &self,
         column_name: &str,
@@ -202,11 +131,6 @@ impl ValuePresentationHookState {
     }
 }
 
-/// The registry the hook builds against: the default registry with
-/// the bundled contributions registered (React's global
-/// `valuePresentationRegistry` after the bootstrap registers the
-/// timestamp contribution — the `registerBundledContributions`
-/// default).
 fn with_default_contributions() -> ValuePresentationRegistry {
     crate::support::value_presentation::presentation_plan::registry_with_timestamp()
 }
@@ -239,38 +163,30 @@ mod tests {
             .collect()
     }
 
-    /// The memo rule: an equal cache key does not rebuild (the
-    /// plans keep their identity slot), a changed factor does.
     #[test]
     fn the_plans_rebuild_only_on_a_key_change() {
         let mut hook = ValuePresentationHookState::new();
         let snapshot = snapshot();
 
-        // The first build runs.
         assert!(hook.reconcile(columns(&["a", "b"]), None, &snapshot));
         assert_eq!(hook.plans().len(), 2);
         let first_key = hook.cache_key().cloned();
 
-        // The same inputs: no rebuild (键不变即计划不变).
         let first_plans = hook.plans().as_ptr();
         assert!(!hook.reconcile(columns(&["a", "b"]), None, &snapshot));
         assert_eq!(hook.cache_key(), first_key.as_ref());
         assert_eq!(hook.plans().as_ptr(), first_plans);
 
-        // A changed column set rebuilds.
         assert!(hook.reconcile(columns(&["a", "b", "c"]), None, &snapshot));
         assert_eq!(hook.plans().len(), 3);
         assert_ne!(hook.cache_key(), first_key.as_ref());
 
-        // A changed snapshot revision rebuilds.
         let first_key = hook.cache_key().cloned();
         let mut next = snapshot.clone();
         next.revision += 1;
         assert!(hook.reconcile(columns(&["a", "b", "c"]), None, &next));
         assert_ne!(hook.cache_key(), first_key.as_ref());
 
-        // A changed registry revision rebuilds (the external store's
-        // change).
         hook.note_registry_revision(7);
         assert!(hook.reconcile(columns(&["a", "b", "c"]), None, &next));
         assert_eq!(
@@ -278,7 +194,6 @@ mod tests {
             7,
             "the build records the revision it used"
         );
-        // An unchanged revision reports through the accessor.
         assert_eq!(hook.contribution_revision(), 7);
     }
 
@@ -314,17 +229,10 @@ mod tests {
         ));
     }
 
-    /// The first-wins map: duplicate names keep the first plan while
-    /// the plans list keeps one per input (a same-named pair with
-    /// different types answers the FIRST plan's behaviour).
     #[test]
     fn same_named_columns_keep_the_first_plan() {
         let mut hook = ValuePresentationHookState::new();
         let snapshot = snapshot();
-        // The first `a` is a text column (no renderer → the default
-        // fallback); the second `a` is a temporal column (disabled
-        // in the default snapshot). Which one the map keeps is
-        // observable through presentValue's reason.
         let columns = vec![
             PresentationPlanColumn {
                 name: "a",
@@ -347,7 +255,6 @@ mod tests {
         ];
         assert!(hook.reconcile(columns, None, &snapshot));
         assert_eq!(hook.plans().len(), 3, "no dedup in the list");
-        // The first plan wins: the text column's fallback reason.
         match hook.present_value("a", &serde_json::json!("x")) {
             PresentationResult::Unchanged { reason } => {
                 assert_eq!(
@@ -362,8 +269,6 @@ mod tests {
         assert!(hook.plan_by_column("missing").is_none());
     }
 
-    /// `presentValue`: a missing plan answers the unchanged/no-plan
-    /// shape (the React literal).
     #[test]
     fn a_missing_plan_presents_unchanged() {
         let mut hook = ValuePresentationHookState::new();
@@ -375,9 +280,6 @@ mod tests {
             }
             other => panic!("unexpected result: {other:?}"),
         }
-        // A planned column presents through its plan (the default
-        // snapshot: a text column without a renderer answers the
-        // default status's fallback).
         let result = hook.present_value("a", &serde_json::json!("x"));
         assert!(
             matches!(result, PresentationResult::Unchanged { .. }),
@@ -385,8 +287,6 @@ mod tests {
         );
     }
 
-    /// Before the first build the hook answers empty plans and an
-    /// no key.
     #[test]
     fn a_fresh_hook_answers_nothing() {
         let hook = ValuePresentationHookState::new();

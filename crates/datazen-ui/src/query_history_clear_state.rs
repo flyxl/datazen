@@ -1,4 +1,3 @@
-//! One-use, connection-scoped Clear review for the mounted Query toolbar only.
 use crate::{
     query_editor_tabs::QueryEditorViewport, state_def::AppState, types::QuerySidebarPanel,
     views::query::query_sidebar_section::HistoryScope,
@@ -40,7 +39,6 @@ enum Phase {
 }
 
 impl Phase {
-    /// Cancellation acknowledgments and late replies never consume another phase.
     fn accepts(&self, reply: &Result<Outcome, Error>) -> bool {
         matches!(
             (self, reply),
@@ -127,8 +125,6 @@ impl AppState {
         let scope = match self.query_history.scope {
             HistoryScope::Current => {
                 let database = selected_db.as_ref().filter(|db| safe_database(db))?;
-                // The destructive protocol cannot authorize a Query tab's
-                // override if it differs from the host attachment's current DB.
                 if attachment.default_database.as_ref() != Some(database) {
                     return None;
                 }
@@ -163,8 +159,6 @@ impl AppState {
                 })
     }
 
-    /// Opening a menu is not a clear review. Capture the same exact live
-    /// origin that authorizes a review, but submit no worker request yet.
     pub(crate) fn open_toolbar_history_clear_header_menu(&mut self, point: rune::PointerPress) {
         if self.toolbar_history_clear.pending.is_some() {
             return;
@@ -200,8 +194,6 @@ impl AppState {
             return;
         };
         if self.toolbar_history_clear_is_current(&menu.origin) {
-            // The existing one-use reviewed flow mints its own fresh job
-            // epoch and independently checks the exact owner again.
             self.review_toolbar_history_clear();
         }
     }
@@ -281,8 +273,6 @@ impl AppState {
         }
     }
 
-    // Retire pre-confirm work at the dock boundary, even when the same
-    // editor can immediately reopen History before the next poll.
     pub(crate) fn retire_toolbar_history_clear(&mut self) {
         self.retire_toolbar_history_clear_header_menu();
         if let Some(epoch) = self
@@ -298,7 +288,6 @@ impl AppState {
     }
 
     pub(crate) fn dismiss_toolbar_history_clear(&mut self, epoch: u64, return_focus: bool) {
-        // A confirmed request cannot be canceled retroactively.
         let Some(Pending { origin, phase }) = self
             .toolbar_history_clear
             .pending
@@ -461,8 +450,6 @@ impl AppState {
                 let Phase::Ready { expires, .. } = &mut pending.phase else {
                     return None;
                 };
-                // Slightly shorter than the worker's 120-second lifetime. The
-                // worker still independently rejects expired confirmations.
                 let deadline = *expires.get_or_insert(now + 110.0);
                 if now < deadline {
                     tx.wake_at(deadline);

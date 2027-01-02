@@ -1,4 +1,3 @@
-//! Session, relation identity and command checks shared by destructive navigator actions.
 use super::{
     sql_jobs::{SqlAction, READ_ONLY},
     LiveSession, QueuedSqlAdmission,
@@ -144,8 +143,6 @@ impl RelationAction {
             .await
             .map_err(|_| failed)?;
         let mut matches = tables.iter().filter(|table| table.name == target.table);
-        // Drop requires a unique name before comparing kind. Truncate checks
-        // uniqueness only among physical tables in the requested schema.
         let valid = match self {
             Self::Drop(kind) => {
                 matches

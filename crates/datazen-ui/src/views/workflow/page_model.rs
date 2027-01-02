@@ -1,4 +1,3 @@
-//! Workflow list, panel identity and conversions used by the page and the workspace state.
 use std::sync::Arc;
 
 use crate::sql_editor::SqlEditor;
@@ -9,31 +8,18 @@ use crate::views::workflow::workflow_form::{
 };
 use rune::TextEdit;
 
-/// A workflow variable paired with a local input when a run tab opens.
 #[derive(Clone, Debug, PartialEq)]
 pub struct WorkflowVariableItem {
     pub name: String,
-    /// `'string' | 'number' | 'connection'`.
     pub var_type: String,
     pub description: Option<String>,
     pub required: bool,
-    /// The contract's `default` — the value the select flow seeds the input
-    /// with (React's `v.default != null ? String(v.default) : ''`).
     pub default: Option<String>,
 }
 
-/// Mirror of the contract's `WorkflowListItem` (`id`, `name`, `description`,
-/// `variables`, `scheduled?`). Built by [`WorkflowListItem::from_workflow`]:
-/// the host registry's lite `Workflow { name, steps }` has no id, description,
-/// variables or schedule, so the projection reads them as the lite shape says
-/// — the id **is** the name (the registry is name-keyed), and React's own
-/// `key={w.id}` therefore keys the row `workflow-{name}`, the keys the
-/// workspace-tabs tests already pin. The typed list use case replaces this
-/// projection when the host formalises it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct WorkflowListItem {
     pub id: String,
-    /// Authoritative saved ID; the legacy row key above is only presentational.
     pub saved_id: Option<String>,
     pub name: String,
     pub description: Option<String>,
@@ -44,7 +30,6 @@ pub struct WorkflowListItem {
 impl WorkflowListItem {
     pub(crate) fn from_native(flow: datazen_ui_api::WorkflowListItem) -> Self {
         Self {
-            // Every native action and active-panel lookup follows the persisted ID.
             id: flow.id.clone(),
             saved_id: Some(flow.id),
             name: flow.name,
@@ -72,7 +57,6 @@ impl WorkflowListItem {
         }
     }
 
-    /// The honest projection of the host's lite workflow shape.
     pub fn from_workflow(flow: &datazen_ui_api::Workflow) -> Self {
         Self {
             id: flow.name.clone(),
@@ -85,24 +69,19 @@ impl WorkflowListItem {
     }
 }
 
-/// The run panel (React `WorkflowRunPanel`).
 #[derive(Clone, Debug)]
 pub struct WorkflowRunPanel {
     pub id: String,
     pub workflow_id: String,
     pub workflow_name: String,
-    /// `new Date().toISOString()` at open time — the tab label's clock read.
     pub started_at: String,
     pub result: Option<Arc<WorkflowExecutionResult>>,
     pub variables: Vec<(WorkflowVariableItem, TextEdit)>,
     pub(crate) saved_id: Option<String>,
-    // From this panel's successful, generation-gated saved-ID run, never
-    // inferred from the newest history entry or a possibly duplicate name.
     pub(crate) history_run_id: Option<String>,
 }
 
 impl WorkflowRunPanel {
-    /// An unbound panel; only the page can select a saved run target.
     pub fn new(
         id: String,
         workflow_id: String,
@@ -124,7 +103,6 @@ impl WorkflowRunPanel {
     }
 }
 
-/// One editable document. Its contents belong to the edit tab, not the rail.
 pub(crate) struct WorkflowEditorDocument {
     pub(crate) draft: WorkflowDraft,
     pub(crate) yaml: SqlEditor,
@@ -134,7 +112,6 @@ pub(crate) struct WorkflowEditorDocument {
 pub(crate) struct SavedWorkflowEdit {
     pub(crate) id: String,
     pub(crate) revision: String,
-    /// A display-only document has no editable rules.
     pub(crate) rules: Option<SavedWorkflowRules>,
 }
 
@@ -144,7 +121,6 @@ pub(crate) enum WorkflowEditTarget {
     Saved(SavedWorkflowEdit),
 }
 
-/// The write target and this tab's only live document.
 pub struct WorkflowEditPanel {
     pub id: String,
     pub(crate) target: WorkflowEditTarget,
@@ -180,7 +156,6 @@ impl WorkflowEditPanel {
     }
 }
 
-/// The history detail panel (React `HistoryDetailPanel`).
 #[derive(Clone, Debug)]
 pub struct WorkflowHistoryPanel {
     pub id: String,
@@ -190,7 +165,6 @@ pub struct WorkflowHistoryPanel {
     pub result: Arc<WorkflowExecutionResult>,
 }
 
-/// One open panel (React `WorkflowPanel`'s tagged union).
 #[derive(Debug)]
 pub enum WorkflowPanel {
     Run(WorkflowRunPanel),
@@ -200,8 +174,6 @@ pub enum WorkflowPanel {
 }
 
 impl WorkflowPanel {
-    /// The panel's tab id (React's `panel.id`, `wf-{n}` / `edit-{n}` /
-    /// `hist-{n}` / `ai-{n}`).
     pub fn id(&self) -> &str {
         match self {
             Self::Run(panel) => &panel.id,
@@ -224,21 +196,18 @@ impl WorkflowPanel {
     }
 }
 
-/// React's `sideTab: 'workflows' | 'history'`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WorkflowSideTab {
     Workflows,
     History,
 }
 
-/// React's `editorMode: 'visual' | 'yaml'`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WorkflowEditorMode {
     Visual,
     Yaml,
 }
 
-/// The workflow view and the Settings port use the same checked preference.
 pub use datazen_ui_api::types::WorkflowStepResultOrder as WorkflowStepOrder;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum HistorySurface {
@@ -246,8 +215,6 @@ pub enum HistorySurface {
     AiCompact { connection: String },
 }
 
-/// The confirm dialog's ask kinds — the two `useConfirmDialog` asks the page
-/// makes (delete a workflow, clear the history).
 #[derive(Clone, Debug, PartialEq)]
 pub enum WorkflowConfirmKind {
     DeleteWorkflow(String),
@@ -263,8 +230,6 @@ pub enum WorkflowConfirmKind {
     ClearHistory(HistorySurface),
 }
 
-/// The pending ask — React's options object at ask time (title, message, the
-/// warning kind), resolved by `answer_workflow_confirm`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct WorkflowConfirmRequest {
     pub kind: WorkflowConfirmKind,
@@ -272,14 +237,11 @@ pub struct WorkflowConfirmRequest {
     pub message: String,
 }
 
-/// A secondary press ties the menu to the exact saved ID furnished by
-/// the host, never to an ambiguous display name.
 #[derive(Clone, Debug, PartialEq)]
 pub struct WorkflowContextMenuRequest {
     pub workflow_id: String,
     pub saved_id: Option<String>,
     pub point: (f32, f32),
-    /// Unique to this opening, including reopening the same saved row.
     pub(crate) lease: std::rc::Rc<()>,
 }
 
@@ -290,10 +252,7 @@ pub(crate) enum WorkflowRowMenuAction {
     CopyName,
 }
 
-// ── pure helpers (React's module scope) ─────────────────────────────────────
 
-/// React's `firstShownIndex`: the step the result tab opens on — the last for
-/// `desc`, the first for `asc`.
 pub fn first_shown_index(count: usize, order: WorkflowStepOrder) -> Option<usize> {
     if count == 0 {
         return None;
@@ -304,9 +263,6 @@ pub fn first_shown_index(count: usize, order: WorkflowStepOrder) -> Option<usize
     }
 }
 
-/// React's `stepNeedsDatabase` — true when any query/command step's effective
-/// database (its own, or the inherited workflow default) is still missing for
-/// a multi-db connection. Drives the shared Save button's disabled rule.
 pub fn step_needs_database(
     draft: &WorkflowDraft,
     connections: &[WorkflowConnectionOption],
@@ -329,7 +285,6 @@ pub fn step_needs_database(
     })
 }
 
-/// The lightweight workflow port carries one SQL string per step.
 pub fn workflow_definition_to_draft(flow: &datazen_ui_api::Workflow) -> WorkflowDraft {
     let mut draft = WorkflowDraft::empty();
     draft.id = TextEdit::new(flow.name.clone());
@@ -347,7 +302,6 @@ pub fn workflow_definition_to_draft(flow: &datazen_ui_api::Workflow) -> Workflow
     draft
 }
 
-/// Preserve an empty step by saving its ID.
 pub fn workflow_draft_to_steps(draft: &WorkflowDraft) -> Vec<String> {
     draft
         .steps
@@ -362,10 +316,6 @@ pub fn workflow_draft_to_steps(draft: &WorkflowDraft) -> Vec<String> {
         .collect()
 }
 
-/// The lean parse of exactly the shape the lite writer (`views::workflow_yaml`)
-/// serializes — `name: X` then a `steps:` list. The full
-/// `parseWorkflowYaml`/`yamlObjectToDraft` pair is T646's; this reads what
-/// this build can write. `None` (no name, or no steps) is the invalid shape.
 pub fn parse_lite_workflow_yaml(document: &str) -> Option<(String, Vec<String>)> {
     let mut name: Option<String> = None;
     let mut steps = Vec::new();

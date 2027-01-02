@@ -58,7 +58,6 @@ fn borrowed_recheck_matches_owned_snapshot_on_real_sqlite_attachment() {
         },
     ];
     type Change = fn(&mut LiveSession);
-    // In order: Legacy, Unavailable, ExactSql(None), ExactSql(Some), ExactAsk.
     let ok = [true, false, false, true, true];
     let stable_only = [true, false, false, true, false];
     let replaced = [true, false, false, false, false];

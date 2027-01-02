@@ -1,28 +1,7 @@
-//! Spinner: the one loading indicator.
-//!
-//! Ported from `packages/ui/src/Spinner.tsx`. React uses CSS `animate-spin`;
-//! this rune implementation renders a **static** indicator (no app frame clock,
-//! no `Tx::wake_after`) to keep the base deterministic and dependency-light.
-//! Motion parity can be layered later with a renderer-owned loop if needed.
-//!
-//! ## Key convention
-//!
-//! | part        | key               |
-//! |-------------|-------------------|
-//! | root        | `<key>`           |
-//! | indicator   | `<key>-indicator` |
-//! | label text  | `<key>-label`     |
-//!
-//! Without a `label`, the root is decorative (`a11y_hidden`). With a `label`,
-//! the root is `role="progressbar"` and carries the accessible label/text.
-// Loading views share this base; deterministic snapshots intentionally do not
-// run an animation clock.
 
 use crate::icons::{ICON_LOADER2, ICON_RING_ARC};
 use rune::{el, icon, row, El};
 
-/// Visual size. Three tiers as required by acceptance, plus the `2xl`
-/// tier real call sites use (h-6 = 24px, T149's objects step).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum SpinnerSize {
     Sm,
@@ -43,7 +22,6 @@ impl SpinnerSize {
     }
 }
 
-/// Color tone.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum SpinnerTone {
     #[default]
@@ -52,7 +30,6 @@ pub enum SpinnerTone {
     Muted,
 }
 
-/// Glyph stroke icon or ring-like arc.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum SpinnerVariant {
     #[default]
@@ -83,7 +60,6 @@ impl Spinner {
         pub size: SpinnerSize;
         pub tone: SpinnerTone;
         pub variant: SpinnerVariant;
-        /// Standalone/loading announcement label. When set, root is `role="progressbar"` with text.
         pub label: impl Into<String> => Into::into => Some;
     }
 
@@ -116,7 +92,6 @@ impl Spinner {
                 .child(indicator.a11y_hidden())
                 .child(crate::ui::typography::caption(k, label).key(format!("{key}-label")))
         } else {
-            // Decorative: hidden from accessibility tree.
             el().key(key.clone())
                 .size(px, px)
                 .center()

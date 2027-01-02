@@ -1,7 +1,3 @@
-//! Literal CM6 word edges on the cursor's actual UTF-16 line buffer.
-//! The pinned SQL dialect has no extra wordChars. Its cluster edge behavior
-//! is based on @marijn/find-cluster-break 1.0.4 (MIT, notice in testdata),
-//! not generic UAX #29 and not ECMAScript's \b assertion.
 use std::ops::Range;
 
 use super::whole_word_data::{extending_non_mark, NON_EXTENDING_MARKS, OTHER_ALPHABETIC};
@@ -13,11 +9,8 @@ struct Properties {
     extending: bool,
 }
 
-/// Both rules use the pinned Unicode 17 categories. Rust's built-in
-/// predicates follow the compiler version and can disagree with CodeMirror.
 fn properties(code: u32) -> Properties {
     let Some(c) = char::from_u32(code) else {
-        // A clipped UTF-16 window can start or end inside a surrogate pair.
         return Properties::default();
     };
     if c.is_ascii() {
@@ -74,7 +67,6 @@ fn flag(code: u32) -> bool {
 
 struct ClusterWindow {
     extent: Range<usize>,
-    /// Relative, strictly ordered boundaries, including 0 and window end.
     breaks: Vec<usize>,
     words: Vec<Range<usize>>,
 }
@@ -93,10 +85,6 @@ impl ClusterWindow {
         while at < chunk.len() {
             let (cp, width) = scalar(chunk, at);
             let info = properties(cp);
-            // The pinned algorithm consults the preceding run of flags
-            // even when a cursor starts inside it. Any consumed flag is
-            // non-ZWJ, so retaining the previous non-ZWJ after pairing
-            // has the same effect as advancing it to that flag.
             if at > 0 && prior != ZWJ && cp != ZWJ && !info.extending && !(flag(cp) && odd_flags) {
                 breaks.push(at);
             }
@@ -134,8 +122,6 @@ impl ClusterWindow {
     }
 }
 
-/// CodeMirror EditorState.wordAt uses the entire logical line, rather than
-/// the clipped buffer/boundaries used for the Find dock's Whole Word filter.
 #[derive(Default)]
 pub(super) struct WordAt {
     line: Option<ClusterWindow>,
@@ -160,8 +146,6 @@ impl WordAt {
         let (mut from, mut to) = (pos, pos);
         let mut left = line.breaks.partition_point(|&edge| edge < pos);
         while left > 0 && line.has_word(line.breaks[left - 1], from) {
-            // Most rejected whole-word hits lie inside a longer identifier.
-            // Don't walk its length repeatedly looking for its true start.
             if require_start {
                 return None;
             }
@@ -182,10 +166,6 @@ pub(super) struct Filter {
     line: Option<ClusterWindow>,
 }
 
-/// A CM Text.iterRange exposes one partial logical line or one literal LF.
-/// It only adds up to two units of full-document context for a match spanning
-/// StringCursor's current buffer. At a clipped scan edge, the neighbor can
-/// legitimately be absent even if it exists in the underlying document.
 impl Filter {
     pub(super) fn accepts(
         &mut self,
@@ -205,8 +185,6 @@ impl Filter {
         };
         let temporary;
         let context = if buffer.start > matched.start || buffer.end < matched.end {
-            // CodeMirror's multiline fallback uses document context rather
-            // than the clipped cursor, including only two units per side.
             let surround =
                 matched.start.saturating_sub(2)..input.len().min(matched.end.saturating_add(2));
             temporary = ClusterWindow::build(input, surround);
@@ -228,15 +206,15 @@ mod tests {
     fn pinned_word_and_cluster_categories() {
         assert_eq!(unicode_properties::UNICODE_VERSION, (17, 0, 0));
         for (cp, word, extending) in [
-            (0x5f, true, false), // underscore
-            (0xb2, true, false), // Number, not a decimal digit
-            (0x345, true, true), // alphabetic combining mark
+            (0x5f, true, false),
+            (0xb2, true, false),
+            (0x345, true, true),
             (0x301, false, true),
-            (0x558, false, false), // newly alphabetic in Unicode 18
-            (0x102b, true, false), // non-extending Myanmar mark
-            (0xe33, true, true),   // extending Thai letter
+            (0x558, false, false),
+            (0x102b, true, false),
+            (0xe33, true, true),
             (0x1f3fb, false, true),
-            (0xd800, false, false), // split surrogate
+            (0xd800, false, false),
         ] {
             let props = properties(cp);
             assert_eq!(

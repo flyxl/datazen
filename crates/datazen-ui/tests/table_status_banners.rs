@@ -1,5 +1,3 @@
-//! T548: `TableStatusBanners` — the three React banner states, the Retry host
-//! intent, and rect geometry at both sizes in both palettes.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -138,7 +136,6 @@ fn geometry_fits_both_sizes_in_both_themes() {
     }
 }
 
-/// Non-capturing view for the "no host port" branch (Runtime needs an fn pointer).
 fn no_port_view(s: &Scene, _cx: &mut Cx<Scene>) -> El {
     col().w_full().h_full().child(build::<Scene>(&s.vm, None, s.dark))
 }
@@ -172,11 +169,6 @@ fn retry_without_a_host_port_is_inert() {
     assert!(rt.state.actions.borrow().is_empty(), "no injected port: no intents emitted");
 }
 
-// Reverse verification (mutation -> observed failure text -> restored):
-// 1. Showing the pending hint without an error made `pending_hint_needs_both_an_error_and_staged_work`
-//    fail on `no error: no hint`.
-// 2. Wiring Retry to nothing made `error_banner_shows_copyable_message_and_retry`
-//    fail on `[Retry]`.
 
 #[test]
 fn empty_insert_notice_mounts_no_banner() {
@@ -189,7 +181,6 @@ fn empty_insert_notice_mounts_no_banner() {
         !has_key(&rt, "table-insert-degraded"),
         "React's insertNotice && (...) treats an empty string as falsy"
     );
-    // Whitespace-only is truthy in React and must still mount.
     let vm = TableStatusBannersVm {
         insert_notice: Some("   ".to_owned()),
         ..Default::default()
@@ -217,7 +208,6 @@ fn long_unbroken_insert_notice_wraps_inside_the_window() {
     assert!(outside.is_empty(), "a long unbroken notice must wrap: {outside:?}");
 }
 
-// Independent lane-C repro probes (original D1/D2), retained as regression guards.
 #[test]
 fn probe_empty_insert_notice_does_not_render_a_banner() {
     let vm = TableStatusBannersVm {

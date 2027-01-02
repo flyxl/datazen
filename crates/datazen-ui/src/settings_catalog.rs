@@ -1,5 +1,3 @@
-//! Settings deep links and the desktop navigation order shared by the shell
-//! and settings views. The web backend selects a subset of these identifiers.
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SettingsSectionDef {

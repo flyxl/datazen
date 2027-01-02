@@ -1,4 +1,3 @@
-//! Contracts for the summaries used by the saved tunnel dialog and reference list.
 
 mod tests {
     use datazen_ui_api::{types::SavedTunnelSummary, TunnelUsage};
@@ -30,7 +29,6 @@ mod tests {
                 "SavedTunnelSummary must not carry `{key}`: {wire}"
             );
         }
-        // Round-trips.
         let back: SavedTunnelSummary = serde_json::from_value(wire).unwrap();
         assert_eq!(back, summary);
     }

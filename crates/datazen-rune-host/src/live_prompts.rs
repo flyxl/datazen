@@ -1,5 +1,3 @@
-//! The Settings prompt page is local-only. Use the shared prompt resolver and
-//! existing persisted file; never construct a completion client for this job.
 use std::path::Path;
 
 use datazen::execution::runtime::driver_registry::DriverRegistry;
@@ -14,8 +12,6 @@ use datazen_ui_api::native_prompts::{
 
 pub(super) const UNAVAILABLE: &str = "Could not update local prompt settings.";
 
-// Both scenario contracts have the same wire vocabulary. Keep these adapters
-// exhaustive so a future new scenario requires an explicit boundary decision.
 fn core_scenario(scenario: PromptScenario) -> CoreScenario {
     match scenario {
         PromptScenario::Nl2sql => CoreScenario::Nl2Sql,
@@ -85,15 +81,11 @@ pub(super) async fn run(
                 .ok_or(UNAVAILABLE)?,
         )
     };
-    // Registry aliases must write into the same canonical slot the resolver
-    // will actually read, not a second alias-only override.
     let scope = driver
         .as_ref()
         .map(|value| value.driver_type())
         .unwrap_or_else(|| "*".to_owned());
-    let resolver = PromptResolver::new(data_dir, None); // production embedded defaults
-                                                        // Unlike lazy AI readiness, abort on a corrupt override file so a request
-                                                        // cannot "repair" it by silently replacing somebody's saved overrides.
+    let resolver = PromptResolver::new(data_dir, None);
     resolver.load().await.map_err(|_| UNAVAILABLE.to_owned())?;
     match request.change {
         NativePromptChange::List => {}

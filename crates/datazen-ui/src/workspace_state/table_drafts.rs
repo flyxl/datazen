@@ -1,5 +1,3 @@
-//! Transfer ownership of dirty pages between the mounted grid and their tabs.
-//! Clean pages still use the normal read path on selection.
 use crate::data_grid::DataGrid;
 use crate::state_def::AppState;
 use datazen_ui_api::WorkspaceApi;
@@ -76,8 +74,6 @@ impl AppState {
             .restored_commit
             .take()
             .or(self.commit_loading.filter(|g| *g == self.read_generation));
-        // The asynchronous reread still paints the previous page. A commit
-        // or rollback has already settled it, so never resurrect those edits.
         if self.table_drafts.settled_reload.take() == Some(self.read_generation)
             && self.table_loading == Some(self.read_generation)
         {
@@ -86,8 +82,6 @@ impl AppState {
         if !self.grid.is_editing() && self.grid.dirty_cells() == 0 {
             return;
         }
-        // MemoryWorkspace has one global staging area. It must never commit
-        // another tab's cells or leak them into a second view of this table.
         let memory = self.workspace.take_table_draft();
         if self.table_draft_owner(owner.tab).as_ref() != Some(&owner) {
             return;
@@ -109,7 +103,6 @@ impl AppState {
                 committing,
             },
         );
-        // Invalidate deliveries for the displaced page, even on a Query tab.
         self.next_read_generation();
     }
 
@@ -146,8 +139,6 @@ impl AppState {
         self.table_drafts.settled_reload = self.table_loading;
     }
 
-    // A background success retires the page so the next visit reads the
-    // committed rows. A failure must leave the original edits retryable.
     pub(super) fn settle_draft_commit(
         &mut self,
         generation: u32,

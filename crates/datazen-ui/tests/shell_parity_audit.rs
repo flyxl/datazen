@@ -1,4 +1,3 @@
-//! Observe actual shell geometry while varying the window's real controls.
 
 use datazen_ui::test_support::*;
 
@@ -39,8 +38,6 @@ fn titlebar_follows_platform_insets_without_reserving_phantom_buttons() {
         leading > 50.0,
         "legacy default emulates macOS traffic lights"
     );
-    // Native headless can still report a legacy Mac traffic-light inset
-    // even when the per-platform chrome has no leading caption.
     rt.set_titlebar_inset(leading);
     settle(&mut rt);
     assert_eq!(rect(&rt, "rune-titlebar-left")[0], left);
@@ -254,8 +251,6 @@ fn narrow_scaled_window_keeps_settings_chrome_clear_and_back_reachable() {
     }
 }
 
-// ConnectionPage's Back button uses surface tokens, not the menu's titlebar inks.
-// Hover the button padding (outside the SVG): the entire hit target must tint it.
 #[test]
 fn settings_back_glyph_tracks_the_button_hover_in_both_themes() {
     for (dark, normal, hovered) in [
@@ -302,16 +297,12 @@ fn settings_back_glyph_tracks_the_button_hover_in_both_themes() {
     }
 }
 
-// The real host, not a SettingsContent fixture: keep the previously selected
-// route while tabbing and use the same activation callback as a mouse click.
 #[test]
 fn settings_nav_is_tabbable_with_dom_button_activation() {
     use rune::{Key, KeyEvent, Mods};
 
     let mut rt = runtime();
     rt.state.open_settings(None);
-    // A row with its own keyboard action remains reachable even under
-    // Apple's "Tab only visits fields" preference.
     rt.set_full_keyboard_access(false);
     rt.set_tab_visits_controls(false);
     settle(&mut rt);

@@ -1,4 +1,3 @@
-//! Local Unix Query history cleanup. Only the host worker owns review data.
 use super::{FileQueryHistory, QueryRetentionReview};
 use datazen_ui_api::native_query_retention::{
     Choice, Error, Nonce, Outcome, Owner, Request, Surface,

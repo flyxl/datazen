@@ -1,6 +1,3 @@
-//! T510: `QueryTransactionModals` — exact dialog copy, modal options/actions,
-//! busy/empty gating and rect geometry at both window sizes in both themes.
-//! Every control invokes the same live Tx-bound component the real owners mount.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -19,7 +16,6 @@ const MIN: (f32, f32) = (960.0, 640.0);
 const NARROW: (f32, f32) = (640.0, 480.0);
 const DESIGN: (f32, f32) = (1440.0, 816.0);
 
-// Fixture inputs only; the live renderers do not stage or own a duplicate form.
 #[derive(Clone, Default)]
 struct TransactionScenario {
     tx_unclosed_open: bool,
@@ -187,7 +183,6 @@ fn dialog_copy_is_the_exact_react_text() {
 
 #[test]
 fn each_modal_option_routes_through_the_host() {
-    // Unclosed: confirm and cancel.
     let mut plan = vm();
     plan.tx_aborted_open = false;
     let mut rt = runtime(scene(plan, None, true), DESIGN);
@@ -200,7 +195,6 @@ fn each_modal_option_routes_through_the_host() {
     click(&mut rt, CANCEL_KEY);
     assert_eq!(*rt.state.actions.borrow(), [Action::CancelUnclosed]);
 
-    // Aborted: rollback and skip.
     let mut plan = vm();
     plan.tx_unclosed_open = false;
     let mut rt = runtime(scene(plan, None, true), DESIGN);
@@ -213,7 +207,6 @@ fn each_modal_option_routes_through_the_host() {
     click(&mut rt, SKIP_KEY);
     assert_eq!(*rt.state.actions.borrow(), [Action::AbortedSkip]);
 
-    // Favorite: save and cancel.
     let mut rt = runtime(
         scene(TransactionScenario::default(), Some(favorite()), true),
         DESIGN,
@@ -329,14 +322,9 @@ fn transaction_dialog_widths_match_react_max_w_xl() {
     }
 }
 
-// ── T510 independent audit (appended; reuses this module's Scene) ────────
 
 use rune::{Key, KeyEvent, Mods};
 
-/// React's FavoriteNameDialog binds `onKeyDown` Enter with the same
-/// non-whitespace guard as the Save button (`QueryTransactionModals.tsx:311-313`),
-/// and `query.modules.test.tsx` pins "saves on Enter". The coder suite only
-/// clicks the Save button; Enter-to-save is untested here.
 #[test]
 fn audit_enter_in_favorite_title_saves() {
     let mut rt = runtime(
@@ -360,8 +348,6 @@ fn audit_enter_in_favorite_title_saves() {
     );
 }
 
-/// The Enter guard uses `favoriteName.trim()` in React; a whitespace-only title
-/// must not fire the save action from the keyboard either.
 #[test]
 fn audit_enter_in_blank_favorite_title_does_not_save() {
     let mut blank = favorite();
@@ -387,8 +373,6 @@ fn audit_enter_in_blank_favorite_title_does_not_save() {
     );
 }
 
-/// React renders the aborted `<pre>` only for a truthy detail string, so an
-/// empty string is treated like null (`QueryTransactionModals.tsx:250-254`).
 #[test]
 fn audit_empty_aborted_detail_renders_no_pre() {
     let mut plan = vm();
@@ -401,9 +385,6 @@ fn audit_empty_aborted_detail_renders_no_pre() {
     );
 }
 
-/// React wires each Dialog's `onClose` to the cancel/skip callback
-/// (`QueryTransactionModals.tsx:221,238,283`). The port wires `.on_close(...)`;
-/// the header close controls are the observable route and were not exercised.
 #[test]
 fn audit_dialog_close_controls_route_to_cancel_actions() {
     let mut plan = vm();

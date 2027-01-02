@@ -1,9 +1,3 @@
-//! Independent audit for T008 `ChartCanvas` (Wave 2, H-class dispatcher).
-//!
-//! Everything observable comes from `rt.elements()` / `rt.state`, never from a
-//! value the component reports about itself. The factory-seam tests drive a
-//! real press through the runtime so the `on_data_point_click` plumbing is
-//! proven, not merely assumed.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -15,7 +9,6 @@ use datazen_ui::components::chart::chart_canvas::{
     ChartType, ALL_CHART_TYPES, CANVAS_CONTAINER_KEY, CANVAS_KEY, PAD_COMPACT, PAD_FULL,
 };
 
-// ---- Harness ---------------------------------------------------------------
 
 fn env(dark: bool) -> Env {
     Env {
@@ -53,9 +46,6 @@ fn keyed_set<S>(rt: &Runtime<S>) -> Vec<String> {
     keys
 }
 
-/// Independently check every laid-out rect against the window. This is the
-/// rect-based observation channel required by the migration discipline: it
-/// reads what the runtime measured, not what the component self-reported.
 fn assert_no_overflow<S>(rt: &Runtime<S>, w: f32, h: f32, label: &str) {
     let mut outside = Vec::new();
     for e in rt.elements() {
@@ -98,8 +88,6 @@ struct AuditState {
     clicks: Vec<usize>,
 }
 
-/// A stand-in renderer that records the context it was handed, so the seam is
-/// proven to deliver data/config/theme rather than merely "replace a note".
 struct CapturingRenderer {
     log: Rc<RefCell<Vec<CtxSnapshot>>>,
 }
@@ -122,8 +110,6 @@ impl<S: 'static> ChartRenderer<S> for CapturingRenderer {
     }
 }
 
-/// A stand-in renderer that forwards a real press to `on_data_point_click`,
-/// proving the callback seam is wired through the canvas.
 struct ClickRenderer;
 
 impl<S: 'static> ChartRenderer<S> for ClickRenderer {
@@ -168,11 +154,7 @@ fn canvas_view(s: &AuditState, _cx: &mut Cx<AuditState>) -> El {
 }
 
 impl Scenario {
-    /// Placeholder data lives on the state, not the scenario; the view uses a
-    /// static two-row table so the context's data_len is deterministic.
     fn config_data_slice(&self) -> &'static [ChartDataPoint] {
-        // Two rows, created once, leaked for the audit process lifetime. This
-        // keeps the view's borrow simple while giving the context real data.
         use datazen_ui::components::chart::chart_canvas::ChartValue;
         static DATA: std::sync::OnceLock<Vec<ChartDataPoint>> = std::sync::OnceLock::new();
         DATA.get_or_init(|| {
@@ -219,7 +201,6 @@ fn click<S>(rt: &mut Runtime<S>, key: &str) {
     rt.frame(1.0 / 60.0);
 }
 
-// ---- Audits ----------------------------------------------------------------
 
 #[test]
 fn marker_keys_are_unique_stable_and_the_notes_are_honest() {
@@ -227,7 +208,6 @@ fn marker_keys_are_unique_stable_and_the_notes_are_honest() {
         let rt = runtime(scenario(chart_type, true), (960.0, 640.0));
         let own = renderer_note_key(chart_type);
 
-        // Own note and its text key exist, and no other chart type's note does.
         assert!(has_key(&rt, own), "{chart_type:?} must mount {own}");
         assert!(
             has_key(&rt, &format!("{own}-text")),
@@ -242,12 +222,10 @@ fn marker_keys_are_unique_stable_and_the_notes_are_honest() {
             }
         }
 
-        // Keys are unique across the whole tree (no silent collisions).
         let keys = keyed_set(&rt);
         let unique: std::collections::BTreeSet<_> = keys.iter().cloned().collect();
         assert_eq!(keys.len(), unique.len(), "duplicate keys: {keys:?}");
 
-        // The only keyed nodes are the two containers and the honest note pair.
         let expected = {
             let mut v = vec![
                 CANVAS_KEY.to_string(),
@@ -263,7 +241,6 @@ fn marker_keys_are_unique_stable_and_the_notes_are_honest() {
             "no fabricated chart graphics may be mounted: {keys:?}"
         );
 
-        // The note claims non-porting honestly; it must not pretend to draw.
         let note = note_text(&rt, chart_type)
             .unwrap_or_else(|| panic!("{chart_type:?} renders a note"));
         let label = match chart_type {
@@ -305,7 +282,6 @@ fn injection_replaces_the_placeholder_and_keeps_the_canvas_contract() {
     sc.compact = true;
     let rt = runtime(sc, (1440.0, 816.0));
 
-    // Placeholder replaced, injected marker present.
     assert!(has_key(&rt, "audit-injected"), "injected renderer mounted");
     for t in ALL_CHART_TYPES {
         assert!(
@@ -314,12 +290,9 @@ fn injection_replaces_the_placeholder_and_keeps_the_canvas_contract() {
         );
     }
 
-    // Canvas keys remain stable under injection.
     assert!(has_key(&rt, CANVAS_KEY), "outer key stable");
     assert!(has_key(&rt, CANVAS_CONTAINER_KEY), "viewport key stable");
 
-    // State still flows: measured rect from on_layout_tx matches the
-    // independently measured element rect.
     let measured = rt.state.measured.expect("on_measured still fires");
     let observed = element(&rt, CANVAS_CONTAINER_KEY).rect;
     for i in 0..4 {
@@ -329,7 +302,6 @@ fn injection_replaces_the_placeholder_and_keeps_the_canvas_contract() {
         );
     }
 
-    // Factory received the selected type; context carried real data/config.
     {
         let seen = seen.borrow();
         assert!(
@@ -382,7 +354,6 @@ fn compact_canvas_fits_both_sizes_in_both_themes() {
                 sc.compact = true;
                 let rt = runtime(sc, (w, h));
                 assert_no_overflow(&rt, w, h, &format!("compact {chart_type:?} dark={dark}"));
-                // React `p-1` is 4pt; anchor to the literal, not the port's constant.
                 assert_eq!(PAD_COMPACT, 4.0, "p-1 must be 4pt");
                 let r = element(&rt, CANVAS_CONTAINER_KEY).rect;
                 assert!(
@@ -403,7 +374,6 @@ fn a_configured_height_still_fits_both_sizes_in_both_themes() {
                 sc.height = Some(240.0);
                 let rt = runtime(sc, (w, h));
                 assert_no_overflow(&rt, w, h, &format!("height {chart_type:?} dark={dark}"));
-                // React `p-4` is 16pt; anchor to the literal, not the port's constant.
                 assert_eq!(PAD_FULL, 16.0, "p-4 must be 16pt");
                 let r = element(&rt, CANVAS_CONTAINER_KEY).rect;
                 assert!((r[3] - 240.0).abs() <= 0.5, "height must be 240, got {r:?}");
@@ -419,8 +389,6 @@ fn a_configured_height_still_fits_both_sizes_in_both_themes() {
 #[test]
 fn product_source_has_no_recharts_dependency_and_no_raw_oklch() {
     let src = include_str!("../src/components/chart/chart_canvas.rs");
-    // Doc comments mention recharts/oklch to explain the port; only actual code
-    // matters here.
     let code: String = src
         .lines()
         .filter(|l| !l.trim_start().starts_with("//"))

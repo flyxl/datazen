@@ -1,4 +1,3 @@
-//! One explicitly selected destination with atomic no-clobber publication.
 use datazen_ui_api::{
     is_owned_binary_picker_destination, NativeBinaryFileSaveOutcome as Outcome,
     NATIVE_BINARY_PREVIEW_CELL_BYTES,
@@ -83,8 +82,6 @@ fn publish(path: &Path, bytes: &[u8]) -> io::Result<Outcome> {
 fn publish_in(parent_fd: &File, parent: &Path, leaf: &OsStr, bytes: &[u8]) -> io::Result<()> {
     use rustix::fs::{linkat, AtFlags, CWD};
 
-    // O_TMPFILE never exposes a partially-written name. No named-temp
-    // fallback, no racy cleanup and no filesystem type assumption.
     let mut file = File::from(openat(
         parent_fd,
         ".",
@@ -94,9 +91,6 @@ fn publish_in(parent_fd: &File, parent: &Path, leaf: &OsStr, bytes: &[u8]) -> io
     file.write_all(bytes)?;
     file.sync_all()?;
     verify_directory(parent_fd, parent)?;
-    // Publish into the same verified directory inode; a concurrent rename
-    // after validation could move that inode, never redirect us to a
-    // replacement at the old path. Atomic no-clobber applies to its leaf.
     linkat(
         CWD,
         fd_path(&file),

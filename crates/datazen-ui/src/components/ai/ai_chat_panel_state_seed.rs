@@ -1,35 +1,11 @@
-//! Store-sync seeders for [`AiChatPanelState`] — T009-S6.
-//!
-//! The second `impl` block of the panel state: the `set_*` forwarders
-//! the host will use to write the sub-states once the `aiStore` slice
-//! (T088) lands. Split out of `ai_chat_panel_state.rs` so both files
-//! stay under the 800-line cap — the same split the codebase already
-//! uses for `AppState` (`session_state.rs`, `settings_state.rs`, …).
-//! The seeders go through the state's `pub` accessors instead
-//! of the private fields, which is what makes the split possible.
-//!
-//! `append_user_message` stays in the main file: it is private and the
-//! send path calls it from there.
 
-// The panel view (S7) is the production consumer. The dead-code lint
-// stays silenced here rather than in a crate-wide allow: the
-// T088/T169-owned surface (store seeders, on_run_code / on_new_query
-// pass-throughs) still has no production caller.
 
 use super::ai_chat_header::{AiProfile, AiPromptTemplate};
 use super::ai_chat_panel_state::AiChatPanelState;
 use super::chat_bubble::{AiChatMessage, AiMemoryReference};
 
 impl AiChatPanelState {
-    // -- Store sync: the host writes the panel slice will make once T088
-    // lands. Until then tests (and the shell's probe) drive these
-    // directly. --
 
-    /// Seed the message list from the store. New arrivals add to the
-    /// unread count only while away from the bottom (`useTrackUnread`,
-    /// `hooks/useAutoScroll.ts`); the panel itself never calls it in
-    /// React as shipped, but the seam is wired here so a store arrival
-    /// behaves the same way in the VM.
     pub fn set_messages(&mut self, messages: Vec<AiChatMessage>) {
         let added = messages
             .len()
@@ -42,9 +18,6 @@ impl AiChatPanelState {
         }
     }
 
-    /// Seed the streaming flag, mirrored onto the input area. Never
-    /// seeds streaming without a session (see the module docs): a
-    /// `true` while `ensure_session` has not run is ignored.
     pub fn set_streaming(&mut self, is_streaming: bool) {
         if is_streaming && !self.list_mut().has_session() {
             return;
@@ -85,10 +58,6 @@ impl AiChatPanelState {
         self.list_mut().dismiss_remember_notice();
     }
 
-    /// S3 D1, fixed at this seam: an empty-string migration error is
-    /// falsy in React's `{sessionMigrationError && …}` and renders no
-    /// banner, so `""` normalises to `None` here instead of reaching
-    /// the header state.
     pub fn set_session_migration_error(&mut self, error: Option<String>) {
         self.header_mut()
             .set_session_migration_error(error.filter(|value| !value.is_empty()));
@@ -98,8 +67,6 @@ impl AiChatPanelState {
         self.header_mut().set_session_migration_success(count);
     }
 
-    /// S3 D1, same seam as the migration error: an empty share error
-    /// renders no span in React's `{shareError && …}`.
     pub fn set_share_error(&mut self, error: Option<String>) {
         self.header_mut()
             .set_share_error(error.filter(|value| !value.is_empty()));

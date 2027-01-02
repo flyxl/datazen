@@ -1,6 +1,3 @@
-//! Actual app regression: the connection workspace must not mount any
-//! export/import/administration/SQL-file dialog without a request.
-//! The old synthetic all-open shell never represented a production route.
 
 use datazen_ui::{AppState, Section, view};
 use datazen_ui_api::{DemoAdapter, WorkspaceApi};
@@ -40,8 +37,6 @@ fn connected_demo_table_has_no_unrequested_connection_dialogs() {
     for size in [(960.0, 640.0), (1440.0, 816.0)] {
         for dark in [false, true] {
             let mut state = AppState::default();
-            // The explicit public demo adapter and its actual table page, not
-            // fabricated dialog flags or a fabricated connection context.
             state.desktop = Box::new(DemoAdapter::default());
             state.workspace.connect("local").unwrap();
             state.active = Section::Workspace;

@@ -30,7 +30,6 @@ fn no_match_retains_the_loaded_snapshot_truncation_notice() {
         total: 80,
     }));
 
-    // Explicit legacy lane, including hosts without full-range search.
     let mut rt = rune::Runtime::new(
         state,
         |s, _| panel_with_search_mode(s, tok::theme(false), false, false),
@@ -253,8 +252,6 @@ fn delayed_history_dismissal_cannot_close_its_successor() {
     state.query_history.row_epoch = 5;
     state.query_history.row_menu = Some(request());
     assert!(state.active_history_menu().is_some());
-    // Capture exactly the callback used by the menu at render time. The
-    // canvas consumes the old request without advancing History's epoch.
     let delayed = |s: &mut AppState| dismiss(s, 5);
     state.dismiss_query_point_menus();
     state.query_editor_tabs.context_point = Some(point);

@@ -1,5 +1,3 @@
-//! Descriptor-only OpenURI transport. Only a verified, owned local context
-//! directory should be passed here. Not advertised until the host wires ownership.
 use futures_util::StreamExt;
 use std::{collections::HashMap, fs::File, time::Duration};
 use tokio::sync::oneshot;
@@ -25,8 +23,6 @@ fn response(status: u32) -> Outcome {
     }
 }
 
-/// Run from a Tokio worker. Sending or dropping the cancellation sender
-/// retires this request. Portal acceptance does not attest to a rendered window.
 pub(crate) async fn open(
     directory: File,
     parent: &str,
@@ -64,7 +60,6 @@ pub(crate) async fn open(
         }
     };
 
-    // OpenDirectory would reveal the supplied item in its parent, not open it.
     let options = HashMap::from([("handle_token", Variant::from(token.as_str()))]);
     let fd = zbus::zvariant::Fd::from(&directory);
     let body = (parent, fd, options);
@@ -86,7 +81,6 @@ pub(crate) async fn open(
                     _ => Outcome::Failed,
                 }
             },
-            // Do not accept a different path; this caller never subscribed to it.
             _ => Outcome::Failed,
         }
     };

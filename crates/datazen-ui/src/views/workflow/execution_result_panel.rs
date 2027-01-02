@@ -1,55 +1,3 @@
-//! Port of `packages/frontend/src/windows/workflow/WorkflowExecutionResultPanel.tsx`.
-//!
-//! React renders one bordered, rounded container for a finished workflow
-//! run: a tinted head row (`✓ t('workflows.result')` green or
-//! `✗ t('common.executionFailed')` red, `totalTimeMs` on the right), one
-//! expandable row per step, an optional workflow-level error line and an
-//! optional final-output block.
-//!
-//! A step row is a full-width toggle: chevron, status mark, the step id
-//! (truncated), `[{stepType}]`, the connection name in accent small text and
-//! the step's `executionTimeMs` at the right edge. The expanded body stacks
-//! the executed SQL, the step error, a data preview and the AI step's result
-//! text.
-//!
-//! The data preview shows the row count, a table/chart segmented toggle
-//! (present only when the result is chartable) and either the chart frame or
-//! a table preview (column names, the first 20 rows, a `... N more` row).
-//!
-//! Each report owns its step views, including the chart configuration.
-//! History and the workflow page use the same chart data and renderer.
-//!
-//! # Deliberate boundaries
-//!
-//! - **⏭ / ⏱ status marks**: React draws them as text glyphs; the app font
-//!   pool (Inter, Noto Sans SC, IBM Plex Mono) has no cmap entry for either,
-//!   so they render as their lucide counterparts (`skip-forward`, `clock`)
-//!   from the icon registry. ✓/✗ stay text (every pool font shapes them).
-//! - **Table/chart toggle**: React renders the segmented control only when
-//!   the result is chartable, so its `disabled={!chartable}` branch and
-//!   `notChartableTooltip` title are unreachable in the React source itself;
-//!   the port reproduces the reachable behaviour (no toggle when not
-//!   chartable) and keeps the tooltip key unused, as in React.
-//!
-//! ## Keys (prefix `workflow-execution-result`)
-//!
-//! | part | key |
-//! |------|-----|
-//! | root / head / status / total time | `<prefix>`, `<prefix>-head`, `<prefix>-status`, `<prefix>-total-time` |
-//! | workflow error | `<prefix>-error`, `<prefix>-error-text` |
-//! | final output | `<prefix>-final-output`, `<prefix>-final-output-label`, `<prefix>-final-output-text` |
-//! | step wrapper / row | `<prefix>-step-<i>`, `<prefix>-step-<i>-row` |
-//! | chevron lane / glyph | `<prefix>-step-<i>-chevron`, `<prefix>-step-<i>-glyph-down` / `-glyph-right` |
-//! | status mark | `<prefix>-step-<i>-status` (text) / `-status-skip` / `-status-clock` (icons) |
-//! | id / type / connection / time | `<prefix>-step-<i>-id`, `-type`, `-connection`, `-time` |
-//! | expanded body | `<prefix>-step-<i>-body` |
-//! | SQL | `<prefix>-step-<i>-sql`, `-sql-label`, `-sql-text` |
-//! | step error | `<prefix>-step-<i>-error` |
-//! | data / row count | `<prefix>-step-<i>-data`, `-rows-count`, `-data-body` |
-//! | view toggle | `<prefix>-step-<i>-view-toggle`, `-view-table`, `-view-chart` |
-//! | chart frame | `<prefix>-step-<i>-chart`, `-sampled-warning` and the shared chart controls |
-//! | table preview | `<prefix>-step-<i>-table`, `-table-head`, `-table-col-<j>`, `-table-row-<r>`, `-table-cell-<r>-<j>` (on the cell's text — a keyed container never carries text), `-table-more` |
-//! | AI result | `<prefix>-step-<i>-ai-result` |
 
 use crate::ui::prelude::*;
 use std::rc::Rc;
@@ -67,20 +15,15 @@ use crate::icons::{
 mod chart;
 pub use chart::{StepUi, StepUiChange};
 
-/// How many preview rows the table shows (React `rows.slice(0, 20)`).
 const PREVIEW_ROWS: usize = 20;
 
 type StepUiWrite<S> = Rc<dyn Fn(&mut S, usize, StepUiChange) -> bool>;
 
-/// The report owner supplies state for positions in that immutable report.
 pub struct StepUiSlots<S: 'static> {
     pub read: fn(&S, usize) -> Option<&StepUi>,
-    /// False for a retired or mismatched report, whose focus must not escape.
     pub change: StepUiWrite<S>,
 }
 
-/// The execution-result panel. `result` is the run to show; `slots` locates
-/// the interaction state in the app's `S`.
 pub struct WorkflowExecutionResultPanel<'a, S: 'static> {
     key: String,
     result: &'a WorkflowExecutionResult,
@@ -96,7 +39,6 @@ impl<'a, S: 'static> WorkflowExecutionResultPanel<'a, S> {
         }
     }
 
-    /// Builds the panel for one appearance.
     pub fn build(self, s: &S, dark: bool, layer: &mut Vec<El>) -> El {
         let k = kit(dark);
         let ctx = RenderCtx {
@@ -120,19 +62,10 @@ impl<'a, S: 'static> WorkflowExecutionResultPanel<'a, S> {
             },
         };
         let result = self.result;
-        // React's `WorkflowExecutionResultPanel` renders `result.steps.map(...)`
-        // in the report's own order — the `workflowStepResultOrder` setting
-        // only orders WorkflowPage's step *tabs*, not this result panel. Keep
-        // that order: `steps[0]` is the first reported step, and per-step keys
-        // (`-step-<i>-*`) follow it.
         let last = result.steps.len().saturating_sub(1);
         let mut panel = layout::full_column(self.key.clone())
             .shrink()
             .framed(k, k.radius.md, k.c.bg_base)
-            // React's panel has no mount/step-expand animation: an expanded
-            // body and its controls are fully laid out and pickable on the
-            // very frame they appear. Land subtree changes at once rather
-            // than letting Rune's default fade/growth leave them unclickable.
             .instant_changes()
             .clip_soft(0.0)
             .child(head(result, &ctx));
@@ -140,8 +73,6 @@ impl<'a, S: 'static> WorkflowExecutionResultPanel<'a, S> {
             panel = panel.child(step_row(step, index, index == last, s, &self.slots, &ctx, layer));
         }
         panel.push_some(result.error.as_ref(), |error| workflow_error(error, &ctx));
-        // React's `result.finalOutput && …`: an empty final output renders
-        // nothing (the lite projection never fills it).
         if !result.final_output.is_empty() {
             panel = panel.child(final_output(&result.final_output, &ctx));
         }
@@ -149,7 +80,6 @@ impl<'a, S: 'static> WorkflowExecutionResultPanel<'a, S> {
     }
 }
 
-/// Immutable render inputs shared by the row builders.
 struct RenderCtx<'a> {
     k: &'a Kit,
     dark: bool,
@@ -168,7 +98,6 @@ impl RenderCtx<'_> {
     }
 }
 
-/// The tinted head row: status sentence left, total time right.
 fn head(result: &WorkflowExecutionResult, ctx: &RenderCtx) -> El {
     let k = ctx.k;
     let (mark, label, ink, tint) = if result.success {
@@ -208,7 +137,6 @@ fn head(result: &WorkflowExecutionResult, ctx: &RenderCtx) -> El {
         )
 }
 
-/// The workflow-level error line (React `select-text … bg-red-500/5 border-t`).
 fn workflow_error(error: &str, ctx: &RenderCtx) -> El {
     let k = ctx.k;
     layout::full_row(ctx.base("-error"))
@@ -226,7 +154,6 @@ fn workflow_error(error: &str, ctx: &RenderCtx) -> El {
         )
 }
 
-/// The final-output block (React `px-3 py-2 border-t` + label + pre).
 fn final_output(value: &str, ctx: &RenderCtx) -> El {
     let k = ctx.k;
     layout::full_column(ctx.base("-final-output"))
@@ -251,7 +178,6 @@ fn final_output(value: &str, ctx: &RenderCtx) -> El {
         )
 }
 
-/// One step: the always-toggleable row plus its expanded body.
 fn step_row<S: 'static>(
     step: &StepExecutionResult,
     index: usize,
@@ -283,10 +209,6 @@ fn step_row<S: 'static>(
         .items_center()
         .gap(8.0)
         .hover(k.alpha(k.c.layer_02, 0.5))
-        // The row is mounted with the panel, which itself can appear on a
-        // later frame (e.g. the run result arriving). Rune's default 0.2 s
-        // entrance fade would leave it non-hit-testable on the very frame a
-        // press lands; React's row is already fully present. Show it whole.
         .transition(Transition::none())
         .focusable(true)
         .expanded(expanded)
@@ -316,7 +238,6 @@ fn step_row<S: 'static>(
             .color(k.c.text_accent)
             .shrink()
     });
-    // `ml-auto shrink-0`: a growing spacer pushes the time to the edge.
     let change = Rc::clone(&slots.change);
     row_el = row_el
         .child(el().key(ctx.step(index, "-spacer")).grow(1.0))
@@ -346,7 +267,6 @@ fn step_row<S: 'static>(
     wrapper
 }
 
-/// The expanded body: SQL, error, data preview, AI result (`space-y-1`).
 fn step_body<S: 'static>(
     step: &StepExecutionResult,
     index: usize,
@@ -361,10 +281,6 @@ fn step_body<S: 'static>(
         .px(12.0)
         .pb(8.0)
         .gap(4.0)
-        // This whole subtree mounts on the row press. Rune's default 0.2 s
-        // entrance fade would leave its controls translucent (and therefore
-        // unpickable) on the immediately following frame; React's expanded
-        // body is fully present as soon as it renders. Show it whole.
         .transition(Transition::none());
 
     if let Some(sql) = &step.sql_executed {
@@ -408,7 +324,6 @@ fn step_body<S: 'static>(
         body = body.child(data_section(index, &preview, ui, slots, ctx, layer));
     }
 
-    // React: `step.stepType === 'ai' && step.result?.result != null`.
     if step.step_type == "ai" {
         if let Some(ai) = step
             .result
@@ -432,8 +347,6 @@ fn step_body<S: 'static>(
     body
 }
 
-/// The data preview: row count, the table/chart toggle (chartable only) and
-/// the active view.
 fn data_section<S: 'static>(
     index: usize,
     preview: &StepRows<'_>,
@@ -476,10 +389,6 @@ fn data_section<S: 'static>(
         .child(view)
 }
 
-/// The segmented table/chart control. React renders it only when the result
-/// is chartable, so the chart button's `disabled` branch never runs in the
-/// React source either (see the module docs). The pressed entry sets the
-/// chart flag through the host's slot.
 fn view_toggle<S: 'static>(
     index: usize,
     table_active: bool,
@@ -502,10 +411,6 @@ fn view_toggle<S: 'static>(
                 .gap(2.0)
                 .center_y()
                 .radius(k.radius.sm)
-                // The toggle mounts with the expanded body, i.e. after the row
-                // press. Rune's default entrance fade would leave it transparent
-                // (and unpickable) on the next frame's immediate click, unlike
-                // React's already-present button; show it whole at once.
                 .transition(Transition::none())
                 .focusable(true)
                 .child(icon(glyph, 10.0).key(format!("{key}-icon")).color(ink))
@@ -524,7 +429,6 @@ fn view_toggle<S: 'static>(
         .key(ctx.step(index, "-view-toggle"))
         .shrink()
         .transition(Transition::none())
-        // React `rounded-md` (6pt), outside the 4pt `rounded` entries.
         .radius(k.radius.md)
         .fill(k.c.bg_base)
         .padding(2.0)
@@ -545,9 +449,6 @@ fn view_toggle<S: 'static>(
         ))
 }
 
-/// The table preview: header row, the first 20 rows and the `... N more`
-/// row. Columns share the row's width equally (the kit table's auto-column
-/// behaviour) with truncating cells, so no preview overflows horizontally.
 fn table_preview(index: usize, preview: &StepRows<'_>, ctx: &RenderCtx) -> El {
     let k = ctx.k;
     let cell_width = |e: El| e.w(0.0).grow(1.0).shrink().min_w(0.0);
@@ -598,10 +499,6 @@ fn table_preview(index: usize, preview: &StepRows<'_>, ctx: &RenderCtx) -> El {
                 k.c.border_base,
             );
         for (j, cell) in preview.row(r).enumerate() {
-            // React: `val == null` paints an italic muted null; anything else
-            // is `String(val)`. The cell key belongs on the text node itself
-            // (React's `<td>` text), so the a11y tree reports its text; a bare
-            // row wrapper with a key would leave `ElementInfo::text` empty.
             let value = match cell {
                 None => k.faint_text("null".to_owned(), ctx.f11.italic()),
                 Some(value) => k.muted_text(js_string(value), ctx.f11),
@@ -612,11 +509,6 @@ fn table_preview(index: usize, preview: &StepRows<'_>, ctx: &RenderCtx) -> El {
                     .min_w(0.0)
                     .px(8.0)
                     .py(2.0)
-                    // The cell's key rides the text node itself — the
-                    // newer ports' pattern (the T145 page's lean table, the
-                    // T102 chart view's cells): a keyed container's
-                    // ElementInfo never carries text, so the cell's value
-                    // would be unreadable from the tree.
                     .child(
                         value
                             .key(ctx.step(index, &format!("-table-cell-{r}-{j}")))

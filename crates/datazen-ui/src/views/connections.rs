@@ -1,4 +1,3 @@
-//! Connection list and native connection form.
 
 use super::*;
 use crate::state_def::ProbeState;
@@ -14,8 +13,6 @@ mod redis_form;
 #[path = "saved_connection_advanced.rs"]
 mod saved_advanced;
 
-/// The connections page: the home body. The connection form and the import
-/// dialog float over it from the root modal layer (`views/modals.rs`).
 pub fn connection_list(state: &AppState, theme: tok::Theme, dark: bool) -> El {
     connections_home(state, theme, dark)
 }
@@ -54,22 +51,17 @@ fn clear_saved_password_checkbox(state: &AppState, dark: bool) -> Option<El> {
     )
 }
 
-/// File editors with an implicit catalog use the sidebar instead of a
-/// second engine input. The modal and the form must choose the same layout.
 pub(super) fn compact_file_form(state: &AppState) -> bool {
     let engine = state.connection_engine.text.trim();
     state.desktop.connection_uses_file_path(engine) && state.file_catalog(engine).is_some()
 }
 
-/// Connection form body (React-aligned grid/sections) with preserved keys for
-/// tests and flows.
 pub fn connection_form_fields(
     state: &AppState,
     theme: tok::Theme,
     dark: bool,
     overlays: &mut Vec<El>,
 ) -> El {
-    // The displayed value and its edit callback must address the same draft.
     macro_rules! input {
         ($key:literal, $field:ident) => {
             connection_text_field($key, &state.$field, |s| &mut s.$field)
@@ -95,9 +87,6 @@ pub fn connection_form_fields(
                 ))
                 .child(control)
         };
-        // The original file form has a real section caption before a 12pt
-        // field stack. It uses the regular 40pt connection input for both
-        // editable fields; no unsupported picker/Advanced actions are added.
         let caption = styled_text(
             t("newConn.connectionConfig").to_uppercase(),
             rune::TextStyle::new(11.0, 600.0).lh(16.5).tracking(0.55),
@@ -143,8 +132,6 @@ pub fn connection_form_fields(
         &required(t("newConn.connName")),
         input!("connection-name-input", connection_name),
     );
-    // The engine never lives in the form body: the dialog's type sidebar is
-    // the picker (React `NewConnectionDialog`'s badge list).
     let basic_fields = layout::full_row("connection-basic-fields")
         .gap(16.0)
         .child(name);
@@ -186,8 +173,6 @@ pub fn connection_form_fields(
     let endpoint = layout::full_row("connection-connection-fields")
         .gap(16.0)
         .child(host);
-    // React's `StandardConnectionFields` renders host and port as the same
-    // required pair for new connections and edits alike.
     let port = field(
         fluid(),
         &required(t("newConn.port")),
@@ -211,11 +196,6 @@ pub fn connection_form_fields(
     let mut connection = connection.child(row_user_pass);
     connection.extend_children(clear_saved_password_checkbox(state, dark));
 
-    // The advanced accordion and the tunnel section are the real shared
-    // components, bound to the saved-connection edit's own options and the
-    // tunnel editor. An unsaved draft carries no advanced options over the
-    // wire, and a host without tunnel support renders no tunnel section —
-    // there is nothing real to stand in for.
     let redis_options = redis_form::view(state, theme, dark);
     connection_form_body(
         state,

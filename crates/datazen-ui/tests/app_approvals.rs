@@ -305,7 +305,6 @@ fn ai_protection_escape_exact_apply_and_receipt_follow_the_app_host() {
     frame(&mut rt);
     fixture.quiet();
     press(&mut rt, Key::Escape);
-    // Rune polls before dispatching input. The next poll sends the AI decision.
     frame(&mut rt);
     let (decision, reply) = fixture.take_decision();
     assert!(
@@ -357,7 +356,6 @@ fn concurrent_approvals_give_mcp_keyboard_priority_and_restore_focus() {
     assert!(!visible(&rt, "mcp-approval-host-approval"));
     assert!(visible(&rt, "ai-write-proposal-dialog"));
     press(&mut rt, Key::Escape);
-    // Rune polls before dispatching input. The next poll sends the AI decision.
     frame(&mut rt);
     let (decision, reply) = fixture.take_decision();
     assert!(

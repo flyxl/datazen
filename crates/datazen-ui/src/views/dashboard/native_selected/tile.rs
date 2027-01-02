@@ -1,5 +1,3 @@
-//! A tile reads only the saved artifact owned by its source. Opening the
-//! dashboard must not request a refresh or execute an attached workflow.
 use super::super::retained_table::{captured_table, query_view_table};
 use super::*;
 use crate::ui::button::KeyedButton;
@@ -145,8 +143,6 @@ pub(super) fn tile(
         .as_ref()
         .filter(|(saved, _)| query_view.as_ref().is_some_and(|(owner, _)| owner == saved))
         .map(|(_, status)| *status);
-    // Replace the former per-card validity read. The same verified snapshot
-    // supplies the latest terminal; no history index scan or SQL on render.
     let presentation = query_view
         .as_ref()
         .map_or(View::Unknown, |(owner, revision)| {
@@ -243,8 +239,6 @@ pub(super) fn tile(
     }
     let mut pending_body = None;
     if widget.source == Widget::PendingQueryReport {
-        // Other source layouts are unaffected. The pending report title
-        // shares one wrapping header with the exact qualified controls.
         header = header.flex_wrap();
         if let Some((actions, body)) = workflow::pending_chrome(state, &target, dark, k) {
             header = header.children(actions);
@@ -267,13 +261,11 @@ pub(super) fn tile(
     match widget.source {
         Widget::SavedWorkflowTable => {
             tile = tile.children(workflow::visible(state, &target, false, dark, k));
-            // A verified current run supersedes the creation capture.
             if !has_active_projection {
                 tile = tile.child(capture_output(widget, &capture, presentation, dark, k));
             }
         }
         Widget::RetainedQueryChart => {
-            // Connection failures have no run ID. Keep them alongside the last SQL terminal.
             tile = tile
                 .children(dashboard::query_refresh::failure(state, &widget.id, k))
                 .child(capture_output(widget, &capture, presentation, dark, k));
@@ -284,9 +276,6 @@ pub(super) fn tile(
                     dashboard::native_legacy_report::view(state, board, widget, native_id, k);
                 return (tile.child(action).child(body), None, false);
             }
-            // Preserve the old bars if already cached. An explicit request
-            // only touches this exact legacy hidden-SQL widget; route entry
-            // and Workflow attachment never issue any such request.
             let refresh_board = board.to_owned();
             let widget_id = widget.id.clone();
             let mut actions = row()
@@ -331,9 +320,6 @@ pub(super) fn tile(
             tile = tile.child(actions).child(chart);
         }
         Widget::PendingQueryReport => {
-            // Keep this report's grid slot when its connection no longer
-            // qualifies. The live body and its controls stay absent until
-            // the original read-only source returns.
             if let Some(body) = pending_body {
                 tile = tile.child(body);
             } else {
@@ -354,8 +340,6 @@ pub(super) fn tile(
             }
         }
         Widget::IdleSqlTable | Widget::IdleSqlChart => {
-            // The stock Save path supplies only a recipe, never a run or
-            // artifact lease. Do not offer execution or an empty result grid.
             tile = tile.child(dashboard::native_integer_tile::body(
                 state, board, widget, dark, k,
             ));

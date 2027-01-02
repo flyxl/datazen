@@ -4,8 +4,6 @@ use datazen_ui_api::NativeEditorCompletionQuotePolicy;
 use super::function_completion::{self, FunctionApplications};
 use super::model::{starts_with_ignore_ascii_case, word_start, SqlEditor, COMPLETION_LIMIT, KEYWORDS};
 
-/// Catalog candidates are tied to one query tab, accepted live session,
-/// and exact target database (including an explicit database override).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct CompletionScope {
     pub tab_id: u32,
@@ -13,7 +11,6 @@ pub(crate) struct CompletionScope {
     pub target: datazen_ui_api::NativeQueryDatabase,
 }
 
-/// The in-canvas completion: the exact original range and its candidates.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Completion {
     start: usize,
@@ -26,7 +23,6 @@ pub struct Completion {
 }
 
 impl SqlEditor {
-    /// The completion candidates, newest refresh; empty when closed.
     pub fn completion_items(&self) -> &[String] {
         self.completion
             .as_ref()
@@ -34,7 +30,6 @@ impl SqlEditor {
             .unwrap_or(&[])
     }
 
-    /// Which completion item is highlighted.
     pub fn completion_selected(&self) -> usize {
         self.completion.as_ref().map(|c| c.selected).unwrap_or(0)
     }
@@ -114,17 +109,14 @@ impl SqlEditor {
         self.completion = None;
     }
 
-    /// Insert the highlighted completion over its prefix.
     pub fn completion_accept(&mut self) {
         self.try_accept_completion();
     }
 
-    /// Whether a still-applicable completion handled the key.
     pub(super) fn try_accept_completion(&mut self) -> bool {
         self.try_accept_completion_index(self.completion_selected())
     }
 
-    /// Insert completion item `index` over the prefix (the canvas list's click).
     pub fn completion_accept_index(&mut self, index: usize) {
         self.try_accept_completion_index(index);
     }
@@ -158,7 +150,6 @@ impl SqlEditor {
         true
     }
 
-    /// Rebuild the completion from the word at the caret; close it when nothing matches.
     pub fn refresh_completion(&mut self) {
         self.refresh_completion_sources(false);
     }
@@ -213,8 +204,6 @@ impl SqlEditor {
         };
     }
 
-    /// Replace the ordinary keyword popup only if this exact native catalog can
-    /// actually offer a relation in a supported FROM or JOIN position.
     #[cfg(test)]
     pub(crate) fn refresh_from_catalog(
         &mut self,
@@ -252,8 +241,6 @@ impl SqlEditor {
         }
     }
 
-    /// Start (not accept) a manual completion. A known relation position
-    /// never falls back to guessed tables or to a different database.
     pub(crate) fn request_completion_with_policy(
         &mut self,
         from: Option<(CompletionScope, &datazen_ui_api::Catalog)>,
@@ -277,8 +264,6 @@ impl SqlEditor {
         let Some(after) = self.document.text.get(caret.head..) else {
             return;
         };
-        // Keep the independent keyword source conservative: no explicit
-        // guesses inside quoted/comment/qualified input or mid-identifier.
         if before.contains(['\'', '"', '`', '#', '$', '[', ']', '\\', '.'])
             || before.contains("--")
             || before.contains("/*")

@@ -1,5 +1,3 @@
-//! T260: `ObjectFilterDialog`, `SaveTunnelDialog` and `shared` — keys, validation,
-//! host-port callbacks, error banner and two-window/two-palette geometry.
 
 use rune::{col, Cx, El, Env, Runtime};
 use rune_kit::root;
@@ -108,7 +106,6 @@ fn refresh(rt: &mut Runtime<Probe>) {
     rt.frame(0.0);
 }
 
-// ---- shared ----------------------------------------------------------------------------------
 
 #[test]
 fn shared_helpers_preserve_react_contract() {
@@ -127,7 +124,6 @@ fn shared_helpers_preserve_react_contract() {
     }
 }
 
-// ---- ObjectFilterDialog -----------------------------------------------------------------------
 
 #[test]
 fn object_filter_closed_has_no_panel() {
@@ -222,7 +218,6 @@ fn object_filter_save_is_disabled_while_saving() {
     assert!(rt.state.object_actions.is_empty());
 }
 
-// ---- SaveTunnelDialog -------------------------------------------------------------------------
 
 #[test]
 fn save_tunnel_closed_has_no_panel() {
@@ -343,7 +338,6 @@ fn save_tunnel_error_banner_is_boxed_and_alert() {
         Some("tunnel name already taken"),
         "the host's error text is shown"
     );
-    // Boxed variant paints the danger surface (not the page surface).
     let k = datazen_ui::ui::kit::kit(true);
     assert_eq!(banner.fill, k.c.danger.bg, "boxed banner uses danger.bg");
 
@@ -370,7 +364,6 @@ fn save_tunnel_reopen_resets_the_name() {
     assert!(has(&rt, "save-tunnel-dialog"));
 }
 
-// ---- Geometry ----------------------------------------------------------------------------------
 
 fn assert_rects_inside<S>(rt: &Runtime<S>, w: f32, h: f32, label: &str) {
     let mut outside = Vec::new();

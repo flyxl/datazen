@@ -1,4 +1,3 @@
-//! Queue and qualify existing Native workflow widget requests.
 use super::*;
 
 impl LiveAdapter {

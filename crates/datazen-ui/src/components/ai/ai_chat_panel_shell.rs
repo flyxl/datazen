@@ -1,73 +1,4 @@
-//! `AiChatPanel` shell — T009-S6, the sixth slice of T009.
-//!
-//! Ported from `packages/frontend/src/components/ai/AiChatPanel.tsx`
-//! 405–949 (the render half; the 93–404 state half lives in
-//! [`super::ai_chat_panel_state::AiChatPanelState`]): the panel root,
-//! the unconfigured early return, the tab switch, and the assembly of
-//! the S3 header, S4 message list and S5 input area into one panel.
-//! The panel itself is still a view-model placeholder for the `aiStore`
-//! slice (T088, not done); see the state module's docs for the
-//! boundary.
-//!
-//! | React source | Rune item |
-//! |---|---|
-//! | `!isConfigured` early return (385–403) | [`AiChatPanel::unconfigured`] |
-//! | panel root `ai-chat-panel` (406) | [`AiChatPanel::build`] |
-//! | header + tabs (405–644) | S3 [`AiChatHeader`] |
-//! | `AiSessionHistory` mount (490–492) | `ai-session-history` shell (T195) |
-//! | workflows tab (647–651) | `ai-chat-workflows` + `ai-workflows-panel` shell (T334) |
-//! | chat tab: toasts + messages (642–790) | S4 [`AiChatMessageList`] |
-//! | chat tab: input area (777–949) | S5 [`AiChatInputArea`] |
-//!
-//! # Wiring
-//!
-//! The shell owns no state of its own. It takes `&AiChatPanelState`
-//! plus one `panel_mut` accessor — `|state| &mut state.panel` — and
-//! wires every child callback through it, so a press lands in the
-//! state machine instead of in the test probe. The three host-owned
-//! props (`onInsertSql` / `onRunCode` / `onNewQuery`) and the two
-//! window openers (`openDocsWindow` for the help buttons,
-//! `openSettingsWindow('ai')` for the unconfigured button) stay
-//! pass-through callbacks, exactly as the S3 header reports its help
-//! and clear presses instead of owning them. With no accessor the
-//! children render unwired, the same as every S1–S5 component with no
-//! callbacks.
-//!
-//! The header's selects push their listboxes into `layer`, so `build`
-//! takes the layer the caller renders alongside the panel — the
-//! `rune_kit::root(col, layer)` shape the S3 tests already use.
-//!
-//! # Key convention
-//!
-//! Keys are React's `data-testid` values verbatim where React has one:
-//! `ai-chat-panel`, `ai-not-configured`. Internal keys (no React
-//! testid) are documented here so the S7 `Section` wiring can find
-//! them: `ai-not-configured-icon`, `ai-not-configured-text`,
-//! `ai-not-configured-settings`, `ai-session-history`,
-//! `ai-chat-workflows`, `ai-workflows-panel`. Every other key comes
-//! from the S1–S5 slices.
-//!
-//! # Deliberate boundaries
-//!
-//! * `AiSessionHistory` (T195) is not ported: while the history toggle
-//!   is open the shell renders an empty keyed `ai-session-history`
-//!   shell — the mount point T195 fills — and nothing while it is
-//!   closed, matching React's closed drawer rendering nothing.
-//! * The host supplies the mounted workflow content. Without host wiring the tab renders
-//!   React's scrollable wrapper (`flex-1 overflow-y-auto px-3 py-2`)
-//!   around an empty keyed `ai-workflows-panel` shell. The panel's
-//!   `dbSessionId` prop is already on the state for T334 to read.
-//! * The unconfigured button is the kit `Contrast` variant — the
-//!   variant S1 used for the primary action, since kit has no
-//!   `Primary` — and React's `h-7` button renders at the kit's small
-//!   control size.
-//! * The jump-to-bottom pill is stacked under the viewport by S4, not
-//!   absolutely positioned over it; the shell inherits that.
 
-// The panel view (S7) is the production consumer. The dead-code lint
-// stays silenced here rather than in a crate-wide allow: the
-// T088/T169-owned surface (store seeders, on_run_code / on_new_query
-// pass-throughs) still has no production caller.
 
 use std::rc::Rc;
 
@@ -82,11 +13,6 @@ use super::ai_message_content::AiMessageCodeWiring;
 use crate::components::ai::ai_code_block_state::SqlDialect;
 use crate::icons::{ICON_SETTINGS, ICON_SPARKLES};
 
-/// `AiChatPanel`'s shell (`AiChatPanel.tsx:385–949`): the unconfigured
-/// early return, the tab switch, and the S3 + S4 + S5 assembly. The
-/// caller owns the [`AiChatPanelState`] and passes `&state` each frame;
-/// presses call back through the `panel_mut` accessor into the state
-/// machine.
 pub struct AiChatPanel<'a, S: 'static> {
     state: &'a AiChatPanelState,
     panel: Option<Rc<dyn Fn(&mut S) -> &mut AiChatPanelState>>,
@@ -97,21 +23,11 @@ pub struct AiChatPanel<'a, S: 'static> {
 
 crate::ui::callback_group! {
     Callbacks<S> for AiChatPanel<'_, S> {
-        /// `AiMessageContent`'s `onInsertSql` prop (T169). Stored only
-        /// until that slice lands; passed through to the message list.
         on_insert_sql(&mut S, &str);
-        /// `AiMessageContent`'s `onRunCode` prop (T169). Stored only.
         on_run_code(&mut S, &str, &str);
-        /// `AiMessageContent`'s `onNewQuery` prop (T169). Stored only.
         on_new_query(&mut S, &str);
-        /// Called when the AI help button is pressed; the caller owns
-        /// `openDocsWindow('context')`.
         on_open_ai_help(&mut S);
-        /// Called when the workflow help button is pressed; the caller
-        /// owns `openDocsWindow('workflows')`.
         on_open_workflow_help(&mut S);
-        /// Called when the unconfigured view's settings button is pressed;
-        /// the caller owns `openSettingsWindow('ai')`.
         on_open_settings(&mut S);
     }
 }
@@ -127,9 +43,6 @@ impl<'a, S: 'static> AiChatPanel<'a, S> {
         }
     }
 
-    /// The state accessor every child callback drives, e.g.
-    /// `|state| &mut state.panel`. One accessor wires the whole panel;
-    /// the host-owned props stay separate pass-through callbacks below.
     pub fn panel_mut(mut self, f: impl Fn(&mut S) -> &mut AiChatPanelState + 'static) -> Self {
         self.panel = Some(Rc::new(f));
         self
@@ -154,8 +67,6 @@ impl<'a, S: 'static> AiChatPanel<'a, S> {
             && self.state.header().tab() == AiChatTab::Chat
             && self.state.header().session_history_open()
         {
-            // T195's mount point: an empty keyed shell while open,
-            // nothing while closed (see the module docs).
             root = root.child(layout::flexible_column("ai-session-history"));
         }
         if self.state.header().tab() == AiChatTab::Workflows {
@@ -176,9 +87,6 @@ impl<'a, S: 'static> AiChatPanel<'a, S> {
         root
     }
 
-    /// The `!isConfigured` early return (`AiChatPanel.tsx:385–403`):
-    /// a centred Sparkles glyph, the `common.aiNotConfigured` line,
-    /// and the `settings.ai.goToConfigure` button.
     fn unconfigured(&self, dark: bool) -> El {
         let k = kit(dark);
         let label = t("settings.ai.goToConfigure").to_string();
@@ -205,9 +113,6 @@ impl<'a, S: 'static> AiChatPanel<'a, S> {
             .child(button)
     }
 
-    /// The workflows tab (`AiChatPanel.tsx:647–651`): React's
-    /// scrollable wrapper around the `WorkflowPanel` mount. T334 owns
-    /// the panel itself; this shell is the mount point.
     fn workflows(content: Option<El>) -> El {
         layout::flexible_column("ai-chat-workflows")
             .flex_height()
@@ -365,12 +270,6 @@ impl<'a, S: 'static> AiChatPanel<'a, S> {
             list = list.on_at_bottom(move |state: &mut S, at: bool| {
                 at_bottom(state).list_mut().report_viewport(at);
             });
-            // T167: the per-message `AiCodeBlock` wiring — the slots live
-            // on each message's bubble state and the panel's closures
-            // locate them. The clipboard write and URL open hosts are the
-            // shell's pipes (not in this slice: the copy button renders
-            // but never claims a copy it did not make, and a link press
-            // does nothing until the host pipes exist).
             let access = Rc::clone(access);
             list = list.code_wiring(move |index: usize| {
                 let toggle_fullscreen = Rc::clone(&access);

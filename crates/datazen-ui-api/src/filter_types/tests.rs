@@ -1,20 +1,10 @@
 use super::*;
 
-// The React suite (`types/__tests__/filters.types.test.ts`) guards
-// the *split*: the aggregate (`types/index`) must keep carrying the
-// filter types, and the connection `Value` must stay the type that
-// `FilterCondition.value` is typed by — the first six tests mirror
-// its six `it()` blocks one for one. The rest are the port's own
-// pins: the 22-literal `as_str` table (plus the closure form), the
-// three arrays' full content and order, and both `FilterCondition`
-// serialization states.
 
 fn decode<T: serde::de::DeserializeOwned>(wire: serde_json::Value) -> T {
     serde_json::from_value(wire).unwrap_or_else(|error| panic!("wire decode failed: {error}"))
 }
 
-/// The full 22-variant vocabulary in wire order — the coverage pin's
-/// stand-in for React's "together they cover every operator".
 const ALL_OPERATORS: &[FilterOperator] = &[
     FilterOperator::Eq,
     FilterOperator::Ne,
@@ -42,12 +32,6 @@ const ALL_OPERATORS: &[FilterOperator] = &[
 
 #[test]
 fn keeps_the_aggregate_value_and_the_connection_value_the_same_type() {
-    // React: the aggregate `Value` and the connection `Value` are one
-    // type — if they ever drift apart, a `FilterCondition` stops being
-    // assignable to the shapes the rest of the app uses, and
-    // TypeScript does not say so. Rust side: the crate root's `Value`
-    // **is** `connection_types::Value` (one alias), so a value built on
-    // either path type-checks on the other, in both directions.
     let from_connection: crate::connection_types::Value = serde_json::json!({ "nested": [1, 2] });
     let through_aggregate: &crate::Value = &from_connection;
     let back_to_connection: &crate::connection_types::Value = through_aggregate;
@@ -56,9 +40,6 @@ fn keeps_the_aggregate_value_and_the_connection_value_the_same_type() {
 
 #[test]
 fn keeps_filter_condition_the_same_type_through_the_aggregate() {
-    // React: the re-export has to be a re-export and not a move. Rust
-    // side: the crate root's `FilterCondition` is this module's type,
-    // in both directions.
     let from_file: crate::filter_types::FilterCondition = FilterCondition {
         column: String::from("id"),
         operator: FilterOperator::Eq,
@@ -92,8 +73,6 @@ fn a_condition_value_stays_assignable_to_the_aggregate_value() {
         value: Some(serde_json::json!({ "nested": [1, 2] })),
         connector: None,
     };
-    // The field reads out as the aggregate `Value` without conversion:
-    // `FilterCondition.value` keeps its `./connection` typing.
     let value: Option<crate::Value> = condition.value.clone();
     assert_eq!(value, Some(serde_json::json!({ "nested": [1, 2] })));
 }
@@ -112,7 +91,6 @@ fn the_connector_is_optional_and_only_and_or() {
     };
     assert_eq!(without_connector.connector, None);
     assert_eq!(with_connector.connector, Some(FilterConnector::Or));
-    // `undefined` (None) keeps the key absent on the wire.
     assert_eq!(
         serde_json::to_value(&without_connector).ok(),
         Some(serde_json::json!({ "column": "id", "operator": "eq", "value": 1 }))
@@ -126,8 +104,6 @@ fn the_connector_is_optional_and_only_and_or() {
             "connector": "or"
         }))
     );
-    // The union is closed: both spellings parse, every near-miss
-    // rejects.
     assert_eq!(
         decode::<FilterConnector>(serde_json::json!("and")),
         FilterConnector::And
@@ -173,8 +149,6 @@ fn the_operator_lists_are_the_ones_the_rust_enum_declares() {
         .map(|op| op.as_str())
         .collect();
     assert_eq!(dialect, vec!["regex", "notRegex", "jsonContains"]);
-    // The two groups are disjoint and together they cover every
-    // operator.
     assert_eq!(
         SHARED_FILTER_OPERATORS.len() + DIALECT_FILTER_OPERATORS.len(),
         22
@@ -186,7 +160,6 @@ fn the_operator_lists_are_the_ones_the_rust_enum_declares() {
             operator.as_str()
         );
     }
-    // Every one of the 22 variants sits in exactly one group.
     for operator in ALL_OPERATORS {
         let shared = SHARED_FILTER_OPERATORS.contains(operator);
         let dialect = DIALECT_FILTER_OPERATORS.contains(operator);
@@ -200,9 +173,6 @@ fn the_operator_lists_are_the_ones_the_rust_enum_declares() {
 
 #[test]
 fn as_str_pins_every_operator_literal() {
-    // One row per variant: `as_str`, the serde representation and the
-    // parse must all agree — the wire the frontend speaks is the TS
-    // spelling.
     let table = [
         (FilterOperator::Eq, "eq"),
         (FilterOperator::Ne, "ne"),
@@ -236,8 +206,6 @@ fn as_str_pins_every_operator_literal() {
             Some(serde_json::json!(literal))
         );
     }
-    // The union is closed: near-miss spellings reject (the T159 audit
-    // rule — a widened variant would otherwise pass silently).
     for near_miss in [
         "Eq",
         "isNulls",
@@ -255,8 +223,6 @@ fn as_str_pins_every_operator_literal() {
 
 #[test]
 fn as_str_maps_over_the_whole_vocabulary_as_a_closure() {
-    // `as_str` is a zero-capture fn item: it must stay usable where a
-    // closure is expected (`map(FilterOperator::as_str)`).
     let spellings: Vec<&'static str> = ALL_OPERATORS
         .iter()
         .copied()
@@ -272,10 +238,6 @@ fn as_str_maps_over_the_whole_vocabulary_as_a_closure() {
 
 #[test]
 fn shared_filter_operators_are_the_existing_ten_then_the_nine_extensions() {
-    // The React file builds SHARED as `[...EXISTING_FILTER_OPERATORS,
-    // …]`: the ten keep their relative order up front, the nine
-    // extensions follow. The full content and order are pinned here
-    // (the React test only pins the length).
     let shared: Vec<FilterOperator> = SHARED_FILTER_OPERATORS.to_vec();
     let expected: Vec<FilterOperator> = EXISTING_FILTER_OPERATORS
         .iter()
@@ -293,7 +255,6 @@ fn shared_filter_operators_are_the_existing_ten_then_the_nine_extensions() {
         ])
         .collect();
     assert_eq!(shared, expected);
-    // The prefix really is the existing ten, in order.
     assert_eq!(
         SHARED_FILTER_OPERATORS[..EXISTING_FILTER_OPERATORS.len()].to_vec(),
         EXISTING_FILTER_OPERATORS.to_vec()
@@ -302,7 +263,6 @@ fn shared_filter_operators_are_the_existing_ten_then_the_nine_extensions() {
 
 #[test]
 fn a_condition_round_trips_both_serialization_states() {
-    // The full state: both optional keys present.
     let full = FilterCondition {
         column: String::from("amount"),
         operator: FilterOperator::Between,
@@ -318,9 +278,6 @@ fn a_condition_round_trips_both_serialization_states() {
     assert_eq!(serde_json::to_value(&full).ok(), Some(full_wire.clone()));
     assert_eq!(decode::<FilterCondition>(full_wire), full);
 
-    // The minimal state: `value` and `connector` unset — the keys are
-    // absent on the wire (skipped, not nulled) and stay absent on the
-    // way back out.
     let bare = FilterCondition {
         column: String::from("archived_at"),
         operator: FilterOperator::IsNull,
@@ -335,10 +292,6 @@ fn a_condition_round_trips_both_serialization_states() {
     let back: FilterCondition = decode(bare_wire);
     assert_eq!(back, bare);
 
-    // A present `null` is serde's spelling of `None` for an `Option`
-    // field: it decodes to unset and writes back absent — the family
-    // `?:` rule's known collapse, so the wire carries "unset" one way
-    // only (the absent key).
     let null_valued: FilterCondition = decode(serde_json::json!({
         "column": "id",
         "operator": "eq",
@@ -351,34 +304,9 @@ fn a_condition_round_trips_both_serialization_states() {
     );
 }
 
-// ── audit pins (T188) ──
-//
-// The port's own ten pins caught the audit's literal, serde and
-// array mutations (as_str drift, camelCase/lowercase removal, the
-// optional pair's skip/default rules, every three-array edit tried).
-// Three mutants survived green, all silent:
-//
-// - `#[serde(default)]` on `column` let `{"operator":"eq"}` decode to
-//   `column: ""` — every round-trip witness sent both required keys,
-//   so nothing pinned the required pair against the optional pair
-//   (TS's `column: string` has no runtime mirror);
-// - shrinking lib.rs's re-export to `FilterCondition` alone kept
-//   every test compiling — only `FilterCondition`/`Value` were used
-//   through `crate::` paths, not the other five root names (the T159
-//   audit's "resolves sees types only" hole, now with a value half);
-// - widening the vocabulary with a 23rd variant (`Ilike`, wire
-//   "ilike") passed all ten pins — the tables pin what each member
-//   spells, not how many members exist (the same hole T159's `grid`
-//   ViewMode mutant fell through; a near-miss list alone can only
-//   reject the spellings someone thought to try).
 
 #[test]
 fn a_condition_rejects_a_wire_without_its_required_keys() {
-    // React `column: string` / `operator: FilterOperator` are required
-    // — the `?` pair is only `value`/`connector`. A `#[serde(default)]`
-    // slipped onto either required field would let a half-empty wire
-    // decode into a silently-empty condition, the `column` half
-    // especially: `""` is a shape a real column name could take.
     assert!(
         serde_json::from_value::<FilterCondition>(serde_json::json!({
             "operator": "eq", "value": 1
@@ -393,13 +321,10 @@ fn a_condition_rejects_a_wire_without_its_required_keys() {
         .is_err(),
         "a wire without `operator` must not decode"
     );
-    // And the degenerate end: neither required key present.
     assert!(
         serde_json::from_value::<FilterCondition>(serde_json::json!({})).is_err(),
         "an empty wire must not decode"
     );
-    // One explicit witness of the contrast — the optional pair absent,
-    // the required pair present — keeps the pair-of-pairs honest.
     assert!(
         serde_json::from_value::<FilterCondition>(serde_json::json!({
             "column": "id", "operator": "eq"
@@ -410,23 +335,15 @@ fn a_condition_rejects_a_wire_without_its_required_keys() {
 
 #[test]
 fn the_filter_vocabulary_is_reexported_at_the_crate_root() {
-    // `crate::` paths only — a dropped root re-export stops this file
-    // from compiling instead of silently shrinking the facade (the pin
-    // style `dashboard_types` set). `FilterCondition` and `Value` are
-    // already pinned by the aggregate-identity tests above; this
-    // covers the other five of the six root names.
     fn resolves<T>() {}
     resolves::<crate::FilterOperator>();
     resolves::<crate::FilterConnector>();
-    // The value half — `resolves` sees types only, so the three arrays
-    // are *used* through their root paths.
     assert_eq!(crate::EXISTING_FILTER_OPERATORS.len(), 10);
     assert_eq!(crate::SHARED_FILTER_OPERATORS.len(), 19);
     assert_eq!(
         crate::DIALECT_FILTER_OPERATORS.first().copied(),
         Some(crate::FilterOperator::Regex)
     );
-    // One live decode through the root paths keeps the pin honest.
     let condition: crate::FilterCondition = decode(serde_json::json!({
         "column": "id",
         "operator": "notIn",
@@ -438,12 +355,6 @@ fn the_filter_vocabulary_is_reexported_at_the_crate_root() {
 
 #[test]
 fn the_operator_vocabulary_is_closed_at_twenty_two_variants() {
-    // Compile-time closure witness: the match below carries one arm per
-    // declared variant and no wildcard, so it stops compiling the moment
-    // a 23rd variant is added — or a declared one renamed or removed.
-    // The runtime tables pin what each member spells; this pins the
-    // membership itself, which no array of literals can (a widened enum
-    // would happily spell its extra literal too).
     fn variant_index(op: FilterOperator) -> usize {
         match op {
             FilterOperator::Eq => 0,
@@ -470,14 +381,9 @@ fn the_operator_vocabulary_is_closed_at_twenty_two_variants() {
             FilterOperator::JsonContains => 21,
         }
     }
-    // The witness and the wire-order array agree index for index, so
-    // the closure pin runs over the same list the coverage pins do.
     for (index, operator) in ALL_OPERATORS.iter().enumerate() {
         assert_eq!(variant_index(*operator), index);
     }
-    // The runtime half of the closure: the spellings a widened
-    // vocabulary would accept reject (the T159 rule). `ilike` is the
-    // literal the audit's surviving mutant carried.
     for near_miss in ["ilike", "nlike", "notLike", "inList", "isNullIf"] {
         assert!(
             serde_json::from_value::<FilterOperator>(serde_json::json!(near_miss)).is_err(),

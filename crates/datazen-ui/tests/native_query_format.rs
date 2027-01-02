@@ -186,8 +186,6 @@ fn native_query_format_toolbar_uses_exact_selected_text_and_one_undo() {
     };
     assert_eq!(rt.state.sql.doc(), before, "no edit while job is pending");
     assert_eq!(rt.state.sql.selection(), &selection);
-    // Actual formatter oracle text, with the engine replaced only in the
-    // mounted test. No filesystem, DB or side process implements this test port.
     reply(
         &wire,
         generation,
@@ -301,8 +299,6 @@ fn native_query_format_refuses_ime_substitution_setting_and_scope_changes() {
 
     stock_format(&mut rt);
     let old = wire.borrow().requests.last().unwrap().generation;
-    // Even the same text/revision/caret on the same UI tab is not the same
-    // SqlEditor. A format result must never edit its replacement.
     rt.state.sql = sql_editor::SqlEditor::from_doc(source);
     rt.state.sql.focus();
     reply(&wire, old, Ok("STALE IDENTITY".to_owned()));

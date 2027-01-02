@@ -1,13 +1,9 @@
-//! The live manual-filter entry. The workspace's grid owns its filter editor,
-//! quick input, saved views and Smart Filter; this button only renders their
-//! manual-editor state and calls the owning route's toggle.
 
 use crate::icons::ICON_FILTER;
 use crate::ui::prelude::*;
 
 pub const TOGGLE_KEY: &str = "table-filter-toggle";
 
-/// The four UI flags used by the real scoped table's filter button.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct TableFilterToolbarVm {
     pub loading: bool,
@@ -17,13 +13,11 @@ pub struct TableFilterToolbarVm {
 }
 
 impl TableFilterToolbarVm {
-    /// React `filterActive`: active for an open panel or any applied/draft filter.
     pub fn filter_active(&self) -> bool {
         self.filter_panel_open || self.applied_filter_count > 0 || self.draft_filter_count > 0
     }
 }
 
-/// Manual filter entry shared by the table toolbar and the scoped live SQLite surface.
 pub(crate) fn manual_toggle<S: 'static>(
     vm: &TableFilterToolbarVm,
     dark: bool,

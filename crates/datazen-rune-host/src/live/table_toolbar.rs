@@ -1,4 +1,3 @@
-//! Live table toolbar operations. Database reads and profile IO stay off the UI thread.
 
 use super::{bound_structure, table_filters, LiveSession};
 use crate::ai_profiles::NativeAiProfileStore;
@@ -103,8 +102,6 @@ pub(super) fn smart_filter(
                     return Err(STALE.into());
                 }
 
-                // As in the desktop command, the provider gets column metadata and
-                // the redacted question. It receives neither row values nor a SQL tool.
                 let mut gate = model.safety_gate.clone();
                 gate.redact_credentials = true;
                 let question = redact_for_gate(&prompt, &gate);
@@ -188,8 +185,6 @@ async fn named_views_transaction(
     let now = chrono::Utc::now().to_rfc3339();
     let imported = match request {
         NamedViewRequest::List => {
-            // This transaction owns the snapshot and holds the file lock.
-            // Pure reads do not need to clone, filter, and sort it again.
             let views = translate(existing).map_err(|_| STORAGE)?;
             return Ok(NamedViewReply { views, imported: None });
         }
@@ -257,12 +252,9 @@ async fn named_views_transaction(
             }
             atomic_write(&destination, &bytes)
                 .map_err(|_| "Could not save the saved-view file.")?;
-            // Export did not mutate the snapshot; return the same typed views
-            // that were serialized instead of reloading the in-memory store.
             return Ok(NamedViewReply { views, imported: None });
         }
     };
-    // Only mutating requests reach here; an empty import is a no-op.
     if imported != Some(0) {
         if !still_current(session, &target) {
             return Err(STALE.into());

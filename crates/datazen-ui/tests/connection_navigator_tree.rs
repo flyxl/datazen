@@ -1,10 +1,3 @@
-//! T067: the Rune port of `windows/connection/ConnectionNavigatorTree.tsx`.
-//!
-//! Every assertion observes the product through the runtime's own channels —
-//! the element tree (keys, rects, focus, selected state), point picking by key,
-//! and the accessibility tree — never through a helper the implementation
-//! calls. Geometry is measured from element rects at both required window sizes
-//! in both themes, so a self-reported "in bounds" flag cannot make a red green.
 
 mod common;
 use datazen_ui::test_support::*;
@@ -13,8 +6,6 @@ use datazen_ui::i18n::t;
 use rune::rune_json::Value;
 use rune::{ElementInfo, Key, KeyEvent, Mods};
 
-/// Controlled connections: ids are addressable (`c00` …) and names/engines are
-/// distinct so filtering by each of the three fields can be told apart.
 fn connections(n: usize) -> Vec<ConnectionProfile> {
     (0..n)
         .map(|i| ConnectionProfile {
@@ -77,8 +68,6 @@ fn has(rt: &Runtime<AppState>, key: &str) -> bool {
         .any(|e| e.key.as_deref() == Some(key) && !e.exiting)
 }
 
-/// Text drawn inside a keyed row, found through the runtime's element paths —
-/// the row itself is a container and has no `text` of its own.
 fn row_text(rt: &Runtime<AppState>, key: &str) -> Option<String> {
     let row = element(rt, key);
     let prefix = format!("{}/", row.path);
@@ -107,7 +96,6 @@ fn find_json<'a>(node: &'a Value, key: &str) -> Option<&'a Value> {
         .find_map(|c| find_json(c, key))
 }
 
-/// `(activeDescendant, the key it resolves to when that row is selected)`.
 fn a11y_cursor(rt: &Runtime<AppState>) -> (Option<String>, Option<String>) {
     let json = rt.accessibility_json();
     let tree = find_json(&json, "navigator-connections").expect("the connections tree is in a11y");
@@ -131,9 +119,6 @@ fn a11y_cursor(rt: &Runtime<AppState>) -> (Option<String>, Option<String>) {
     (active, selected)
 }
 
-// ---------------------------------------------------------------------------
-// 1. Group collapse/expand and filter-driven auto-expand, with exact keys.
-// ---------------------------------------------------------------------------
 
 #[test]
 fn group_headers_toggle_by_press_and_keyboard_and_filter_auto_expands() {
@@ -147,7 +132,6 @@ fn group_headers_toggle_by_press_and_keyboard_and_filter_auto_expands() {
     assert_eq!(all.expanded, Some(true), "All starts expanded");
     assert!(has(&rt, "nav-conn-c00"), "a connection row is mounted");
 
-    // Press collapses All; its rows unmount while the header stays addressable.
     press_key(&mut rt, "nav-group-all");
     assert_eq!(
         element(&rt, "nav-group-all").expanded,
@@ -157,7 +141,6 @@ fn group_headers_toggle_by_press_and_keyboard_and_filter_auto_expands() {
     assert!(!has(&rt, "nav-conn-c00"), "collapsed All hides its rows");
     assert!(has(&rt, "nav-conn-recent-c00") || has(&rt, "nav-group-recent-empty"));
 
-    // Press again re-expands it.
     press_key(&mut rt, "nav-group-all");
     assert_eq!(
         element(&rt, "nav-group-all").expanded,
@@ -166,7 +149,6 @@ fn group_headers_toggle_by_press_and_keyboard_and_filter_auto_expands() {
     );
     assert!(has(&rt, "nav-conn-c00"), "rows are back");
 
-    // Right/Left on the focused header collapse and expand it.
     let (x, y) = rt.find("nav-group-recent").expect("recent header");
     rt.pointer_down(x, y);
     rt.pointer_up(x, y);
@@ -193,7 +175,6 @@ fn group_headers_toggle_by_press_and_keyboard_and_filter_auto_expands() {
         "Left collapsed Recent"
     );
 
-    // Search flattens the groups, including explicitly collapsed groups.
     press_key(&mut rt, "nav-group-all");
     assert_eq!(element(&rt, "nav-group-all").expanded, Some(false));
     rt.state.navigator_filter = rune::TextEdit::new("Local 03".to_owned());
@@ -206,9 +187,6 @@ fn group_headers_toggle_by_press_and_keyboard_and_filter_auto_expands() {
     );
 }
 
-// ---------------------------------------------------------------------------
-// 2. Connection row filtering (name / engine / id) and per-group empty states.
-// ---------------------------------------------------------------------------
 
 #[test]
 fn filter_flattens_and_narrows_connection_rows() {
@@ -227,7 +205,6 @@ fn filter_flattens_and_narrows_connection_rows() {
         "React omits a Recent section with no history"
     );
 
-    // By name.
     rt.state.navigator_filter = rune::TextEdit::new("Local 05".to_owned());
     settle(&mut rt);
     assert!(has(&rt, "nav-conn-c05"), "name match stays");
@@ -238,34 +215,26 @@ fn filter_flattens_and_narrows_connection_rows() {
         );
     }
 
-    // By engine (case-insensitive substring of the engine label).
     rt.state.navigator_filter = rune::TextEdit::new("postgres".to_owned());
     settle(&mut rt);
     assert!(has(&rt, "nav-conn-c01"), "engine match stays");
     assert!(!has(&rt, "nav-conn-c00"), "SQLite row filtered out");
 
-    // The locator searches profile text (name, engine and host), so raw IDs
-    // are not a match unless the same text appears in one of those fields.
     rt.state.navigator_filter = rune::TextEdit::new("c07".to_owned());
     settle(&mut rt);
     assert!(!has(&rt, "nav-conn-c07"));
 
-    // React's ranked search yields no rows for an unmatched query.
     rt.state.navigator_filter = rune::TextEdit::new("zzz-no-match".to_owned());
     settle(&mut rt);
     assert!(!has(&rt, "nav-group-all"));
     assert!(!has(&rt, "nav-conn-c00"));
 
-    // Clearing the filter restores grouping and the full inventory.
     rt.state.navigator_filter = rune::TextEdit::new(String::new());
     settle(&mut rt);
     assert!(has(&rt, "nav-group-all"));
     assert!(has(&rt, "nav-conn-c00"));
 }
 
-// ---------------------------------------------------------------------------
-// 3. Tree selection / keyboard / reveal after an external selection change.
-// ---------------------------------------------------------------------------
 
 #[test]
 fn tree_selects_by_keyboard_and_reveals_an_externally_selected_row() {
@@ -283,7 +252,6 @@ fn tree_selects_by_keyboard_and_reveals_an_externally_selected_row() {
     );
     assert_eq!(element(&rt, "nav-conn-c00").role, "treeitem");
 
-    // Press a row: it is the Rune equivalent of selecting + opening it.
     let mut host = common::JobAdapter::new();
     host.catalog = Some(catalog());
     rt.state.desktop = Box::new(host);
@@ -295,8 +263,6 @@ fn tree_selects_by_keyboard_and_reveals_an_externally_selected_row() {
         "pressing a row records it as recent"
     );
 
-    // The flat tree follows the expanded connection into its catalog before
-    // traversing the next profile and allows keyboard selection there.
     let focused = |rt: &Runtime<AppState>| {
         rt.elements()
             .into_iter()
@@ -346,7 +312,6 @@ fn tree_selects_by_keyboard_and_reveals_an_externally_selected_row() {
         Some("c02"),
         "Space presses the focused row"
     );
-    // Home/End keep focus inside the group.
     rt.key(KeyEvent {
         key: Key::End,
         mods: Mods::default(),
@@ -361,10 +326,6 @@ fn tree_selects_by_keyboard_and_reveals_an_externally_selected_row() {
         .as_deref()
         .is_some_and(|k| k.starts_with("nav-conn-") || k == "nav-group-all"));
 
-    // External selection (the `model.select` equivalent) is observed through
-    // the accessibility tree: active_descendant must name a mounted, selected
-    // row. Clear the pointer first: rune deliberately suppresses reveal while
-    // a pointer hovers a row, so the observation must be a pure state change.
     rt.pointer_leave();
     settle(&mut rt);
     rt.state.desktop_connection = Some("c40".into());
@@ -385,8 +346,6 @@ fn tree_selects_by_keyboard_and_reveals_an_externally_selected_row() {
         "the selected row reports item_selected"
     );
 
-    // ...and the selected row is revealed by scrolling, observed from the row's
-    // own rect and by point picking (not from any product-side "scrolled" flag).
     let row = element(&rt, "nav-conn-c40");
     let tree = element(&rt, "navigator-connections");
     assert!(
@@ -411,9 +370,6 @@ fn tree_selects_by_keyboard_and_reveals_an_externally_selected_row() {
     );
 }
 
-// ---------------------------------------------------------------------------
-// 4. Click target resolution through DOM keys, never viewport coordinates.
-// ---------------------------------------------------------------------------
 
 #[test]
 fn every_named_target_is_hittable_at_its_key_position() {
@@ -422,10 +378,8 @@ fn every_named_target_is_hittable_at_its_key_position() {
     host.catalog = Some(catalog());
     rt.state.desktop = Box::new(host);
     rt.poll = Some(datazen_ui::app_poll);
-    press_key(&mut rt, "nav-conn-c02"); // populate Recent so its row exists
+    press_key(&mut rt, "nav-conn-c02");
 
-    // Recent and All share a profile id. Check hit targets after the tree
-    // finishes moving the new Recent section into place.
     for _ in 0..30 {
         rt.frame(1.0 / 60.0);
     }
@@ -459,7 +413,6 @@ fn every_named_target_is_hittable_at_its_key_position() {
         );
     }
 
-    // A resolved click performs the contract action, not merely a paint check.
     press_key(&mut rt, "nav-group-all");
     assert_eq!(
         element(&rt, "nav-group-all").expanded,
@@ -474,9 +427,6 @@ fn every_named_target_is_hittable_at_its_key_position() {
     );
 }
 
-// ---------------------------------------------------------------------------
-// 5. Geometry at both required sizes in both themes, from element rects.
-// ---------------------------------------------------------------------------
 
 fn assert_no_horizontal_overflow(rt: &Runtime<AppState>, width: f32, where_: &str) {
     for e in rt.elements() {
@@ -522,7 +472,6 @@ fn navigator_fits_both_window_sizes_in_both_themes() {
             }
             assert_no_horizontal_overflow(&rt, w, &where_);
 
-            // Filtering keeps the same no-overflow invariant with all rows visible.
             rt.state.navigator_filter = rune::TextEdit::new("c1".to_owned());
             settle(&mut rt);
             assert_no_horizontal_overflow(&rt, w, &format!("{where_} filtered"));
@@ -571,8 +520,6 @@ fn mounted_connection_menu_copies_only_displayed_name_without_adapter_access() {
         profile.host = Some("not-the-mounted-name.invalid".into());
     }
     let create_runtime = || {
-        // Mount only the inventory. Unlike nav_rt, do not seed the catalog:
-        // a present desktop catalog is the signal for an open host session.
         let mut state = AppState::default();
         state.desktop_connections = Some(profiles.clone());
         let mut rt = Runtime::new(
@@ -585,7 +532,6 @@ fn mounted_connection_menu_copies_only_displayed_name_without_adapter_access() {
             },
         );
         settle(&mut rt);
-        // Trap app calls only after initial inventory has already mounted.
         rt.state.desktop = Box::new(NoAdapterAccess);
         let clipboard = rune::clipboard::memory();
         rt.use_clipboard(&clipboard);
@@ -649,8 +595,6 @@ fn mounted_connection_menu_copies_only_displayed_name_without_adapter_access() {
             !has(&rt, menu),
             "the changed inventory retires the old menu: {edge}"
         );
-        // Release a gesture captured by the old menu, not a fresh press on a
-        // different control occupying the same coordinate.
         rt.pointer_up(x, y);
         settle(&mut rt);
         assert!(
@@ -747,8 +691,6 @@ fn mounted_connection_menu_new_query_only_opens_a_blank_draft_for_the_current_sq
     };
     let item = "navigator-connection-context-item0";
 
-    // Only the advertised capability decides whether a future provider gets
-    // New Query. The profile alone still cannot grant a session.
     for (engine, title) in [
         ("test-worksheet", "common.newQuery"),
         ("test-unsupported", "common.copyName"),
@@ -795,7 +737,7 @@ fn mounted_connection_menu_new_query_only_opens_a_blank_draft_for_the_current_sq
     open(&mut rt, "c01");
     let (x, y) = rt.find(item).expect("original Query action position");
     rt.pointer_down(x, y);
-    rt.state.navigator_value_search_session_generation = Some(18); // same profile, replacement live session
+    rt.state.navigator_value_search_session_generation = Some(18);
     rt.pointer_up(x, y);
     settle(&mut rt);
     assert_eq!(rt.state.tabs.selected().map(|tab| tab.id), Some(draft));
@@ -957,8 +899,6 @@ fn mounted_sqlite_disconnect_waits_for_exact_ack_and_preserves_reopened_owner() 
         "late old receipt cannot close a reopened workspace"
     );
 
-    // A new physical owner can supersede a pending close through an
-    // independent host entry. Matching request ID alone cannot clear it.
     disconnect(&mut rt);
     let pending_successor = port.borrow().requests[1].clone();
     port.borrow_mut().owner = Some(Owner {

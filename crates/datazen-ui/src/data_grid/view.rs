@@ -30,8 +30,6 @@ use filters::filter_bar;
 use paging::{fits_empty_page_label, footer, table_data_pager};
 use sheet::sheet;
 
-// Chromium TableHeader uses h-10 (40px) for the two-line metadata header.
-// Only a typed Table Data page opts into it; row density is independent.
 const TYPED_TABLE_HEADER_H: f32 = 40.0;
 const TABLE_HEADER_PAD: f32 = 8.0;
 const TABLE_SORT_GAP: f32 = 4.0;
@@ -39,8 +37,6 @@ const TABLE_SORT_SLOT: f32 = 20.0;
 const TABLE_SORT_GLYPH: f32 = 14.0;
 const TABLE_SORT_MIN_LABEL: f32 = 36.0;
 
-/// Which grid a render call targets: the table page's or the query result's.
-/// The result keys are prefixed so both can be mounted in one frame.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GridSlot {
     Table,
@@ -127,8 +123,6 @@ impl CellPaint {
                 ),
             };
         let row_height = row_height_for_density(base, density) as f32;
-        // The host's currently opened profile, not a name from a row or
-        // the fallback demo connection. Other drivers have their own type hints.
         let file_table = slot == GridSlot::Table && state.has_file_table_profile();
         Self {
             dark,
@@ -207,8 +201,6 @@ impl CellPaint {
         }
         let item = item.sticky_left(self.gutter_width() + grid.x_of_col(col));
         if self.table_pinned == Some(col + 1) {
-            // Original Table Data marks the last pinned column. Paint only:
-            // this seam does not alter widths, content offsets or hit boxes.
             let k = crate::ui::kit::kit(self.dark);
             item.border_sides([0.0, 2.0, 0.0, 0.0], k.alpha(k.c.border_focus, 0.4))
         } else {
@@ -243,9 +235,6 @@ const RESULT_FRAME_MARGIN: f32 = 4.0;
 const RESULT_FRAME_BORDER: f32 = 1.0;
 const RESULT_COLUMN_BORDER_OPACITY: f32 = 0.3;
 
-/// Height estimate for the outer sheet before the whole Query pane is capped.
-/// React estimates regular rows at the standard density even when the user's
-/// actual grid density changes; a single real row must still be usable.
 pub(crate) fn query_result_auto_grid_height(
     state: &crate::AppState,
     grid: &DataGrid,
@@ -270,8 +259,6 @@ pub(crate) fn query_result_auto_grid_height(
 fn grid_column_type(grid: &DataGrid, slot: GridSlot, column: u32) -> Option<&str> {
     match slot {
         GridSlot::Table => grid.column_type(column),
-        // Computed columns can carry a NULL type placeholder even for
-        // non-null values. Keep the original metadata for export and edits.
         GridSlot::Result => grid
             .query_column_type(column)
             .filter(|ty| !ty.trim().eq_ignore_ascii_case("NULL")),
@@ -288,7 +275,6 @@ fn grid_header_height(grid: &DataGrid, slot: GridSlot) -> f32 {
     }
 }
 
-/// Identity of an exact empty first-page viewport, not of a placeholder.
 pub(super) fn empty_table_close_focus_key(state: &crate::AppState) -> Option<String> {
     let grid = &state.grid;
     if !fits_empty_page_label(grid.row_count(), grid.rows, grid.page())
@@ -362,8 +348,6 @@ pub fn panel(
             None,
         )
     } else if live_file {
-        // Match React's selection strip: row selection, field filtering and
-        // export share one line below the live-table transaction controls.
         let controls = Some(
             layout::flexible_row("table-grid-selection-bar")
                 .h(34.0)
@@ -419,9 +403,6 @@ pub fn panel(
             empty_focus_key.as_deref(),
         )
     };
-    // The empty viewport has no cell that can supply keyboard focus. Add
-    // a real Tab stop around the existing sheet without inventing a row or
-    // taking pointer/keyboard events from its header or neighboring controls.
     let data = if let Some(key) = empty_focus_key {
         col()
             .key(key)
@@ -509,8 +490,6 @@ pub fn panel(
     }
 }
 
-/// The query result area: the same sheet as the table page, without the filter
-/// bar and the footer, and not editable. The sync preview reuses it.
 pub fn result_panel(
     state: &crate::AppState,
     grid: &DataGrid,
@@ -523,8 +502,6 @@ pub fn result_panel(
     result_panel_with_height(state, grid, slot, ink, muted, well, dark, Some(200.0))
 }
 
-/// The live Query split owns the Result table's available height, whether
-/// estimated from its content or pinned. Sync Preview stays fixed.
 pub(crate) fn flexible_query_result_panel(
     state: &crate::AppState,
     grid: &DataGrid,
@@ -537,8 +514,6 @@ pub(crate) fn flexible_query_result_panel(
 }
 
 pub(crate) fn query_result_viewport_floor(state: &crate::AppState, dark: bool) -> f32 {
-    // Sticky header, one full density-adjusted row and room for a real
-    // horizontal gutter if the columns overflow.
     let header = state
         .results
         .grid
@@ -619,7 +594,6 @@ fn result_panel_with_height(
     }
 }
 
-/// Native tables already show staged counts in the transaction bar.
 pub(super) fn status_line(grid: &DataGrid, has_transaction_bar: bool) -> String {
     let mut parts = vec![t("hub.gridShape")
         .replace("{rows}", &grid.rows.to_string())

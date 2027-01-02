@@ -1,10 +1,3 @@
-//! T106 independent audit (tester): fresh vectors for the FilterEditor
-//! shell — different columns, different condition shapes, and
-//! observation channels that do not reuse the coder's fixtures.
-//!
-//! The audit never edits the implementation; it only measures it. The
-//! mutation round (this session's evidence) temporarily broke the
-//! implementation and these probes went red before it was restored.
 
 use rune::{col, Cx, El, Env, Runtime, TextEdit};
 
@@ -18,8 +11,6 @@ use datazen_ui::i18n::t;
 
 const MIN: (f32, f32) = (960.0, 640.0);
 
-/// A fresh host: a uuid column and an untamed driver string, so the
-/// operator tables resolve differently than the coder's text/number pair.
 fn audit_columns() -> Vec<FilterColumn> {
     vec![
         FilterColumn {
@@ -37,7 +28,6 @@ fn audit_columns() -> Vec<FilterColumn> {
     ]
 }
 
-/// One condition with the no-value shape (`isNull`).
 fn null_cond(column: &str) -> FilterCondition {
     FilterCondition::new(column, "isNull", FilterValue::None)
 }
@@ -56,7 +46,6 @@ struct Audit {
     editor_state: FilterEditorState,
     mode_changes: Vec<FilterPanelMode>,
 
-    // The recorders, named apart from the coder's.
     open_calls: Vec<bool>,
     added: Vec<FilterCondition>,
     changed: Vec<(usize, FilterCondition)>,
@@ -133,10 +122,6 @@ fn text_of(rt: &Runtime<Audit>, key: &str) -> Option<String> {
 
 #[test]
 fn audit_summary_uses_the_condition_connector_not_the_request_logic() {
-    // Four applied conditions: only the third carries its own connector
-    // (OR); the rest follow the applied logic (OR here too, to make the
-    // distinction meaningful the audit flips the global to OR and marks
-    // the own one AND).
     let applied = vec![
         null_cond("deleted_at"),
         FilterCondition::new("email", "eq", FilterValue::Single("a@b.c".to_owned())),
@@ -160,7 +145,6 @@ fn audit_summary_uses_the_condition_connector_not_the_request_logic() {
         summary.contains(&format!(" {and} ")),
         "the third condition joins with its own connector, not the request logic: {summary}"
     );
-    // The conditions that follow the request logic join with OR.
     assert!(
         summary.matches(&format!(" {or} ")).count() >= 2,
         "the inherited conditions join with the request logic: {summary}"
@@ -173,8 +157,6 @@ fn audit_summary_uses_the_condition_connector_not_the_request_logic() {
 
 #[test]
 fn audit_the_badge_counts_one_channel_at_a_time() {
-    // A raw predicate is applied alongside two structured conditions:
-    // the badge counts the raw channel only.
     let rt = audit_runtime(Audit {
         open: false,
         applied: vec![
@@ -189,8 +171,6 @@ fn audit_the_badge_counts_one_channel_at_a_time() {
         Some(t("filter.rawBadge")),
         "DBR-04: one applied channel at a time, the badge counts either"
     );
-    // With structured conditions applied, React's summary lists them
-    // (the raw summary only leads when no condition is applied).
     let summary = text_of(&rt, "summary").unwrap_or_default();
     assert!(
         summary.contains("deleted_at") && summary.contains("email"),
@@ -224,7 +204,6 @@ fn audit_the_closed_add_opens_then_adds_the_first_column() {
 
 #[test]
 fn audit_apply_clears_the_recorded_expanded_row_and_respects_dirty() {
-    // Dirty via a differing draft; the editing row is preset to 1.
     let mut editor_state = FilterEditorState::default();
     editor_state.editing_index = Some(1);
     let mut rt = audit_runtime(Audit {
@@ -247,7 +226,6 @@ fn audit_apply_clears_the_recorded_expanded_row_and_respects_dirty() {
 
 #[test]
 fn audit_the_incomplete_marker_blocks_apply_and_names_the_column() {
-    // A `contains` condition with no value is incomplete.
     let mut rt = audit_runtime(Audit {
         open: true,
         applied: vec![null_cond("deleted_at")],
@@ -275,8 +253,6 @@ fn audit_the_incomplete_marker_blocks_apply_and_names_the_column() {
 
 #[test]
 fn audit_the_reset_rewrites_every_condition_that_carries_a_connector() {
-    // Three conditions, two of which carry connectors; the reset issues
-    // one onChange per rewritten condition and keeps the rest intact.
     let mut rt = audit_runtime(Audit {
         open: true,
         draft: vec![
@@ -345,7 +321,6 @@ fn audit_the_raw_pane_applies_only_a_nonblank_predicate() {
         "the predicate is applied verbatim, whitespace included"
     );
 
-    // A blank predicate cannot apply.
     let mut rt = audit_runtime(Audit {
         open: true,
         wire_modes: true,
@@ -370,7 +345,6 @@ fn audit_the_any_column_pane_applies_the_draft_and_reports_the_scope() {
         editor_state,
         ..Audit::default()
     });
-    // The counts come through the i18n template: 0 skipped by default.
     let scope = text_of(&rt, "any-column-scope").unwrap_or_default();
     assert!(
         scope.contains('0'),
@@ -406,11 +380,9 @@ fn audit_the_chip_row_records_edit_and_removes_with_the_index() {
 
 #[test]
 fn audit_the_closed_quiet_panel_and_the_closed_rows_geometry() {
-    // Nothing anywhere: the panel does not mount at all.
     let rt = audit_runtime(Audit { ..Audit::default() });
     assert!(rt.find("filter-editor").is_none());
 
-    // A raw predicate keeps the closed panel up and inside the window.
     let rt = audit_runtime(Audit {
         open: false,
         applied_raw: Some("y > 0".to_owned()),
@@ -454,10 +426,6 @@ fn audit_loading_keeps_every_channel_silent() {
         editor_state,
         ..Audit::default()
     });
-    // The structured pane is not mounted in Raw SQL mode, so its controls
-    // (`filter-add`, `filter-apply`, the logic row) are covered by the
-    // coder's loading probe in structured mode; this one presses the
-    // header, the raw pane and the mode row.
     for key in [
         "filter-summary-toggle",
         "filter-clear",

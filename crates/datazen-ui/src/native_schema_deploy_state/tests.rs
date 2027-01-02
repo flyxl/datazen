@@ -1,4 +1,3 @@
-//! Reviewed capability, not a stale optional preference, determines execution.
 use super::*;
 use datazen_ui_api::native_schema_deploy::Statement;
 
@@ -19,8 +18,6 @@ fn reviewed_transaction_respects_capability_and_required_plan_after_optional_off
         rollback_complete: false,
         transactional: true,
     };
-    // Turning the optional setting off, then resetting/regenerating the
-    // plan, keeps the preference but a required plan overrides it.
     assert_eq!(form.reviewed_transaction(&review), (false, true));
     form.without_transaction = true;
     assert_eq!(form.reviewed_transaction(&review), (false, false));

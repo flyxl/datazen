@@ -1,12 +1,3 @@
-//! T198 audit: the AiToolBridgeSection port, verified against the React
-//! source re-read line by line (there is no dedicated React test for
-//! this file — its only React coverage is the mount-effect wiring in
-//! AiSettingsSection.test.tsx, mirrored by the load-seam pins below).
-//! Element evidence comes from `Runtime::elements()`, presses go
-//! through real pointer events.
-//!
-//! Tester-written: every expectation below is re-derived from the JSX
-//! and its handlers.
 
 use rune::{col, El, Env, Runtime};
 
@@ -133,14 +124,8 @@ fn press(rt: &mut Runtime<AuditState>, key: &str) {
     settle(rt);
 }
 
-// The authoritative host owns merging, deduping and persisting allowlists.
-// Its actual repository journey tests cover those semantics. This view fixture
-// records requests and only installs explicit synthetic host receipts.
 
-// ---- the bridge filter and the rows ------------------------------------------
 
-/// Only wapps declaring at least one AI tool are bridge plugins; the
-/// rest never render a row.
 #[test]
 fn only_wapps_with_tools_render_plugin_rows() {
     let mut scene = AuditState::empty();
@@ -165,7 +150,6 @@ fn only_wapps_with_tools_render_plugin_rows() {
     assert!(!has(&rt, "ai-tool-bridge-section-plugins-empty"));
 }
 
-/// The empty plugins line.
 #[test]
 fn no_plugins_renders_the_empty_line() {
     let scene = AuditState::empty();
@@ -175,7 +159,6 @@ fn no_plugins_renders_the_empty_line() {
         text_of(&rt, "ai-tool-bridge-section-plugins-empty"),
         "没有已安装插件声明 AI 工具。"
     );
-    // No workflows either: its own empty line (the error is absent).
     assert!(has(&rt, "ai-tool-bridge-section-workflows-empty"));
     assert_eq!(
         text_of(&rt, "ai-tool-bridge-section-workflows-empty"),
@@ -183,8 +166,6 @@ fn no_plugins_renders_the_empty_line() {
     );
 }
 
-/// The rows press into the host with the right id and the flipped value,
-/// and the state's set logic applies (the handler's contract).
 #[test]
 fn plugin_presses_toggle_the_setting() {
     let mut scene = AuditState::empty();
@@ -196,7 +177,7 @@ fn plugin_presses_toggle_the_setting() {
         "a press alone is not persistence"
     );
     assert_eq!(rt.state.plugin_toggles, vec![("w1".to_owned(), true)]);
-    rt.state.plugin_ids = vec!["w1".into()]; // verified host receipt
+    rt.state.plugin_ids = vec!["w1".into()];
     rt.invalidate();
     settle(&mut rt);
     press(&mut rt, "ai-plugin-tool-w1-switch");
@@ -205,15 +186,12 @@ fn plugin_presses_toggle_the_setting() {
         rt.state.plugin_toggles.last(),
         Some(&("w1".to_owned(), false))
     );
-    rt.state.plugin_ids.clear(); // host's subsequent receipt
+    rt.state.plugin_ids.clear();
     rt.invalidate();
     settle(&mut rt);
     assert!(rt.state.plugin_ids.is_empty());
 }
 
-/// Workflow rows: press toggles `aiWorkflowToolIds`; the empty line
-/// yields to rows; the hint falls back to the id when the description is
-/// empty.
 #[test]
 fn workflow_rows_toggle_and_fall_back() {
     let mut scene = AuditState::empty();
@@ -243,26 +221,20 @@ fn workflow_rows_toggle_and_fall_back() {
     assert_eq!(rt.state.workflow_ids, vec!["wf-1", "wf-2"]);
 }
 
-/// The workflow load seam: a null answer is an empty list, a rejection
-/// is the error line (and the empty line yields to it).
 #[test]
 fn the_workflow_load_seam() {
     let mut state = AiToolBridgeSectionState::new();
-    // `rows ?? []`: None is empty, not an error.
     state.note_workflow_rows(None);
     assert!(state.workflows().is_empty());
     assert!(state.workflow_error().is_none());
     state.note_workflow_rows(Some(vec![workflow("wf-1", "A", "desc")]));
     assert_eq!(state.workflows().len(), 1);
-    // A rejection surfaces the message and keeps the rows.
     state.note_workflow_error("backend unreachable".to_owned());
     assert_eq!(state.workflow_error(), Some("backend unreachable"));
     assert_eq!(state.workflows().len(), 1);
-    // A later success clears the error.
     state.note_workflow_rows(None);
     assert!(state.workflow_error().is_none());
 
-    // The rendered halves: the error line replaces the empty line.
     let mut scene = AuditState::empty();
     scene
         .bridge
@@ -276,8 +248,6 @@ fn the_workflow_load_seam() {
     assert!(!has(&rt, "ai-tool-bridge-section-workflows-empty"));
 }
 
-/// Plugin descriptions are attached to the shared settings hint triggers;
-/// disabled wapps expose the disabled reason through the same hint.
 #[test]
 fn plugin_rows_use_the_shared_settings_hints() {
     let mut scene = AuditState::empty();
@@ -317,14 +287,12 @@ fn plugin_rows_use_the_shared_settings_hints() {
     );
 }
 
-/// A stored id renders checked (absent from the list = unchecked).
 #[test]
 fn stored_ids_render_checked() {
     let mut scene = AuditState::empty();
     scene.wapps = vec![wapp("w1", "Helper", true, &[("t", true)])];
     scene.plugin_ids = vec!["w1".to_owned()];
     let mut rt = rt(scene);
-    // Pressing the checked row flips it off.
     press(&mut rt, "ai-plugin-tool-w1-switch");
     assert_eq!(rt.state.plugin_ids, vec!["w1"]);
     assert_eq!(rt.state.plugin_toggles, vec![("w1".to_owned(), false)]);

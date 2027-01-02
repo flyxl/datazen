@@ -1,4 +1,3 @@
-//! Persist one migrated dialog override through the Native host's path update.
 
 use serde_json::Value;
 

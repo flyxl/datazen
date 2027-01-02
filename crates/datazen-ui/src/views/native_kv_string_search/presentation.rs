@@ -1,4 +1,3 @@
-//! Left search rail, result rows and per-mode controls.
 use super::*;
 use crate::ui::prelude::*;
 

@@ -203,7 +203,6 @@ impl datazen_ui_api::ports::TunnelPort for LiveAdapter {
     ) -> Result<datazen_ui_api::types::SavedTunnelSummary, datazen_ui_api::NativeTunnelStoreError>
     {
         self.tunnels.save_proxy(id, name, proxy, password, || {
-            // Only create a master key for a fresh, readable catalog.
             futures_executor::block_on(self.service.list_plain(&crate::host_connection_scope()))
                 .is_ok_and(|profiles| {
                     profiles.iter().all(|profile| {

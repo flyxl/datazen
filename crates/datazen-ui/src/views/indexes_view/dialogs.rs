@@ -1,9 +1,3 @@
-//! The two overlays of `IndexesView`: create-index and delete confirmation.
-//!
-//! Both are appended to the views layer as absolutely positioned scrim + layer
-//! pairs (the same shape as `ui/dialog.rs`), so they cover the table without
-//! consuming layout space. Every control emits an [`IndexesAction`] through the
-//! injected host port. The create preview borrows the actual driver plan.
 
 use crate::ui::prelude::*;
 use rune::{el, icon as rune_icon, Icon, ScrollSpec};
@@ -17,7 +11,6 @@ use super::{
     IndexesIdentity, IndexesNameEditFn, IndexesViewState, PressFn,
 };
 
-/// A small check box, shared by the column list and the unique option.
 fn check_box(checked: bool, key: &str, dark: bool) -> El {
     let k = kit(dark);
     let mut box_el = row()
@@ -69,7 +62,6 @@ fn footer_button<S: 'static>(
     )
 }
 
-/// React `CreateIndexDialog`.
 pub fn build_create<S: 'static>(
     identity: &IndexesIdentity,
     state: &IndexesViewState,
@@ -86,9 +78,6 @@ pub fn build_create<S: 'static>(
             .a11y_hidden(),
     );
 
-    // The name input is only editable when the host supplies a VM accessor;
-    // without one it is a bound, disabled display (React's value is still read
-    // for SQL generation).
     let mut field = TextField::standard("idx-name-input", &state.index_name)
         .label(t("indexes.indexName"))
         .height(32.0)
@@ -298,8 +287,6 @@ pub fn build_create<S: 'static>(
                 )),
         );
 
-    // React's dialog is modal; Rune needs the panel on the modal stack so its
-    // controls receive input above the table behind it (and Escape dismisses).
     let dismiss = emit(&host.on_action, IndexesAction::CloseCreate);
     let card = card.modal::<S>(true, move |s: &mut S| {
         if let Some(dismiss) = &dismiss {
@@ -316,7 +303,6 @@ pub fn build_create<S: 'static>(
     layer.extend(method_layer);
 }
 
-/// React `DeleteConfirmDialog`.
 pub fn build_delete<S: 'static>(
     identity: &IndexesIdentity,
     state: &IndexesViewState,

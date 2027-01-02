@@ -1,7 +1,3 @@
-//! The Variables and Details tabs: two-column key/value tables with exact
-//! localized titles and data-driven rows. React renders them as `<table>`
-//! bodies; Rune uses keyed rows so tests can observe every row without viewport
-//! coordinates.
 
 use crate::ui::prelude::*;
 
@@ -10,7 +6,6 @@ use crate::icons::ICON_TABLE;
 use super::format::{detail_keys, format_value, label_for_key};
 use super::ServerStatusVm;
 
-/// React `detailRows`: ordered/labeled key/value pairs from the status record.
 pub fn detail_rows(vm: &ServerStatusVm) -> Vec<(String, String)> {
     let status = match &vm.status {
         Some(status) => status,
@@ -51,7 +46,6 @@ fn entry(
         )
 }
 
-/// Build the Variables tab: the table when variables exist, else the empty note.
 pub fn variables(vm: &ServerStatusVm, dark: bool) -> El {
     let k = kit(dark);
     if vm.variables.is_empty() {
@@ -81,7 +75,6 @@ pub fn variables(vm: &ServerStatusVm, dark: bool) -> El {
     table
 }
 
-/// Build the Details tab: one row per visible status field.
 pub fn details(vm: &ServerStatusVm, dark: bool) -> El {
     let k = kit(dark);
     let mut table = table(k, "details", t("serverStatus.detailTitle"), None);

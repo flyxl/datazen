@@ -1,8 +1,5 @@
 use super::*;
 
-// No React test suite backs this file — these tests are the port's
-// own pins: every literal table, the DEFAULT_CHART_CONFIG constant,
-// and the Option/null/dynamic-key shapes the mirror rules promise.
 
 fn decode<T: serde::de::DeserializeOwned>(wire: serde_json::Value) -> T {
     serde_json::from_value(wire).unwrap_or_else(|error| panic!("wire decode failed: {error}"))
@@ -26,7 +23,6 @@ fn chart_types_keep_the_react_literals() {
             Some(serde_json::json!(literal))
         );
     }
-    // DEFAULT_CHART_CONFIG.chartType is 'bar'.
     assert_eq!(ChartType::default(), ChartType::Bar);
 }
 
@@ -50,7 +46,6 @@ fn aggregation_types_keep_the_react_literals() {
             Some(serde_json::json!(literal))
         );
     }
-    // DEFAULT_CHART_CONFIG.aggregation is 'none'.
     assert_eq!(AggregationType::default(), AggregationType::None);
 }
 
@@ -76,7 +71,6 @@ fn inferred_field_types_keep_the_react_literals() {
 
 #[test]
 fn sort_modes_keep_the_react_literals() {
-    // The inline union inside ChartConfig.sortBy, one row per variant.
     let table = [
         (ChartSortBy::XAsc, "x_asc"),
         (ChartSortBy::XDesc, "x_desc"),
@@ -93,7 +87,6 @@ fn sort_modes_keep_the_react_literals() {
             Some(serde_json::json!(literal))
         );
     }
-    // DEFAULT_CHART_CONFIG.sortBy is 'none'.
     assert_eq!(ChartSortBy::default(), ChartSortBy::None);
 }
 
@@ -112,9 +105,6 @@ fn default_chart_config_pins_the_react_constant() {
     assert_eq!(default.color_scheme, "default");
     assert_eq!(default.time_domain, None);
     assert_eq!(default.time_ticks, None);
-    // The React literal object, key for key: required-but-nullable
-    // fields keep their explicit `null`, the optional display
-    // extensions stay absent.
     assert_eq!(
         serde_json::to_value(&default).ok(),
         Some(serde_json::json!({
@@ -134,8 +124,6 @@ fn default_chart_config_pins_the_react_constant() {
 
 #[test]
 fn a_chart_config_round_trips_its_null_and_optional_states() {
-    // Every Option field in its Some state: the nullable keys carry
-    // values and the display extensions are present.
     let full = ChartConfig {
         chart_type: ChartType::Line,
         x_axis: Some(String::from("ts")),
@@ -168,8 +156,6 @@ fn a_chart_config_round_trips_its_null_and_optional_states() {
     let back: ChartConfig = decode(wire);
     assert_eq!(back, full);
 
-    // The None state: nullable keys stay present as explicit nulls,
-    // optional keys vanish from the wire.
     let bare = ChartConfig {
         x_axis: None,
         group_by: None,
@@ -211,8 +197,6 @@ fn chart_fields_round_trip_their_optionality() {
     assert_eq!(field.sample_values.as_ref().map(Vec::len), Some(3));
     assert_eq!(serde_json::to_value(&field).ok(), Some(wire));
 
-    // Minimal: the `?:` evidence fields absent → None, and omitted
-    // on the way back out.
     let minimal = serde_json::json!({
         "name": "flag",
         "dataType": "bool",
@@ -227,8 +211,6 @@ fn chart_fields_round_trip_their_optionality() {
 
 #[test]
 fn a_recommendation_round_trips_its_null_shape() {
-    // Unbound axes: the required-but-nullable fields are explicit
-    // nulls in and out.
     let wire = serde_json::json!({
         "chartType": "scatter",
         "xAxis": null,
@@ -248,7 +230,6 @@ fn a_recommendation_round_trips_its_null_shape() {
     assert_eq!(rec.reason, "two numeric columns, no time axis");
     assert_eq!(serde_json::to_value(&rec).ok(), Some(wire));
 
-    // Bound axes: the nullable fields present.
     let wire = serde_json::json!({
         "chartType": "bar",
         "xAxis": "category",
@@ -266,8 +247,6 @@ fn a_recommendation_round_trips_its_null_shape() {
 
 #[test]
 fn data_points_carry_dynamic_keys_in_deterministic_order() {
-    // Any column name may key the row; built in scrambled order, the
-    // same point twice compares equal and iterates sorted.
     let mut point = ChartDataPoint(BTreeMap::new());
     point
         .0
@@ -299,8 +278,6 @@ fn data_points_carry_dynamic_keys_in_deterministic_order() {
 
 #[test]
 fn data_point_values_cover_the_string_number_null_union() {
-    // The transparent newtype keeps the wire a plain JSON object with
-    // the union's three spellings in place.
     let wire = serde_json::json!({
         "category": "tools",
         "amount": 120.5,
@@ -318,47 +295,21 @@ fn data_point_values_cover_the_string_number_null_union() {
     assert_eq!(point.0.get("note"), Some(&ChartDataPointValue::Null));
     assert_eq!(serde_json::to_value(&point).ok(), Some(wire));
 
-    // An integer literal decodes as the JS double it is.
     let point: ChartDataPoint = decode(serde_json::json!({ "amount": 42 }));
     assert_eq!(
         point.0.get("amount"),
         Some(&ChartDataPointValue::Number(42.0))
     );
 
-    // The union is closed: anything beyond string | number | null
-    // (a boolean here) is not a chart data point.
     let rejected = serde_json::from_value::<ChartDataPoint>(serde_json::json!({
         "flag": true
     }));
     assert!(rejected.is_err());
 }
 
-// ── audit pins (T090) ──
-//
-// The port's own pins above caught 19 of the audit's 23 mutations.
-// Two of the four survivors changed no observable behavior (removing
-// `#[serde(transparent)]` from the newtype — serde_json forwards
-// newtype structs to the inner value anyway — and reordering the
-// untagged union's disjoint variants), so nothing to pin; the other
-// two were real gaps, closed here:
-//
-// - dropping a name from lib.rs's `pub use chart_types::{…}` (the
-//   audit dropped `ChartDataPointValue`) left all tests green and all
-//   three crates checking — every test in this module speaks `super::`,
-//   and no downstream crate consumes the names through the crate root
-//   yet, so the public surface the UI glue will import was unpinned;
-// - widening `ChartType` with a sixth variant left every table green —
-//   the tables pin that the React members exist, not that nothing else
-//   does, so the closedness TS guarantees at compile time had no
-//   runtime pin (the untagged union already had one: the bool
-//   rejection above).
 
 #[test]
 fn the_chart_vocabulary_is_reexported_at_the_crate_root() {
-    // Every one of the nine re-exported names resolves through the
-    // crate root (`pub use chart_types::{…}` in lib.rs) — this pin
-    // uses `crate::` paths only, so a dropped re-export stops this
-    // file from compiling instead of silently shrinking the surface.
     let config: crate::ChartConfig = crate::ChartConfig::default();
     assert_eq!(config.chart_type, crate::ChartType::Bar);
     assert_eq!(config.aggregation, crate::AggregationType::None);
@@ -392,11 +343,6 @@ fn the_chart_vocabulary_is_reexported_at_the_crate_root() {
 
 #[test]
 fn the_literal_unions_are_closed() {
-    // TS's closed string-literal unions are compile-time contracts;
-    // the runtime mirror is serde refusing a non-member literal. The
-    // near-misses below are all spellings a widened enum would gladly
-    // accept — `Heatmap` in the audit's surviving mutant would have
-    // decoded "heatmap" as a chart type.
     for unknown in ["heatmap", "histogram", "table"] {
         let rejected = serde_json::from_value::<ChartType>(serde_json::json!(unknown));
         assert!(rejected.is_err());

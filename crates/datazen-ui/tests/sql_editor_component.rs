@@ -1,4 +1,3 @@
-//! Exercise the Rune Kit field through the same application view as native Query.
 #[path = "query_panel/workspace.rs"]
 mod workspace;
 
@@ -183,8 +182,6 @@ fn a_workspace_comment_can_be_undone_without_executing_or_losing_focus() {
 
 #[test]
 fn toggle_sql_line_comment_rules() {
-    // The same real CodeMirror-style command now owns these former string
-    // helper vectors, including one undo, no execution and editor focus.
     for (before, expected) in [
         ("a\n\nb", "-- a\n\n-- b"),
         ("-- a\n\n  -- b", "a\n\n  b"),

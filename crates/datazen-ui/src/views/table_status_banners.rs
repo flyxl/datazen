@@ -1,14 +1,3 @@
-//! `TableStatusBanners`, ported 1:1 from
-//! `packages/frontend/src/windows/connection/TableStatusBanners.tsx` (DB-06).
-//!
-//! The status strip above the toolbar: an error banner (copyable, with Retry),
-//! the "changes are still staged" hint shown only when both an error and staged
-//! work exist, and the insert-degraded notice in its own live region. Every
-//! data-testid from the E2E specs is kept as a Rune key. Retry goes through an
-//! injected host port — no fake IPC.
-//!
-//! `data_grid::view` mounts this strip for Native table pages; the Native
-//! table transaction state bridge supplies its snapshot and retry action.
 
 use crate::ui::prelude::*;
 use std::rc::Rc;
@@ -16,7 +5,6 @@ use std::rc::Rc;
 use crate::ui::bind_action as emit;
 use crate::ui::copyable::CopyableError;
 
-/// Host-owned projection of the banner props.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct TableStatusBannersVm {
     pub error: Option<String>,
@@ -24,7 +12,6 @@ pub struct TableStatusBannersVm {
     pub insert_notice: Option<String>,
 }
 
-/// The only host intent in the React source.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TableStatusBannersAction {
     Retry,
@@ -32,7 +19,6 @@ pub enum TableStatusBannersAction {
 
 type ActionFn<S> = Rc<dyn Fn(&mut S, TableStatusBannersAction) + 'static>;
 
-/// Build the three conditional banners into one column (React's fragment).
 pub fn build<S: 'static>(
     vm: &TableStatusBannersVm,
     on_action: Option<ActionFn<S>>,
@@ -72,7 +58,6 @@ pub fn build<S: 'static>(
         }
     }
 
-    // React uses `insertNotice && (...)`: only the empty string is falsy.
     if let Some(notice) = vm
         .insert_notice
         .as_deref()

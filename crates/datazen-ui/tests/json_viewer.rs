@@ -143,7 +143,6 @@ fn tree_default_shows_root_and_first_level_and_hides_deep_level_and_toggle_works
     rt.frame(0.0);
     assert!(rt.find("jv-node-root").is_some(), "root present");
     assert!(rt.find("jv-node-root.a").is_some(), "first-level child present");
-    // depth 3 node (child of depth-2 collapsed node root.a.b) must not appear
     assert!(
         rt.find("jv-node-root.a.b.c").is_none(),
         "3rd/deep level must not appear by default"
@@ -155,7 +154,6 @@ fn tree_default_shows_root_and_first_level_and_hides_deep_level_and_toggle_works
         .filter_map(|e| e.key.clone())
         .filter(|k| k.starts_with("jv-node-"))
         .collect();
-    // Toggle root: collapse hides its descendants (not generated).
     click(&mut rt, "jv-toggle-root");
     rt.frame(1.0 / 60.0);
     assert!(
@@ -172,7 +170,6 @@ fn tree_default_shows_root_and_first_level_and_hides_deep_level_and_toggle_works
         after.len() < before.len(),
         "collapsed descendants not generated: before={before:?} after={after:?}"
     );
-    // Toggle root again: children reappear.
     click(&mut rt, "jv-toggle-root");
     rt.frame(1.0 / 60.0);
     assert!(

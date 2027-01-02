@@ -1,4 +1,3 @@
-//! The real Dashboard's two destructive confirmations.
 
 use crate::ui::prelude::*;
 use datazen_ui_api::native_dashboard_delete::{Error, Review, Target, Widget};
@@ -243,7 +242,6 @@ pub(in crate::views) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>)
     let mut dialog = Dialog::new(key, t(title))
         .open_at(serial)
         .fit()
-        // Rune paints the outline without reserving CSS border space.
         .header_pad((21.0, 18.0))
         .body_pad((21.0, 16.0))
         .footer_pad((21.0, 12.0))

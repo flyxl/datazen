@@ -61,17 +61,13 @@ fn the_http_status_keeps_the_null_and_absent_families_apart() {
         token: None,
     };
     let wire = encode(&status);
-    // `?: T | null` legs keep explicit nulls…
     assert_eq!(wire["url"], serde_json::Value::Null);
     assert_eq!(wire["port"], serde_json::Value::Null);
     assert_eq!(wire["tokenLast4"], serde_json::Value::Null);
-    // …while the plain `?:` token leg stays absent (the token never
-    // rides a status poll).
     assert!(wire.get("token").is_none());
     let back: McpHttpStatus = decode(wire);
     assert_eq!(back, status);
 
-    // The minted-token response carries the token once, with the last-4.
     let minted = McpHttpStatus {
         url: Some("http://127.0.0.1:39187/mcp".into()),
         port: Some(39187),
@@ -82,7 +78,6 @@ fn the_http_status_keeps_the_null_and_absent_families_apart() {
     let wire = encode(&minted);
     assert_eq!(wire["token"], "dz_mcp_9f2c…");
     assert_eq!(wire["tokenLast4"], "9f2c");
-    // The stopped listener says `none`.
     let stopped: McpHttpStatus = decode(serde_json::json!({
         "running": false,
         "enabled": false,
@@ -115,7 +110,6 @@ fn an_approval_request_round_trips_its_scope_and_expiry() {
     assert_eq!(wire["tool"], "sql_query");
     assert_eq!(wire["arguments"]["limit"], 10);
     assert_eq!(wire["timeoutMs"], 60_000);
-    // The absent namespace keeps its explicit null.
     assert_eq!(wire["namespace"], serde_json::Value::Null);
     let back: McpApprovalRequest = decode(wire);
     assert_eq!(back, request);
@@ -141,7 +135,6 @@ fn an_audit_record_round_trips() {
     let wire = encode(&record);
     assert_eq!(wire["decision"], "read");
     assert_eq!(wire["index"], 7);
-    // The scope legs keep explicit nulls.
     assert_eq!(wire["connectionId"], serde_json::Value::Null);
     assert_eq!(wire["reason"], serde_json::Value::Null);
     let back: McpAuditRecord = decode(wire);
@@ -150,11 +143,9 @@ fn an_audit_record_round_trips() {
 
 #[test]
 fn server_id_validation_mirrors_the_rust_kernel_rule() {
-    // `^[a-zA-Z0-9_-]+$` — one or more of alphanumerics, `-`, `_`.
     for valid in ["fs", "Postgres_92", "tool-1", "A_b-C9"] {
         assert!(is_valid_mcp_server_id(valid), "{valid:?} must be valid");
     }
-    // Empty, whitespace, other punctuation and non-ASCII all fail.
     for invalid in ["", " ", "a b", "a/b", "a.b", "中文", "a!"] {
         assert!(
             !is_valid_mcp_server_id(invalid),

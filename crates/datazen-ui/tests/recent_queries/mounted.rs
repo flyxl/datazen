@@ -1,5 +1,3 @@
-//! Exercise actual home surfaces and their typed history job/receipt owner.
-//! The fake React props are not part of the production state.
 
 use datazen_ui::{app_key, app_poll, view, AppState, Section};
 use datazen_ui_api::{

@@ -1,27 +1,9 @@
-//! T0-11 audit: independent probes for the temporal editor contract.
-//!
-//! The coder's `tests/temporal_input.rs` covers the happy path of each kind.
-//! This file re-derives the contract from the React reference
-//! (`packages/frontend/src/lib/cellEditorKind.ts::coerceTemporal`,
-//! `CellEditorHost.tsx`) and pins the parts the coder did not:
-//!
-//! - the real-calendar rule (leap years, century rule) and its literal
-//!   `cellEditor.invalidDate` sentence;
-//! - the 24h boundary and zero-padded `HH:MM:SS` of time cells;
-//! - the separator the user typed in datetime cells and their literal
-//!   `cellEditor.invalidDateTime` sentence;
-//! - the literal `cellEditor.notNull` sentence and "no commit, no leave";
-//! - `.on_key` on both `TextField` build paths (kit and direct) and that a
-//!   plain field still traverses on `Tab`;
-//! - the error/hint line and the explicit width inside both windows.
 
 use rune::{col, Cx, El, Env, Key, KeyEvent, Mods, Runtime, TextEdit, Tx};
 
 use datazen_ui::ui::field::TextField;
 use datazen_ui::ui::temporal_input::{TemporalKind, TemporalValueInput};
 
-/// Exact zh-CN sentences the React editor shows; they are asserted as
-/// rendered text, not through `t()` again.
 const INVALID_DATE: &str = "请输入有效日期 (YYYY-MM-DD)";
 const INVALID_TIME: &str = "请输入有效时间 (HH:MM:SS)";
 const INVALID_DATETIME: &str = "请输入有效的日期和时间 (YYYY-MM-DDTHH:MM:SS)";
@@ -248,8 +230,6 @@ fn not_null_refuses_the_empty_value_on_enter_and_tab_without_leaving() {
         nullable: false,
         ..Probe::default()
     });
-    // `validation_error` runs during build, so the refusal is already visible
-    // before any key; React clears it only after a failed attempt.
     assert_eq!(
         text_of(&rt, "when-error").as_deref(),
         Some(NOT_NULL),
@@ -321,9 +301,6 @@ fn on_key_is_wired_on_the_direct_build_path_too() {
     }
 
     fn direct_view(state: &Direct, _cx: &mut Cx<Direct>) -> El {
-        // `.ink` is what selects `TextField::build_direct`. The handler also
-        // records that it ran: Rune's own Tab traversal reaches `next-field`
-        // anyway, so the flag — not the focus alone — proves the wiring.
         let keyed = |state: &mut Direct, event: &KeyEvent, tx: &mut Tx| {
             if event.key == Key::Tab {
                 state.key_ran = true;

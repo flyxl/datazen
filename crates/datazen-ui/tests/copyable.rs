@@ -39,20 +39,17 @@ fn copyable_view(_state: &Probe, _cx: &mut Cx<Probe>) -> El {
 
 fn copyable_disconnected(_state: &Probe, _cx: &mut Cx<Probe>) -> El {
     let k = datazen_ui::ui::kit::kit(true);
-    // No copy_button: control absent, so copy cannot happen via UI.
     let w = CopyableError::new("probe-copy", "exact message").build::<Probe>(k);
     rune::col().w(480.0).h(240.0).padding(8.0).child(w)
 }
 
 fn mono_face_view(_state: &Probe, _cx: &mut Cx<Probe>) -> El {
     let k = datazen_ui::ui::kit::kit(true);
-    // "i" is narrow in proportional faces but fixed-width in monospace.
     let sample = "iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii";
     let plain = CopyableError::new("probe-plain", sample).build::<Probe>(k);
     let mono = CopyableError::new("probe-mono", sample)
         .mono(true)
         .build::<Probe>(k);
-    // Same structure as CopyableError (non-button): col(w_full) > text(mono).
     let ref_mono = rune::col().key("ref-mono-wrap").w_full().child(
         rune::text(sample)
             .key("ref-mono")
@@ -111,7 +108,6 @@ fn copy_control_copies_exact_message_and_reaches_probe() {
 
 #[test]
 fn copy_reverse_verification_disconnects_control() {
-    // Reverse: without copy_button, no copy control is mounted and clipboard/probe unchanged.
     let clipboard = rune::clipboard::memory();
     clipboard.set_text("kept");
     let mut rt = Runtime::new(Probe::default(), copyable_disconnected, (640.0, 320.0), env());
@@ -150,7 +146,6 @@ fn mono_variant_uses_mono_face_and_is_not_an_alert() {
 
     let ref_mono = element(&rt, "ref-mono").rect;
     let ref_plain = element(&rt, "ref-plain").rect;
-    // Mono copyable text must match mono-styled reference metrics.
     assert!(
         (mono_text.rect[2] - ref_mono[2]).abs() <= 1.0
             && (mono_text.rect[3] - ref_mono[3]).abs() <= 1.0,

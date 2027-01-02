@@ -1,4 +1,3 @@
-//! Mount the title button, feedback and selected editor drawer.
 use super::*;
 
 pub(crate) fn button(

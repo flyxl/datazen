@@ -1,4 +1,3 @@
-//! Reviewed local clear: exact opener/nonce, cancellation and delivery ownership.
 use super::{ClearFlight, ClearStage, GlobalQueryHistoryState};
 use crate::state_def::AppState;
 use datazen_ui_api::native_query_retention::{Choice, Nonce, Outcome, Owner, Request, Surface};
@@ -36,7 +35,7 @@ impl AppState {
             return;
         }
         let h = &mut self.global_query_history;
-        h.picking = None; // A newly reviewed clear supersedes any unanswered export picker.
+        h.picking = None;
         h.clear_serial = h.clear_serial.wrapping_add(1);
         let owner = Owner {
             surface: Surface::GlobalHistory,
@@ -179,8 +178,6 @@ impl AppState {
                 if visible {
                     h.vm.selected.clear();
                 }
-                // Exact old confirm already committed; refresh a reopened Global History
-                // without replacing its query, focus, or open epoch.
                 self.read_global_query_history();
             }
             (_, Err(_)) if visible => {

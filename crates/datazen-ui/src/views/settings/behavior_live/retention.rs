@@ -1,5 +1,3 @@
-//! Settings history cleanup. Each scope keeps its own request, cancellation
-//! and form epoch even when another scope is visible.
 use super::AppState;
 use chrono::DateTime;
 use datazen_ui_api::{
@@ -233,8 +231,6 @@ impl AppState {
             cleanup.dismissed_focus = None;
             return false;
         }
-        // Review is disabled until the exact cancellation is drained. Asking
-        // during dismissal alone would focus a disabled/old presentation.
         if form.locked() {
             return false;
         }
@@ -318,7 +314,6 @@ impl Scope {
                     phase: Phase::Cancel,
                 })
             }
-            // Retry a rejected Cancel at most once. Confirm is never retried.
             Err(Error::Busy) if allow_one_busy_retry => {
                 if let Some(intent) = self.form_mut(state).deferred_cancel.as_mut() {
                     intent.one_retry = true;
@@ -336,7 +331,6 @@ impl Scope {
         }
         let form = self.form_mut(state);
         let preview = form.preview.take();
-        // Keep the exact in-flight owner and deferred cancellation across route changes.
         *form = Form {
             epoch: form.epoch.saturating_add(1),
             serial: form.serial,
@@ -453,13 +447,11 @@ impl Scope {
                     form.deferred_cancel = None;
                 }
             }
-            (Phase::Cancel, _) => {} // Keep exact intent for explicit retry; never reopen consent.
+            (Phase::Cancel, _) => {}
             (_, Err(error)) if visible => form.feedback = Some(error_feedback(error)),
             (_, Ok(_)) if visible => form.feedback = Some(Feedback::Unavailable),
             _ => {}
         }
-        // Neither history view is on this route. Their ordinary loads
-        // read the corresponding real committed store.
         true
     }
     fn ask(self, state: &mut AppState, epoch: u64) {
@@ -520,8 +512,6 @@ impl Scope {
                 },
             );
             if self.form(state).in_flight.is_none() {
-                // Definite non-admission only: release the old nonce; no automatic
-                // retry of Confirm, and any next deletion needs a new review.
                 self.cancel_review(state, owner, preview.nonce);
             }
         } else {

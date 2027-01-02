@@ -1,6 +1,3 @@
-//! Anchored Unix history file access shared by query and workflow journals.
-//! The two repositories own record validation, locking, and cache publication.
-//! Rows retain their exact JSON bytes, including fields unknown to this host.
 use crate::json_spans::SpanReader;
 use rustix::{
     fs::{open, openat, renameat, unlinkat, AtFlags, Mode, OFlags},
@@ -167,8 +164,6 @@ impl<E> HistoryFile<E> {
         Ok((before, rows))
     }
 
-    /// Final freshness and ownership checks run under the caller's sidecar lock.
-    /// The authorization guard must span the rename.
     pub(crate) fn replace<'a, A>(
         &self,
         path: &Path,

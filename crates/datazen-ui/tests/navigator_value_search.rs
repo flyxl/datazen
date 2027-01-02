@@ -1,5 +1,3 @@
-//! The mounted navigator-to-search flow, with a controllable adapter so a late
-//! answer and a reconnect to the same ID can be delivered deterministically.
 use std::{
     cell::RefCell,
     rc::Rc,
@@ -108,9 +106,6 @@ impl datazen_ui_api::ports::TablePort for SearchAdapter {
 impl DesktopAdapter for SearchAdapter {}
 
 fn press(rt: &mut Runtime<AppState>, key: &str) {
-    // A scripted click must target the user's settled control: find() also
-    // reports entering boxes, while the old input is still taking its
-    // former width as the search button arrives on connection.
     rt.settle_all();
     rt.frame(1.0 / 60.0);
     let (x, y) = rt.find(key).unwrap_or_else(|| panic!("missing {key}"));
@@ -175,7 +170,6 @@ fn connected_search_uses_the_navigator_scope_and_rejects_closed_or_replaced_resu
     };
     *host_scope.borrow_mut() = Some(scope.clone());
     open_fixture(&mut rt, &scope);
-    // A different database stored on a SQL tab must not become navigator scope.
     let tab = rt
         .state
         .open_query_tab("Second database")
@@ -204,7 +198,6 @@ fn connected_search_uses_the_navigator_scope_and_rejects_closed_or_replaced_resu
     assert_eq!(first.0.session, scope.session_generation);
     assert_eq!((first.1, &*first.2), (ValueMatch::Contains, "user-42"));
 
-    // Closing via Escape leaves the SQL tab as it was and drops late results.
     rt.key(KeyEvent {
         key: Key::Escape,
         mods: Mods::default(),
@@ -224,7 +217,6 @@ fn connected_search_uses_the_navigator_scope_and_rejects_closed_or_replaced_resu
     press(&mut rt, "value-search-start");
     let second = jobs.borrow()[1].3.clone();
 
-    // A reconnect to the same profile must discard the old worker session.
     scope.session_generation = rt.state.next_read_generation();
     *host_scope.borrow_mut() = Some(scope.clone());
     open_fixture(&mut rt, &scope);

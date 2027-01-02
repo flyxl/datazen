@@ -1,5 +1,3 @@
-//! Navigation metadata shared by the Tools page and its detached windows.
-//! The tool key, localization domain and host operation are distinct identities.
 use crate::{
     native_transfer_state::{MigrationStep, NativeTool},
     AppState,
@@ -22,8 +20,6 @@ pub(super) struct Wizard {
 
 impl NativeTool {
     pub(super) fn wizard(self) -> &'static Wizard {
-        // The same prefix identifies the forward/back buttons for keyboard
-        // navigation, the progress strip and the endpoint pickers.
         macro_rules! wizard {
             ($prefix:literal, $domain:literal, $title:literal, $operation:ident,
              $launcher:literal, $caption:literal, [$($step:ident),+]) => {

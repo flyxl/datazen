@@ -1,44 +1,3 @@
-//! The React `windows/connection/ConnectionPage.tsx` port: the connection
-//! window's root container.
-//!
-//! React's `ConnectionPage` is the whole desktop window: a `WindowChromeSlot`
-//! title bar (menu bar + optional back + theme toggle), a workspace-mode
-//! sidebar, a resizable navigator + content column (toolbar, tab strip, page
-//! body, status bar) and a set of dialog hosts. Rune's root view is exactly
-//! that window, so this module is the 1:1 home for the glue that belongs to
-//! `ConnectionPage` itself; every visible piece is *composed* from the existing
-//! views rather than re-implemented:
-//!
-//! * `views::rail_view` — React's `WorkspaceModeSidebar`.
-//! * `views::navigator_panel` + `splitter::splitter_handle` — the navigator
-//!   aside and its resize handle (React `useResizable`).
-//! * `views::content_toolbar` / `tab_strip` / `page_body` /
-//!   `content_status_bar` — the content workspace (React `ContentView` plus
-//!   its toolbar / tabs / status bar).
-//! * `views::modal_layer` — the confirm / result dialog hosts.
-//!
-//! Adaptations forced by the host contract (recorded as leftovers, not silent
-//! drops):
-//!
-//! * React's `WindowChromeSlot` maps to Rune's self-drawn 40pt band. The
-//!   titlebar menu uses only actions the native host can perform, and the theme toggle
-//!   is the React `ThemeToggle` port under the existing `datazen-theme-toggle`
-//!   key. Removal stage: when a Rune menu-bar base lands, replace the empty
-//!   host with it (no key changes needed).
-//! * The host's `Section` enum combines React's workspace modes and Settings.
-//!   Settings still occupies the entire body, with no mode rail or
-//!   database chrome. Entering it records the previous Section, so Back
-//!   restores that mode and its existing state.
-//! * React's per-tab connection state machine is page-level here: the host's
-//!   open job (`connect_loading` + `connecting_connection_id`) drives one
-//!   connecting spinner. The Connections home composes it over its own lane
-//!   (`connection_open_view::compose_home`); a workspace switch to another
-//!   saved connection swaps the content panes to the same spinner, and a
-//!   failed open lands the retry/close surfaces (`connection_open_view`).
-//!   React's panel store and cross-window bus are still not modelled.
-//!
-//! No new colours: every surface and ink comes from `rune::tok::theme`. Icons
-//! come from the registry (`crate::icons`).
 
 use super::*;
 use crate::ui::prelude::*;
@@ -51,16 +10,12 @@ use datazen_ui_api::WorkspaceApi;
 use rune::tok;
 use rune::Cx;
 
-/// The connection page: Rune's root view. See the module docs for the compose
-/// map and the honest host-contract adaptations.
 pub fn connection_page(state: &AppState, cx: &mut Cx<AppState>) -> El {
     state.system_dark.set(cx.system_dark());
     let dark = state.dark_theme();
     let theme = crate::ui::theme::app_theme(dark);
     let chrome = cx.chrome_insets();
 
-    // One window-level overlay layer: dialogs, select listboxes and the
-    // theme toggle's popover mount here (page_body takes the same vec).
     let mut layer = modal_layer(state, theme, dark);
     crate::app::native_workspace_sql_file::mount(state, dark, &mut layer);
     crate::app::dropped_sql::mount(state, dark, &mut layer);
@@ -68,18 +23,13 @@ pub fn connection_page(state: &AppState, cx: &mut Cx<AppState>) -> El {
     let mut rail_hints = Vec::new();
 
     let titlebar = connection_titlebar(state, dark, chrome, &mut layer);
-    // Only Dashboard Expand spans the whole body below the title bar.
-    // Keep general dialogs, Settings and all other modes on their old layers.
     let mut dashboard_body_overlays = Vec::new();
 
     let body = layout::full_row("datazen-body").flex_height().min_w(0.0);
 
-    // One layer serves either body (declared above, before the titlebar).
     let body = if state.active == Section::Settings {
         body.child(settings_page(state, theme, dark, &mut layer).h_full())
     } else {
-        // React mounts ConnectionNavigatorTree in its database workspace only;
-        // Rune splits that workspace between the landing and the live tabs.
         let mut body = body.child(rail_view(state, dark, &mut rail_hints));
         if matches!(state.active, Section::Connections | Section::Workspace) {
             if state.navigator_hidden {
@@ -103,9 +53,6 @@ pub fn connection_page(state: &AppState, cx: &mut Cx<AppState>) -> El {
                 );
             }
         }
-        // These React modes mount their page directly, outside the database
-        // ContentView. Each existing Rune page owns its own controls and
-        // any padding, with no generic database title or status footer.
         let embedded = match state.active {
             Section::Dashboards => {
                 Some(page_body(state, theme, dark, &mut dashboard_body_overlays))
@@ -131,10 +78,6 @@ pub fn connection_page(state: &AppState, cx: &mut Cx<AppState>) -> El {
         .fill(theme.bg)
         .on_key_preview(crate::views::content_view::query_detail_key_preview)
         .on_paste(|state: &mut AppState, text, _| {
-            // Same routing as the React page's focused editor/grid: an OS paste
-            // lands here when no platform text field owns the focus.
-            // A focused ER text field receives its own paste before
-            // this window fallback. Never lend that fallback to a hidden tab.
             if let Some(yaml) = state.focused_workflow_yaml_mut().filter(|yaml| yaml.focused()) {
                 yaml.insert(text);
             } else if state.active == Section::Workspace
@@ -165,13 +108,7 @@ pub fn connection_page(state: &AppState, cx: &mut Cx<AppState>) -> El {
         .children(layer)
 }
 
-/// The content workspace: toolbar, tab strip (Workspace only), page body and
-/// status bar. Composed from the existing chrome/view functions so the keys
-/// existing tests pin (`content-toolbar`, `tab-strip`, `content-status-bar` and
-/// `page_body`'s per-section keys) do not move.
 fn connection_content(state: &AppState, theme: tok::Theme, dark: bool, layer: &mut Vec<El>) -> El {
-    // T199 (ContentView port): the componentized view owns the toolbar / tab
-    // strip / body / status-bar composition and the VM's conditional gates.
     let vm = crate::views::content_view::ContentViewVm::from_host(state);
     connection_content_with_vm(state, theme, dark, &vm, layer)
 }
@@ -180,7 +117,6 @@ fn plain_content_view(vm: &crate::views::content_view::ContentViewVm) -> bool {
     !vm.show_drawers() && vm.document_vm.is_none()
 }
 
-/// React’s populated disconnected landing occupies the full content lane.
 pub(super) fn plain_connections_home(
     state: &AppState,
     vm: &crate::views::content_view::ContentViewVm,
@@ -193,7 +129,6 @@ pub(super) fn plain_connections_home(
         && plain_content_view(vm)
 }
 
-/// A live connected landing with no visible panel uses its own sole inset.
 pub(super) fn plain_connected_sql_home(
     state: &AppState,
     vm: &crate::views::content_view::ContentViewVm,
@@ -203,7 +138,6 @@ pub(super) fn plain_connected_sql_home(
         && super::connection_workspace_home::empty_connected_sql_home(state)
 }
 
-/// React's plain table pane starts immediately below its toolbar and tabs.
 pub(super) fn plain_live_file_table(
     state: &AppState,
     vm: &crate::views::content_view::ContentViewVm,
@@ -211,7 +145,6 @@ pub(super) fn plain_live_file_table(
     super::workspace::live_file_table_page(state) && plain_content_view(vm)
 }
 
-/// The original selected Query panel fills its database content lane.
 fn plain_query_workspace(state: &AppState, vm: &crate::views::content_view::ContentViewVm) -> bool {
     state.active == Section::Workspace
         && state.native_kv.is_none()
@@ -220,8 +153,6 @@ fn plain_query_workspace(state: &AppState, vm: &crate::views::content_view::Cont
         && plain_content_view(vm)
 }
 
-/// The same content column with an explicit view model. The current Navigator
-/// owner mounts its actual object tab within ContentView itself.
 pub fn connection_content_with_vm(
     state: &AppState,
     theme: tok::Theme,
@@ -233,9 +164,6 @@ pub fn connection_content_with_vm(
     let plain_table = plain_live_file_table(state, vm);
     let plain_home = plain_connections_home(state, vm);
     let connected_home = plain_connected_sql_home(state, vm);
-    // A live database panel owns the complete content lane, including its
-    // footer. Side drawers squeeze the panel row only; they do not inset the
-    // status bar or the outer ContentView shell.
     let flush_panel = state.active == Section::Workspace && vm.has_active_panel;
     let page_inset = if plain_query || plain_table || plain_home || connected_home || flush_panel {
         0.0
@@ -253,13 +181,9 @@ pub fn connection_content_with_vm(
         .py(page_inset)
         .gap(sibling_gap)
         .fill(theme.bg)
-        // Thread the single overlay layer through the ContentView port down to
-        // `page_body`, so workspace select listboxes mount into the same layer
-        // `connection_page` mounts once at the root (no second scrim).
         .child(crate::views::content_view::build(
             state, theme, dark, vm, layer,
         ))
-        // T337: the document browser composes here when a host supplies its VM.
         .child({
             let mut doc_slot = layout::flexible_row("doc-view-host");
             if let Some(document) = vm.document_vm.as_ref() {
@@ -278,8 +202,6 @@ pub fn connection_content_with_vm(
         })
 }
 
-/// Native database panes use the current session. A pending or failed open is
-/// the explicit selected connection, so its saved profile supplies the title.
 fn connection_caption(state: &AppState) -> String {
     match state.active {
         Section::Settings => t("win.settings").to_owned(),
@@ -322,8 +244,6 @@ fn connection_caption(state: &AppState) -> String {
     }
 }
 
-/// The title band: React's `titleBarLeft` (back + menu bar), the centred title,
-/// and the theme toggle. All chrome keys existing tests pin are kept verbatim.
 fn connection_titlebar(
     state: &AppState,
     dark: bool,
@@ -336,8 +256,6 @@ fn connection_titlebar(
     let mut left = row().key("rune-titlebar-left").gap(CONTROL_GAP).center_y();
     let mut left_width = 0.0;
 
-    // React shows the back arrow only on the settings view. Rune's settings is
-    // a Section, so the same control appears when that Section is active.
     if state.active == Section::Settings {
         left_width += BACK_WIDTH + CONTROL_GAP;
         let back = |state: &mut AppState, tx: &mut Tx| {

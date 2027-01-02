@@ -1,11 +1,9 @@
-//! The CodeEditor remains usable when the adapter does not support the wrap preference.
 use datazen_ui::{sql_editor::SqlEditor, AppState};
 use datazen_ui_api::{UnimplementedAdapter, WorkspaceApi};
 use rune::{Env, Runtime};
 
 #[test]
 fn regular_native_entry_keeps_query_unwrapped_and_hides_unsupported_soft_wrap() {
-    // A debug headless runtime builds the full desktop AppState on the stack.
     std::thread::Builder::new()
         .stack_size(16 * 1024 * 1024)
         .spawn(check_unsupported_wrap)

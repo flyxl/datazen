@@ -1,15 +1,3 @@
-//! T027 independent audit of the `SchemaDiffPanel` port.
-//!
-//! Coverage-driven additions on top of `tests/schema_diff_panel.rs`:
-//!  - `??` semantics when a preferred field is *defined but empty* (the legacy
-//!    alias must NOT be consulted);
-//!  - all 10 `schemaDiff.*` keys resolve and never echo as visible text;
-//!  - element keys are unique and stable when many rows are rendered;
-//!  - horizontal bounds with long unbroken tokens, observed from runtime-measured
-//!    element rects (an observation channel independent of the component's own
-//!    reported data);
-//!  - the deliberate React asymmetry: `targetOnly` suppresses the identical
-//!    *panel* line but the clipboard summary has no such special case.
 
 use std::collections::{HashMap, HashSet};
 
@@ -63,7 +51,6 @@ fn text_at<S>(rt: &Runtime<S>, key: &str) -> String {
         .unwrap_or_else(|| panic!("{key} carries text"))
 }
 
-/// A diff that uses every one of the ten keys the component asks for.
 fn full_diff() -> TableSchemaDiffVm {
     TableSchemaDiffVm {
         table: "audit.all".to_string(),
@@ -100,15 +87,12 @@ fn full_diff() -> TableSchemaDiffVm {
     }
 }
 
-// ---------------------------------------------------------------------------
-// 1. Nullish-coalescing edge: a *defined, empty* preferred array wins.
-// ---------------------------------------------------------------------------
 
 #[test]
 fn defined_empty_preferred_arrays_do_not_fall_back_to_legacy_aliases() {
     let diff = TableSchemaDiffVm {
         table: "edge".to_string(),
-        missing_on_target: Some(vec![]), // defined-empty, not absent
+        missing_on_target: Some(vec![]),
         extra_on_target: Some(vec![]),
         added: vec![ColumnDiffVm::new("ghost_add", "TEXT", true, false)],
         removed: vec![ColumnDiffVm::new("ghost_drop", "TEXT", true, false)],
@@ -116,8 +100,6 @@ fn defined_empty_preferred_arrays_do_not_fall_back_to_legacy_aliases() {
     };
     let rt = run(diff.clone(), true, (960.0, 640.0));
 
-    // React `missingOnTarget ?? added` returns `[]` for a defined `[]`, so the
-    // legacy rows must be absent and the identical fallback must appear.
     assert!(!has_key(&rt, "schema-diff-missing-row-ghost_add"));
     assert!(!has_key(&rt, "schema-diff-extra-row-ghost_drop"));
     assert!(has_key(&rt, "schema-diff-identical"));
@@ -144,9 +126,6 @@ fn a_nonempty_legacy_alias_is_ignored_when_preferred_is_nonempty() {
     );
 }
 
-// ---------------------------------------------------------------------------
-// 2. i18n: every key resolves to localized, non-key text; no echo in the tree.
-// ---------------------------------------------------------------------------
 
 #[test]
 fn all_ten_schema_diff_keys_resolve_and_never_echo() {
@@ -168,7 +147,6 @@ fn all_ten_schema_diff_keys_resolve_and_never_echo() {
         assert!(!t(key).is_empty(), "{key} must not be empty");
     }
 
-    // A full render must not leak any raw `schemaDiff.*` key as visible text.
     let rt = run(full_diff(), true, (1440.0, 816.0));
     for e in rt.elements() {
         if let Some(txt) = &e.text {
@@ -179,7 +157,6 @@ fn all_ten_schema_diff_keys_resolve_and_never_echo() {
         }
     }
 
-    // Spot-check the localized text behind source/target/detail.
     assert!(text_at(&rt, "schema-diff-changed-changed_col-source").starts_with(t("schemaDiff.source")));
     assert!(text_at(&rt, "schema-diff-changed-changed_col-target").starts_with(t("schemaDiff.target")));
     assert_eq!(
@@ -188,9 +165,6 @@ fn all_ten_schema_diff_keys_resolve_and_never_echo() {
     );
 }
 
-// ---------------------------------------------------------------------------
-// 3. Element keys are unique and stable when many rows are rendered.
-// ---------------------------------------------------------------------------
 
 #[test]
 fn repeated_rows_get_unique_and_stable_keys() {
@@ -276,16 +250,12 @@ fn repeated_rows_get_unique_and_stable_keys() {
         assert_eq!(*n, 1, "duplicate element key {k}");
     }
 
-    // Stability: rendering the same diff twice yields the identical key set.
     let rt2 = run(diff, true, (960.0, 640.0));
     let keys1: HashSet<String> = rt.elements().into_iter().filter_map(|e| e.key).collect();
     let keys2: HashSet<String> = rt2.elements().into_iter().filter_map(|e| e.key).collect();
     assert_eq!(keys1, keys2, "element keys must be stable across renders");
 }
 
-// ---------------------------------------------------------------------------
-// 4. Horizontal bounds with long unbroken tokens (runtime rects, not self-report).
-// ---------------------------------------------------------------------------
 
 #[test]
 fn long_unbroken_tokens_do_not_overflow_horizontally() {
@@ -338,7 +308,7 @@ fn long_unbroken_tokens_do_not_overflow_horizontally() {
             let rt = run(diff.clone(), dark, (w, h));
             let mut out = Vec::new();
             for e in rt.elements() {
-                let r = e.rect; // runtime-measured, independent of the component
+                let r = e.rect;
                 if r[0] < -0.5 || r[0] + r[2] > w + 0.5 {
                     out.push(format!("{} {:?}", e.key.unwrap_or(e.path), r));
                 }
@@ -348,15 +318,11 @@ fn long_unbroken_tokens_do_not_overflow_horizontally() {
                 "horizontal overflow dark={dark} {w}x{h}: {} node(s): {out:?}",
                 out.len()
             );
-            // Keep `h` meaningful so the loop documents both required sizes.
             assert!(h > 0.0);
         }
     }
 }
 
-// ---------------------------------------------------------------------------
-// 5. React asymmetry: targetOnly affects the panel, not the text summary.
-// ---------------------------------------------------------------------------
 
 #[test]
 fn target_only_suppresses_identical_panel_but_not_text_summary() {
@@ -368,7 +334,6 @@ fn target_only_suppresses_identical_panel_but_not_text_summary() {
     let rt = run(diff.clone(), true, (960.0, 640.0));
     assert!(has_key(&rt, "schema-diff-target-only-detail"));
     assert!(!has_key(&rt, "schema-diff-identical"));
-    // `formatSchemaDiffText` never reads `targetOnly`: React emits `(identical)`.
     assert_eq!(
         format_schema_diff_text(&diff),
         "-- Schema diff: only_target\n(identical)"

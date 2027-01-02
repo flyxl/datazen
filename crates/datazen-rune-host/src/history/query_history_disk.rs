@@ -1,5 +1,3 @@
-//! Unix query-history transactions. Cooperating writers share a stable sidecar;
-//! only exact committed postimages may replace the caller’s local cache.
 use super::{HistoryError, QueryHistoryEntry, KEEP};
 use crate::history_disk::{HistoryFile, Revision};
 use chrono::{DateTime, Utc};
@@ -109,9 +107,6 @@ fn anchored_transaction_with_revision<T, Authorization>(
     let dir = DISK.directory(path)?.ok_or_else(|| err(IO))?;
     let name = DISK.named(path)?;
     if let Some(reviewed) = reviewed_parent {
-        // Reject an already replaced profile before creating a sidecar. Any
-        // concurrent exchange after this still cannot redirect the anchored
-        // open into the replacement directory; recheck before proceeding.
         DISK.same_parent(reviewed, &dir)?;
         DISK.current_parent(path, &dir)?;
     }
@@ -142,8 +137,6 @@ fn anchored_transaction_with_revision<T, Authorization>(
 }
 
 fn rewrite_outcome(old: &[u8], entry: &QueryHistoryEntry) -> Result<Vec<u8>> {
-    // JSON values are encoded only for fields the repeat operation owns.
-    // The retained ID, SQL and every opaque sibling remain original bytes.
     let fields = [
         ("executedAt", serde_json::to_vec(&entry.executed_at)),
         (
@@ -257,8 +250,6 @@ pub(super) fn clear_scope(
     })
 }
 
-/// Process-local review. No Clone or public fields; the worker must still own
-/// its epoch, expiration, and opaque command token. Dropping this is Cancel.
 pub(crate) struct QueryRetentionReview {
     parent: File,
     path: std::path::PathBuf,
@@ -316,8 +307,6 @@ pub(super) fn preview_retention(
     path: &Path,
     cutoff: Option<DateTime<Utc>>,
 ) -> Result<QueryRetentionReview> {
-    // A read-only coherent snapshot; no sidecar or staging file on preview.
-    // An atomic replacement or in-place edit during parsing invalidates it.
     let parent = DISK.directory(path)?.ok_or_else(|| err(IO))?;
     let name = DISK.named(path)?;
     DISK.current_parent(path, &parent)?;
@@ -347,7 +336,6 @@ pub(super) fn commit_retention(
     if path != review.path.as_path() {
         return Err(err(STALE));
     }
-    // Zero means there is nothing to confirm, even if older rows later arrive.
     if review.count == 0 {
         return Ok((0, None));
     }

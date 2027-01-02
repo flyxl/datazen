@@ -1,6 +1,3 @@
-//! One accepted table read owns the typed rows used for export and exact
-//! copied edit proof. Both consumers share its physical attachment and target;
-//! the Host only resolves the attachment, while Core proves cell identities.
 use std::{
     collections::HashSet,
     sync::{Mutex, MutexGuard},
@@ -82,9 +79,6 @@ impl Receipt {
         )
     }
 
-    /// Strict copied drafts must name the same read generation, physical
-    /// attachment, actual table target and page. No fallback to a stale
-    /// export receipt, a different relation, or the legacy textual projection.
     pub(super) fn exact_text_changes(
         &self,
         session: &LiveSession,

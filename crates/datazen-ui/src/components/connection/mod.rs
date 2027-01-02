@@ -1,7 +1,3 @@
-//! React `components/connection/` ports, at the same path as the source tree.
-//!
-//! One module per React file. Parallel migration tracks add one `mod` line each
-//! to this file rather than sharing a component file.
 
 pub mod batch_export_dialog;
 pub mod batch_export_parts;

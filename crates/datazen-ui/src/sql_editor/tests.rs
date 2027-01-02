@@ -1,7 +1,6 @@
 use super::*;
 use rune::{Ime, Key, KeyEvent, Span, TextEdit, Tx};
 
-/// T1: `on_key` answers through a `Tx`; the unit tests press with a bare one.
 fn press(editor: &mut SqlEditor, ev: KeyEvent) -> bool {
     on_key(editor, &ev, &mut Tx::default())
 }
@@ -736,8 +735,6 @@ fn dock_replace_next_seeks_first_and_maps_the_original_next_match() {
     );
     assert!(editor.replace_current_from_bar());
     assert_eq!(editor.doc(), "猫 gone gone");
-    // The first replacement was already in the document before this change.
-    // Like CM6, only the current insertion is excluded from the next search.
     assert_eq!(editor.selection().main(), Sel { anchor: 5, head: 8 });
     assert_eq!(editor.selected_text(), "one");
     assert!(editor.undo());
@@ -853,8 +850,6 @@ fn dock_literal_search_and_replace_use_real_multiline_utf8_ranges() {
 #[test]
 fn dock_unicode_literal_matches_original_normalized_ranges() {
     use super::literal_cursor::{LiteralDocument, LiteralQuery};
-    // Byte ranges from the locked original CM6 6.6.0 cursor, not lengths
-    // in the normalized query, nor a Unicode caseless full-fold approximation.
     let cases: &[(&str, &str, bool, &[(usize, usize)])] = &[
         ("A a Á A\u{0301}", "a", false, &[(0, 1), (2, 3), (7, 8)]),
         ("A a Á A\u{0301}", "a", true, &[(2, 3)]),
@@ -920,8 +915,6 @@ fn dock_unicode_literal_replaces_original_compatible_matches_and_undoes_once() {
 
 #[test]
 fn dock_unicode_literal_refuses_split_surrogates_atomically_in_both_cases() {
-    // Original CM6 normalizes U+1D15E to two astral characters and then
-    // reports the second one's match starting inside the original scalar.
     let musical_symbol = "\u{1d15e}";
     let needle = "\u{1d165}";
     for case in [false, true] {
@@ -940,8 +933,6 @@ fn dock_unicode_literal_refuses_split_surrogates_atomically_in_both_cases() {
         assert_eq!(editor.selection(), &selection);
         assert!(!editor.undo());
 
-        // A valid earlier match does not make it okay to partially replace
-        // an invalid later match, or half-apply a Replace All transaction.
         let text = format!("{needle} x{musical_symbol}y");
         let mut batch = SqlEditor::from_doc(text.as_str());
         batch.find_match_case = case;
@@ -1144,8 +1135,6 @@ fn manual_completion_preserves_function_label_application_and_context_guard() {
     assert!(editor.undo());
     assert_eq!(editor.doc(), "SELECT coa");
 
-    // A foreign rewrite could coincidentally retain the same prefix at the
-    // same byte positions. Manual acceptance must recheck the P35 context.
     editor.request_completion(None);
     editor.document.text = "DELETE coa".to_owned();
     editor.completion_accept_index(0);

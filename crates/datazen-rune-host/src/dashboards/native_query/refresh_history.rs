@@ -1,4 +1,3 @@
-//! Revalidate an exact refresh and publish its bounded terminal history.
 
 use super::*;
 

@@ -57,8 +57,6 @@ fn foreign_key_deferrability_keeps_the_react_literals() {
 
 #[test]
 fn value_is_the_json_image_of_the_cell_union() {
-    // backend-client's Value is string | number | boolean | null |
-    // object | array — exactly serde_json::Value.
     let cells: Vec<Value> = decode(serde_json::json!([
         "text",
         7,
@@ -78,9 +76,6 @@ fn value_is_the_json_image_of_the_cell_union() {
 
 #[test]
 fn table_info_keeps_driver_api_null_on_the_wire() {
-    // The React comment's own lesson: the backend twin declares
-    // `Option<_>` without skip, so the wire carries `null` — not an
-    // absent key. None → explicit nulls, keys present.
     let info = TableInfo {
         name: "users".into(),
         schema: None,
@@ -97,7 +92,6 @@ fn table_info_keeps_driver_api_null_on_the_wire() {
             "rowCount": null,
         })
     );
-    // The backend's own payload — nulls — decodes…
     let from_nulls: TableInfo = decode(serde_json::json!({
         "name": "users",
         "schema": null,
@@ -105,7 +99,6 @@ fn table_info_keeps_driver_api_null_on_the_wire() {
         "rowCount": null,
     }));
     assert_eq!(from_nulls, info);
-    // …and so does a payload with the keys present.
     let full: TableInfo = decode(serde_json::json!({
         "name": "users",
         "schema": "public",
@@ -115,7 +108,6 @@ fn table_info_keeps_driver_api_null_on_the_wire() {
     assert_eq!(full.schema.as_deref(), Some("public"));
     assert_eq!(full.row_count, Some(1_234_567));
     assert_eq!(full.table_type, TableType::MaterializedView);
-    // An absent key deserializes too (serde Option default).
     let sparse: TableInfo = decode(serde_json::json!({ "name": "t", "tableType": "table" }));
     assert_eq!(sparse.schema, None);
     assert_eq!(sparse.row_count, None);
@@ -132,8 +124,6 @@ fn database_objects_and_privilege_grants_keep_nullable_schemas() {
         target_name: None,
     };
     let wire = encode(&object);
-    // `schema` keeps its explicit null; the three legs the index.ts copy
-    // added keep the twin's own skip — absent stays absent.
     assert_eq!(
         wire,
         serde_json::json!({ "kind": "function", "schema": null, "name": "now" })
@@ -141,9 +131,6 @@ fn database_objects_and_privilege_grants_keep_nullable_schemas() {
     let back: DatabaseObject = decode(wire);
     assert_eq!(back, object);
 
-    // The routine/trigger legs ride when the driver fills them: a
-    // PostgreSQL overloaded function disambiguated by its signature,
-    // and a trigger carrying its relation.
     let routine = DatabaseObject {
         schema: Some("public".into()),
         signature: Some("(integer, text)".into()),
@@ -191,8 +178,6 @@ fn database_objects_and_privilege_grants_keep_nullable_schemas() {
 
 #[test]
 fn column_schema_mixes_the_two_optionality_families() {
-    // defaultValue is `?: string | null` → null stays on the wire;
-    // the flags and comment are plain `?:` → absent stays absent.
     let column = ColumnSchema {
         name: "id".into(),
         data_type: "integer".into(),
@@ -271,7 +256,6 @@ fn foreign_key_info_and_table_schema_round_trip() {
     assert_eq!(wire["referencedTable"], "users");
     assert_eq!(wire["onDelete"], "CASCADE");
     assert_eq!(wire["deferrability"], "deferrableInitiallyDeferred");
-    // Plain `?:` actions stay absent.
     assert!(wire.get("onUpdate").is_none());
     let back: ForeignKeyInfo = decode(wire);
     assert_eq!(back, fk);
@@ -320,7 +304,6 @@ fn foreign_key_target_resolution_carries_values_and_nulls() {
         truncated: false,
     };
     let wire = encode(&resolution);
-    // Required-but-nullable schema → explicit null, key present.
     assert_eq!(wire["target"]["schema"], serde_json::Value::Null);
     assert_eq!(wire["target"]["candidateLimit"], 50);
     assert_eq!(wire["candidates"][0][0], 7);
@@ -358,11 +341,9 @@ fn resolve_foreign_key_targets_requests_pin_their_two_state_filters() {
             "values": [7, "seven"],
         })
     );
-    // `limit` is plain `?:` → absent when unset…
     assert!(wire.get("limit").is_none());
     let back: ResolveForeignKeyTargetsRequest = decode(wire);
     assert_eq!(back, request);
-    // …and rides along when set.
     let with_limit = ResolveForeignKeyTargetsRequest {
         limit: Some(25),
         ..request.clone()
@@ -394,7 +375,6 @@ fn explain_plans_recurse_and_keep_their_optional_numbers() {
     let wire = encode(&root);
     assert_eq!(wire["cost"], 24.5);
     assert_eq!(wire["rows"], 1);
-    // `?:` numbers stay absent when unset.
     assert!(wire["children"][0].get("cost").is_none());
     assert_eq!(wire["children"][0]["rows"], 12);
     assert_eq!(wire["children"][0]["details"][0]["key"], "rows");
@@ -433,8 +413,6 @@ fn query_history_entries_pin_their_widths_and_two_states() {
         error_message: None,
     };
     let wire = encode(&entry);
-    // 4_000_000_000 is still *inside* `u32`'s range — the true
-    // past-`u32` boundary is pinned in the widths test below.
     let wide_ms = 4_000_000_000u64;
     assert_eq!(
         wire,
@@ -449,12 +427,10 @@ fn query_history_entries_pin_their_widths_and_two_states() {
             "success": true,
         })
     );
-    // Plain `?:` fields stay absent when unset.
     assert!(wire.get("rowsAffected").is_none());
     assert!(wire.get("errorMessage").is_none());
     let back: QueryHistoryEntry = decode(wire);
     assert_eq!(back, entry);
-    // And the failure half of the record round-trips.
     let failed = QueryHistoryEntry {
         schema: Some("public".into()),
         rows_affected: Some(0),
@@ -487,9 +463,7 @@ fn context_entries_recurse_and_keep_their_optional_size() {
     };
     let wire = encode(&entry);
     assert_eq!(wire["isDir"], true);
-    // `?:` size stays absent on the directory…
     assert!(wire.get("size").is_none());
-    // …and rides on the file.
     assert_eq!(wire["children"][0]["size"], 128);
     assert!(wire["children"][0].get("children").is_none());
     let back: ContextEntry = decode(wire);

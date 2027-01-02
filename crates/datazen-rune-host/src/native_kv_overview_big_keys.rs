@@ -1,4 +1,3 @@
-//! Bounded, permission-aware Redis big-key sample for the connection overview.
 use datazen_driver_bundle::key_value::{
     inspection::{memory_sample, sample_permission_denied},
     requests as kv,

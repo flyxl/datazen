@@ -1,24 +1,3 @@
-//! The native host's execution runtime parts (N5).
-//!
-//! [`RuntimeConnectionUseCases`] builds its own pipes (session registry,
-//! gateway, idempotency, directory) — a host supplies exactly three parts.
-//! This module is those parts, in the single-user desktop form:
-//!
-//! - [`HostProfiles`]: the [`ProfileRepository`] over the file connection
-//!   store, with per-connection revision counters (in-memory: sessions do
-//!   not survive a restart, so revisions need not either).
-//! - [`HostPolicy`]: the [`PolicyService`](datazen::execution::application::policy::PolicyService) of a single-tenant local process —
-//!   the desktop organization's principal may connect, nobody else can.
-//! - [`HostSessionBackend`]: the [`SessionBackend`] over the drivers'
-//!   resource contract. The desktop's backend pools, budgets and quarantines;
-//!   this one, for a single user, acquires a fresh resource per open and
-//!   closes it on close — no pool to keep, no quota to guard.
-//!
-//! The assembly itself lives in [`crate::live::LiveAdapter::new`]: the three
-//! parts, `RuntimeConnectionUseCases::new`, the result sink installed back
-//! into the backend (the driver's outputs become the artifacts
-//! `read_artifact_chunk` answers), and a file artifact store under the data
-//! directory.
 
 use async_trait::async_trait;
 use datazen::connection::application::ConnectionService;
@@ -49,13 +28,7 @@ mod single_user_policy;
 pub use profile_store::HostProfiles;
 pub use single_user_policy::HostPolicy;
 
-// ---------------------------------------------------------------------------
-// The session backend: the drivers' resource contract, single-session form
-// ---------------------------------------------------------------------------
 
-/// The single-user desktop budget: every acquire succeeds. There is no other
-/// user to guard the ledger against, and a desktop process's own resource
-/// pressure is the OS's to report, not a fake quota's to deny.
 struct UnlimitedBudget;
 
 #[async_trait]
@@ -78,7 +51,6 @@ impl dr::BudgetPort for UnlimitedBudget {
     }
 }
 
-/// One acquired physical resource.
 struct HostResource {
     _tunnel: Option<crate::live_tunnels::route::Lease>,
     db_session_id: DbSessionId,
@@ -98,13 +70,10 @@ pub struct HostSessionBackend {
     service: ConnectionService,
     pub(crate) profile_review: profile_review::ProfileReview,
     resources: RwLock<HashMap<String, Arc<HostResource>>>,
-    /// The runtime's result sink, installed after construction (the runtime
-    /// is built over this backend; the sink comes from the runtime it built).
     sink: OnceLock<RuntimeResultSink>,
     query_read_only_receipts: query_read_only_receipts::Receipts,
 }
 
-/// The re-exported sink type the backend publishes into.
 use datazen::execution::application::orchestration::RuntimeResultSink;
 
 impl HostSessionBackend {
@@ -124,14 +93,10 @@ impl HostSessionBackend {
         }
     }
 
-    /// Install the runtime's result sink. The driver's published outputs
-    /// become the artifacts `read_artifact_chunk` answers; until this is set
-    /// every execution refuses rather than publishing into the void.
     pub fn set_sink(&self, sink: RuntimeResultSink) {
         let _ = self.sink.set(sink);
     }
 
-    /// Best-effort evidence for only this native backend instance and execution.
     pub(crate) fn take_query_read_only_receipt(&self, id: &rc::ExecutionId) -> bool {
         self.query_read_only_receipts.take_once(id)
     }
@@ -175,7 +140,6 @@ impl HostSessionBackend {
         Some((observed.context, metadata.data))
     }
 
-    /// The plaintext config for a connection, straight from the file store.
     async fn config(&self, connection_id: &str) -> Result<ConnectionConfig, rc::ProviderError> {
         let scope = crate::host_connection_scope();
         let config = self
@@ -188,9 +152,6 @@ impl HostSessionBackend {
         Ok(config)
     }
 
-    /// Profile and driver lookup for the shared AI database-tool port.
-    /// Credential-bearing configuration stays inside the host; callers use it
-    /// only to resolve a scoped runtime target or the driver's identifier rules.
     pub(crate) async fn profile_config(
         &self,
         connection_id: &str,
@@ -353,8 +314,6 @@ impl SessionBackend for HostSessionBackend {
         let resource = self.resource(&request.resource_id)?;
         let config = self.config(&resource.connection_id).await?;
         let mut input = request.command.input.clone();
-        // Keep byte payloads bound through the resource. The legacy SQL
-        // substitution path would render their wire arrays as JSON text.
         let binary_write = request.command.command == "execute"
             && input
                 .get("requiresBoundBinary")
@@ -389,8 +348,6 @@ impl SessionBackend for HostSessionBackend {
             }
         }
         if config.read_only {
-            // The sql guard reads the facts the host holds; a read-only
-            // connection refuses writes before the driver sees them.
             if let Some(sql) = request.command.input.get("sql").and_then(|v| v.as_str()) {
                 use datazen::execution::domain::sql_guard::{
                     check_sql_detailed, SqlGuardRejectionKind,
@@ -633,11 +590,6 @@ impl SessionBackend for HostSessionBackend {
     }
 }
 
-/// The provider's sink, writing into the runtime's result sink so
-/// `read_artifact_chunk` answers what the driver produced. `complete` and
-/// `fail` are protocol bookkeeping: the runtime's sink needs no closing
-/// handshake, so both answer success — the same shape the desktop's Sink
-/// answers with.
 struct SinkAdapter {
     sink: RuntimeResultSink,
     id: rc::ExecutionId,
@@ -669,12 +621,6 @@ impl dr::ResultSink for SinkAdapter {
     }
 }
 
-/// Assemble the host's runtime: the three parts, the use cases over them, the
-/// sink installed back into the backend, and the artifact store under the
-/// data directory (a failure to open leaves the sink its own temp fallback).
-/// The adapter, the backend and the profiles each hold their own service
-/// over the one repository — the use case is stateless over the repository.
-/// The profiles handle comes back for the commit path's connection facts.
 pub fn assemble_runtime(
     registry: Arc<DriverRegistry>,
     repository: Arc<dyn datazen::connection::domain::ConnectionRepository>,

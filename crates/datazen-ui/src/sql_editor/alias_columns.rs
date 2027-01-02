@@ -1,4 +1,3 @@
-//! Narrow worksheet metadata completion for a simple SQLite table alias.
 use std::rc::Rc;
 
 use datazen_ui_api::{AdapterJob, NativeStructureTarget};
@@ -21,8 +20,6 @@ struct Request {
     prefix: String,
     relation: String,
     schema: Option<String>,
-    /// Present only when completion starts on an unqualified column. React's
-    /// preference controls whether this relation or alias is inserted.
     table_qualifier: Option<String>,
 }
 

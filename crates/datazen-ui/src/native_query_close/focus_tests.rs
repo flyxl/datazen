@@ -88,8 +88,6 @@ fn mounted_running_tab_dismissals_restore_its_own_close_button_without_stopping(
         );
         rt.frame(0.0);
         let opener = format!("tab-close-{running}");
-        // First use the actual pointer entry; subsequent asks use the same
-        // now-focused control via Return, not direct state injection.
         click(&mut rt, &opener);
         for dismiss in ["escape", "footer", "header"] {
             assert!(rt.find("running-close-dialog").is_some());

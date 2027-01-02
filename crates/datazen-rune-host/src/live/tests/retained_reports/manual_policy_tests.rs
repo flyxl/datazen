@@ -1,4 +1,3 @@
-//! Real mounted Basic report refresh policy, independent of the opt-in path.
 
 use super::*;
 use datazen::dashboard::domain::types::RefreshMode;

@@ -5,7 +5,6 @@ use datazen_ui_api::ports::ConnectionPort;
 use datazen_ui_api::DesktopAdapter;
 use std::sync::Arc;
 
-/// A stored profile with credentials for round-trip and redaction tests.
 fn config(id: &str, name: &str) -> ConnectionConfig {
     use datazen_driver_api::SslMode;
     ConnectionConfig {
@@ -67,8 +66,6 @@ fn a_saved_connection_round_trips_through_the_use_case_and_the_file() {
     )
     .unwrap();
 
-    // The file holds the config, and a fresh process over the same file
-    // sees it: the store's whole point.
     let raw = std::fs::read_to_string(&path).unwrap();
     assert!(
         raw.contains("\"warehouse\""),
@@ -193,7 +190,6 @@ fn passwords_seal_on_save_and_reveal_on_get() {
     config.password = Some("hunter2".into());
     futures_executor::block_on(store.save(&scope, config)).unwrap();
 
-    // The file on disk carries no plaintext password.
     let on_disk = std::fs::read_to_string(&path).unwrap();
     assert!(
         !on_disk.contains("hunter2"),
@@ -204,14 +200,12 @@ fn passwords_seal_on_save_and_reveal_on_get() {
         "the field is there, sealed: {on_disk}"
     );
 
-    // A fresh store over the same file reveals it on get.
     let store = file_store(&path);
     let got = futures_executor::block_on(store.get(&scope, "secret"))
         .unwrap()
         .expect("the connection is there");
     assert_eq!(got.password.as_deref(), Some("hunter2"));
 
-    // The listing reveals it too (best-effort path, key available).
     let listed = futures_executor::block_on(store.list(&scope)).unwrap();
     assert_eq!(
         listed
@@ -224,9 +218,6 @@ fn passwords_seal_on_save_and_reveal_on_get() {
 
 #[test]
 fn an_encrypted_password_without_a_key_is_an_honest_unavailability() {
-    // Write a sealed password with the file backend in one directory,
-    // then move only the store to another with an unavailable keyring.
-    // The reveal must report a missing key and keep the ciphertext private.
     let dir =
         std::env::temp_dir().join(format!("datazen-rune-store-closed-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -240,7 +231,6 @@ fn an_encrypted_password_without_a_key_is_an_honest_unavailability() {
     config.password = Some("open-sesame".into());
     futures_executor::block_on(store.save(&scope, config)).unwrap();
 
-    // Only the store moves; the key file stays behind.
     let read_dir = dir.join("read");
     std::fs::create_dir_all(&read_dir).unwrap();
     std::fs::copy(
@@ -251,8 +241,6 @@ fn an_encrypted_password_without_a_key_is_an_honest_unavailability() {
 
     let mut store = FileConnectionRepository::open(&read_dir.join("connections.json")).unwrap();
     store.load_key = crate::secrets::unavailable_keyring;
-    // The keyring backend cannot be reached and no key file exists: the
-    // reveal fails closed.
     let error = futures_executor::block_on(store.get(&scope, "sealed"))
         .err()
         .expect("missing key must be reported");
@@ -266,7 +254,6 @@ fn an_encrypted_password_without_a_key_is_an_honest_unavailability() {
         error.to_string().contains("DATAZEN_NATIVE_KEYRING=file"),
         "the sentence names the escape hatch: {error}"
     );
-    // The listing stays whole: the password is absent, not leaked.
     let listed = futures_executor::block_on(store.list(&scope)).unwrap();
     let listed = listed.iter().find(|c| c.id == "sealed").unwrap();
     assert!(listed.password.is_none(), "no ciphertext in the listing");

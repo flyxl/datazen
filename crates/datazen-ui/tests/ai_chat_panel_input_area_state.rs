@@ -1,9 +1,3 @@
-//! T009-S5: `AiChatInputAreaState` pure logic (`AiChatPanel.tsx:777–949`).
-//!
-//! The state machine behind the input area, tested without a runtime:
-//! the send gate, submit, conflict resolve / dismiss, snapshot-field
-//! removal, and every show gate the builder reads. Rendering tests live
-//! in `ai_chat_panel_input_area.rs`.
 
 use datazen_ui::components::ai::{
     AiChatContextSnapshot, AiChatInputAreaState, AiChatResultPreview, AiInjection, AiLoadedSkill,
@@ -33,7 +27,6 @@ fn full_injection() -> AiInjection {
     }
 }
 
-// ---- AiChatInputAreaState: pure logic ---------------------------------------
 
 #[test]
 fn the_fresh_vm_shows_nothing_and_cannot_send() {

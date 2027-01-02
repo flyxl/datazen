@@ -1,4 +1,3 @@
-//! Guarded edits for one exact saved report.
 use super::native_overlay;
 use crate::ui::field::FieldFrame;
 use crate::ui::prelude::*;
@@ -125,8 +124,6 @@ impl WidgetEdit {
     }
 }
 
-/// Input events can arrive after a drawer has closed or been replaced. A
-/// lookup is allowed to clear validation only for the session that rendered it.
 fn widget_input(
     serial: u64,
     project: impl Fn(&mut WidgetEdit) -> Option<&mut TextEdit> + 'static,

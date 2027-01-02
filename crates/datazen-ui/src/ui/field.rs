@@ -1,14 +1,3 @@
-//! Text fields: the component that owns a field's height, its centred line and
-//! the chrome around it.
-//!
-//! `TextField` is the app's stable builder over `rune-kit::TextInput`: callers
-//! keep their builder chains, and `build` delegates focus, hit-testing and the
-//! single-line editor to the kit while applying the app's chrome overrides on
-//! top. Rune lays a field's line out from the top of its content box, so a
-//! fixed-height field centres its text by structure rather than a top offset;
-//! the kit's outer row (`role("textbox")`, `h`, `center_y`) owns that, and
-//! clicking anywhere in the box — including the vertical padding — routes focus
-//! to the inner editor (probed in `tests::field_kit`).
 
 use crate::ui::layout::Flexible;
 use rune::tok::type_;
@@ -17,19 +6,6 @@ use rune::{Color, El, TextEdit, TextStyle};
 use super::kit::kit;
 use rune_kit::TextInput;
 
-/// A single-line text field.
-///
-/// ```ignore
-/// TextField::standard("connection-name-input", &state.connection_name)
-///     .height(36.0)
-///     .pad_x(12.0)
-///     .on_edit(|state: &mut AppState| &mut state.connection_name)
-///     .build(dark)
-/// ```
-///
-/// Ordinary fields share the select surface and a one-point edge. Only
-/// editors inside an existing control (a cell, search row or composer)
-/// use the transparent [`TextField::new`]. Explicit validation paint wins.
 pub struct TextField<'a> {
     key: String,
     edit: &'a TextEdit,
@@ -45,13 +21,10 @@ pub struct TextField<'a> {
     fill: Option<Color>,
     border: Option<(f32, Color)>,
     ink: Option<Color>,
-    /// A disabled field keeps its box and text but cannot take a caret. Used by
-    /// forms that disable an input while an async action is in flight.
     disabled: bool,
 }
 
 impl<'a> TextField<'a> {
-    /// A transparent editor for a parent that already paints the field.
     pub fn new(key: impl Into<String>, edit: &'a TextEdit) -> TextField<'a> {
         TextField {
             key: key.into(),
@@ -75,7 +48,6 @@ impl<'a> TextField<'a> {
         }
     }
 
-    /// Default for standalone inputs, including disabled and secure fields.
     pub fn standard(key: impl Into<String>, edit: &'a TextEdit) -> Self {
         Self {
             embedded: false,
@@ -91,36 +63,25 @@ impl<'a> TextField<'a> {
     }
 
     crate::ui::setters! {
-        /// Horizontal padding inside the box, for a field that draws its own border (default 0).
         pub pad_x: f32;
-        /// Refuse input and focus (React's `disabled`): the box is neither a
-        /// tab stop nor editable and dims. T070's workflow form disables the id
-        /// field while editing a saved workflow. T023-S1's column-mapping rows
-        /// also honour it; the kit renders the disabled state and takes no caret.
         pub disabled: bool;
-        /// A fixed width in points; without it the field fills its parent.
         pub width: f32 => Some;
-        /// Let the field shrink below its width instead of pushing its row wider.
         pub min_width: f32 => Some;
         pub radius: f32 => Some;
         pub fill: Color => Some;
-        /// Override text colour without changing the shared theme.
         pub ink: Color => Some;
     }
 
-    /// Fill the parent's width (the default; spelled out where it matters).
     pub fn w_full(mut self) -> Self {
         self.width = None;
         self
     }
 
-    /// Take the rest of the row, so a field among buttons shrinks with the window.
     pub fn grow(mut self) -> Self {
         self.grow = true;
         self
     }
 
-    /// Allow the field to shrink when the row is tight.
     pub fn shrink(mut self) -> Self {
         self.shrink = true;
         self
@@ -139,7 +100,6 @@ impl<'a> TextField<'a> {
         self
     }
 
-    /// Protect the value like a password field.
     pub fn secure(mut self) -> Self {
         self.inner = self.inner.secure();
         self
@@ -159,11 +119,6 @@ impl<'a> TextField<'a> {
         self
     }
 
-    /// A key handler that runs while the field holds focus. Returning `true`
-    /// consumes the key before Rune's focus traversal; this is how a field
-    /// commits on `Tab` and moves focus itself. Rune routes keys typed into a
-    /// focused text box through the input key (`on_input_key`), never the
-    /// element key.
     pub fn on_key<S: 'static>(
         mut self,
         f: impl Fn(&mut S, &rune::KeyEvent, &mut rune::Tx) -> bool + 'static,
@@ -172,18 +127,12 @@ impl<'a> TextField<'a> {
         self
     }
 
-    /// A change handler that runs after each committed edit into the bound
-    /// `TextEdit`. T070's workflow command-input fields coerce
-    /// their typed text into the draft here.
     pub fn on_change<S: 'static>(mut self, f: impl Fn(&mut S, &mut rune::Tx) + 'static) -> Self {
         self.inner = self.inner.on_change(f);
         self
     }
 
     pub fn build(self, dark: bool) -> El {
-        // Rune focuses a text box only when it can reach the `TextEdit` it
-        // edits (`can_focus` asks the input for its accessor), and that comes
-        // from `on_edit`: a field without it never takes a caret.
         debug_assert!(
             self.bound || self.disabled,
             "a text field without on_edit cannot take focus"
@@ -239,7 +188,6 @@ impl<'a> TextField<'a> {
 
 pub(crate) const FIELD_RADIUS: f32 = 9.0;
 
-/// Apply the same chrome to single-line fields and multiline viewports.
 pub(crate) trait FieldFrame {
     fn field_frame(self, k: &rune_kit::Kit, focused: bool) -> Self;
 }

@@ -1,6 +1,3 @@
-//! Private explicit General-entry refresh mailbox. No caller is installed yet.
-//! The worker owns one approved anchor; never a UI object, a new profile path,
-//! a settings writer, or the legacy cached custom locale.
 
 use super::{LiveAdapter, NativeLocaleObserver, ProfileAnchor};
 use datazen_ui_api::{BuiltinLanguage, LanguagePackMessages};
@@ -42,7 +39,6 @@ pub(in crate::live) enum GeneralDelivery {
         builtin: BuiltinLanguage,
         custom: Option<Arc<LanguagePackMessages>>,
     },
-    // Terminal until a fresh, independently approved owner is built.
     Retired {
         builtin: BuiltinLanguage,
     },
@@ -63,8 +59,6 @@ struct Mailbox {
     changed: Condvar,
 }
 
-/// At most one in-flight observation, one replaceable pending generation,
-/// and one unread result. Sending/polling only touches the in-memory mailbox.
 pub(in crate::live) struct GeneralLocaleWorker {
     mailbox: Arc<Mailbox>,
     thread: JoinHandle<()>,
@@ -155,8 +149,6 @@ impl Drop for GeneralLocaleWorker {
             state.reply = None;
             self.mailbox.changed.notify_all();
         }
-        // Do not block a window teardown on I/O. A read already in flight
-        // owns only the old anchor and cannot deliver after closure.
     }
 }
 
@@ -193,8 +185,6 @@ fn run(
             return;
         }
         if !anchor_current {
-            // Even an abandoned in-flight request can discover that this
-            // worker's launch authority is gone. Never re-pin on that thread.
             observer.adopt(None);
             state.retired = true;
             state.pending = None;

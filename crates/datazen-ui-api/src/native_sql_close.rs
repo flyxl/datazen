@@ -1,10 +1,8 @@
-//! A close targets one live SQL attachment, not a saved connection profile.
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Owner {
     pub connection_id: String,
     pub session_generation: u32,
-    /// Process-local opaque proof of the exact attachment; never a raw handle.
     pub host_token: String,
 }
 

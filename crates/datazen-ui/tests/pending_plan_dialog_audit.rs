@@ -1,7 +1,3 @@
-//! Independent audit for T492: `PendingPlanDialog` port.
-//!
-//! Fill branch coverage the coder does not drive: the no-insert description,
-//! statement execution order, and empty parameter/warning handling.
 
 use datazen_ui::i18n::t;
 use datazen_ui::views::pending_plan_dialog::{

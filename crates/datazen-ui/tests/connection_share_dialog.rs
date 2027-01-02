@@ -1,6 +1,3 @@
-//! T137: ConnectionShareDialog — export validation, import titles/actions and
-//! modal geometry. Real probes against a mounted [`Dialog`] plus direct state
-//! machine transitions; every rendered assertion reads the runtime element tree.
 
 use rune::{col, row, Cx, El, Env, Runtime};
 
@@ -138,18 +135,15 @@ fn export_filename_uses_the_utc_date_and_the_datazenconnection_extension() {
 #[test]
 fn export_validation_transitions_have_the_exact_keys_and_no_silent_success() {
     let mut state = ShareState::new(ShareMode::Export, ImportSource::File);
-    // Empty password: React's `t('connShare.passwordRequired')`, no request.
     assert_eq!(state.begin_export(DATE), None);
     assert_eq!(state.local_error, t("connShare.passwordRequired"));
     assert!(!state.submitting, "a guard failure never marks submitting");
 
-    // Mismatch: the other exact key, still no request.
     state.password = rune::TextEdit::new("secret".to_owned());
     state.confirm_password = rune::TextEdit::new("other".to_owned());
     assert_eq!(state.begin_export(DATE), None);
     assert_eq!(state.local_error, t("connShare.passwordMismatch"));
 
-    // Matching, non-blank password: one request with the pinned filename.
     state.confirm_password = rune::TextEdit::new("secret".to_owned());
     let request = state
         .begin_export(DATE)
@@ -165,7 +159,6 @@ fn export_validation_transitions_have_the_exact_keys_and_no_silent_success() {
     assert!(state.submitting, "submitting is set before the awaited call");
     assert!(state.local_error.is_empty(), "a valid attempt clears the error");
 
-    // Success closes, then reports the count; submitting resets.
     let outputs = state.apply(
         ShareEvent::Exported {
             epoch: request.epoch,
@@ -176,7 +169,6 @@ fn export_validation_transitions_have_the_exact_keys_and_no_silent_success() {
     assert_eq!(outputs, vec![ShareOutput::Close, ShareOutput::ExportSuccess(7)]);
     assert!(!state.submitting, "finally resets submitting on success");
 
-    // A backend failure is mapped, never a generic success.
     let request2 = state
         .begin_export(DATE)
         .expect("a second export gets a fresh epoch");
@@ -197,7 +189,6 @@ fn export_validation_transitions_have_the_exact_keys_and_no_silent_success() {
     );
     assert!(!state.submitting, "finally resets submitting on failure");
 
-    // A stale answer cannot change anything (React's cancelled flag).
     let before = state.clone();
     assert!(state
         .apply(
@@ -241,7 +232,6 @@ fn the_error_mapper_pins_exact_keys_format_patterns_prefixes_and_fallback() {
         t("connShare.error.invalidFileTooShort").replace("{format}", "TablePlus"),
         "a default format label matches the parameterised branch"
     );
-    // The three FORMAT_LABELS drive the parameterised branches.
     for format in ["DataZen", "TablePlus", "Encrypted connection"] {
         let raw = format!("Password is required for {format} import");
         assert_eq!(
@@ -281,8 +271,6 @@ fn export_error_renders_and_submitting_disables_fields_and_footer() {
         Some(t("connShare.passwordMismatch")),
         "the validation message is the exact locale text"
     );
-    // A text field's keyed element is the textbox shell; its focusable editor is
-    // an inner node. Prove the disabled state behaviourally through input.
     click(&mut rt, &format!("{ROOT}-password"));
     rt.paste("ignored");
     rt.frame(0.0);
@@ -295,8 +283,6 @@ fn export_error_renders_and_submitting_disables_fields_and_footer() {
     assert!(!primary.focusable, "footer primary is disabled while submitting");
     assert_eq!(primary.label.as_deref(), Some(t("connShare.exportAction")));
 
-    // Ready state: the fields accept typing, the footer buttons are enabled,
-    // and no error block is mounted.
     let mut ready = runtime(Scene::new(ShareMode::Export, ImportSource::File), (960.0, 640.0));
     click(&mut ready, &format!("{ROOT}-password"));
     ready.paste("typed");
@@ -355,7 +341,6 @@ fn import_titles_labels_and_widths_match_all_five_apps() {
         assert!(!expected_title.contains("{app}"), "{source:?}: placeholder substituted");
     }
 
-    // Export has the narrowest width and its own title.
     let rt = runtime(Scene::new(ShareMode::Export, ImportSource::File), (960.0, 640.0));
     assert_eq!(
         element(&rt, &format!("{ROOT}-title")).text.as_deref(),
@@ -366,7 +351,6 @@ fn import_titles_labels_and_widths_match_all_five_apps() {
 
 #[test]
 fn import_primary_action_follows_the_two_step_file_flow_and_app_path_guard() {
-    // File flow: first press picks a file, label is "choose file".
     let mut rt = runtime(
         Scene::new(ShareMode::Import, ImportSource::File),
         (960.0, 640.0),
@@ -411,14 +395,12 @@ fn import_primary_action_follows_the_two_step_file_flow_and_app_path_guard() {
         t("connShare.encryptedImportPasswordRequired")
     );
 
-    // App flow with no detected path: pathRequired, no IPC staged.
     let mut state = ShareState::new(ShareMode::Import, ImportSource::Navicat);
     state.open = true;
     assert_eq!(state.begin_import(), None);
     assert!(state.local_error.is_empty(), "app errors live on the import slice");
     assert_eq!(state.import.local_error, t("connShare.pathRequired"));
 
-    // With a detected path the app import is staged with source + path.
     state.import.path_found = true;
     state.import.data_path = rune::TextEdit::new("/Applications/Navicat Premium.app".to_owned());
     let action = state.begin_import().expect("a path-bearing app import is staged");
@@ -553,11 +535,3 @@ fn dialog_keys_are_stable_and_geometry_holds_at_both_sizes_in_both_themes() {
         }
     }
 }
-
-// Reverse verification (mutation -> observed failure text -> restored):
-// 1. Returning `"wrong"` from `export_filename` made
-//    `export_filename_uses_the_utc_date_and_the_datazenconnection_extension`
-//    fail with: `left: "wrong" right: "datazen-connections-20260619.datazenconnection"`.
-// 2. Mapping `connShare.passwordMismatch` to `connShare.passwordRequired` in
-//    `begin_export` made `export_validation_transitions_have_the_exact_keys_and_no_silent_success`
-//    fail with: `left: "请输入密码" right: "两次输入的密码不一致"`.

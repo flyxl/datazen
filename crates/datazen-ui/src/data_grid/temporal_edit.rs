@@ -1,4 +1,3 @@
-//! Typed in-place editing on the live table grid.
 
 use rune::El;
 
@@ -24,8 +23,6 @@ pub(super) fn kind(grid: &DataGrid, (row, column): (u32, u32)) -> Option<Tempora
         "DATETIME" | "TIMESTAMP" | "TIMESTAMP WITHOUT TIME ZONE" => TemporalKind::DateTime,
         _ => return None,
     };
-    // SQLite can store offset timestamps and other text in temporal columns.
-    // Preserve their raw editor when the typed control cannot represent them.
     validation_error(kind, &grid.original(row, column), true)
         .is_none()
         .then_some(kind)

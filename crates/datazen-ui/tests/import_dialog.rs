@@ -1,10 +1,3 @@
-//! T442: `windows/connection/ImportDialog.tsx` — wizard state, React keys and
-//! i18n copy, host-port actions, the pure mapping planner, slot composition and
-//! rect-based geometry at both window sizes in both themes.
-//!
-//! Observation is through `Runtime::elements()` and real pointer events. The
-//! runtime state is a host-owned `Scene`: VM-local edits update it, and every
-//! real command is recorded as an [`ImportAction`] (no fake IPC).
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -29,7 +22,6 @@ fn column(name: &str, data_type: &str) -> TargetColumn {
     }
 }
 
-/// A parsed two-column CSV with two rows — the fixture from ImportDialog.test.
 fn parsed_csv() -> ImportParseResult {
     ImportParseResult {
         columns: vec!["id".to_owned(), "name".to_owned()],
@@ -146,7 +138,6 @@ fn assert_inside<S>(rt: &Runtime<S>, size: (f32, f32), label: &str) {
     assert!(outside.is_empty(), "{label}: {} node(s) outside {size:?}: {outside:?}", outside.len());
 }
 
-// --- 1. wizard journeys ported from ImportDialog.test.tsx --------------------
 
 #[test]
 fn csv_wizard_plans_mapping_shows_preview_and_enables_start() {
@@ -290,7 +281,6 @@ fn progress_only_mounts_while_running() {
     assert!(!has_key(&rt, "import-progress"), "no progress banner in config phase");
 }
 
-// --- 2. warning branches and format options ---------------------------------
 
 #[test]
 fn conflicting_override_shows_warning_and_blocks_start() {
@@ -352,7 +342,6 @@ fn null_preview_cells_are_italic_and_json_cells_keep_their_text() {
     );
 }
 
-// --- 3. pure planner + format detection -------------------------------------
 
 #[test]
 fn mapping_planner_matches_the_react_modes_and_conflicts() {
@@ -386,7 +375,6 @@ fn format_detection_handles_all_three_extensions() {
     assert_eq!(ImportFormat::detect("data.txt"), None);
 }
 
-// --- 4. composition, actions and geometry -----------------------------------
 
 #[test]
 fn real_import_form_cancel_keeps_the_target_and_never_requests_import() {
@@ -446,10 +434,3 @@ fn geometry_fits_both_sizes_in_both_themes() {
         }
     }
 }
-
-// Reverse verification (mutation -> observed failure text -> restored):
-// 1. `blocked_by_duplicates()` forced false made the duplicate test fail on
-//    `duplicates block start`.
-// 2. Dropping the executable-plan gate from `can_start()` made the conflict
-//    test fail on `needs-mapping help` (and the conflict start stayed blocked
-//    only because the host port ignored the extra Start).

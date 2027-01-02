@@ -1,4 +1,3 @@
-//! Shared migration state and wizard lifecycle.
 use crate::components::migration::migration_endpoints_bar::SelectSlot;
 use crate::state_def::AppState;
 use datazen_ui_api::native_transfer::{
@@ -75,8 +74,6 @@ pub(crate) enum SyncRecoveryScope {
 #[derive(Default)]
 pub(crate) struct NativeTransferState {
     pub(crate) limitations: Option<bool>,
-    /// Context-menu source to apply after an async child-window connection
-    /// inventory finishes loading.
     pub(crate) schema_config: crate::native_schema_config::SchemaConfigForm,
     pub(crate) schema_objects: crate::native_schema_objects_state::SchemaObjectsForm,
     pub(crate) schema_deployment: crate::native_schema_deploy_state::SchemaDeployForm,
@@ -167,8 +164,6 @@ impl AppState {
         let state = &mut self.native_transfer;
         if !state.busy() && !state.source.loading && !state.target.loading && state.tool != tool {
             for endpoint in [&mut state.source, &mut state.target] {
-                // No catalog read is pending here. Retire callbacks from the
-                // previous surface even if we later return to the same tool.
                 endpoint.epoch = endpoint.epoch.wrapping_add(1);
                 if tool != NativeTool::Transfer
                     && endpoint
@@ -183,7 +178,6 @@ impl AppState {
                     state.pairs.clear();
                 }
             }
-            // An intervening transfer can change the same table pair.
             state.sync_preview = None;
             state.sync_error = None;
             state.sync_recovery_scope = None;

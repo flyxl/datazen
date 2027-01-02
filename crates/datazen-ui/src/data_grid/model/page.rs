@@ -1,4 +1,3 @@
-//! Loaded page metadata, pagination and atomic snapshot replacement.
 use super::DataGrid;
 use datazen_ui_api::{NativeTablePage, NativeTableRowCount};
 
@@ -11,8 +10,6 @@ impl DataGrid {
         self.page_size
     }
 
-    /// Legacy exact-only shorthand for result grids and existing callers.
-    /// Interactive table displays must read row_count(), not this shorthand.
     pub fn total_rows(&self) -> u32 {
         match self.row_count {
             NativeTableRowCount::Exact(total) => u32::try_from(total).unwrap_or(u32::MAX),
@@ -35,7 +32,6 @@ impl DataGrid {
         })
     }
 
-    /// Exact page count (legacy callers); not a paging bound for other kinds.
     pub fn pages(&self) -> u32 {
         u32::try_from(self.exact_page_count().unwrap_or(0)).unwrap_or(u32::MAX)
     }
@@ -50,28 +46,22 @@ impl DataGrid {
         }
     }
 
-    /// The sort column the loaded page carries, as (column index, descending).
     pub fn sort(&self) -> Option<(u32, bool)> {
         self.sort
     }
 
-    /// Why the loaded page is read-only.
     pub fn read_only_reason(&self) -> Option<&str> {
         self.read_only.as_deref()
     }
 
-    /// The loaded page's table name, for panel titles.
     pub fn table_label(&self) -> &str {
         self.table.as_deref().unwrap_or("result")
     }
 
-    /// True once an actual table page has been loaded. A fresh grid owns no
-    /// rows while its read is pending.
     pub fn has_page(&self) -> bool {
         self.source.is_some()
     }
 
-    /// The loaded page's sort, in the port's vocabulary (N6's batch echo).
     pub(super) fn sort_name(&self) -> Option<datazen_ui_api::ColumnSort> {
         let (index, descending) = self.sort?;
         Some(datazen_ui_api::ColumnSort {
@@ -191,7 +181,6 @@ impl DataGrid {
         });
         self.read_only = read_only;
         self.table = Some(table);
-        // Default column geometry is implicit until actual widths are set.
         self.col_widths.clear();
         self.edits.clear();
         self.binary_edits.clear();

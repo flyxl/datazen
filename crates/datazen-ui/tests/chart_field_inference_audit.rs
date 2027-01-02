@@ -1,13 +1,3 @@
-//! Independent audit of T078 field inference
-//! (`packages/frontend/src/lib/chart/fieldInference.ts`).
-//!
-//! Expected labels are the React results, not a second call into the
-//! helpers under test. Fresh columns (not the coder's `int4` / `v0`
-//! fixtures): `smallint` and `float8` take the type-name branch,
-//! `timestamptz` is datetime, a `BOOLEAN` column ignores a numeric
-//! sample, and the documented `Number` / `Date.parse` deviations are
-//! pinned (`0x10` and `infinity` are categorical; `Jan 1, 2020` is
-//! categorical here even though JS `Date.parse` accepts it).
 
 use datazen_ui::support::chart_field_inference::{
     infer_all_fields, infer_field_type, is_chartable_result, ChartColumn, ChartResult, ChartValue,
@@ -64,13 +54,10 @@ fn audit_js_number_and_date_parse_deviations() {
         infer_field_type(&text, &[s("Infinity"), s("1e999")]),
         InferredFieldType::Numeric
     );
-    // `/^\\d{4}-\\d{2}-\\d{2}/` does not care that the calendar is invalid.
     assert_eq!(
         infer_field_type(&text, &[s("2024-13-99")]),
         InferredFieldType::Datetime
     );
-    // JS Date.parse("Jan 1, 2020") is a timestamp. The port only accepts
-    // the ISO prefix plus RFC3339/RFC2822, so this stays categorical.
     assert_eq!(
         infer_field_type(&text, &[s("Jan 1, 2020")]),
         InferredFieldType::Categorical
@@ -95,7 +82,6 @@ fn audit_distinct_set_is_first_seen_string_forms_and_chartable_needs_a_number() 
         rows,
     };
     let fields = infer_all_fields(&result);
-    // 55 rows, sample cap 50, one null inside that window → 49 distinct.
     assert_eq!(fields[0].distinct_count, 49);
     assert_eq!(
         fields[0].sample_values,

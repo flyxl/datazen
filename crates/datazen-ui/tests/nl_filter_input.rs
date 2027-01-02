@@ -1,8 +1,3 @@
-//! T299: the NL filter input — coder vectors: the pure helpers (the
-//! table-change reset, the parsed-filter outcome's four branches, the
-//! unknown-columns sentence), the three mounts (unconfigured,
-//! collapsed, expanded), the parsing swap, the status lines, and the
-//! press journeys.
 
 use std::collections::HashMap;
 
@@ -42,7 +37,6 @@ fn filter(column: &str) -> FilterCondition {
     }
 }
 
-// -- the pure helpers ---------------------------------------------------------
 
 #[test]
 fn the_table_change_resets_everything() {
@@ -55,7 +49,6 @@ fn the_table_change_resets_everything() {
 
 #[test]
 fn the_parsed_outcome_drops_a_stale_parse() {
-    // A different table: dropped.
     assert_eq!(
         parsed_filter_outcome(
             &[filter("name")],
@@ -67,7 +60,6 @@ fn the_parsed_outcome_drops_a_stale_parse() {
         ),
         ParsedFilterOutcome::Stale
     );
-    // A different session: dropped too.
     assert_eq!(
         parsed_filter_outcome(
             &[filter("name")],
@@ -79,7 +71,6 @@ fn the_parsed_outcome_drops_a_stale_parse() {
         ),
         ParsedFilterOutcome::Stale
     );
-    // No context (the panel gone): dropped.
     assert_eq!(
         parsed_filter_outcome(
             &[filter("name")],
@@ -95,7 +86,6 @@ fn the_parsed_outcome_drops_a_stale_parse() {
 
 #[test]
 fn the_unknown_column_validation_reports_the_strangers() {
-    // Two filters naming one unknown column (deduped) and one known.
     let columns = vec![column("name"), column("age")];
     let filters = vec![
         filter("Name"),
@@ -103,14 +93,11 @@ fn the_unknown_column_validation_reports_the_strangers() {
         filter("EMAIL"),
         filter("age"),
     ];
-    // React's Set is case-SENSITIVE: EMAIL and email both ride the
-    // warning, first-seen order.
     assert_eq!(
         parsed_filter_outcome(&filters, &columns, Some("users"), Some("s1"), "users", "s1"),
         ParsedFilterOutcome::UnknownColumns(vec!["email".to_owned(), "EMAIL".to_owned()])
     );
 
-    // The trim applies: a padded unknown column reports trimmed.
     let padded = FilterCondition {
         column: "  email  ".to_owned(),
         operator: "=".to_owned(),
@@ -128,7 +115,6 @@ fn the_unknown_column_validation_reports_the_strangers() {
         ParsedFilterOutcome::UnknownColumns(vec!["email".to_owned()])
     );
 
-    // The case-insensitive membership: Name matches name.
     assert_eq!(
         parsed_filter_outcome(
             &[filter("NAME")],
@@ -141,8 +127,6 @@ fn the_unknown_column_validation_reports_the_strangers() {
         ParsedFilterOutcome::Apply(vec![filter("NAME")])
     );
 
-    // An empty column list must not turn a valid filter into a false
-    // warning (the metadata may still be loading).
     assert_eq!(
         parsed_filter_outcome(
             &[filter("anything")],
@@ -168,7 +152,6 @@ fn the_unknown_columns_sentence_replaces_the_list() {
 
 #[test]
 fn the_empty_parse_applies_nothing() {
-    // An empty filter list: the write is empty (React's length gate).
     assert_eq!(
         parsed_filter_outcome(
             &[],
@@ -182,7 +165,6 @@ fn the_empty_parse_applies_nothing() {
     );
 }
 
-// -- the mounts -----------------------------------------------------------------
 
 #[derive(Clone, Default)]
 struct Probe {
@@ -268,7 +250,6 @@ fn the_expanded_composer_mounts_its_row_and_children() {
     assert!(has_key(&rt, "nl-filter-input-clear"), "the clear button");
     assert!(!has_key(&rt, "nl-filter-input-parsing"), "idle: no spinner");
 
-    // Parsing: the swap.
     state.vm.is_parsing = true;
     let rt = mount(state.clone(), (960.0, 640.0));
     assert!(has_key(&rt, "nl-filter-input-parsing"));
@@ -289,7 +270,6 @@ fn the_expanded_composer_mounts_its_row_and_children() {
 
 #[test]
 fn the_four_status_lines_mount_by_state() {
-    // The parse error banner.
     let mut state = Probe::default();
     state.vm.is_configured = true;
     state.vm.expanded = true;
@@ -297,7 +277,6 @@ fn the_four_status_lines_mount_by_state() {
     let rt = mount(state.clone(), (960.0, 640.0));
     assert!(has_key(&rt, "nl-filter-input-error"));
 
-    // The validation warning.
     state.vm.parse_error = None;
     state.vm.validation_error = Some("筛选字段需要确认：email");
     let rt = mount(state.clone(), (960.0, 640.0));
@@ -308,7 +287,6 @@ fn the_four_status_lines_mount_by_state() {
         Some("筛选字段需要确认：email".to_owned())
     );
 
-    // The no-filters note.
     state.vm.validation_error = None;
     state.vm.parsed_count = None;
     let rt = mount(state.clone(), (960.0, 640.0));
@@ -319,7 +297,6 @@ fn the_four_status_lines_mount_by_state() {
     assert!(has_key(&rt, "nl-filter-input-empty"));
     assert!(!has_key(&rt, "nl-filter-input-parsed"));
 
-    // The parsed-count status (suppressed by a validation error).
     state.vm.parsed_count = Some(2);
     let rt = mount(state.clone(), (960.0, 640.0));
     let status = keyed(&rt, "nl-filter-input-parsed").expect("the status mounts");
@@ -327,7 +304,6 @@ fn the_four_status_lines_mount_by_state() {
     let text = text_of(&rt, "nl-filter-input-parsed").unwrap_or_default();
     assert!(text.contains("2"), "the count rides the status: {text}");
 
-    // Suppressed by a validation error.
     state.vm.validation_error = Some("warn");
     let rt = mount(state.clone(), (960.0, 640.0));
     assert!(
@@ -343,15 +319,12 @@ fn the_four_status_lines_mount_by_state() {
 
 #[test]
 fn the_presses_reach_the_seams() {
-    // The collapsed toggle expands.
     let mut state = Probe::default();
     state.vm.is_configured = true;
     let mut rt = mount(state, (960.0, 640.0));
     click(&mut rt, "smart-filter-toggle");
     assert_eq!(rt.state.log, vec!["expand".to_owned()]);
 
-    // The parse press — a non-empty input keeps the button live
-    // (React's `disabled={!nlFilterInput.trim()}`).
     let mut state = Probe::default();
     state.vm.is_configured = true;
     state.vm.expanded = true;
@@ -360,14 +333,10 @@ fn the_presses_reach_the_seams() {
     click(&mut rt, "nl-filter-input-parse");
     assert_eq!(rt.state.log, vec!["parse".to_owned()]);
 
-    // The clear press.
     click(&mut rt, "nl-filter-input-clear");
     assert_eq!(rt.state.log, vec!["parse".to_owned(), "clear".to_owned()]);
 
-    // The unconfigured notice's settings press.
     let mut rt = mount(Probe::default(), (960.0, 640.0));
-    // The notice's press rides its own button key: find the row's button
-    // child by path (the banner's button carries the pack word label).
     let notice = keyed(&rt, "nl-filter-not-configured").expect("the notice mounts");
     let button = rt
         .elements()
@@ -396,7 +365,5 @@ fn the_unwired_input_renders_the_model_text() {
     );
 }
 
-/// Keeps the HashMap import honest: the host's panel slice map is the
-/// store's own; the component reads only its borrowed status.
 #[allow(dead_code)]
 fn _no_panel_map_here(_: &HashMap<String, u8>) {}

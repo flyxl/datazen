@@ -1,4 +1,3 @@
-//! React `windows/connection/result-workspace/` ports, one module per React file.
 
 pub mod execution_summary_card;
 pub(crate) mod live_chart;

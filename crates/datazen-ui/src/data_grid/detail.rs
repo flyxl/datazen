@@ -1,4 +1,3 @@
-//! Detail for the current ordinary Table Data, using its live selection.
 mod binary;
 mod inline;
 mod look;
@@ -76,9 +75,6 @@ impl TableDetail {
 }
 
 fn eligible(state: &AppState) -> Option<HeaderLease> {
-    // The stock HeaderLease admits only TabKind::Table. The new Navigator
-    // native_objects override owns distinct TabKind::Object tabs; do not
-    // reach into its private state or construct its view to decide this.
     state
         .grid
         .has_detail_provenance()
@@ -90,9 +86,6 @@ pub(crate) fn available(state: &AppState) -> bool {
     eligible(state).is_some()
 }
 
-/// Whether a Space hint is valid *when this grid receives keyboard focus*.
-/// This is deliberately independent of the old focus stamp: only the key
-/// event can prove current Rune focus, keyboard modality and key modifiers.
 pub(crate) fn can_hint_space_when_focused(state: &AppState) -> bool {
     eligible(state).is_some()
         && state.grid.detail_row_owner().is_some()
@@ -235,8 +228,6 @@ fn search_target(state: &mut AppState, lease: HeaderLease, serial: u64) -> &mut 
     }
 }
 
-// Kept at dismissal scope rather than inferred from a string value, so
-// typing then restoring the same Search text still retires an old field action.
 fn search_changed(state: &mut AppState, lease: HeaderLease, serial: u64) {
     if owns(state, lease, serial) {
         state.table_detail.visibility = state
@@ -276,7 +267,6 @@ impl FieldCandidates {
             };
         }
         if let Some((_, snapshot, eligible)) = self.entries.iter().find(|entry| entry.0 == raw) {
-            // These values should be immutable for one lease; fail closed if not.
             return (*eligible && live.matches_snapshot(snapshot)).then(|| Rc::clone(snapshot));
         }
         let size = live.byte_len();
@@ -392,8 +382,6 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) -> Option
     if !owns(state, lease, serial) {
         return None;
     }
-    // Display a real selected representative for multi-row Table Details.
-    // The existing single-row owner remains the only export/Quick Look route.
     let owner = state.grid.table_detail_row();
     let visibility = state.table_detail.visibility;
     let fields = owner.and_then(|owner| selected_fields(state, lease, owner.row, owner.revision));
@@ -437,9 +425,6 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) -> Option
             },
         );
     if super::native_column_presentation::target(state).is_some() {
-        // The owned drawer already reads the actual grid's display label.
-        // Only wire the real owner action; the shared dialog prepares its
-        // own plan when mounted, not once per Detail render.
         panel = panel.on_open_column_presentation(move |state, column| {
             if owns(state, lease, serial) {
                 super::native_column_presentation::open_from_detail(state, lease, column);

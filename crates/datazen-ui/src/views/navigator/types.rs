@@ -1,24 +1,12 @@
-//! React `windows/connection/navigator/types.ts` — the formal port.
-//!
-//! [`super::build_flat_rows`] builds this row union for the Navigator host,
-//! which supplies it to the row renderer and the ARIA helpers.
 
 use super::build_flat_rows::inputs::{DatabaseObject, TableInfo, TableType};
 
-/// React `NAVIGATOR_ROW_HEIGHT` — every row of the virtualized tree is this
-/// many px tall (the virtualizer's fixed step).
 pub const NAVIGATOR_ROW_HEIGHT: f32 = 28.0;
 
-/// A row's depth pair: where it is painted, and where it *announces* —
-/// a search removes exactly one announced level at and below the connection
-/// children, and the two numbers deliberately disagree there.
 pub type DepthPair = (usize, usize);
 
-/// React `UnifiedRow`. Every variant carries its depth pair first, matching
-/// the `...levels(depth)` spread at each emit site.
 #[derive(Clone, Debug, PartialEq)]
 pub enum NavigatorRow {
-    /// A pinned/recent shortcut section header.
     Section {
         depth_pair: DepthPair,
         section: &'static str,
@@ -26,7 +14,6 @@ pub enum NavigatorRow {
         count: usize,
         expanded: bool,
     },
-    /// A named group header.
     Group {
         depth_pair: DepthPair,
         group_name: String,
@@ -41,10 +28,8 @@ pub enum NavigatorRow {
         engine: String,
         section_group: String,
         is_selected: bool,
-        /// The status string the host tracks (`idle`/`connecting`/`connected`/`error`).
         status: String,
         expanded: bool,
-        /// The locator's best match, when a search produced one.
         match_payload: Option<super::build_flat_rows::deps::locator::ConnectionMatch>,
     },
     Db {
@@ -85,8 +70,6 @@ pub enum NavigatorRow {
         depth_pair: DepthPair,
         obj: DatabaseObject,
         cat_id: &'static str,
-        /// Owner tuple — without it two connections' identically named
-        /// objects collide (see [`row_key`]).
         connection_id: String,
         db_name: String,
         schema_name: Option<String>,
@@ -99,13 +82,10 @@ pub enum NavigatorRow {
         is_selected: bool,
         db_counts_command: Option<String>,
     },
-    /// A spinner standing in for the row named by `owner_key`
-    /// (`conn:` / `session:` / `db:` / `ns:` prefixed).
     DbLoading {
         depth_pair: DepthPair,
         owner_key: String,
     },
-    /// A failed load, shown instead of a silent empty list.
     DbError {
         depth_pair: DepthPair,
         owner_key: String,
@@ -116,7 +96,6 @@ pub enum NavigatorRow {
         name: String,
         expanded: bool,
         is_leaf: bool,
-        /// Leaf rows only; branches carry `None`.
         leaf_kind: Option<TableType>,
         segments: Vec<String>,
         key: String,
@@ -160,9 +139,6 @@ impl NavigatorRow {
         }
     }
 
-    /// Test/VM helper for React's `{ ...row, levelDepth }` spread: clone
-    /// semantics live with the type, so the equivalence suite can spell the
-    /// builder's search rule without a second hand-rolled union.
     pub fn set_level_depth(&mut self, level_depth: usize) {
         let (depth, _) = self.depth_pair();
         let pair = (depth, level_depth);
@@ -184,7 +160,6 @@ impl NavigatorRow {
         }
     }
 
-    /// The row's type tag, for assertions and host dispatch.
     pub fn kind(&self) -> &'static str {
         match self {
             Self::Section { .. } => "section",
@@ -205,10 +180,6 @@ impl NavigatorRow {
     }
 }
 
-/// React `getUnifiedRowKey` — the stable identity of a row, built only from
-/// fields that say *which object the row is*, so it survives re-sorts,
-/// re-filters and window changes. No index, on purpose (see the React doc
-/// comment for the two bugs an index key caused).
 pub fn row_key(row: &NavigatorRow) -> String {
     match row {
         NavigatorRow::Section { section, .. } => format!("sec:{section}"),
@@ -254,7 +225,6 @@ pub fn row_key(row: &NavigatorRow) -> String {
             obj,
             ..
         } => {
-            // React: `databaseObjectIdentityKey(obj)` — kind + schema + name.
             format!(
                 "obj:{connection_id}:{db_name}:{}:{cat_id}:{}:{}:{}",
                 schema_name.as_deref().unwrap_or(""),

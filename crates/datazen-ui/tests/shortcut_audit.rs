@@ -1,9 +1,3 @@
-//! T435 independent audit: `ShortcutFooter` vs React keymap.
-//!
-//! Probes branches the coder's suite does not: preset/action value mapping,
-//! display formatting for F-keys and '+' separators, every preset's rendered
-//! kbd values, empty-custom fallback in the built tree, and a geometry stress
-//! with long custom bindings at both windows/palettes.
 
 use std::collections::BTreeMap;
 
@@ -51,7 +45,6 @@ fn element<S>(rt: &Runtime<S>, key: &str) -> rune::ElementInfo {
         .unwrap_or_else(|| panic!("{key} is laid out"))
 }
 
-/// React's preset/action string unions round-trip through the Rune mirrors.
 #[test]
 fn preset_and_action_values_match_react_unions() {
     assert_eq!(KeymapPreset::from_value("default"), KeymapPreset::Default);
@@ -70,8 +63,6 @@ fn preset_and_action_values_match_react_unions() {
     }
 }
 
-/// React's formatShortcutForDisplay handles F-keys, '+' separators and plain
-/// tokens in addition to the modifiers the coder's suite already pins.
 #[test]
 fn display_formatting_covers_fkeys_and_plus_separators() {
     assert_eq!(format_shortcut_for_display("Mod-F3", true), "Cmd+F3");
@@ -80,7 +71,6 @@ fn display_formatting_covers_fkeys_and_plus_separators() {
     assert_eq!(format_shortcut_for_display("space", true), "SPACE");
 }
 
-/// Every React preset yields three visible kbd values matching keymap.ts.
 #[test]
 fn every_preset_renders_its_react_kbd_values() {
     let cases = [
@@ -101,8 +91,6 @@ fn every_preset_renders_its_react_kbd_values() {
     }
 }
 
-/// An empty custom binding falls back to the preset in the RENDERED tree, as
-/// React's `custom[action]` truthiness gate does.
 #[test]
 fn empty_custom_binding_falls_back_in_the_tree() {
     let mut p = probe(KeymapPreset::Default, true, true);
@@ -111,7 +99,6 @@ fn empty_custom_binding_falls_back_in_the_tree() {
     assert_eq!(element(&rt, "connections-shortcut-key-kbd").text.as_deref(), Some("Cmd+N"));
 }
 
-/// A custom binding for every action changes all three rendered kbd values.
 #[test]
 fn custom_bindings_override_every_preset_value() {
     let mut p = probe(KeymapPreset::Navicat, false, false);
@@ -130,7 +117,6 @@ fn custom_bindings_override_every_preset_value() {
     assert!(element(&rt, REACT_KEY).key.is_some());
 }
 
-/// Long custom shortcut strings still fit and never overlap at either window.
 #[test]
 fn long_custom_bindings_fit_both_windows_both_palettes() {
     for dark in [true, false] {

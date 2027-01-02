@@ -1,6 +1,3 @@
-//! Mounted ER adapter. It owns UI metrics and pin overrides, not layer order
-//! or the initial orthogonal routes. Inferred edges can use this same graph
-//! input once their catalog/interaction owners are independently wired.
 use crate::graph_canvas::{
     graph_anchor_offset, GraphAnchor, GraphEdge, GraphMetrics, GraphNode, GraphPoint,
 };
@@ -99,9 +96,6 @@ fn profile() -> Options {
     }
 }
 
-/// One exact, bounded layout receipt per mounted ER graph. Presentation
-/// repaint/hover/drag/camera changes never recompute ranks or routes. The key
-/// includes graph epoch, dimensions, exact owned ports/edges, but not pins.
 #[derive(Default)]
 pub(crate) struct LayoutCache {
     entry: RefCell<Option<(u64, Graph, Result<Rc<Layout>, LayoutError>)>>,
@@ -203,10 +197,6 @@ pub(crate) fn place(
     Ok(routes)
 }
 
-// Pins are user-owned positions in scene coordinates, not an engine hint.
-// Keep the routed trunk and reconnect moved endpoints with orthogonal stems.
-// Dragging both endpoints by the same delta (in particular self loops)
-// translates the entire route. Relayout clears pins and restores the engine.
 fn reanchor(points: &mut Vec<[f32; 2]>, from: [f32; 2], to: [f32; 2]) {
     if from == to {
         for [x, y] in points {

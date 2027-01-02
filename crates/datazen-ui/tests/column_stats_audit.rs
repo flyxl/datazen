@@ -1,7 +1,3 @@
-//! Independent audit of the T004 column-statistics dialog.
-//!
-//! The coder tests cover the branches; this file pins the React shell metrics
-//! and records the two base-height deviations found by the audit.
 
 use datazen_ui::test_support::*;
 
@@ -252,9 +248,6 @@ fn a_zero_count_stays_zero_and_a_negative_count_is_grouped() {
 
 #[test]
 fn the_ready_state_without_aggregates_mounts_only_an_empty_container() {
-    // React renders no row at all for a missing aggregate object, and zh-CN has
-    // no `columnStats.empty` key. The previous audit pinned the invented
-    // English line; the fix removes it, so this now follows React instead.
     let mut probe = ready();
     probe.state.stats = None;
     let runtime = rt(probe, (960.0, 640.0));
@@ -398,8 +391,6 @@ fn tall_page(state: &Tall, _cx: &mut Cx<Tall>) -> El {
 
 #[test]
 fn the_body_cap_scrolls_only_when_the_rows_overflow() {
-    // 12 synthetic rows do not reach the 448pt cap (12*32.5 + 32 padding =
-    // 422); 15 do (519.5). This mirrors the base's fit + cap contract.
     for (rows, should_scroll) in [(12usize, false), (15usize, true)] {
         let mut runtime = Runtime::new(
             Tall { rows },

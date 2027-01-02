@@ -1,4 +1,3 @@
-//! Actions for the current schema node.
 use rune::El;
 
 use crate::{i18n::t, state_def::AppState};

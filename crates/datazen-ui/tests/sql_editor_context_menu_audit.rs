@@ -1,6 +1,3 @@
-//! T155 obligations now exercise the mounted Query canvas and the real
-//! scoped favorite action, not the retired React callback descriptor port.
-//! The registered editor input and formatter are the production owners.
 
 mod common;
 use common::FavoritesHostAdapter;
@@ -160,7 +157,6 @@ fn shortcuts_are_attached() {
     assert_eq!(item_shortcut(&rt, 8), Some(format!("{modifier}+/")));
     assert_eq!(item_shortcut(&rt, 10), Some(format!("{modifier}+S")));
     assert_eq!(item_shortcut(&rt, 7), None);
-    // The live shared keymap owns the cross-platform label contract.
     for (platform, label) in [
         ("macos", "⌘"),
         ("windows", "Ctrl"),
@@ -202,7 +198,6 @@ fn favorite_omitted_without_an_authoritative_connected_owner() {
     assert!(rt.find(&format!("{PREFIX}-item10")).is_none());
     assert!(rt.find(&format!("{PREFIX}-sep9")).is_none());
     assert!(!item(&rt, 5).disabled);
-    // A real Format port isn't installed here, so it remains mounted but inert.
     assert!(item(&rt, 7).disabled);
     assert!(item(&rt, 6).disabled);
 }

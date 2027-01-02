@@ -1,4 +1,3 @@
-//! T103: the AI egress notice — the amber strip above the chat input.
 
 use rune::{col, Cx, El, Env, Runtime};
 
@@ -58,13 +57,11 @@ fn has<S: 'static>(rt: &Runtime<S>, key: &str) -> bool {
 
 #[test]
 fn nothing_renders_when_strict_without_files_or_summary() {
-    // Strict, no context items, no summary: React's null.
     let probe = Probe { items: vec![], summary: None, database: None, strict: true };
     let rt = runtime(probe, DESIGN, true);
     assert!(!has(&rt, "ai-egress-notice"), "the null return mounts nothing");
     assert!(has(&rt, "empty"), "the caller's null-arm placeholder shows");
 
-    // A whitespace-only summary counts as empty (`egressSummary?.trim()`).
     let probe = Probe {
         items: vec![],
         summary: Some("   \n\t ".to_string()),
@@ -74,8 +71,6 @@ fn nothing_renders_when_strict_without_files_or_summary() {
     let rt = runtime(probe, DESIGN, true);
     assert!(!has(&rt, "ai-egress-summary"), "a blank summary is not shown");
 
-    // A database alone is NOT enough: React's guard checks relaxed /
-    // context / summary only.
     let probe = Probe { items: vec![], summary: None, database: Some("olap".into()), strict: true };
     let rt = runtime(probe, DESIGN, true);
     assert!(!has(&rt, "ai-egress-notice"), "a database alone does not open the notice");
@@ -83,9 +78,6 @@ fn nothing_renders_when_strict_without_files_or_summary() {
 
 #[test]
 fn the_summary_database_and_relaxed_message_render_in_react_order() {
-    // Relaxed strict egress, a summary with surrounding whitespace, and a
-    // database label: the summary first, the database second, the
-    // relaxed message third.
     let probe = Probe {
         items: vec![],
         summary: Some("  3 tables, 1 file (12 KB)  ".to_string()),
@@ -109,7 +101,6 @@ fn the_summary_database_and_relaxed_message_render_in_react_order() {
             "the relaxed note is the only message"
         );
         assert!(!has(&rt, "ai-egress-message-1"), "no context note without files");
-        // React's order: summary above database above messages.
         let root = element(&rt, "ai-egress-notice");
         let k = kit(dark);
         assert_eq!(root.fill, ai_amber_fill(dark), "bg-amber-500/10");
@@ -140,7 +131,6 @@ impl Probe {
 
 #[test]
 fn file_and_dir_items_open_the_context_note_and_tables_do_not() {
-    // A table item is not a context file: alone it renders nothing.
     let probe = Probe {
         items: vec![item(ContextKind::Table, "public.users")],
         summary: None,
@@ -150,7 +140,6 @@ fn file_and_dir_items_open_the_context_note_and_tables_do_not() {
     let rt = runtime(probe, DESIGN, true);
     assert!(!has(&rt, "ai-egress-notice"), "a table context item alone renders nothing");
 
-    // Files and dirs do, with the context note.
     let probe = Probe {
         items: vec![
             item(ContextKind::Table, "public.users"),
@@ -174,7 +163,6 @@ fn file_and_dir_items_open_the_context_note_and_tables_do_not() {
 
 #[test]
 fn the_notice_fits_the_minimum_window_in_both_themes() {
-    // Everything on: the notice stays inside the minimum window.
     for dark in [true, false] {
         let probe = Probe {
             items: vec![item(ContextKind::File, "big-plan.md")],
@@ -188,7 +176,6 @@ fn the_notice_fits_the_minimum_window_in_both_themes() {
         assert!(root.rect[1] >= 24.0 - 0.5);
         assert!(root.rect[0] + root.rect[2] <= MIN.0 - 24.0 + 0.5);
         assert!(root.rect[1] + root.rect[3] <= MIN.1 - 24.0 + 0.5);
-        // All three lines are present in React's order.
         for key in ["ai-egress-summary", "ai-egress-database", "ai-egress-message-0", "ai-egress-message-1"] {
             assert!(has(&rt, key), "{key} mounts with everything on");
         }

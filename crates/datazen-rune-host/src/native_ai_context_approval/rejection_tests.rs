@@ -5,9 +5,9 @@ use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 #[test]
 fn unsupported_and_malformed_receipts_fail_closed() {
     assert!(supports_filesystem(0xef53));
-    assert!(!supports_filesystem(0x794c7630)); // overlay
-    assert!(!supports_filesystem(0x65735546)); // FUSE
-    assert!(!supports_filesystem(0x6969)); // NFS
+    assert!(!supports_filesystem(0x794c7630));
+    assert!(!supports_filesystem(0x65735546));
+    assert!(!supports_filesystem(0x6969));
     let tmp = tempfile::tempdir().unwrap();
     let profile = File::open(tmp.path()).unwrap();
     let path = tmp.path().join("candidate");

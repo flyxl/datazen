@@ -1,4 +1,3 @@
-//! Exact ordered migration counters. A missing receipt bucket is not zero.
 
 use std::fmt;
 
@@ -11,7 +10,6 @@ pub struct Progress {
     pub unknown: Option<u64>,
 }
 
-/// Format only at the display boundary; unknown never becomes a fabricated count.
 pub(crate) struct CounterLabel(pub Option<u64>);
 
 impl fmt::Display for CounterLabel {

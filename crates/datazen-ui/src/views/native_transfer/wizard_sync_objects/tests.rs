@@ -488,8 +488,6 @@ fn comparison_moves_inspections_across_reset_error_and_reopen() {
         Some(&cached)
     );
 
-    // Normal cancellation/reset still retires the old owner and a
-    // changed-order request really inspects again.
     state.reset_formal_sync();
     assert_eq!(cancels.get(), 3);
     assert!(state
@@ -622,8 +620,6 @@ fn mounted_scope_uses_the_selected_table_metadata_not_the_mapping_verdict() {
                 .map(|metadata| &metadata.table),
             Some(&mapping)
         );
-        // Emulate the actual host-delivery repaint after this direct
-        // state mutation rather than expecting an idle frame to rebuild.
         rt.invalidate();
         for _ in 0..10 {
             rt.frame(1.0 / 60.0);
@@ -649,8 +645,6 @@ fn mounted_scope_uses_the_selected_table_metadata_not_the_mapping_verdict() {
             serde_json::Value::String(value.into())
         );
 
-        // The actual SourceDraft-bound predicate belongs to the same table,
-        // not the lightweight mapping verdict or the other expanded table.
         focus_tab(&mut rt, "data-transfer-source-filter-add");
         press(&mut rt, Key::Enter);
         focus_tab(&mut rt, "data-transfer-source-filter-row-0-value");
@@ -952,7 +946,6 @@ fn automatic_mapping_displays_authoritative_single_sides_but_never_selects_them(
         "display and selection never dispatch a data read"
     );
 
-    // Same pair list, explicit mode must request a new inspection.
     rt.state.native_transfer.sync_profile_pairs = Some(candidates.clone());
     rt.state.inspect_formal_sync_mappings(candidates);
     let epoch = match jobs.borrow().last().unwrap() {

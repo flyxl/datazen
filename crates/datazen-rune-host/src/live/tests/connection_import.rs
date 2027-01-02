@@ -3,7 +3,6 @@ use super::*;
 #[test]
 fn connection_import_parses_previews_confirms_and_dedups() {
     let dir = temp_dir("import");
-    // The store starts with one connection: "live".
     let store_path = dir.join("connections.json");
     save_connection(
         &store_path,
@@ -13,8 +12,6 @@ fn connection_import_parses_previews_confirms_and_dedups() {
         ),
     );
 
-    // A real-format export file: the TablePlus builder is the same
-    // code path the desktop export uses.
     let export_configs = vec![
         sqlite_config("warehouse", Some("/data/warehouse.db".into())),
         sqlite_config(
@@ -33,7 +30,6 @@ fn connection_import_parses_previews_confirms_and_dedups() {
         &dir,
     );
 
-    // Parse: the preview carries the format and the connections.
     let preview = adapter
         .parse_connections_import(export_path.to_str().unwrap(), "import-password")
         .expect("the export parses");
@@ -52,13 +48,11 @@ fn connection_import_parses_previews_confirms_and_dedups() {
         preview.connections
     );
 
-    // Nothing lands before the confirm.
     assert!(
         adapter.confirm_import(9999).is_err(),
         "an unknown handle is refused"
     );
 
-    // Confirm: "warehouse" lands, "live" already exists and is skipped.
     let landed = adapter
         .confirm_import(preview.handle)
         .expect("the confirm saves");
@@ -67,7 +61,6 @@ fn connection_import_parses_previews_confirms_and_dedups() {
     assert_eq!(listed.len(), 2, "live + warehouse: {:?}", listed);
     assert!(listed.iter().any(|profile| profile.id == "warehouse"));
 
-    // Importing the same file again lands nothing: every name is taken.
     let preview = adapter
         .parse_connections_import(export_path.to_str().unwrap(), "import-password")
         .expect("the export parses again");
@@ -92,7 +85,6 @@ fn a_bad_import_file_is_an_honest_error_and_nothing_lands() {
         &dir,
     );
 
-    // Garbage: an honest parse error, nothing in the store.
     let bad = dir.join("garbage.tableplusconnection");
     std::fs::write(&bad, b"not an export at all").unwrap();
     let error = adapter
@@ -105,7 +97,6 @@ fn a_bad_import_file_is_an_honest_error_and_nothing_lands() {
         "nothing landed from the refused file"
     );
 
-    // A missing file is the same honest shape.
     let error = adapter
         .parse_connections_import(dir.join("no-such.json").to_str().unwrap(), "")
         .expect_err("the missing file is refused");

@@ -1,5 +1,3 @@
-//! Mounted callback witness for the legacy/default report vs guarded authoring.
-//! The adapter records only requests; no SQL is executed by this UI test.
 use datazen_ui::test_support::view;
 use datazen_ui::AppState;
 use datazen_ui_api::native_dashboard_sql_add as sql_add;
@@ -168,7 +166,7 @@ impl datazen_ui_api::ports::DashboardPort for Host {
 
     fn native_legacy_dashboard_report_available(&self, request: &RunRequest) -> bool {
         self.typed && request.board_id == "default"
-            && request.widget_id != "11" // definitive unavailability control
+            && request.widget_id != "11"
             && self.ids.iter().any(|id| request.widget_id==id.to_string()
                 && request.workflow_id==format!("workflow-{id}"))
     }
@@ -382,7 +380,6 @@ fn default_board_sql_add_saves_without_running_new_or_sibling_cards() {
     assert_eq!(*events.borrow(), [Event::Job(11), Event::Job(22)]);
     events.borrow_mut().clear();
 
-    // Check the add card on the mounted dashboard before activating it.
     assert!(rt.find("dashboard-add-widget-icon").is_some());
     let elements = rt.elements();
     let element = |key: &str| {

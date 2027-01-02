@@ -1,4 +1,3 @@
-//! Context actions for saved and active Native connection rows.
 use crate::i18n::t;
 use crate::state_def::AppState;
 use crate::types::Section;
@@ -69,14 +68,9 @@ fn name_for_id<'a>(profiles: &'a [ConnectionProfile], id: &str) -> Option<&'a st
 }
 
 pub(super) fn mounted_name<'a>(state: &'a AppState, id: &str) -> Option<&'a str> {
-    // Only the Native inventory already retained for rendering. Never ask
-    // the adapter to reread a connection (legacy credential migration may
-    // occur before an apparently redacted list is returned).
     name_for_id(state.desktop_connections.as_deref()?, id)
 }
 
-/// Only the existing live, current SQL worksheet can accept this menu action.
-/// A saved profile row is not a session and must not implicitly open one.
 fn query_session(state: &AppState, id: &str) -> Option<u32> {
     if !state.has_query_shortcut_context()
         || state.desktop_catalog.is_none()
@@ -172,8 +166,6 @@ pub(crate) fn bind(
             shown_inventory: Rc::clone(&shown_inventory),
         };
         request.shown_prefix_items = legacy_items(state, &request);
-        // Only a newly admitted owner supersedes the older object menu.
-        // This also makes any queued item or close callback lose its lease.
         state.navigator_table_structure_menu = None;
         state.navigator_connection_menu = Some(request);
     })
@@ -193,8 +185,6 @@ fn current(state: &AppState, request: &Request) -> bool {
                 None,
                 crate::native_admin_create::CREATE_USER,
             )
-        // Positional menu keys cannot be reused for other actions while
-        // an older pointer or keyboard gesture still owns this opening.
         && request.shown_prefix_items == legacy_items(state, request)
 }
 
@@ -259,8 +249,6 @@ enum Submenu {
 }
 
 impl Request {
-    // Rune closes the submenu before dispatching a leaf. Only the lease
-    // for this opening can consume it, and the target must still be current.
     fn action(
         &self,
         label: impl Into<String>,

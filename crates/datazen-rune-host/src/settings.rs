@@ -1,11 +1,3 @@
-//! The host's settings file (N8): the app-settings document as one JSON
-//! file under the data directory, written atomically. The UI's three
-//! settings live under its `"ui"` key.
-//!
-//! The shared half of the repository contract (the typed `SharedSettings`
-//! document) is refused, not faked: nothing in the native host reads or
-//! writes it yet, and an empty-but-plausible answer would lie about a
-//! document that does not exist.
 
 use async_trait::async_trait;
 use datazen::settings::domain::{SettingsRepository, SettingsRepositoryError, SharedSettings};
@@ -72,8 +64,6 @@ pub(crate) fn dismiss_migration_limitations(
     }
 }
 
-/// A missing file is fresh; a present file must be a valid JSON object.
-/// In particular, whitespace in a real file is not permission to overwrite it.
 pub(crate) fn read_log_document(data_dir: &Path) -> Result<serde_json::Value, ()> {
     let bytes = match std::fs::read(settings_path(data_dir)) {
         Ok(bytes) => bytes,
@@ -90,7 +80,6 @@ pub(crate) fn read_log_document(data_dir: &Path) -> Result<serde_json::Value, ()
     }
 }
 
-/// Same spelling/default for the startup subscriber and the editable selector.
 pub(crate) fn log_level(document: &serde_json::Value) -> LogLevel {
     document
         .get("logLevel")
@@ -106,9 +95,6 @@ pub(crate) fn log_path(document: &serde_json::Value) -> &str {
         .unwrap_or("")
 }
 
-// Serialize Native settings writers in this process, including separately
-// opened repository handles. This does not coordinate independent processes
-// or make callers' existing whole-document snapshots a merge transaction.
 static APP_SETTINGS_WRITES: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 fn decode_confirm_dangerous_execution(document: &str) -> Option<bool> {
@@ -118,8 +104,6 @@ fn decode_confirm_dangerous_execution(document: &str) -> Option<bool> {
         confirm_dangerous_execution: Option<bool>,
     }
 
-    // Serde structs may also accept sequences; the saved app document must
-    // be an object. Known duplicate fields and non-booleans fail parsing.
     if !document.trim_start().starts_with('{') {
         return None;
     }
@@ -143,15 +127,10 @@ impl FileSettingsRepository {
         SettingsRepositoryError::BackendUnavailable(error.to_string())
     }
 
-    /// The document: `{}` when the file is missing (a fresh install has no
-    /// settings), the parsed file otherwise. A file that exists but does not
-    /// parse is an error — never silently replaced.
     fn document(&self) -> Result<serde_json::Value, SettingsRepositoryError> {
         self.startup_document().map(|(document, _)| document)
     }
 
-    /// Read the authoritative flat app setting while the writer is idle.
-    /// Neither the UI mirror nor the Native startup cache is used.
     pub(crate) fn read_confirm_dangerous_execution(&self) -> Option<bool> {
         let _writer = APP_SETTINGS_WRITES.try_lock().ok()?;
         let document = std::fs::read_to_string(&self.path).ok()?;
@@ -162,10 +141,6 @@ impl FileSettingsRepository {
         self.read_document(false).map(|(document, _)| document)
     }
 
-    /// One boot snapshot supplies both settings display and consumers that
-    /// require the strict reader's acceptance. An existing blank file is
-    /// still accepted only by the ordinary reader; missing defaults to an
-    /// empty object for both routes.
     pub(crate) fn startup_document(
         &self,
     ) -> Result<(serde_json::Value, bool), SettingsRepositoryError> {
@@ -197,8 +172,6 @@ impl FileSettingsRepository {
         })
     }
 
-    /// Update only owned fields on the latest valid document; no cached or
-    /// malformed snapshot can be committed by this route.
     pub(crate) fn update_strict(
         &self,
         edit: impl FnOnce(&mut serde_json::Map<String, serde_json::Value>) -> Result<(), &'static str>,
@@ -206,8 +179,6 @@ impl FileSettingsRepository {
         self.update_strict_if_changed(|object| edit(object).map(|()| true))
     }
 
-    /// Like `update_strict`, but a validated no-op leaves the original file
-    /// (including its identity and formatting) untouched.
     pub(crate) fn update_strict_if_changed(
         &self,
         edit: impl FnOnce(&mut serde_json::Map<String, serde_json::Value>) -> Result<bool, &'static str>,
@@ -225,7 +196,6 @@ impl FileSettingsRepository {
         Ok(next)
     }
 
-    /// Write atomically: a sibling temporary file, then rename.
     fn persist(&self, document: &serde_json::Value) -> Result<(), SettingsRepositoryError> {
         let text = serde_json::to_string_pretty(document).map_err(|error| {
             SettingsRepositoryError::BackendUnavailable(format!("serialize the settings: {error}"))
@@ -243,8 +213,6 @@ impl FileSettingsRepository {
 #[async_trait]
 impl SettingsRepository for FileSettingsRepository {
     async fn read_settings(&self) -> Result<SharedSettings, SettingsRepositoryError> {
-        // The native host has no shared-settings document yet; refusing is
-        // the honest answer (the UI's settings live in the app half).
         Err(SettingsRepositoryError::BackendUnavailable(
             "the native host stores no shared settings document".into(),
         ))
@@ -276,8 +244,6 @@ impl SettingsRepository for FileSettingsRepository {
 #[cfg(test)]
 mod tests;
 
-/// Load only the metadata native can safely describe. This path never starts a client
-/// or reads from the startup fallback when the actual document is unreadable.
 pub(crate) fn read_mcp_client_inventory(
     data_dir: &Path,
 ) -> Result<datazen_ui_api::NativeMcpClientInventory, datazen_ui_api::NativeMcpClientInventoryError>
@@ -288,8 +254,6 @@ pub(crate) fn read_mcp_client_inventory(
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => b"{}".to_vec(),
         Err(_) => return Err(Error::UnreadableSettings),
     };
-    // Validate the syntax separately from the inventory shape. Decoding the
-    // inventory via a Map would discard duplicates before validation.
     let shape: serde_json::Value =
         serde_json::from_slice(&bytes).map_err(|_| Error::UnreadableSettings)?;
     if !shape.is_object() {

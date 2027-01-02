@@ -1,9 +1,3 @@
-//! Honest target surface for the browser-hosted Rune tool route.
-//!
-//! Opening a tool tab is supported independently of migration IO. The current
-//! WebAdapter only serves connections and read-only queries, so this page must
-//! not render controls that would imply Data Sync, Schema Diff, or Transfer can
-//! execute in the browser host.
 
 use crate::ui::prelude::*;
 use datazen_ui_api::native_transfer::MigrationOperation;

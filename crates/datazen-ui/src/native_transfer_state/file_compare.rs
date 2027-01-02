@@ -1,4 +1,3 @@
-//! Read-only embedded file comparisons and recovery scope transitions.
 use super::{EndpointState, MigrationStep, NativeTool, NativeTransferState, SyncRecoveryScope};
 use crate::state_def::AppState;
 use datazen_ui_api::{

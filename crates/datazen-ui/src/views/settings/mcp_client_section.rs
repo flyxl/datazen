@@ -1,104 +1,4 @@
-//! Port of `packages/frontend/src/windows/settings/McpClientSection.tsx`
-//! (T336, split) — Settings → AI → 外部 MCP 服务.
-//!
-//! The MCP client administration surface: the saved stdio server
-//! configs (add / edit / delete / enable), the per-server connect /
-//! reconnect actions with their error strips, and the runtime list of
-//! connected servers with their expandable tool inventories.
-//!
-//! ## What maps where
-//!
-//! - `useLocaleDomains(['mcp'])` (the `localesReady` gate and its
-//!   `LocaleDomainLoading` stand-in) is elided, the T018 ruling: the
-//!   zh-CN `mcp.ts` table is compiled in by `build.rs`, so the section
-//!   never renders half-translated keys.
-//! - `useAiStore` is a host seam (the `language_packs_card` pattern):
-//!   the projections (`mcpServers` / `mcpTools` / `mcpConnecting` /
-//!   `mcpConnectingServerId` / `mcpError` / `mcpServerErrors`) land in
-//!   [`McpClientSectionState`] as host-delivered fields, and every
-//!   store action (`connectMcpServer`, `disconnectMcpServer`,
-//!   `loadMcpServers`, `loadMcpTools`, `saveMcpClientServers`,
-//!   `clearMcpError`, `clearMcpServerError`) fires through the
-//!   builder's action slots. The native route requests a single
-//!   typed Refresh and receives the real server/tool snapshot.
-//! - `savedConfigs` (`settings.mcpClientServers ?? []`) is the
-//!   settings-store projection, host-delivered the same way.
-//! - `EMPTY_DRAFT` / the form fields: the draft's text inputs are
-//!   [`TextEdit`]s inside [`McpServerFormDraft`] (the kit's field atoms
-//!   edit them through the builder's lens slots — the
-//!   `model_profile_form` convention); `enabled` / `enabledForAi` stay
-//!   plain booleans (default `true`, the `EMPTY_DRAFT` shape).
-//! - `envToRows` / `rowsToEnv` are [`env_to_rows`] / [`rows_to_env`];
-//!   an env row is [`EnvRowEdit`] (two TextEdits). `rows_to_env`
-//!   trims keys, drops empty ones and lets a later duplicate row win
-//!   (the React loop's last-write semantics).
-//! - `isValidMcpServerId` (`^[a-zA-Z0-9_-]+$`, non-empty) is
-//!   [`is_valid_mcp_server_id`], carried until the `types/index.ts`
-//!   ledger task absorbs it (the desktop side's
-//!   `validate_mcp_server_id` is the same rule).
-//! - `handleSave` is [`McpClientSectionState::begin_save`] →
-//!   [`SavePlan`]: the same validation walk, the same built config
-//!   (`id` trimmed; `name` falls back to the trimmed id; `args` split
-//!   on newlines, trimmed, empties dropped; `env` from the rows;
-//!   `command` passes through **untrimmed** — the guard trims, the
-//!   save does not). The success/failure halves are `note_save_ok` /
-//!   `note_save_failed`.
-//! - `handleDelete` is [`DeletePlan`] (the next list plus the
-//!   per-server error clear that follows the awaited save);
-//!   `handleToggleEnabled` is [`toggle_enabled_plan`].
-//! - `pickPath` (the PathInput browse) is the
-//!   [`McpClientSection::on_browse_command`] slot.
-//! - `SectionTitle` / `SettingRow` / `ToggleRow` are the
-//!   `settingsUi.tsx` port ([`crate::views::settings::settings_ui`]).
-//!   The saved-config row's inline hand-drawn switch (React
-//!   `role="switch"`) is the kit [`Switch`], label hidden, accessible
-//!   name `t("mcpClient.enabled")`.
-//! - React `Button` variants map per T022: `secondary` → `Outline`,
-//!   `primary` → `Submit`.
-//!
-//! ## Keys
-//!
-//! React `data-testid` values stay verbatim where they were unique:
-//! `mcp-saved-configs`, `mcp-server-id`, `mcp-server-name`,
-//! `mcp-server-command` (the PathInput wrapper; its input key derives
-//! to `mcp-server-command-input`, the React `inputTestId`),
-//! `mcp-add-env`, `mcp-save`, `mcp-add-server`. React's repeated
-//! row testids (`mcp-env-key` / `mcp-env-value` on EVERY row input —
-//! never unique) become the per-row keys `mcp-env-key-{i}` /
-//! `mcp-env-value-{i}` (Rune keys must be unique; the index suffix is
-//! the React list `key={i}`). Everything else derives from the section
-//! key base `mcp-*` the way `language_packs_card` documents its table:
-//! one saved config `mcp-saved-config-{id}`, its switch
-//! `mcp-config-switch-{id}`, connect `mcp-config-connect-{id}`,
-//! reconnect `mcp-config-reconnect-{id}`, edit `mcp-config-edit-{id}`,
-//! delete `mcp-config-delete-{id}`, the per-server error strip
-//! `mcp-config-error-{id}`, the global error strip `mcp-client-error`,
-//! the form `mcp-server-form`, the args field `mcp-server-args`, the
-//! env block `mcp-server-env`, one env row `mcp-env-row-{i}` (remove
-//! `mcp-env-remove-{i}`), cancel `mcp-server-cancel`, the runtime list
-//! `mcp-runtime-servers`, one server `mcp-runtime-server-{serverId}`
-//! (expand `mcp-server-tools-toggle-{serverId}`, disconnect
-//! `mcp-server-disconnect-{serverId}`, tools `mcp-server-tools-{serverId}`,
-//! one tool `mcp-server-tool-{qualifiedName}`).
-//!
-//! Known deltas (documented, not silent):
-//!
-//! - `saveError` stores the i18n KEY (`mcpClient.invalidId` /
-//!   `mcpClient.duplicateId`), not the translated string React stored
-//!   at set-time; the render translates. Same visible behavior,
-//!   locale-switch safe.
-//! - `handleSave`'s failure path: React's `await` rejection is
-//!   unhandled (`void handleSave()` — no catch); the `finally` still
-//!   disarms `saving` and the form stays open. [`SavePlan::note`]
-//!   documents it; `note_save_failed` reproduces exactly that (the
-//!   store's own `mcpError` strip is the visible failure surface).
-//! - `env` maps are `BTreeMap` (sorted keys); React's
-//!   `Object.entries` walked insertion order, so the edit form lists
-//!   env rows sorted rather than in JSON insertion order — the same
-//!   set, the `json_schema_settings_form` key-order ruling.
 
-// No production consumer yet (the settings view wiring track mounts
-// the section); this crate's tests are the callers meanwhile.
 
 use crate::ui::field::FieldFrame;
 use crate::views::settings::settings_ui::plain_title;
@@ -117,17 +17,10 @@ use crate::views::settings::settings_ui::{
     plain_row, section_title, toggle_row, ToggleRow as ToggleRowSpec,
 };
 
-// ---------------------------------------------------------------------------
-// The component builder
-// ---------------------------------------------------------------------------
 
-/// `McpClientSection()`: the section over the state and the host's
-/// action slots (the `language_packs_card` convention — every action
-/// optional, `None` renders unwired).
 pub struct McpClientSection<'a, S: 'static> {
     state: &'a McpClientSectionState,
     dark: bool,
-    // the form's edit lenses (the model_profile_form convention)
     id_edit: Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut TextEdit>,
     name_edit: Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut TextEdit>,
     command_edit: Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut TextEdit>,
@@ -139,45 +32,26 @@ pub struct McpClientSection<'a, S: 'static> {
 
 crate::ui::callback_group! {
     Callbacks<S> for McpClientSection<'_, S> {
-        /// `connectMcpServer(id)` — connect and reconnect share it.
         on_connect(&mut S, String);
-        /// `disconnectMcpServer(id)`.
         on_disconnect(&mut S, String);
-        /// `handleToggleEnabled(id, next)`.
         on_toggle_enabled(&mut S, String, bool);
-        /// The form's `enabled` ToggleRow (`setDraft(d => ({...d, enabled}))`).
         on_draft_enabled(&mut S, bool);
-        /// The form's `enabledForAi` ToggleRow.
         on_draft_enabled_for_ai(&mut S, bool);
-        /// `startEdit(config)`.
         on_edit(&mut S, String);
-        /// `handleDelete(id)`.
         on_delete(&mut S, String);
-        /// `startAdd`.
         on_add_server(&mut S);
-        /// `handleSave`.
         on_save(&mut S);
-        /// Cancel (`setShowForm(false)`).
         on_cancel(&mut S);
-        /// The env block's `+` button.
         on_add_env(&mut S);
-        /// One env row's trash button.
         on_remove_env(&mut S, usize);
-        /// `pickPath` — the command field's browse.
         on_browse_command(&mut S);
-        /// `clearMcpError`.
         on_clear_mcp_error(&mut S);
-        /// `clearMcpServerError(id)`.
         on_clear_server_error(&mut S, String);
-        /// `toggleServerTools(id)`.
         on_toggle_tools(&mut S, String);
     }
 }
 
 impl<'a, S: 'static> McpClientSection<'a, S> {
-    /// The section over the state plus the six form lenses (the
-    /// TextEdits live in the host's state; the field atoms edit them
-    /// through these).
     pub fn new(
         state: &'a McpClientSectionState,
         dark: bool,
@@ -201,7 +75,6 @@ impl<'a, S: 'static> McpClientSection<'a, S> {
         }
     }
 
-    /// The section body.
     pub fn build(self, layer: &mut Vec<El>) -> El {
         let dark = self.dark;
         let k = kit(dark);
@@ -217,7 +90,6 @@ impl<'a, S: 'static> McpClientSection<'a, S> {
             Some(t("mcpClient.description")),
         ));
 
-        // The global error strip: message + the close link.
         body.push_some(state.mcp_error.as_ref(), |message| {
             danger_strip::<S>(
                 &k,
@@ -228,8 +100,6 @@ impl<'a, S: 'static> McpClientSection<'a, S> {
             )
         });
 
-        // The saved-configs heading (React wraps it in the
-        // `mcp-saved-configs` testid div).
         body = body.child(col().key("mcp-saved-configs").child(plain_title(
             &k,
             "mcp-saved-configs-title",
@@ -274,7 +144,6 @@ impl<'a, S: 'static> McpClientSection<'a, S> {
         body
     }
 
-    /// One saved config's card.
     fn saved_config_row(&self, k: &Kit, _layer: &mut Vec<El>, config: &McpServerConfigVm) -> El {
         let state = self.state;
         let server_error = state.server_error(&config.id);
@@ -286,7 +155,6 @@ impl<'a, S: 'static> McpClientSection<'a, S> {
             .gap(6.0)
             .framed(k, k.radius.md, k.c.surface_base);
 
-        // The head row: name (+ the connect-failed badge), id, actions.
         let mut head = layout::aligned_row(format!("mcp-saved-config-head-{}", config.id), 8.0);
 
         let mut meta =
@@ -295,8 +163,6 @@ impl<'a, S: 'static> McpClientSection<'a, S> {
             layout::control_group(format!("mcp-saved-config-name-{}", config.id), 8.0);
         name_row = name_row.child(k.base_text(config.name.clone(), TextStyle::new(14.0, 400.0)));
         if server_error.is_some() {
-            // The connect-failed badge: red tint, the error text in the
-            // React `title` (the SettingHint stand-in: hover carries it).
             name_row = name_row.child(
                 col()
                     .key(format!("mcp-config-failed-{}", config.id))
@@ -311,7 +177,6 @@ impl<'a, S: 'static> McpClientSection<'a, S> {
         meta = meta.child(k.muted_text(config.id.clone(), TextStyle::new(12.0, 400.0)));
         head = head.child(meta);
 
-        // The enabled switch (React's hand-drawn `role="switch"`).
         let mut switch = Switch::new(format!("mcp-config-switch-{}", config.id), config.enabled)
             .label(t("mcpClient.enabled"))
             .hide_label();
@@ -323,8 +188,6 @@ impl<'a, S: 'static> McpClientSection<'a, S> {
         }
         head = head.child(switch.build(k));
 
-        // Connect / reconnect: only when NOT connected and enabled —
-        // the error decides the label (`reconnect` vs `connect`).
         if !is_connected && config.enabled {
             let label = if server_error.is_some() {
                 if state.is_connecting(&config.id) {
@@ -343,7 +206,7 @@ impl<'a, S: 'static> McpClientSection<'a, S> {
                 format!("mcp-config-connect-{}", config.id)
             };
             let mut button = Button::new(label)
-                .variant(ButtonVariant::Outline) // React secondary (T022)
+                .variant(ButtonVariant::Outline)
                 .control_size(ControlSize::ExtraLarge);
             if state.mcp_connecting {
                 button = button.state(State::Disabled).disabled(true);
@@ -354,20 +217,19 @@ impl<'a, S: 'static> McpClientSection<'a, S> {
         }
 
         let edit = Button::new(t("mcpClient.edit"))
-            .variant(ButtonVariant::Outline) // React secondary
+            .variant(ButtonVariant::Outline)
             .control_size(ControlSize::ExtraLarge)
             .on_optional_press_with(&self.callbacks.on_edit, &config.id);
         head = head.child(edit.build_keyed(k, format!("mcp-config-edit-{}", config.id)));
 
         let delete = Button::new(t("mcpClient.delete"))
-            .variant(ButtonVariant::Outline) // React secondary
+            .variant(ButtonVariant::Outline)
             .control_size(ControlSize::ExtraLarge)
             .on_optional_press_with(&self.callbacks.on_delete, &config.id);
         head = head.child(delete.build_keyed(k, format!("mcp-config-delete-{}", config.id)));
 
         card = card.child(head);
 
-        // The per-server error strip (below the head, above the fold).
         if let Some(message) = server_error {
             let on_clear = self.callbacks.on_clear_server_error.clone();
             card = card.child(danger_strip::<S>(
@@ -385,7 +247,6 @@ impl<'a, S: 'static> McpClientSection<'a, S> {
         card
     }
 
-    /// The add/edit form.
     fn build_form(&self, k: &Kit, layer: &mut Vec<El>) -> El {
         let state = self.state;
         let dark = self.dark;
@@ -394,9 +255,8 @@ impl<'a, S: 'static> McpClientSection<'a, S> {
             .px(12.0)
             .py(12.0)
             .gap(12.0)
-            .framed(k, k.radius.md, k.c.layer_01); // React bg-surface-alt
+            .framed(k, k.radius.md, k.c.layer_01);
 
-        // ID: disabled while editing; the invalid hint below.
         let id_lens = Rc::clone(&self.id_edit);
         let id_input = TextField::standard("mcp-server-id", &state.draft.id)
             .height(36.0)
@@ -411,7 +271,6 @@ impl<'a, S: 'static> McpClientSection<'a, S> {
         };
         form = form.child(plain_row(k, "mcp-server-form-id", "ID", id_col));
 
-        // Name.
         let name_lens = Rc::clone(&self.name_edit);
         let name_input = TextField::standard("mcp-server-name", &state.draft.name)
             .height(36.0)
@@ -424,9 +283,6 @@ impl<'a, S: 'static> McpClientSection<'a, S> {
             name_input.build(dark),
         ));
 
-        // Command: the PathInput (browse = pickPath). The type-state
-        // builder changes type after `on_browse`, so the two branches
-        // each build the whole value.
         let command = if let Some(f) = &self.callbacks.on_browse_command {
             let f = Rc::clone(f);
             let lens = Rc::clone(&self.command_edit);
@@ -436,8 +292,6 @@ impl<'a, S: 'static> McpClientSection<'a, S> {
                 .on_browse(move |s: &mut S| f(s))
                 .on_edit(move |s: &mut S| lens(s))
         } else {
-            // No picker supplied: a no-op browse keeps the input
-            // editable (the build gate requires SOME browse handler).
             let lens = Rc::clone(&self.command_edit);
             PathInput::new("mcp-server-command", &state.draft.command)
                 .height(36.0)
@@ -452,7 +306,6 @@ impl<'a, S: 'static> McpClientSection<'a, S> {
             command.build(dark),
         ));
 
-        // Args: React's three-row multiline textarea.
         let args_lens = Rc::clone(&self.args_edit);
         let args_edit_for_submit = Rc::clone(&self.args_edit);
         let args_input = text_input(&state.draft.args, TextStyle::new(14.0, 400.0))
@@ -473,7 +326,6 @@ impl<'a, S: 'static> McpClientSection<'a, S> {
             args_input,
         ));
 
-        // The env block.
         let mut env_head = layout::aligned_row("mcp-server-env-head", 8.0).justify_between();
         env_head =
             env_head.child(k.muted_text(t("mcpClient.envVars"), TextStyle::new(14.0, 400.0)));
@@ -511,9 +363,6 @@ impl<'a, S: 'static> McpClientSection<'a, S> {
         }
         form = form.child(env);
 
-        // The two toggles: the draft's booleans flip through the host
-        // state (the section holds its state by shared reference); an
-        // unwired slot renders a press that does nothing.
         for (spec, callback) in [
             (
                 ToggleRowSpec::new(
@@ -536,7 +385,6 @@ impl<'a, S: 'static> McpClientSection<'a, S> {
             form.push_child(toggle_row(k, layer, spec, change));
         }
 
-        // The error line: saveError ?? duplicateId (the derived one).
         if state.save_error.is_some() || state.id_duplicate() {
             let message = state
                 .save_error
@@ -548,14 +396,13 @@ impl<'a, S: 'static> McpClientSection<'a, S> {
             );
         }
 
-        // Save / Cancel.
         let mut buttons = row().key("mcp-server-form-buttons").gap(8.0);
         let mut save = Button::new(if state.saving {
             t("mcpClient.saving")
         } else {
             t("mcpClient.save")
         })
-        .variant(ButtonVariant::Submit) // React primary (T022)
+        .variant(ButtonVariant::Submit)
         .control_size(ControlSize::ExtraLarge);
         if state.save_disabled() {
             save = save.state(State::Disabled).disabled(true);
@@ -563,7 +410,7 @@ impl<'a, S: 'static> McpClientSection<'a, S> {
             save = save.on_optional_press(&self.callbacks.on_save);
         }
         let cancel = Button::new(t("common.cancel"))
-            .variant(ButtonVariant::Outline) // React secondary
+            .variant(ButtonVariant::Outline)
             .control_size(ControlSize::ExtraLarge)
             .on_optional_press(&self.callbacks.on_cancel);
         buttons = buttons
@@ -574,16 +421,14 @@ impl<'a, S: 'static> McpClientSection<'a, S> {
         form
     }
 
-    /// The `+ 添加 MCP 服务` button.
     fn add_server_button(&self, k: &Kit) -> El {
         let add = Button::new(t("mcpClient.addServer"))
-            .variant(ButtonVariant::Outline) // React secondary
+            .variant(ButtonVariant::Outline)
             .control_size(ControlSize::ExtraLarge)
             .on_optional_press(&self.callbacks.on_add_server);
         layout::full_row("mcp-add-server-row").child(add.build_keyed(k, "mcp-add-server"))
     }
 
-    /// One connected server's runtime card.
     fn runtime_server_row(&self, k: &Kit, layer: &mut Vec<El>, server: &McpClientStatus) -> El {
         let state = self.state;
         let expanded = state.expanded_servers.contains(&server.server_id);
@@ -597,7 +442,6 @@ impl<'a, S: 'static> McpClientSection<'a, S> {
 
         let mut head = layout::aligned_row(format!("mcp-runtime-head-{}", server.server_id), 8.0);
 
-        // The expand trigger: chevron + name + the tool count.
         let mut trigger = row()
             .key(format!("mcp-server-tools-toggle-{}", server.server_id))
             .flex_width()
@@ -620,7 +464,7 @@ impl<'a, S: 'static> McpClientSection<'a, S> {
         head = head.child(trigger);
 
         let disconnect = Button::new(t("mcpClient.disconnect"))
-            .variant(ButtonVariant::Outline) // React secondary
+            .variant(ButtonVariant::Outline)
             .control_size(ControlSize::ExtraLarge)
             .on_optional_press_with(&self.callbacks.on_disconnect, &server.server_id);
         head = head.child(
@@ -632,7 +476,7 @@ impl<'a, S: 'static> McpClientSection<'a, S> {
             let mut tools = layout::full_column(format!("mcp-server-tools-{}", server.server_id))
                 .pt(8.0)
                 .gap(4.0)
-                .border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_base); // border-t
+                .border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_base);
             tools = tools.child(k.muted_text(t("mcpClient.toolList"), TextStyle::new(11.0, 500.0)));
             for tool in &server_tools {
                 let mut item = col()
@@ -642,7 +486,7 @@ impl<'a, S: 'static> McpClientSection<'a, S> {
                     .gap(2.0)
                     .radius(k.radius.sm)
                     .border(1.0, k.c.border_muted)
-                    .fill(k.c.layer_01); // React bg-surface-alt
+                    .fill(k.c.layer_01);
                 let mut name_row = row().gap(4.0).center_y();
                 name_row = name_row
                     .child(k.base_text(tool.tool_name.clone(), TextStyle::new(14.0, 500.0)));
@@ -671,9 +515,6 @@ impl<'a, S: 'static> McpClientSection<'a, S> {
     }
 }
 
-/// React's two hand-drawn red strips (the global `mcpError` and the
-/// per-server `serverError`): tinted background, the message, the
-/// close link.
 fn danger_strip<S: 'static>(
     k: &Kit,
     key: String,

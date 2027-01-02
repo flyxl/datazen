@@ -1,4 +1,3 @@
-//! Native Agent bridge for explicitly selected Workspace App tools.
 
 use std::collections::HashSet;
 

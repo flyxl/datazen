@@ -1,7 +1,3 @@
-//! T019: the `WorkflowExecutionResultPanel` port — head row states, step
-//! rows, expansion, the four status marks, selective blocks (SQL / error /
-//! final output), the 20-row preview cap with its `... N more` line, and the
-//! chartable-only table/chart toggle.
 
 use std::{collections::BTreeMap, rc::Rc};
 
@@ -21,7 +17,6 @@ mod axes_tests;
 
 const PREFIX: &str = "workflow-execution-result";
 
-/// The probe's own state: the run to show and its per-step views.
 #[derive(Default)]
 struct PanelState {
     result: Option<WorkflowExecutionResult>,
@@ -79,9 +74,6 @@ fn has_key(rt: &Runtime<PanelState>, key: &str) -> bool {
 }
 
 fn click<S: 'static>(rt: &mut Runtime<S>, key: &str) {
-    // Freshly-mounted content rides a reveal: a press cannot reach it until
-    // the reveal lands, and what the press mounts is itself mid-reveal until
-    // it settles. Settle both sides — the rail-modals suite's ruling.
     rt.settle_all();
     rt.frame(0.0);
     let (x, y) = rt.find(key).unwrap_or_else(|| panic!("{key} is laid out"));
@@ -116,7 +108,6 @@ fn run(steps: Vec<StepExecutionResult>) -> WorkflowExecutionResult {
     }
 }
 
-// ---- head row ---------------------------------------------------------------
 
 #[test]
 fn a_successful_run_reads_the_result_label_and_its_total_time() {
@@ -129,7 +120,6 @@ fn a_successful_run_reads_the_result_label_and_its_total_time() {
     );
     let time = element(&rt, &format!("{PREFIX}-total-time"));
     assert_eq!(time.text.as_deref(), Some("120ms"));
-    // The time sits right of the status (justify-between).
     assert!(time.rect[0] > status.rect[0] + status.rect[2]);
     assert!(!has_key(&rt, &format!("{PREFIX}-error")));
     assert!(!has_key(&rt, &format!("{PREFIX}-final-output")));
@@ -155,7 +145,6 @@ fn a_failed_run_reads_the_execution_failed_label_and_tints_the_head() {
         element(&rt, &format!("{PREFIX}-total-time")).text.as_deref(),
         Some("7ms")
     );
-    // The failure tint differs from the success tint (React bg-red vs bg-green).
     let ok = probe(run(Vec::new()));
     let ok_head = element(&ok, &format!("{PREFIX}-head"));
     let fail_head = element(&rt, &format!("{PREFIX}-head"));
@@ -167,12 +156,10 @@ fn a_failed_run_reads_the_execution_failed_label_and_tints_the_head() {
 
 #[test]
 fn workflow_error_and_final_output_render_only_when_present() {
-    // Neither on a clean run.
     let clean = probe(run(vec![step("s1", WorkflowStepStatus::Success)]));
     assert!(!has_key(&clean, &format!("{PREFIX}-error")));
     assert!(!has_key(&clean, &format!("{PREFIX}-final-output")));
 
-    // Both on a run that carries them.
     let with_both = WorkflowExecutionResult {
         success: false,
         final_output: "42".to_owned(),
@@ -195,7 +182,6 @@ fn workflow_error_and_final_output_render_only_when_present() {
     );
 }
 
-// ---- step rows ---------------------------------------------------------------
 
 #[test]
 fn step_rows_show_id_type_connection_and_time_and_toggle_their_bodies() {
@@ -217,7 +203,6 @@ fn step_rows_show_id_type_connection_and_time_and_toggle_their_bodies() {
         element(&rt, &format!("{PREFIX}-step-0-time")).text.as_deref(),
         Some("5ms")
     );
-    // The time hugs the row's right padding (React `ml-auto`).
     let row_rect = element(&rt, &row_key).rect;
     let time_rect = element(&rt, &format!("{PREFIX}-step-0-time")).rect;
     assert!(
@@ -225,13 +210,11 @@ fn step_rows_show_id_type_connection_and_time_and_toggle_their_bodies() {
         "the time is at the row's right edge: row {row_rect:?}, time {time_rect:?}"
     );
 
-    // Collapsed: chevron-right, no body.
     assert!(has_key(&rt, &format!("{PREFIX}-step-0-glyph-right")));
     assert!(!has_key(&rt, &format!("{PREFIX}-step-0-glyph-down")));
     assert!(!has_key(&rt, &format!("{PREFIX}-step-0-body")));
     assert_eq!(element(&rt, &row_key).expanded, Some(false));
 
-    // A click expands: chevron-down, the body with its SQL block.
     click(&mut rt, &row_key);
     assert!(has_key(&rt, &format!("{PREFIX}-step-0-glyph-down")));
     assert!(!has_key(&rt, &format!("{PREFIX}-step-0-glyph-right")));
@@ -250,7 +233,6 @@ fn step_rows_show_id_type_connection_and_time_and_toggle_their_bodies() {
         "the toggle slot wrote the expansion into the host's state"
     );
 
-    // A second click collapses back.
     click(&mut rt, &row_key);
     assert!(!has_key(&rt, &format!("{PREFIX}-step-0-body")));
     assert_eq!(element(&rt, &row_key).expanded, Some(false));
@@ -273,7 +255,6 @@ fn all_four_status_marks_take_their_own_element_and_colour() {
             WorkflowStepStatus::Failed => assert_eq!(element(&rt, &key).text.as_deref(), Some("✗")),
             _ => assert!(element(&rt, &key).text.is_none(), "status must use its icon"),
         }
-        // The other marks do not mount for this step.
         for other in ["status", "status-skip", "status-clock"] {
             if other != suffix {
                 assert!(
@@ -283,7 +264,6 @@ fn all_four_status_marks_take_their_own_element_and_colour() {
             }
         }
     }
-    // Success paints the kit's success green; every non-success mark differs.
     let green = probe(run(vec![step("s", WorkflowStepStatus::Success)]));
     let green_color = element(&green, &format!("{PREFIX}-step-0-status")).text_color;
     for status in [
@@ -310,7 +290,6 @@ fn all_four_status_marks_take_their_own_element_and_colour() {
 
 #[test]
 fn type_and_connection_chips_are_selective() {
-    // Without a type or a connection neither chip mounts.
     let bare = StepExecutionResult {
         step_id: "bare".to_owned(),
         step_type: String::new(),
@@ -324,7 +303,6 @@ fn type_and_connection_chips_are_selective() {
     let rt = probe(run(vec![bare]));
     assert!(!has_key(&rt, &format!("{PREFIX}-step-0-type")));
     assert!(!has_key(&rt, &format!("{PREFIX}-step-0-connection")));
-    // The row still mounts with its id and time.
     assert_eq!(
         element(&rt, &format!("{PREFIX}-step-0-id")).text.as_deref(),
         Some("bare")
@@ -335,11 +313,9 @@ fn type_and_connection_chips_are_selective() {
     );
 }
 
-// ---- expanded body blocks ----------------------------------------------------
 
 #[test]
 fn sql_error_and_ai_blocks_render_only_when_present() {
-    // A step with neither SQL nor error shows neither.
     let clean = StepExecutionResult {
         step_id: "clean".to_owned(),
         step_type: String::new(),
@@ -356,7 +332,6 @@ fn sql_error_and_ai_blocks_render_only_when_present() {
     assert!(!has_key(&rt, &format!("{PREFIX}-step-0-error")));
     assert!(!has_key(&rt, &format!("{PREFIX}-step-0-ai-result")));
 
-    // A failing step with SQL and an error shows both.
     let dirty = StepExecutionResult {
         step_id: "dirty".to_owned(),
         step_type: "query".to_owned(),
@@ -378,7 +353,6 @@ fn sql_error_and_ai_blocks_render_only_when_present() {
         Some("syntax error")
     );
 
-    // An AI step with a result shows it; missing or null render nothing.
     let ai = |result: Option<serde_json::Value>| StepExecutionResult {
         step_id: "ai".to_owned(),
         step_type: "ai".to_owned(),
@@ -398,13 +372,11 @@ fn sql_error_and_ai_blocks_render_only_when_present() {
     let mut without = probe(run(vec![ai(None)]));
     click(&mut without, &format!("{PREFIX}-step-0-row"));
     assert!(!has_key(&without, &format!("{PREFIX}-step-0-ai-result")));
-    // React: `step.result?.result != null` — a JSON null renders nothing.
     let mut null_result = probe(run(vec![ai(Some(json!({"result": null})))]));
     click(&mut null_result, &format!("{PREFIX}-step-0-row"));
     assert!(!has_key(&null_result, &format!("{PREFIX}-step-0-ai-result")));
 }
 
-// ---- data preview ------------------------------------------------------------
 
 fn data_step(rows: serde_json::Value, columns: Option<serde_json::Value>) -> StepExecutionResult {
     let mut result = json!({ "rows": rows });
@@ -430,12 +402,10 @@ fn the_table_preview_shows_the_first_twenty_rows_and_the_more_line() {
         .collect();
     let mut rt = probe(run(vec![data_step(json!(rows), None)]));
     click(&mut rt, &format!("{PREFIX}-step-0-row"));
-    // The row count reads the row list's length.
     assert_eq!(
         element(&rt, &format!("{PREFIX}-step-0-rows-count")).text.as_deref(),
         Some("25 row(s)")
     );
-    // Header columns come from the object keys.
     assert_eq!(
         element(&rt, &format!("{PREFIX}-step-0-table-col-0-title")).text.as_deref(),
         Some("a")
@@ -444,7 +414,6 @@ fn the_table_preview_shows_the_first_twenty_rows_and_the_more_line() {
         element(&rt, &format!("{PREFIX}-step-0-table-col-1-title")).text.as_deref(),
         Some("b")
     );
-    // Rows 0..19 render; row 20 does not.
     for r in 0..20 {
         assert!(
             has_key(&rt, &format!("{PREFIX}-step-0-table-row-{r}")),
@@ -460,13 +429,11 @@ fn the_table_preview_shows_the_first_twenty_rows_and_the_more_line() {
         element(&rt, &format!("{PREFIX}-step-0-table-cell-19-0")).text.as_deref(),
         Some("19")
     );
-    // The more line counts the unshown rows: 25 - 20 = 5.
     assert_eq!(
         element(&rt, &format!("{PREFIX}-step-0-table-more-text")).text.as_deref(),
         Some("... 5 more")
     );
 
-    // A null cell paints the muted null (React `val == null`).
     let mut nulls = probe(run(vec![data_step(json!([{ "a": null, "b": 1 }]), None)]));
     click(&mut nulls, &format!("{PREFIX}-step-0-row"));
     assert_eq!(
@@ -478,16 +445,11 @@ fn the_table_preview_shows_the_first_twenty_rows_and_the_more_line() {
         Some("1")
     );
 
-    // Exactly 20 rows: no more line.
     let rows: Vec<serde_json::Value> = (0..20).map(|i| json!({ "a": i })).collect();
     let mut exact = probe(run(vec![data_step(json!(rows), None)]));
     click(&mut exact, &format!("{PREFIX}-step-0-row"));
     assert!(!has_key(&exact, &format!("{PREFIX}-step-0-table-more")));
 
-    // The rows_count the host reported wins over the list length. The
-    // payload's shape is `{"rows": [...], "rows_count": 99}` — the count
-    // rides the payload next to the rows (a `rows` that is not an array is
-    // no result at all).
     let mut reported_step = data_step(json!([{ "a": 1 }]), None);
     if let Some(result) = reported_step.result.as_mut() {
         result["rows_count"] = json!(99);
@@ -499,7 +461,6 @@ fn the_table_preview_shows_the_first_twenty_rows_and_the_more_line() {
         Some("99 row(s)")
     );
 
-    // Array-shaped rows render positionally, like React's second branch.
     let mut arrays = probe(run(vec![data_step(
         json!([[1, "x"], [2, "y"]]),
         Some(json!([
@@ -520,7 +481,6 @@ fn the_table_preview_shows_the_first_twenty_rows_and_the_more_line() {
 
 #[test]
 fn the_view_toggle_exists_only_for_chartable_results() {
-    // A numeric column is chartable: the toggle mounts and switches views.
     let numeric = data_step(json!([{ "a": 1 }, { "a": 2 }]), None);
     let mut rt = probe(run(vec![numeric]));
     click(&mut rt, &format!("{PREFIX}-step-0-row"));
@@ -536,11 +496,9 @@ fn the_view_toggle_exists_only_for_chartable_results() {
         element(&rt, &format!("{PREFIX}-step-0-view-chart-label")).text.as_deref(),
         Some(t("workflows.viewChart"))
     );
-    // Table is the default view; the chart frame is not mounted.
     assert!(has_key(&rt, &format!("{PREFIX}-step-0-table")));
     assert!(!has_key(&rt, &format!("{PREFIX}-step-0-chart")));
 
-    // The old placeholder is replaced by the real renderer in the 260pt frame.
     click(&mut rt, &format!("{PREFIX}-step-0-view-chart"));
     assert!(has_key(&rt, &format!("{PREFIX}-step-0-chart")));
     assert!(!has_key(&rt, &format!("{PREFIX}-step-0-table")));
@@ -557,15 +515,11 @@ fn the_view_toggle_exists_only_for_chartable_results() {
         "the chart slot wrote the view mode into the host's state"
     );
 
-    // Pressing the table entry flips back.
     click(&mut rt, &format!("{PREFIX}-step-0-view-table"));
     assert!(has_key(&rt, &format!("{PREFIX}-step-0-table")));
     assert!(!has_key(&rt, &format!("{PREFIX}-step-0-chart")));
     assert!(!rt.state.steps[&0].chart_mode);
 
-    // A purely categorical result is not chartable: no toggle at all —
-    // exactly React's reachable behaviour (the control renders only when
-    // chartable, so its disabled branch never runs).
     let categorical = data_step(json!([{ "a": "x" }, { "a": "y" }]), None);
     let mut cat = probe(run(vec![categorical]));
     click(&mut cat, &format!("{PREFIX}-step-0-row"));
@@ -576,7 +530,6 @@ fn the_view_toggle_exists_only_for_chartable_results() {
     assert!(has_key(&cat, &format!("{PREFIX}-step-0-table")));
     assert!(!has_key(&cat, &format!("{PREFIX}-step-0-chart")));
 
-    // No data at all: no data section either.
     let empty = data_step(json!([]), None);
     let mut none = probe(run(vec![empty]));
     click(&mut none, &format!("{PREFIX}-step-0-row"));
@@ -629,7 +582,6 @@ fn the_chart_frame_warns_when_more_than_a_thousand_rows() {
         Some(t("workflows.sampledWarning").replace("{limit}", "1000").as_str())
     );
 
-    // Exactly 1000 rows: no warning (React `> 1000`).
     let rows: Vec<serde_json::Value> = (0..1000).map(|i| json!({ "a": i })).collect();
     let mut edge = probe(run(vec![data_step(json!(rows), None)]));
     click(&mut edge, &format!("{PREFIX}-step-0-row"));
@@ -660,8 +612,6 @@ fn the_panel_fits_both_window_sizes_with_no_horizontal_overflow() {
                 scale: 1.0,
             },
         );
-        // Expand every step so the bodies are part of the layout, and put
-        // the data step into chart mode for its widest frame.
         for step in 0..3 {
             rt.state.steps.entry(step).or_default().apply(StepUiChange::ToggleStep);
         }
@@ -686,11 +636,9 @@ fn the_panel_fits_both_window_sizes_with_no_horizontal_overflow() {
     }
 }
 
-// ---- the helper surface (step_result_utils) ----------------------------------
 
 #[test]
 fn the_helper_slice_matches_react_semantics() {
-    // Column extraction: declared columns win, then object keys.
     let declared = json!({
         "columns": [{ "name": "a", "dataType": "integer" }],
         "rows": [{ "a": 1, "b": 2 }]
@@ -708,7 +656,6 @@ fn the_helper_slice_matches_react_semantics() {
     assert!(cols.iter().any(|c| c.name == "a" && c.data_type.is_none()));
     assert!(extract_step_column_names(&json!({})).is_empty());
 
-    // js_string mirrors String(value).
     assert_eq!(js_string(&json!("x")), "x");
     assert_eq!(js_string(&json!(1.5)), "1.5");
     assert_eq!(js_string(&json!(true)), "true");
@@ -716,8 +663,6 @@ fn the_helper_slice_matches_react_semantics() {
     assert_eq!(js_string(&json!({ "o": 1 })), "[object Object]");
     assert_eq!(js_string(&json!(null)), "null");
 
-    // Chartability: declared numeric, sampled numeric, numeric-like strings,
-    // categorical, boolean, datetime-typed, empty.
     let chartable = |step: StepExecutionResult| step_rows(&step).expect("a preview").is_chartable();
     assert!(chartable(data_step(
         json!([{ "a": "x" }]),
@@ -730,7 +675,6 @@ fn the_helper_slice_matches_react_semantics() {
         json!([{ "a": 1 }]),
         Some(json!([{ "name": "a", "dataType": "boolean" }])),
     )), "a boolean column is not numeric");
-    // Datetime declaration takes precedence over a numeric sample.
     assert!(!chartable(data_step(
         json!([{ "a": 20240101 }]),
         Some(json!([{ "name": "a", "dataType": "timestamp" }])),
@@ -738,16 +682,11 @@ fn the_helper_slice_matches_react_semantics() {
     assert!(step_rows(&data_step(json!([]), None)).is_none(), "no rows → no preview");
 }
 
-// ---- the app wiring ------------------------------------------------------------
 
-/// A failed real run shows the selected step's detail rather than the
-/// aggregate report used by the history component.
 #[test]
 fn the_workflows_page_shows_only_the_active_failed_step() {
     let mut rt = runtime();
     rt.frame(0.0);
-    // Navigate to the workflows page and open the audit workflow's run
-    // panel (T145's page port; the lite page's inline run it replaces).
     let (x, y) = rt.find("rail-workflows").expect("workflows navigation");
     rt.pointer_down(x, y);
     rt.pointer_up(x, y);
@@ -773,9 +712,6 @@ fn the_workflows_page_shows_only_the_active_failed_step() {
     assert!(rt.find("workflow-execution-result").is_none());
 }
 
-/// Close a live chart/detail through the actual panel controls, not by
-/// writing a detached expansion flag. Reopening mounts a fresh table even
-/// when the report's step identifier is the same.
 #[test]
 fn closing_the_run_panel_clears_the_panel_state() {
     use datazen_ui::views::workflow_page::WorkflowPanel;

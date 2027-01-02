@@ -1,9 +1,3 @@
-//! T192 independent audit: `NamedViewMenu` state machine.
-//!
-//! Covers React-spec branches the coder's suite does not: the overwrite-confirm
-//! path's takeover id, menu close on a successful apply, default exclusivity,
-//! import refusal, keyboard commits, and many-view geometry. State is observed
-//! through `step` effects and the rendered tree, never private helpers alone.
 
 use rune::{Cx, El, Env, Key, KeyEvent, Mods, Runtime, TextEdit};
 
@@ -72,9 +66,6 @@ fn vm(views: Vec<NamedView>) -> NamedViewVm {
     }
 }
 
-/// React `handleRename`: on an overwrite conflict the renamed view is saved
-/// with the CONFLICTING view's id and the original id is removed, leaving one
-/// view of that name. The port must carry the conflict id through `Confirm`.
 #[test]
 fn overwrite_confirm_takes_over_the_conflicting_id() {
     let mut state = vm(vec![view("v1", "First"), view("v2", "Second")]);
@@ -96,8 +87,6 @@ fn overwrite_confirm_takes_over_the_conflicting_id() {
     assert_eq!(done[1], NamedViewEffect::Remove("v1".to_owned()));
 }
 
-/// React `handleApply` calls `close()` after a successful apply; the panel
-/// returns to idle. The port must not leave the list open.
 #[test]
 fn successful_apply_closes_the_menu() {
     let mut state = vm(vec![view("v1", "First")]);
@@ -111,8 +100,6 @@ fn successful_apply_closes_the_menu() {
     );
 }
 
-/// Setting a view as default must leave exactly one default in the scope
-/// (React `handleSetDefault` clears the flag on every other view in scope).
 #[test]
 fn on_save_of_a_default_clears_other_defaults() {
     let mut first = view("v1", "One");
@@ -132,8 +119,6 @@ fn on_save_of_a_default_clears_other_defaults() {
     assert_eq!(defaults, vec!["v2"], "setting v2 default must clear v1");
 }
 
-/// An import carrying an operator the host does not know is refused whole:
-/// no Save effects, an error state and a localized message.
 #[test]
 fn import_refuses_unknown_operators() {
     let mut state = vm(Vec::new());
@@ -149,7 +134,6 @@ fn import_refuses_unknown_operators() {
     );
 }
 
-// ---- DOM-level keyboard paths -------------------------------------------------------------------
 
 struct Probe {
     dark: bool,
@@ -225,7 +209,6 @@ fn escape_in_rename_field_cancels() {
     assert_eq!(rt.state.actions.last(), Some(&NamedViewAction::CancelRename));
 }
 
-/// Rect-based geometry with many long-named views, both windows/palettes.
 #[test]
 fn many_views_stay_inside_both_windows_both_palettes() {
     for dark in [true, false] {

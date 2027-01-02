@@ -1,14 +1,3 @@
-//! T072: the `WappManagementPage` port — the wapps area's management page
-//! observed through the real `datazen_ui::view` (the workspace's `Section::Wapps`
-//! slot mounts it): the header with the installed count, the search/filter
-//! chips and the derivations behind them, the grouped "all" view, the cards
-//! (permission badges, theme hints, the API-mismatch gate), the toggle/
-//! uninstall/open actions and their honest host seams, the install press
-//! handing T022's dialog, and the geometry at both window sizes and both
-//! themes. React's own suite (`WappManagementPage.test.tsx`) is the contract;
-//! the observation channel here is the a11y tree (keys, rects, roles,
-//! labels, text, fill, opacity, focusability) of the real view — nothing is
-//! asked of the modules under test directly.
 
 use datazen_ui::i18n::t;
 use datazen_ui::test_support::*;
@@ -19,9 +8,6 @@ use datazen_ui_api::{ColumnFilter, ColumnSort, ConnectionProfile, DesktopAdapter
 use rune::{Key, KeyEvent, Mods};
 use std::rc::Rc;
 
-/// The page tests model a host that advertises lifecycle ports but whose
-/// action worker is unavailable. LiveAdapter's real success path is exercised
-/// by `datazen-rune-host/tests/wapp_listing.rs`.
 struct WappCapabilityAdapter {
     supports_list: bool,
 }
@@ -121,8 +107,6 @@ impl WappPageSurfaceHost for WappPageSurfaceFixture {
     }
 }
 
-/// React's fixture (`WappManagementPage.test.tsx:82-96`): the workspace wapp
-/// with one page and one permission.
 fn wapp() -> WappSummary {
     WappSummary {
         id: "acme.bill-audit".into(),
@@ -144,7 +128,6 @@ fn wapp() -> WappSummary {
     }
 }
 
-/// The same installed package used by `e2e/fixtures/sample-wapp`.
 fn sample_wapp() -> WappSummary {
     WappSummary {
         id: "datazen.sample".into(),
@@ -177,8 +160,6 @@ fn sample_wapp() -> WappSummary {
     }
 }
 
-/// React's theme-only twin (`pages: []`, one theme contribution, no
-/// permissions).
 fn theme_wapp() -> WappSummary {
     WappSummary {
         id: "acme.midnight".into(),
@@ -206,8 +187,6 @@ fn page_runtime_with_list(
 ) -> Runtime<AppState> {
     let mut state = AppState::default();
     state.desktop = Box::new(WappCapabilityAdapter { supports_list });
-    // The fetch success transition (the wiring's call once the adapter
-    // answers the installed list).
     state.wapps_loaded(wapps);
     install_wapp_page_surface_host(&mut state, Rc::new(WappPageSurfaceFixture));
     state.select(Section::Wapps);
@@ -253,8 +232,6 @@ fn escape(rt: &mut Runtime<AppState>) {
     });
     rt.frame(0.0);
     rt.frame(0.0);
-    // The dismissed layer rides an exit transition; real time completes it
-    // (a zero-delta frame holds the fade at its start).
     rt.frame(0.5);
 }
 
@@ -288,11 +265,6 @@ fn activate_focused(rt: &mut Runtime<AppState>) {
     key(rt, Key::Text(" ".into()));
 }
 
-/// Search text lands in the page's box the way React's `fireEvent.change`
-/// does — through the state the field binds, observed through the cards the
-/// next frame renders (the field-kit precedent for driving a bound field:
-/// the write itself, then `invalidate`, so the next frame re-runs the view
-/// and the cards answer the needle it reads).
 fn search(rt: &mut Runtime<AppState>, needle: &str) {
     rt.state.wapp_search = rune::TextEdit::new(needle.to_owned());
     rt.invalidate();
@@ -300,11 +272,6 @@ fn search(rt: &mut Runtime<AppState>, needle: &str) {
     rt.frame(0.0);
 }
 
-/// The laid-out cards' keys — each card's own element. A card's sub-parts
-/// carry compound keys off the card key, one dash-part deeper, and wapp ids
-/// carry dashes of their own (`acme.bill-audit`), so a dash-part count
-/// cannot tell a sub-part from a container: the containers are the
-/// `extension-card-*` keys that no other laid-out key extends across a dash.
 fn cards(rt: &Runtime<AppState>) -> Vec<String> {
     let keys: Vec<String> = rt
         .elements()

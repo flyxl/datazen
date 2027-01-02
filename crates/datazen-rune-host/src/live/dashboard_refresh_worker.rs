@@ -1,4 +1,3 @@
-//! Dashboard query refresh delivery and existing monitor observation.
 use super::*;
 
 pub(super) fn query_delivery(

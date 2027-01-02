@@ -22,7 +22,6 @@ fn boxed_workflow_documents_keep_their_owner_and_undo_without_touching_compact_f
     assert_ne!(alpha_edited, alpha_before);
     yaml.preedit("候选");
 
-    // Inserting enough panels reallocates the panel Vec but not an owned document.
     for n in 0..8 {
         state.open_workflow_edit_panel(Some(&format!("other-{n}")));
         assert!(
@@ -40,7 +39,6 @@ fn boxed_workflow_documents_keep_their_owner_and_undo_without_touching_compact_f
     let other_edited = other_yaml.doc().to_owned();
     assert_ne!(other_edited, other_before);
 
-    // Reopening the same workflow selects its existing document, not a second owner.
     state.open_workflow_edit_panel(Some("alpha"));
     assert_eq!(state.workflow_active_panel.as_deref(), Some(alpha.as_str()));
     assert_eq!(state.workflow_panels.len(), 9);

@@ -141,7 +141,6 @@ impl FileJob {
                     .min(90),
             ),
             DumpPhase::Writing => (BackupProgressPhase::Writing, 95),
-            // The core finishes its staging file before the host publishes it.
             DumpPhase::Done => return,
         };
         let mut snapshot = self.snapshot();

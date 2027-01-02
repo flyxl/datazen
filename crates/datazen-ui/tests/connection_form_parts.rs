@@ -1,10 +1,3 @@
-//! T103: `ConnectionFormBody` + `ConnectionImportFields` — real interaction,
-//! validation, disabled-state, exact-i18n and rect-geometry probes.
-//!
-//! Every assertion below observes the rendered tree through `Runtime` (or the
-//! owner state after a press), never a value the component reports about
-//! itself. Keys, error transitions and disabled fields are driven by real
-//! pointer/key events; geometry uses each element's runtime `rect`.
 
 use rune::{Cx, El, Env, Runtime};
 
@@ -25,7 +18,6 @@ fn env(dark: bool) -> Env {
     }
 }
 
-/// Owner state: both VMs plus a log of every dispatched action.
 struct Probe {
     dark: bool,
     form: FormBodyVm,
@@ -82,7 +74,6 @@ fn apply_advanced(vm: &mut datazen_ui::components::connection::connection_advanc
         }
         AdvancedAction::TunnelId(v) => vm.tunnel_id = v.clone(),
         AdvancedAction::CreateEntry => vm.tunnel_source = TunnelSource::Inline,
-        // Boundary actions have no in-scope state effect here.
         AdvancedAction::OpenSettings | AdvancedAction::Unbind | AdvancedAction::SaveAs => {}
     }
 }
@@ -160,25 +151,19 @@ fn texts<S>(rt: &Runtime<S>) -> Vec<String> {
         .collect()
 }
 
-/// A direct mutation of `rt.state` does not go through an input handler, so it
-/// must be marked dirty before the next frame rebuilds the view.
 fn refresh<S>(rt: &mut Runtime<S>) {
     rt.invalidate();
     rt.frame(1.0 / 60.0);
 }
 
-// Placeholder text is a drawing hint, not a `text` node in the element tree;
-// pin those exact keys at the source call site instead.
 const FORM_SRC: &str = include_str!("../src/components/connection/connection_form_body.rs");
 const IMPORT_SRC: &str = include_str!("../src/components/connection/connection_import_fields.rs");
 
-// ---- Form body: React keys, labels and structure ----------------------------------------------
 
 #[test]
 fn form_body_keeps_react_testids_labels_and_no_key_echo() {
     let rt = form_runtime(true, FormBodyVm::default(), (960.0, 640.0));
 
-    // The one React `data-testid` in this file, plus the derived field keys.
     for key in [
         "connection-form-body",
         "new-conn-name",
@@ -218,8 +203,6 @@ fn form_body_keeps_react_testids_labels_and_no_key_echo() {
     }
 }
 
-/// The mounted form consumes the adapter's linked driver catalog. The
-/// default demo's unimplemented adapter intentionally has no port authority.
 struct LinkedFormCatalog([(&'static str, u16); 2]);
 datazen_ui_api::default_desktop_ports!(LinkedFormCatalog);
 impl datazen_ui_api::ports::ConnectionPort for LinkedFormCatalog {
@@ -248,8 +231,6 @@ fn visible_port(rt: &Runtime<datazen_ui::AppState>) -> rune::ElementInfo {
 #[test]
 fn the_live_driver_sidebar_owns_type_choice_without_a_second_form_selector() {
     let mut rt = datazen_ui::test_support::runtime();
-    // A test-only provider for the same capability used by Native's real
-    // driver registry and the Web creation catalog; no demo fallbacks.
     rt.state.desktop = Box::new(LinkedFormCatalog([("postgresql", 5432), ("mysql", 3306)]));
     rt.state.open_connection_dialog();
     rt.frame(0.0);
@@ -284,13 +265,11 @@ fn form_validation_errors_appear_and_disappear_with_state() {
     );
     assert!(!has(&rt, "new-conn-database-error"), "no database error yet");
 
-    // Clear the host error in the owner state; the next frame must drop it.
     rt.state.form.host_error.clear();
     refresh(&mut rt);
     assert!(!has(&rt, "new-conn-host-error"), "host error gone");
     assert!(has(&rt, "new-conn-port-error"), "port error still shown");
 
-    // A database error (file variant) transitions independently.
     rt.state.form.database_error = "bad file".to_owned();
     refresh(&mut rt);
     assert_eq!(
@@ -342,7 +321,6 @@ fn form_composes_advanced_and_tunnel_sections_from_the_sibling_port() {
     assert!(rt.state.form.advanced.show_advanced);
     assert!(has(&rt, "new-conn-advanced-panel"), "advanced section mounted");
 
-    // The advanced actions are forwarded through `FormAction::Advanced`.
     assert!(
         rt.state.form_actions.iter().any(|a| matches!(a, FormAction::Advanced(AdvancedAction::ToggleAdvanced))),
         "the compose forwards AdvancedAction to the owner"
@@ -373,7 +351,6 @@ fn form_file_and_index_variants_keep_their_stand_in_fields() {
     assert!(!has(&index_rt, "new-conn-database"), "index replaces the plain db field");
 }
 
-// ---- Import fields: React keys, hints, variants, exact i18n ------------------------------------
 
 #[test]
 fn import_fields_keep_react_testids_and_branch_text() {
@@ -397,7 +374,6 @@ fn import_fields_keep_react_testids_and_branch_text() {
         "found hint transition"
     );
 
-    // File flow: format hint shows, data path hides, chosen file appears.
     rt.state.import.app_import = false;
     rt.state.import.selected_file = Some("/downloads/restore.datazenconnection".to_owned());
     refresh(&mut rt);
@@ -471,8 +447,6 @@ fn import_exact_i18n_text_and_no_key_echo() {
             "{key} is rendered as its exact translation"
         );
     }
-    // Placeholders are drawing hints, not `text` nodes; pin their keys at the
-    // source call site and verify they resolve to the exact locale text.
     for (key, src_key) in [
         ("connShare.dataPathPlaceholder", "t(\"connShare.dataPathPlaceholder\")"),
         ("connShare.passwordImportPlaceholder", "t(\"connShare.passwordImportPlaceholder\")"),
@@ -485,7 +459,6 @@ fn import_exact_i18n_text_and_no_key_echo() {
     }
 }
 
-// ---- Import fields: disabled / in-flight states and real interaction --------------------------
 
 #[test]
 fn import_buttons_are_disabled_while_busy_and_submitting() {
@@ -534,7 +507,6 @@ fn import_browse_and_change_presses_dispatch_actions() {
     );
 }
 
-// ---- Geometry: runtime rects, both windows, both themes ---------------------------------------
 
 fn assert_inside<S>(rt: &Runtime<S>, w: f32, h: f32, label: &str) {
     let mut outside = Vec::new();
@@ -555,26 +527,22 @@ fn assert_inside<S>(rt: &Runtime<S>, w: f32, h: f32, label: &str) {
 fn both_components_fit_both_windows_in_dark_and_light() {
     for dark in [true, false] {
         for (w, h) in [(960.0, 640.0), (1440.0, 816.0)] {
-            // Live form fields + validation + test result.
             let mut form = FormBodyVm::default();
             form.host_error = t("newConn.required").to_owned();
             form.test_ok = "PostgreSQL 16".to_owned();
             let form_rt = form_runtime(dark, form, (w, h));
             assert_inside(&form_rt, w, h, &format!("form dark={dark} {w}x{h}"));
 
-            // Advanced section expanded (tunnel collapsed) still fits.
             let mut form = FormBodyVm::default();
             form.advanced.show_advanced = true;
             let form_rt = form_runtime(dark, form, (w, h));
             assert_inside(&form_rt, w, h, &format!("form advanced dark={dark} {w}x{h}"));
 
-            // App import flow with a long hint and an error.
             let mut import = ImportVm::default();
             import.local_error = "a fairly long import error that must stay inside the window".to_owned();
             let import_rt = import_runtime(dark, import, (w, h));
             assert_inside(&import_rt, w, h, &format!("import app dark={dark} {w}x{h}"));
 
-            // File import flow with a long chosen file name.
             let mut import = ImportVm::default();
             import.app_import = false;
             import.selected_file = Some("/downloads/a-very-long-filename-for-the-minimum-window.ncx".to_owned());
@@ -584,8 +552,6 @@ fn both_components_fit_both_windows_in_dark_and_light() {
     }
 }
 
-// Confirm the form's two built-in variants preserve their React form variant
-// values (a pure assertion independent of the rendered tree).
 #[test]
 fn form_variant_values_match_react() {
     assert_eq!(FormVariant::from_value("file"), FormVariant::File);

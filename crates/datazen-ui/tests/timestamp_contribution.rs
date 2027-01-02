@@ -1,19 +1,3 @@
-//! Independent audit for T251 (the timestampContribution port + the
-//! extension-points contracts/registry slice it brought in).
-//!
-//! Every assertion comes from re-reading
-//! `packages/frontend/src/lib/valuePresentation/timestampContribution.ts`,
-//! `packages/extension-points/src/valuePresentation/{contracts,registry}.ts`
-//! and the React test `__tests__/timestampContribution.test.ts` — the six
-//! adjudications (resolution order, environment-snapshot zone resolution,
-//! epoch-day anchoring, reason-code passthrough, exact big-integer
-//! routing, the semantic-kind gate before the null check), the override
-//! matrix, and the registry's register/release/duplicate semantics.
-//!
-//! Type-level elisions (module header documents them): the try/catch
-//! never-throws defenses and JSON-unrepresentable battery values (NaN,
-//! Infinity, Symbol, functions, bigint literals — exact integers beyond
-//! 2^53 arrive as JSON i64/u64 and are pinned through the string route).
 
 use std::rc::Rc;
 
@@ -30,9 +14,6 @@ use datazen_ui::support::value_presentation::timestamp_contribution::{
     timestamp_contribution, timestamp_options_to_config_value, versioned_config,
 };
 
-// ---------------------------------------------------------------------------
-// Helpers (mirroring the React test file)
-// ---------------------------------------------------------------------------
 
 const CONTRIBUTION: TimestampContribution = TimestampContribution;
 
@@ -75,8 +56,6 @@ fn make_input(
     config: serde_json::Value,
     options: PrepareOptions,
 ) -> PresentationPrepareInput<'static> {
-    // The config is passed in its JSON host-boundary shape; the
-    // contribution validates at runtime.
     let versioned = Box::leak(Box::new(VersionedPresentationConfig {
         config_version: options.config_version,
         config,
@@ -125,7 +104,6 @@ fn unchanged(reason: &str) -> PresentationResult {
     PresentationResult::unchanged(reason)
 }
 
-/// Assert the full React result shape (text + interpretation).
 fn assert_text(result: &PresentationResult, expected: &str, interpretation: &str) {
     match result {
         PresentationResult::Text { text, interpretation: actual } => {
@@ -145,9 +123,6 @@ fn assert_unchanged(result: &PresentationResult, reason: &str) {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Identity
-// ---------------------------------------------------------------------------
 
 #[test]
 fn declares_id_and_config_version() {
@@ -157,9 +132,6 @@ fn declares_id_and_config_version() {
     assert_eq!(TIMESTAMP_CONTRIBUTION_CONFIG_VERSION, 1);
 }
 
-// ---------------------------------------------------------------------------
-// validateConfig
-// ---------------------------------------------------------------------------
 
 #[test]
 fn validate_config_accepts_minimal_native_and_returns_json() {
@@ -280,9 +252,6 @@ fn validate_config_passes_t02_problems_through() {
     }
 }
 
-// ---------------------------------------------------------------------------
-// prepare: config version + global config
-// ---------------------------------------------------------------------------
 
 #[test]
 fn wrong_config_version_answers_unsupported_for_every_value() {
@@ -292,7 +261,6 @@ fn wrong_config_version_answers_unsupported_for_every_value() {
     );
     assert_unchanged(&prepared.present(&json!("2026-01-15T14:30:00Z")), "unsupported-config-version");
     assert_unchanged(&prepared.present(&json!(null)), "unsupported-config-version");
-    // Version 0 mismatches too (the config body is never inspected).
     let v0 = prepare_opts(
         json!(null),
         PrepareOptions { config_version: 0, ..PrepareOptions::default() },
@@ -322,9 +290,6 @@ fn invalid_global_config_beats_raw_override() {
     assert_unchanged(&prepared.present(&json!("2026-01-15T14:30:00Z")), "invalid-config");
 }
 
-// ---------------------------------------------------------------------------
-// prepare: column overrides
-// ---------------------------------------------------------------------------
 
 #[test]
 fn raw_override_answers_raw_override_for_every_value() {
@@ -370,7 +335,6 @@ fn custom_override_with_matching_renderer_replaces_global() {
             ..PrepareOptions::default()
         },
     );
-    // Global is iso/UTC, the override is iso-tz/Shanghai: the override wins.
     assert_text(
         &prepared.present(&json!("2026-01-15T14:30:00Z")),
         "2026-01-15T22:30:00+08:00",
@@ -413,9 +377,6 @@ fn custom_override_with_invalid_options_answers_invalid_config() {
     assert_unchanged(&prepared.present(&json!(1705316400i64)), "invalid-config");
 }
 
-// ---------------------------------------------------------------------------
-// present: native interpretation
-// ---------------------------------------------------------------------------
 
 #[test]
 fn native_prd_anchor_zoned_text() {
@@ -461,7 +422,6 @@ fn native_locale_output_is_text() {
 
 #[test]
 fn native_display_local_resolves_from_environment_snapshot() {
-    // The machine zone is UTC; the environment says Shanghai → +08:00.
     let prepared = prepare_with(json!({
         "interpretation": { "kind": "native" },
         "format": "iso-tz",
@@ -478,8 +438,6 @@ fn native_display_local_resolves_from_environment_snapshot() {
 fn native_does_not_auto_interpret_numbers_as_unix() {
     let prepared = prepare_with(native_shanghai_iso_tz());
     assert_unchanged(&prepared.present(&json!(1705316400000i64)), "not-applicable");
-    // Exact integers beyond the f64-safe range are still numbers under
-    // native — not auto-interpreted.
     assert_unchanged(&prepared.present(&json!(9007199254740993i64)), "not-applicable");
 }
 
@@ -509,7 +467,6 @@ fn native_source_local_resolves_from_environment_snapshot() {
         }),
         PrepareOptions { environment: env_new_york(), ..PrepareOptions::default() },
     );
-    // 2026-01-15 New York is EST (-05:00): 14:30 wall = 19:30 UTC.
     assert_text(
         &prepared.present(&json!("2026-01-15 14:30:00")),
         "2026-01-15T19:30:00Z",
@@ -539,15 +496,10 @@ fn native_wall_clock_fallback_reports_dst_codes() {
         "displayTimeZone": { "kind": "utc" },
         "sourceTimeZone": { "kind": "iana", "name": "America/New_York" },
     }));
-    // 2026-11-01 US DST ends: 01:30 happens twice.
     assert_unchanged(&prepared.present(&json!("2026-11-01 01:30:00")), "dst-ambiguous");
-    // 2026-03-08 US DST starts: 02:30 does not exist.
     assert_unchanged(&prepared.present(&json!("2026-03-08 02:30:00")), "dst-invalid");
 }
 
-// ---------------------------------------------------------------------------
-// present: unix interpretation
-// ---------------------------------------------------------------------------
 
 fn unix_ms_shanghai() -> serde_json::Value {
     json!({
@@ -579,8 +531,6 @@ fn unix_accepts_seconds_numbers_strings_and_exact_large_integers() {
     assert_text(&prepared.present(&json!("1705316400")), "2024-01-15T19:00:00+08:00", "unix");
     let ms = prepare_with(unix_ms_shanghai());
     assert_text(&ms.present(&json!("1705316400000")), "2024-01-15T19:00:00+08:00", "unix");
-    // The JSON number boundary: exact integers beyond 2^53 answer
-    // not-safe-integer (React's BigInt route is transport-only).
     let large = prepare_with(unix_ms_shanghai());
     assert_unchanged(&large.present(&json!(9007199254740993i64)), "not-safe-integer");
 }
@@ -611,9 +561,6 @@ fn unix_passes_parse_reason_codes_through() {
     assert_unchanged(&prepared.present(&json!("99999999999999999")), "out-of-range");
 }
 
-// ---------------------------------------------------------------------------
-// present: text interpretation
-// ---------------------------------------------------------------------------
 
 fn text_shanghai_utc() -> serde_json::Value {
     json!({
@@ -637,7 +584,6 @@ fn text_interpretation_converts_wall_clock_datetime() {
 #[test]
 fn text_treats_date_only_as_midnight_in_source_zone() {
     let prepared = prepare_with(text_shanghai_utc());
-    // 2026-03-01 00:00 +08:00 = 2026-02-28 16:00 UTC (2026 is not a leap year).
     assert_text(&prepared.present(&json!("2026-03-01")), "2026-02-28T16:00:00Z", "text");
 }
 
@@ -681,9 +627,6 @@ fn text_only_accepts_strings() {
     assert_unchanged(&prepared.present(&json!(9007199254740993i64)), "not-applicable");
 }
 
-// ---------------------------------------------------------------------------
-// present: null, inapplicable values, the kind gate, format failures
-// ---------------------------------------------------------------------------
 
 #[test]
 fn null_answers_reason_null() {
@@ -709,7 +652,6 @@ fn semantic_other_never_applies_even_for_null() {
         },
     );
     assert_unchanged(&prepared.present(&json!("2026-01-15T14:30:00Z")), "not-applicable");
-    // The gate runs before the null check.
     assert_unchanged(&prepared.present(&json!(null)), "not-applicable");
 }
 
@@ -756,15 +698,12 @@ fn other_semantic_kinds_follow_the_interpretation() {
 
 #[test]
 fn format_failures_surface_the_format_reason() {
-    // 'Mars/Olympus' passes the IANA format check but fails resolution.
     let prepared = prepare_with(json!({
         "interpretation": { "kind": "native" },
         "format": "iso-tz",
         "displayTimeZone": { "kind": "iana", "name": "Mars/Olympus" },
     }));
     assert_unchanged(&prepared.present(&json!("2026-01-15T14:30:00Z")), "invalid-time-zone");
-    // An empty locale is rejected by the format layer (only for the locale
-    // format; iso-tz output never touches the locale).
     let locale_prepared = prepare_opts(
         json!({
             "interpretation": { "kind": "native" },
@@ -809,9 +748,6 @@ fn present_answers_result_kinds_across_odd_values() {
     }
 }
 
-// ---------------------------------------------------------------------------
-// timestampOptionsToConfigValue + versioned helper
-// ---------------------------------------------------------------------------
 
 #[test]
 fn options_to_config_value_shapes_canonical_json() {
@@ -842,14 +778,9 @@ fn options_to_config_value_shapes_canonical_json() {
     };
     let value = timestamp_options_to_config_value(&with_source);
     assert_eq!(value["sourceTimeZone"], json!({ "kind": "iana", "name": "America/New_York" }));
-    // The helper wires the declared version.
     assert_eq!(versioned_config(json!({})).config_version, TIMESTAMP_CONTRIBUTION_CONFIG_VERSION);
 }
 
-// ---------------------------------------------------------------------------
-// Registry integration (register / release / duplicate — the surface the
-// contribution's host actually uses)
-// ---------------------------------------------------------------------------
 
 #[test]
 fn registry_register_prepare_and_release() {
@@ -871,7 +802,6 @@ fn registry_register_prepare_and_release() {
         "2026-01-15T22:30:00+08:00",
         "native",
     );
-    // The release handle removes exactly this registration.
     registry.release(handle);
     assert!(registry.get("datazen.timestamp").is_none());
 }
@@ -898,13 +828,11 @@ fn registry_revision_and_listener_semantics() {
     assert_eq!(registry.revision(), 0);
     let mut notifications = 0;
     let subscription = registry.subscribe(Box::new(|| {
-        // Counting through a shared cell would need interior mutability;
-        // the flag below uses a thread-local counter instead.
         NOTIFICATIONS.with(|cell| cell.set(cell.get() + 1));
     }));
     let handle = registry.register(timestamp_contribution()).expect("register");
     assert_eq!(registry.revision(), 1);
-    registry.unregister("unknown-id"); // no-op: no bump, no notify
+    registry.unregister("unknown-id");
     assert_eq!(registry.revision(), 1);
     registry.release(handle);
     assert_eq!(registry.revision(), 2);
@@ -922,13 +850,11 @@ thread_local! {
     static NOTIFICATIONS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-// Silence unused warnings for helper aliases kept for audit readability.
 #[allow(dead_code)]
 fn _unused(_: Option<Rc<dyn ValuePresentationContribution>>) {}
 
 #[test]
 fn type_aliases_compile_at_expected_shapes() {
-    // The override's serde spellings are the settings-storage contract.
     assert_eq!(
         serde_json::to_value(ColumnPresentationOverride::Raw).unwrap(),
         json!({ "mode": "raw" })

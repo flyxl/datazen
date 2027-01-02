@@ -1,11 +1,3 @@
-//! T336 audit: the McpClientSection port, verified against the React
-//! source re-read line by line
-//! (`windows/settings/McpClientSection.tsx` — its `__tests__/
-//! McpClientSection.test.tsx` covers the React side; the expectations
-//! below are re-derived from the JSX and handlers, plus the pure-rule
-//! tests the React suite pins). Element evidence comes from
-//! `Runtime::elements()`, presses go through real pointer events (the
-//! `ai_settings_section_audit` harness pattern).
 
 use std::rc::Rc;
 
@@ -31,7 +23,6 @@ fn config(id: &str, name: &str, enabled: bool) -> McpServerConfigVm {
     }
 }
 
-/// A connected server (`McpClientStatus`).
 fn server(
     id: &str,
     name: &str,
@@ -59,7 +50,6 @@ fn tool(server_id: &str, tool_name: &str) -> McpToolInfo {
 struct AuditState {
     section: McpClientSectionState,
     dark: bool,
-    // the host's records
     connects: Vec<String>,
     disconnects: Vec<String>,
     toggles: Vec<(String, bool)>,
@@ -106,7 +96,6 @@ fn view(s: &AuditState, _cx: &mut rune::Cx<AuditState>) -> El {
     let section = McpClientSection::<AuditState>::new(
         &s.section,
         s.dark,
-        // the form lenses
         |s: &mut AuditState| &mut s.section.draft.id,
         |s: &mut AuditState| &mut s.section.draft.name,
         |s: &mut AuditState| &mut s.section.draft.command,
@@ -224,9 +213,7 @@ fn press(rt: &mut Runtime<AuditState>, key: &str) {
     settle(rt);
 }
 
-// ---- the pure rules ---------------------------------------------------------
 
-/// `isValidMcpServerId`: `^[a-zA-Z0-9_-]+$`.
 #[test]
 fn the_id_rule_is_ascii_word_dash_underscore_nonempty() {
     assert!(is_valid_mcp_server_id("a"));
@@ -238,8 +225,6 @@ fn the_id_rule_is_ascii_word_dash_underscore_nonempty() {
     assert!(!is_valid_mcp_server_id("a/b"));
 }
 
-/// `rowsToEnv`: trimmed keys, empty keys dropped, later duplicates win;
-/// `envToRows` round-trips.
 #[test]
 fn rows_to_env_trims_drops_empty_and_lets_the_last_row_win() {
     let rows = vec![
@@ -268,34 +253,28 @@ fn rows_to_env_trims_drops_empty_and_lets_the_last_row_win() {
         "trimmed, empties dropped, the later row wins"
     );
 
-    // envToRows round-trips (sorted key order — the documented delta).
     let back = env_to_rows(&env);
     assert_eq!(back.len(), 1);
     assert_eq!(back[0].key.text, "API_KEY");
     assert_eq!(back[0].value.text, "winner");
 }
 
-/// `handleSave`'s walk: the guard, the id rule, the duplicate rule,
-/// then the build.
 #[test]
 fn the_save_walk_validates_in_order_and_builds_verbatim() {
     let mut state = McpClientSectionState::new();
     state.saved_configs = vec![config("existing", "Existing", true)];
 
-    // The handler's early return: no id, or no command.
     state.draft.id = TextEdit::new("  ".to_owned());
     assert!(matches!(state.begin_save(), SavePlan::Refused));
     state.draft.id = TextEdit::new("good-id".to_owned());
     state.draft.command = TextEdit::new("   ".to_owned());
     assert!(matches!(state.begin_save(), SavePlan::Refused));
 
-    // The id rule.
     state.draft.command = TextEdit::new("/usr/local/bin/my-mcp".to_owned());
     state.draft.id = TextEdit::new("bad id!".to_owned());
     assert!(matches!(state.begin_save(), SavePlan::InvalidId));
     assert_eq!(state.save_error, Some("mcpClient.invalidId"));
 
-    // The duplicate rule — only for FRESH configs.
     state.draft.id = TextEdit::new("existing".to_owned());
     assert!(matches!(state.begin_save(), SavePlan::DuplicateId));
     assert_eq!(state.save_error, Some("mcpClient.duplicateId"));
@@ -310,8 +289,6 @@ fn the_save_walk_validates_in_order_and_builds_verbatim() {
         panic!("editing the same id saves");
     };
     let config = &next[0];
-    // The build: id trimmed, name falls back to the trimmed id, args
-    // split/trimmed/filtered, env from rows, command UNTRIMMED.
     assert_eq!(config.id, "existing");
     assert_eq!(
         config.name, "existing",
@@ -331,11 +308,9 @@ fn the_save_walk_validates_in_order_and_builds_verbatim() {
     );
     assert!(state.saving, "saving is armed");
     assert_eq!(state.save_error, None);
-    // Editing replaces in place; the count does not grow.
     assert_eq!(next.len(), 1);
     assert_eq!(next[0].id, "existing");
 
-    // A FRESH config appends.
     state.note_save_ok();
     state.start_add();
     state.draft.id = TextEdit::new("fresh".to_owned());
@@ -353,8 +328,6 @@ fn the_save_walk_validates_in_order_and_builds_verbatim() {
     assert_eq!(next[1].id, "fresh");
 }
 
-/// The failure path: React has no catch — the `finally` disarms saving
-/// and the form stays open.
 #[test]
 fn a_failed_save_keeps_the_form_open_and_disarms_saving() {
     let mut state = McpClientSectionState::new();
@@ -369,8 +342,6 @@ fn a_failed_save_keeps_the_form_open_and_disarms_saving() {
     assert_eq!(state.draft.id.text, "will-fail", "the draft stays");
 }
 
-/// `save_disabled` is the button's rule; `id_invalid`/`id_duplicate`
-/// are the derived hints.
 #[test]
 fn the_save_button_rule_and_the_derived_hints() {
     let mut state = McpClientSectionState::new();
@@ -380,22 +351,18 @@ fn the_save_button_rule_and_the_derived_hints() {
     assert!(state.save_disabled(), "empty command disables");
     state.draft.command = TextEdit::new("node".to_owned());
     assert!(!state.save_disabled());
-    // The invalid hint only for a non-empty invalid id.
     assert!(!state.id_invalid());
     state.draft.id = TextEdit::new("not ok".to_owned());
     assert!(state.id_invalid());
     assert!(state.save_disabled());
-    // The duplicate hint: fresh config with a colliding id.
     state.draft.id = TextEdit::new("dup".to_owned());
     assert!(state.id_duplicate());
     assert!(state.save_disabled());
-    // Editing escapes the duplicate check.
     state.editing_id = Some("dup".to_owned());
     assert!(!state.id_duplicate());
     assert!(!state.save_disabled());
 }
 
-/// `handleDelete` and `handleToggleEnabled` build the next list.
 #[test]
 fn delete_and_toggle_enabled_build_the_next_list() {
     let mut state = McpClientSectionState::new();
@@ -409,7 +376,6 @@ fn delete_and_toggle_enabled_build_the_next_list() {
     assert!(next[1].enabled, "b flips on");
 }
 
-/// The runtime projections.
 #[test]
 fn the_runtime_projections_read_the_store_state() {
     let mut state = McpClientSectionState::new();
@@ -430,10 +396,7 @@ fn the_runtime_projections_read_the_store_state() {
     assert!(!state.expanded_servers.contains("a"), "toggling collapses");
 }
 
-// ---- the element evidence ----------------------------------------------------
 
-/// The mount shape: three headings, the two empty lines, the add
-/// button.
 #[test]
 fn mount_renders_the_headings_and_empty_states() {
     let rt = rt(AuditState::empty());
@@ -448,8 +411,6 @@ fn mount_renders_the_headings_and_empty_states() {
     );
 }
 
-/// One saved config renders its card, switch, and actions; the connect
-/// button follows the connected / enabled / error rules.
 #[test]
 fn saved_configs_render_their_cards_and_actions() {
     let mut scene = AuditState::empty();
@@ -458,9 +419,6 @@ fn saved_configs_render_their_cards_and_actions() {
         config("beta", "Beta", false),
         config("gamma", "Gamma", true),
     ];
-    // alpha: enabled, not connected, no error → connect.
-    // beta: disabled → nothing.
-    // gamma: enabled with a server error → reconnect.
     scene
         .section
         .mcp_server_errors
@@ -482,13 +440,11 @@ fn saved_configs_render_their_cards_and_actions() {
         has(&rt, "mcp-config-reconnect-gamma"),
         "the errored config reconnects"
     );
-    // The failed badge and the per-server error strip.
     assert!(has(&rt, "mcp-config-failed-gamma"));
     assert!(has(&rt, "mcp-config-error-gamma"));
     assert!(!has(&rt, "mcp-config-error-alpha"));
 }
 
-/// The global error strip renders and closes.
 #[test]
 fn the_global_error_strip_renders_and_closes() {
     let mut scene = AuditState::empty();
@@ -500,7 +456,6 @@ fn the_global_error_strip_renders_and_closes() {
     assert_eq!(rt.state.clears, 1);
 }
 
-/// The add flow: open, fill, save — and the invalid/duplicate guards.
 #[test]
 fn the_add_form_walks_the_full_path() {
     let mut rt = rt(AuditState::empty());
@@ -516,14 +471,12 @@ fn the_add_form_walks_the_full_path() {
     assert!(has(&rt, "mcp-add-env"), "the env block's + button");
     assert!(!has(&rt, "mcp-env-row-0"), "no env rows yet");
 
-    // Fill the draft (the host's edit machinery writes the TextEdits).
     rt.update(|s, _| {
         s.section.draft.id = TextEdit::new("my-server".to_owned());
         s.section.draft.name = TextEdit::new(String::new());
         s.section.draft.command = TextEdit::new("node".to_owned());
         s.section.draft.args = TextEdit::new("--stdio".to_owned());
     });
-    // An env row.
     press(&mut rt, "mcp-add-env");
     assert!(has(&mut rt, "mcp-env-row-0"));
     rt.update(|s, _| {
@@ -556,7 +509,6 @@ fn the_add_form_walks_the_full_path() {
     );
 }
 
-/// The duplicate guard surfaces inline; editing keeps the id frozen.
 #[test]
 fn the_duplicate_guard_surfaces_and_the_edit_seeds_the_form() {
     let mut scene = AuditState::empty();
@@ -572,9 +524,7 @@ fn the_duplicate_guard_surfaces_and_the_edit_seeds_the_form() {
         has(&rt, "mcp-server-form-error"),
         "the derived duplicate hint shows"
     );
-    // The save button is disabled under the duplicate guard — no press.
     assert!(has(&rt, "mcp-save"));
-    // Editing the existing one seeds the form (id frozen by disabled).
     press(&mut rt, "mcp-config-edit-taken");
     assert!(has(&rt, "mcp-server-form"));
     assert_eq!(rt.state.section.draft.id.text, "taken", "the seed");
@@ -584,7 +534,6 @@ fn the_duplicate_guard_surfaces_and_the_edit_seeds_the_form() {
     );
 }
 
-/// The env rows add and remove.
 #[test]
 fn env_rows_add_and_remove() {
     let mut scene = AuditState::empty();
@@ -602,8 +551,6 @@ fn env_rows_add_and_remove() {
     assert_eq!(rt.state.removes, [1]);
 }
 
-/// The runtime list: expansion shows the tool inventory, the second
-/// press collapses it.
 #[test]
 fn the_runtime_list_expands_the_tool_inventory() {
     let mut scene = AuditState::empty();
@@ -620,12 +567,10 @@ fn the_runtime_list_expands_the_tool_inventory() {
     assert!(has(&rt, "mcp-server-tool-mcp/alpha/fetch"));
     press(&mut rt, "mcp-server-tools-toggle-alpha");
     assert!(!has(&rt, "mcp-server-tools-alpha"), "collapsed again");
-    // Disconnect fires through the slot.
     press(&mut rt, "mcp-server-disconnect-alpha");
     assert_eq!(rt.state.disconnects, ["alpha".to_owned()]);
 }
 
-/// A server with no tools shows the no-tools line when expanded.
 #[test]
 fn an_expanded_empty_server_shows_the_no_tools_line() {
     let mut scene = AuditState::empty();
@@ -633,7 +578,6 @@ fn an_expanded_empty_server_shows_the_no_tools_line() {
     let mut rt = rt(scene);
     press(&mut rt, "mcp-server-tools-toggle-empty");
     assert!(!has(&rt, "mcp-server-tools-empty"));
-    // The no-tools text line is present (its text is the mcp pack's).
     assert!(
         rt.elements()
             .into_iter()
@@ -642,7 +586,6 @@ fn an_expanded_empty_server_shows_the_no_tools_line() {
     );
 }
 
-/// The connect actions fire and respect the busy guard.
 #[test]
 fn connect_fires_through_the_slot() {
     let mut scene = AuditState::empty();

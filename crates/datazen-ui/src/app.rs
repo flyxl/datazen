@@ -1,40 +1,7 @@
-//! Root view and application bootstrap.
-//!
-//! Port of `@datazen/frontend/app` (`packages/frontend/src/app.ts`, T049).
-//! That file is a one-line barrel — it only re-exports `startSharedApp` and
-//! `StartSharedAppOptions` from `./bootstrap/startSharedApp` — and it is
-//! separate from the light `.` entry on purpose: `startSharedApp` transitively
-//! owns the whole shared app graph (App, stores, PRO host-module table,
-//! global CSS), while the desktop platform adapters consume only the light
-//! surface (ports, contracts, capability bits). Keeping the bootstrap out of
-//! `.` means a light consumer's test graph never has to know the app graph
-//! exists. The same split holds here: the launch surface below is re-exported
-//! at the crate root and nothing else in the crate needs it to render.
-//!
-//! The barrel dissolves into this module (an X-category pure re-export shell
-//! — there is no `bootstrap` module to forward to yet):
-//!
-//! * `startSharedApp` itself has **no** Rune equivalent yet. Its port is
-//!   T047 (`bootstrap/startSharedApp.tsx`, segment-4, split): the settings
-//!   preload, locale/icon/PRO init, E2E store bridge and React-root mounting
-//!   it performs do not exist in Rune. Do not invent a `start_shared_app`
-//!   here; when T047 lands, this doc points at it.
-//! * `StartSharedAppOptions` likewise arrives with T047. Its host half
-//!   already exists in another shape: `configureHost` (backend binding,
-//!   platform port injection, chrome registration) is the host building a
-//!   [`datazen_ui_api::DesktopAdapter`] and handing it to
-//!   [`run_with_adapter`] / [`app_with_adapter`]; `onSettingsPreloaded`
-//!   (the settings preload settling before first paint) is T047's bootstrap
-//!   step, not a launch-surface option.
-//! * The crate-root re-exports in `lib.rs` (`run`, `run_with_adapter`,
-//!   `app_with_adapter`) are this barrel's Rune counterpart: the shared-app
-//!   launch surface, kept apart from the light port/contract surface.
 
 #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
 pub(crate) mod native_sync_window;
 
-// Only a composited replay hosts detached windows. Ordinary replay keeps
-// the single-window fallbacks used by the main-window journeys.
 fn can_open_detached_window() -> bool {
     !rune::is_headless() || rune::tooling::headless_run().is_some_and(|run| run.desktop().is_some())
 }
@@ -72,20 +39,11 @@ use rune::{
     App, AppSpec, Chord, ChordKey, ChordMod, Cx, El, Ime, Key, KeyEvent, KeyPlatform, Titlebar, Tx,
 };
 
-/// The app's one view entry is the root router (React `App.tsx`: `App` →
-/// `WindowContent` → `MainPage`). The router's reachable arm composes
-/// `MainPage`, which mounts the T110 `ConnectionPage` port as its sub-page
-/// together with the connection dialog hosts and the running-execution close
-/// host. `ConnectionPage` is *not* the app root: React's `MainPage.tsx:137`
-/// renders `<ConnectionPage />` beside those hosts, and owns the load-failure
-/// branch the router has to be able to show.
 pub fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
     crate::i18n::with_language(state.builtin_language(), || {
         let base = if state.sql_close_request.is_some()
             || crate::views::navigator_saved_delete::closing_live(state)
         {
-            // Unmount input while the close worker owns a pristine workspace.
-            // Only a matching terminal reply can retire its catalog/state.
             let notice = if crate::views::navigator_saved_delete::closing_live(state) {
                 "Closing connection before deleting the saved profile…"
             } else {
@@ -103,11 +61,9 @@ pub fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
     })
 }
 
-/// The app's window chrome (L3): self-drawn 40pt titlebar and minimum size.
 const TITLEBAR_HEIGHT: f32 = 40.0;
 const WINDOW_MIN_SIZE: (f32, f32) = (960.0, 640.0);
 
-/// Launch the same Rune view on native desktop and WebAssembly.
 pub fn run() {
     let app = App::new(AppSpec {
         on_key: Some(app_key),
@@ -128,26 +84,15 @@ pub fn run() {
     app.run();
 }
 
-/// Launch the native process with the host's own adapter (N2): the live
-/// host's entry. `run()` stays the demo process — the in-memory world and
-/// its seeded connections; here the adapter the host built owns the real
-/// use cases, and the first state consults it before the first frame, as
-/// `init_state` does for the demo.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn run_with_adapter(adapter: Box<dyn DesktopAdapter>) {
     app_with_adapter(adapter).run();
 }
 
-/// The same app `run_with_adapter` runs, before it runs (T9): the host
-/// installs its own process capabilities — a system tray, say — between the
-/// construction and `run`, over the handle the app hands out.
 pub fn app_with_adapter(adapter: Box<dyn DesktopAdapter>) -> App<AppState> {
     native_app(adapter, None, None, None)
 }
 
-/// Compose a native application with its isolated Workspace App surface
-/// provider. The provider is optional so adapters without a real sandbox do
-/// not advertise contributed pages.
 pub fn app_with_adapter_and_wapp_page_host(
     adapter: Box<dyn DesktopAdapter>,
     host: std::rc::Rc<dyn crate::views::wapp_page_host::WappPageSurfaceHost>,
@@ -155,8 +100,6 @@ pub fn app_with_adapter_and_wapp_page_host(
     native_app(adapter, None, Some(host), None)
 }
 
-/// Opt in at the composition root. The ordinary and demo app paths do
-/// not register a provider or expose an entry.
 pub fn app_with_adapter_and_query_tool(
     adapter: Box<dyn DesktopAdapter>,
     provider: Box<dyn crate::query_tool::NativeQueryTool>,
@@ -164,7 +107,6 @@ pub fn app_with_adapter_and_query_tool(
     native_app(adapter, Some(provider), None, None)
 }
 
-/// Compose the WebAssembly application at a validated Rune tool deep link.
 #[cfg(target_arch = "wasm32")]
 pub(crate) fn app_with_web_tool(
     adapter: Box<dyn DesktopAdapter>,
@@ -230,8 +172,6 @@ fn native_app(
     .on_visibility(crate::shell_feedback::window_visibility)
 }
 
-/// The standalone demo deliberately keeps its in-memory workspace.
-/// The server-backed Web entry uses `app_with_web_tool` instead.
 pub fn init_state() -> AppState {
     #[cfg(not(target_arch = "wasm32"))]
     {
@@ -245,14 +185,11 @@ pub fn init_state() -> AppState {
     }
 }
 
-// Shared with the status hint; table import still has its own key-specific
-// first refusal in app_key, before this state-only modal/overlay fence.
 pub(crate) fn workspace_fallback_keys_blocked(state: &AppState) -> bool {
     state.toolbar_history_clear_header_menu().is_some()
         || workspace_fallback_keys_blocked_except_history_header(state)
 }
 
-/// The history Clear menu checks this same gate without rejecting itself.
 pub(crate) fn workspace_fallback_keys_blocked_except_history_header(state: &AppState) -> bool {
     crate::data_grid::detail::blocks_grid_keys(state)
         || state.table_commit_confirmation_active()
@@ -291,22 +228,14 @@ pub(crate) fn workspace_fallback_keys_blocked_except_history_header(state: &AppS
 
 pub fn app_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if state.app_approval_active() {
-        // Rune's paging fallback only considers scroll views inside the active modal.
         return !matches!(ev.key, Key::PageUp | Key::PageDown | Key::Home | Key::End);
     }
     if shell_dialog_blocks_keys(state) {
-        // Keep application shortcuts out of the obscured view. Rune's
-        // focused modal still handles its own traversal and text selection.
         return scroll_shell_dialog(state, ev, tx) || (!ev.is_command('a') && !ev.is_command('c'));
     }
     if crate::views::native_table_import::active(state) {
         return !matches!(ev.key, Key::PageUp | Key::PageDown | Key::Home | Key::End);
     }
-    // The retained History drawer is modal even where the desktop menu and
-    // navigation rail remain visible. Its own focused widgets, selection
-    // and scrolling keep their regular Rune key handling.
-    // The Dashboard editor owns its shortcuts. Never dispatch application
-    // accelerators to the obscured shell, while preserving text operations.
     if state.dashboard_widget_editor_active() {
         return ev.mods.cmd
             && !['a', 'c', 'v', 'x', 'z', 'y']
@@ -319,7 +248,6 @@ pub fn app_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if workspace_fallback_keys_blocked(state) || state.toolbar_history_clear_dialog().is_some() {
         return true;
     }
-    // Shift+Mod+F belongs to the editor keymap while editing a query.
     if matches!(state.active, Section::Connections | Section::Workspace)
         && ev.is_command('f')
         && ev.mods.shift
@@ -337,15 +265,9 @@ pub fn app_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
         return true;
     }
     if state.active != Section::Workspace {
-        // T145: the workflow page's yaml document takes the keyboard while
-        // the edit pane's yaml mode is the active panel (the lite editor's
-        // `workflow_editing` gate this replaces).
         return state.focused_workflow_yaml_mut()
             .is_some_and(|yaml| sql_editor::on_key(yaml, ev, tx));
     }
-    // The selected query stays owned while the explicit database-row ER
-    // view is in front. Only the mounted controls and global shortcuts above
-    // get keys; the hidden editor/result/grid must not receive the fallback.
     if state.database_row_er_foreground() {
         return false;
     }
@@ -373,9 +295,6 @@ pub fn app_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
         if crate::views::result_workspace::native_result_find::escape_if_focused(state, ev, tx) {
             return true;
         }
-        // The mounted Find/Go-to-line controls and Results get their own
-        // Escape first. Let the ordinary editor handler dismiss an open
-        // completion before reducing the current Query's selection.
         if ev.key == Key::Escape
             && ev.mods == rune::Mods::default()
             && state.owns_query_document_shortcut(tx)
@@ -385,8 +304,6 @@ pub fn app_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
             let main = selection.main();
             if selection.len() > 1 || main.anchor != main.head {
                 let head = main.head;
-                // A working explicit Native Format assignment keeps its
-                // precedence when no higher-priority Escape owner took it.
                 if state.format_query_shortcut(ev, tx) {
                     return true;
                 }
@@ -395,9 +312,6 @@ pub fn app_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
             }
         }
         if sql_editor::is_manual_completion_key(ev, tx) {
-            // Neither the result grid nor a focused Find/modal field may
-            // lend its key to the Query document, even if it was focused
-            // earlier. Let unrelated controls/OS keep their own bindings.
             if !state.owns_query_document_shortcut(tx) {
                 return false;
             }
@@ -442,16 +356,9 @@ pub fn app_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
                             crate::query_editor_tabs::execution_ask::Opener::Editor,
                         );
                     }
-                    // A retired Mod+Enter must not reach the ordinary Enter
-                    // handler (newline), and a held Mod+R must not re-run.
                     return true;
                 }
             } else if old_run {
-                // Like the focused React editor and our custom execute
-                // shortcut, the default may not borrow the Query document
-                // from Results, another control, or an active composition.
-                // Native's explicit legacy Results rerun is a separate
-                // Shift+Mod binding, not the default editor command or Run Script.
                 let results_rerun = Chord::new(ChordKey::Enter)
                     .with(ChordMod::Primary)
                     .with(ChordMod::Shift)
@@ -472,7 +379,6 @@ pub fn app_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
                         );
                     }
                 }
-                // A reserved modified Enter is never an editor newline.
                 return true;
             }
         }
@@ -485,10 +391,6 @@ pub fn app_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
         let owns_next_occurrence =
             select_next_occurrence.matches_tx(ev, tx) && state.owns_query_document_shortcut(tx);
         let owns_format_shortcut = state.owns_query_document_shortcut(tx);
-        // T1: after a result cell is pressed the result grid holds the
-        // keyboard: arrows walk its selection, Command-C copies TSV. Typing
-        // or Escape hands the keys back to the editor, and so does any key
-        // the grid does not answer.
         if state.results.focused {
             let find = Chord::new(ChordKey::Char('f')).with(ChordMod::Primary);
             if tx.focused() == Some("result-data-grid-scroll") && find.matches_tx(ev, tx) {
@@ -536,27 +438,18 @@ pub fn app_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
         if !state.catalog_completion_current() {
             state.sql.clear_catalog_completion();
         }
-        // A user can explicitly assign a printable key. Honor that
-        // assignment before its literal insertion, but after the existing
-        // shell, modal, editor-special and execution routes above. Stock
-        // typing and no-provider hosts keep the same input behavior.
         let format_before_edit = matches!(ev.key, Key::Text(_)) && !ev.mods.cmd && !ev.mods.ctrl;
         let select_line = Chord::new(ChordKey::Char('l')).with(match KeyPlatform::current() {
             KeyPlatform::Mac => ChordMod::Ctrl,
             _ => ChordMod::Alt,
         });
         let owns_select_line = owns_format_shortcut && select_line.matches_tx(ev, tx);
-        // Preserve an existing explicit Native Format assignment to this
-        // chord. Otherwise the stock select-line key must precede text input.
         if owns_format_shortcut
             && (format_before_edit || owns_select_line)
             && state.format_query_shortcut(ev, tx)
         {
             return true;
         }
-        // A user-assigned Close Tab chord can end in a printable key (for
-        // example Alt+W). Give it first refusal before the SQL editor turns
-        // that key into draft text.
         if query_shortcuts::close_focused_query(state, ev, tx) {
             return true;
         }
@@ -579,7 +472,6 @@ pub fn app_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
             && delete_lines.matches_tx(ev, tx)
             && state.owns_query_document_shortcut(tx)
         {
-            // Keep a working explicit Native Format assignment to this chord.
             if state.format_query_shortcut(ev, tx) {
                 return true;
             }
@@ -593,14 +485,11 @@ pub fn app_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
             && state.owns_query_document_shortcut(tx)
         {
             if state.format_query_shortcut(ev, tx) {
-                return true; // keep an existing actionable explicit Format assignment
+                return true;
             }
             state.sql.indent_query_lines_more();
             return true;
         }
-        // Lower-priority stock binding: actual shell, Execute/Save and editor
-        // commands above keep first refusal, as in the React Query keymap.
-        // Use the focus at arrival, not one released by handling Results.
         if !consumed && owns_select_occurrences && state.owns_query_document_shortcut(tx) {
             return state.sql.select_current_occurrences();
         }
@@ -609,8 +498,6 @@ pub fn app_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
             if let Some(SelectionAdvance::Added(byte)) = state.sql.select_next_query_occurrence() {
                 sql_editor::reveal_query_byte(state, tx, byte, false);
             }
-            // The stock binding prevents its default even if all matches
-            // were already picked; only the focused Query owns that policy.
             return true;
         }
         return consumed
@@ -629,8 +516,6 @@ pub fn app_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
 }
 
 pub fn app_poll(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
-    // T144: the home's per-row copy marker carries a real deadline; when the
-    // runtime wakes at expiry the label must revert on the next frame.
     let mut dirty = crate::views::home_copy_tick(state, now);
     dirty |= crate::views::workspace::poll_workspace_pages(state, tx);
     dirty |= crate::data_grid::quick_filter::poll_blur(state, tx);
@@ -664,9 +549,6 @@ pub fn app_poll(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
     dirty |= state.tick_native_prompts(now);
     dirty |= state.tick_workflow_retention_focus();
     dirty |= state.poll_settings_cleanup(tx);
-    // N1: the host's finished jobs land first, whatever section is showing;
-    // a delivery redraws (it wrote state or cleared its marker), and stale
-    // generations were dropped inside `deliver_host_job`.
     let query_canvas_focused = sql_editor::query_canvas_focused(tx);
     if query_canvas_focused && state.sql.composition().is_some() {
         state.cancel_native_query_format();
@@ -745,9 +627,6 @@ pub fn app_poll(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
     if state.wapp_action_pending.is_some() {
         tx.wake_after(std::time::Duration::from_millis(40));
     }
-    // T009-S7: the AI panel's host sync runs on every section — its
-    // mount tracking has to see the workspace being left, so the
-    // unmount cancel fires on the transition.
     dirty = state.sync_ai_chat_panel(tx) || dirty;
     dirty |= state.sync_query_nl2sql(tx);
     dirty |= state.sync_query_error_diagnosis(tx);
@@ -792,8 +671,6 @@ pub fn app_poll(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
     dirty |= state.poll_workflow_format(now, tx);
     dirty |= state.poll_query_regex(now, tx);
     dirty |= state.poll_regex_marks(now, tx);
-    // A captured cell might not receive Up once its virtual row or table
-    // subtree is gone. Cancel the app's gesture before it can affect a newer grid.
     let table_grid_mounted = state.active == Section::Workspace
         && state.native_kv.is_none()
         && state.er_schema.is_none()
@@ -802,9 +679,6 @@ pub fn app_poll(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
         && state.table_view == crate::types::TableView::Data
         && state.tabs.selected_table().is_some();
     dirty |= state.grid.cancel_table_drag_if_needed(table_grid_mounted);
-    // A completed job can switch the workspace directly, bypassing Settings'
-    // normal navigation handlers. Retire its consent action before rendering
-    // the new route, even when no Settings dismissal callback ran.
     dirty |= state.poll_table_time_display(now, tx);
     dirty |= crate::views::native_time_display_live::retire_if_stale(state);
     if !state.in_settings_section("logging") {
@@ -887,8 +761,6 @@ pub fn app_ime(state: &mut AppState, ev: &Ime, tx: &mut Tx) -> bool {
     if let Some(yaml) = state.focused_workflow_yaml_mut() {
         return crate::sql_editor::on_ime(yaml, ev);
     }
-    // Rune delivers preedit, commit and range selection to the bound field.
-    // Its app-level callback still owns IME enable/disable notifications.
     if matches!(ev, Ime::Disabled) && sql_editor::query_canvas_focused(tx) {
         state.sql.preedit("");
         return true;
@@ -896,7 +768,6 @@ pub fn app_ime(state: &mut AppState, ev: &Ime, tx: &mut Tx) -> bool {
     false
 }
 
-/// Explicit entrypoint for the standalone WebAssembly preview.
 #[cfg(target_arch = "wasm32")]
 #[wasm_bindgen::prelude::wasm_bindgen]
 pub fn start() {

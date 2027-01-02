@@ -1,4 +1,3 @@
-//! The compact result dialog shared by connection and query actions.
 
 use crate::ui::button::{self, KeyedButton};
 use crate::ui::layout::Flexible;

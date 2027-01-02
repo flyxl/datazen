@@ -1,6 +1,3 @@
-//! One physical search slot shared with the legacy tools lane. A painted pane
-//! has no authority: only the active, monotonically attached controller route
-//! can admit a left request. Driver task IDs never cross the UI boundary.
 use datazen_driver_bundle::key_value::{inspection, requests as kv, NAME as ENGINE};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -207,7 +204,6 @@ impl Gate {
     }
 }
 
-/// Resolve against the true live key-value session, not the claimed DB string.
 fn session_owner(session: &LiveSession, owner: &Owner) -> bool {
     session.has_kv_database(
         &owner.connection_id,
@@ -532,8 +528,6 @@ async fn run_route_mode(
                 ),
             ))
         } else {
-            // This reserved dispatch never started. A previous known task
-            // still has to be aborted; no task implies no command ever ran.
             slot.pending = None;
             None
         }
@@ -588,8 +582,6 @@ async fn run_route_mode(
                 Ok(())
             }
             Err(err) => {
-                // Failed first reply may have registered a task before IO. No
-                // token is available, so prohibit either owner until reconnect.
                 if slot.task.is_none() {
                     let permission_denied = err == Error::PermissionDenied;
                     gate.quarantined = Some(permission_denied);
@@ -679,9 +671,6 @@ async fn retire(live: &Mutex<LiveSession>, route: &Route, who: &Owner, lease: u6
     }
 }
 
-/// The right panel retains one displayed batch at a time. Never keep a
-/// failed cursor eligible for a second SCAN; only a validated More reply
-/// reconstructs this private continuation.
 pub(super) struct LegacySearch {
     db: u32,
     query: String,
@@ -767,9 +756,6 @@ async fn run_legacy_route(
         state.search.take()
     };
 
-    // In flight is held through the actual command and any exact cleanup.
-    // Error tuples carry whether cleanup was absent/ambiguous, requiring a
-    // quarantined handle even though the old cursor has already been dropped.
     let outcome: std::result::Result<_, (Error, bool)> = async {
         let (query, pattern, token, cursor, scanned) = match op {
             KvTool::SearchStop => {
@@ -828,9 +814,6 @@ async fn run_legacy_route(
                 Ok((Some((more, raw)), next))
             }
             Err(err) => {
-                // Never use a token from a failed/malformed/mismatched reply.
-                // Clean up only the exact pre-existing token. No token, or no
-                // boolean true abort acknowledgement, requires reconnect.
                 let quarantined = match token {
                     Some(task) => route.abort(&task).await.is_err(),
                     None => true,
@@ -864,7 +847,6 @@ async fn run_legacy_route(
     }
 }
 
-/// Keep monotonic request and lease counters across a workspace switch.
 pub(super) async fn pause_slot(
     driver: &dyn DatabaseDriver,
     handle: &ConnectionHandle,

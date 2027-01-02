@@ -1,4 +1,3 @@
-//! Explicit host approval for a Wapp's retained database session.
 
 use crate::ui::prelude::*;
 use crate::{
@@ -8,7 +7,6 @@ use crate::{
     views::workspace::wapp_page_host::WappSessionApprovalRequest,
 };
 
-/// The host prompt shown before any stateful database resource is opened.
 pub fn view(request: &WappSessionApprovalRequest, epoch: u64, dark: bool) -> Dialog {
     let message = approval_message(request);
     let k = kit(dark);

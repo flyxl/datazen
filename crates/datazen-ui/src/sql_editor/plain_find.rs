@@ -1,4 +1,3 @@
-//! The live editor dock's Unicode-safe literal search and undoable edits.
 use std::{borrow::Cow, ops::Range};
 
 use super::{
@@ -6,8 +5,6 @@ use super::{
     model::{Sel, Selection, SqlEditor},
 };
 
-/// CodeMirror's plain Find input unquotes just these four single-pass
-/// escapes. An unknown escape or a trailing slash stays literal.
 pub(super) fn decode_input(input: &str) -> Cow<'_, str> {
     if !input.contains('\\') {
         return Cow::Borrowed(input);
@@ -35,8 +32,6 @@ pub(super) fn decode_input(input: &str) -> Cow<'_, str> {
     Cow::Owned(out)
 }
 
-/// The replacement transaction's text, like CodeMirror's default Text,
-/// has LF line endings. This does not change any unrelated document input.
 pub(super) fn decode_replacement(input: &str) -> Cow<'_, str> {
     let decoded = decode_input(input);
     if decoded.contains('\r') {
@@ -56,9 +51,6 @@ fn selection_for(found: Range<usize>) -> Selection {
     }
 }
 
-/// Map a result chosen in the *old* document through this replacement.
-/// Match edges that touch the replaced range follow the inserted text; an
-/// edge strictly inside it follows its association, not a newly found match.
 fn map_selection(sel: Sel, replaced: &Range<usize>, inserted: usize) -> Sel {
     let map = |pos: usize, after: bool| {
         if pos <= replaced.start {
@@ -77,9 +69,6 @@ fn map_selection(sel: Sel, replaced: &Range<usize>, inserted: usize) -> Sel {
     let low = map(sel.from(), true);
     let high = map(sel.to(), false);
     if low > high {
-        // CM6 can assign an inverted pair of ordered bounds when Replace All
-        // entirely covers an arbitrary selected fragment. Collapse to the
-        // mapped head rather than selecting text neither endpoint requested.
         Sel::caret(if sel.anchor < sel.head { high } else { low })
     } else if sel.anchor < sel.head {
         Sel {
@@ -103,8 +92,6 @@ enum ReplacePlan {
 }
 
 impl SqlEditor {
-    /// Find-dock Select All Matches changes only the selection. The matches
-    /// are fully checked before installing any Native byte range.
     pub(super) fn select_all_literal_matches_from_bar(&mut self) -> bool {
         if self.find_regex || self.composition().is_some() {
             return false;
@@ -116,9 +103,6 @@ impl SqlEditor {
         else {
             return false;
         };
-        // CodeMirror Text always normalizes document line boundaries. Reuse
-        // the existing LF projection while keeping each original UTF-8
-        // span, including any CRLF, unchanged in the Native buffer.
         let ranges = match query.all_up_to(&LiteralDocument::new(&self.document.text, true), LIMIT)
         {
             Ok(Some(ranges)) if !ranges.is_empty() => ranges,
@@ -128,9 +112,6 @@ impl SqlEditor {
                 return false;
             }
         };
-        // The cursor returns ordered, non-overlapping matches. Fail closed
-        // if this invariant ever changes: independent Native edit ranges
-        // must not overlap. Adjacent nonempty ranges remain separate.
         if ranges.iter().any(Range::is_empty)
             || ranges.windows(2).any(|pair| pair[0].end > pair[1].start)
         {
@@ -164,8 +145,6 @@ impl SqlEditor {
         let main = self.selection.main();
         let from = doc.offset(main.from())?;
         let to = doc.offset(main.to())?;
-        // CodeMirror's Find commands start at a collapsed directional edge.
-        // Keep the ranged cursor used by Replace Next separate.
         let matched = if forward {
             query.next(&doc, to..to)
         } else {
@@ -203,8 +182,6 @@ impl SqlEditor {
         if (bytes.start, bytes.end) != (main.from(), main.to()) {
             return Ok(Some(ReplacePlan::Seek(bytes)));
         }
-        // Validate the next selection BEFORE changing anything, even when
-        // the currently selected match itself is representable.
         let next = query
             .next(&doc, found)
             .map(|range| doc.bytes(range))
@@ -250,7 +227,6 @@ impl SqlEditor {
             Ok(ranges) if ranges.is_empty() => return 0,
             Ok(ranges) => ranges,
             Err(_) => {
-                // No partial replacement and no history on a rejected set.
                 self.find_unsafe_range = true;
                 return 0;
             }

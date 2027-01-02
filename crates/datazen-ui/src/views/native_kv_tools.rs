@@ -1,4 +1,3 @@
-//! Redis utility views; all network activity stays in typed host jobs.
 use super::{control, AppState, DatabaseToolRoute, KvTool, KvWorkbench, TextEdit, TextField};
 use crate::ui::layout::Flexible;
 use datazen_ui_api::native_kv::RedisValueCodec;
@@ -26,8 +25,6 @@ pub(super) enum Section {
     PubSub,
 }
 
-// Database-local tool drafts and reviews move with the selected database.
-// Pub/Sub inputs and the existing host subscription stay connection-wide.
 #[derive(Default)]
 pub(super) struct DatabaseToolState {
     command: TextEdit,
@@ -124,9 +121,6 @@ fn current_delete_scope(s: &AppState, expected: &DeleteScope) -> bool {
         && s.native_kv.as_ref().and_then(delete_scope).as_ref() == Some(expected)
 }
 
-/// The Key footer proves its loaded-mark scope before calling this. Opening
-/// Tools may change only the tool-view epoch, so capture the fresh checked
-/// scope after transition; never reuse an older confirmation ticket.
 pub(super) fn open_loaded_delete_review(
     s: &mut AppState,
     tx: &mut Tx,
@@ -200,8 +194,6 @@ impl ToolPanel {
             self.cached_console_output = std::mem::take(&mut self.output);
         }
         swap(&mut self.cached_console_output, &mut pane.output);
-        // Other tools can contain key-scoped output (All). Leave connection-wide
-        // subscription inputs/state intact, but do not paint the prior DB output.
         self.output = if self.section == Section::Console {
             std::mem::take(&mut self.cached_console_output)
         } else {
@@ -294,7 +286,6 @@ impl ToolPanel {
             (false, None) => return,
         };
         self.console_index = index;
-        // Keep the mounted TextEdit (and its focus) across repeated Up/Down.
         let recalled = index.map_or(&self.console_unsent, |i| &self.console_history[i]);
         self.command.replace_text(recalled.clone());
     }
@@ -362,8 +353,6 @@ fn tool_input<'a>(
 
 pub(super) fn view(state: &KvWorkbench, theme: Theme, dark: bool) -> El {
     let root = col().key("native-kv-tools").min_w(0.0).gap(8.0);
-    // The All column is a natural-height child of a bounded scroll view.
-    // Any grow(), even with zero weight, sets Rune's flex basis to zero.
 
     let fill = |root: El| root.flex_height();
     match state.tools.section {

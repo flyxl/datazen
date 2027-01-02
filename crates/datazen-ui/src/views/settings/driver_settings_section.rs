@@ -1,6 +1,3 @@
-//! The live driver settings view. Capabilities come directly from the
-//! host's admitted, typed descriptor catalog. Only declared controls can
-//! issue writes, and the host revalidates the driver/setting and value.
 
 use crate::ui::prelude::*;
 use std::rc::Rc;
@@ -10,7 +7,6 @@ use rune::tok;
 
 use super::settings_ui::plain_title;
 
-/// Render the actual admitted controls in their original driver cards.
 pub(crate) fn native_capabilities<S: 'static>(
     contributions: &[datazen_ui_api::NativeDriverSettingsContribution],
     setting_values: &[(&str, &str, serde_json::Value)],
@@ -198,7 +194,6 @@ pub(crate) fn native_capabilities<S: 'static>(
     }
 }
 
-/// The Extensions page reads only fields declared by the admitted descriptor.
 pub(crate) fn native_settings(state: &crate::AppState, dark: bool, layer: &mut Vec<El>) -> El {
     let contributions = state.desktop.native_driver_settings_contributions();
     let mut values = Vec::new();

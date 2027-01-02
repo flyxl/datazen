@@ -1,4 +1,3 @@
-//! Saved dashboard draft leases, exact source checks, and authorized edits.
 use super::*;
 
 pub(super) struct BasicDashboardSqlPreflight {
@@ -54,7 +53,6 @@ pub(super) struct NativePendingQueryDraft {
 }
 
 impl LiveAdapter {
-    // Linux only: other platforms do not yet have a verified real gate.
     #[cfg(target_os = "linux")]
     pub(super) fn commit_basic_dashboard_sql_draft(
         &mut self,
@@ -94,9 +92,6 @@ impl LiveAdapter {
         ) {
             return Err("report draft source changed".into());
         }
-        // No recipe writes until the exact board is revalidated with the gate held.
-        // Busy/stale preflight retains the draft. After entering the two-file
-        // write, consume it even on error: retry could create another orphan.
         self.dashboard_store
             .stock_add_hold_writer(&mut draft.board)
             .map_err(|e| format!("dashboard save preflight failed: {e}"))?;

@@ -1,4 +1,3 @@
-//! Save one complete, previously published native result. This path never executes SQL.
 use datazen::shared::id::{ArtifactId, Counter};
 use datazen_driver_api::resource::ResultChunk;
 use datazen_ui::platform::export_format::{format_rows_as_bytes, ProvidedColumn};
@@ -111,8 +110,6 @@ pub(super) async fn save(
         .map_err(|_| format!("Could not save the result. Choose a new writable .{extension} file."))
 }
 
-/// Read the exact original artifact with its ordinal columns. Readback uses
-/// the same ownership, integrity and size gates as the regular export.
 pub(super) async fn retained_table(
     runtime: &RuntimeConnectionUseCases,
     source: &datazen_ui_api::NativeQueryArtifact,
@@ -214,9 +211,6 @@ pub(super) async fn retained_table(
     }
     let columns = match columns {
         Some(columns) => columns,
-        // A completed SQLite SELECT can publish a row batch with no rows
-        // and no column metadata. Accept only that exact observed empty
-        // result; an absent/mismatched batch must still fail closed.
         None if source.row_count == 0 && source.columns.is_empty() && observed_rows => Vec::new(),
         None => return Err(RetainedTableError::Invalid),
     };
@@ -258,9 +252,6 @@ fn format_result(
     }
 }
 
-// A Workflow export supplies an immutable snapshot of the retained statement,
-// never a Query artifact or a live connection. Only a native save-picker
-// callback whose Workflow owner still matches may submit this snapshot.
 pub(super) fn save_workflow_rows(
     columns: &[String],
     rows: Vec<Vec<serde_json::Value>>,
@@ -278,8 +269,6 @@ pub(super) fn save_workflow_rows(
         return Err("The loaded workflow rows are no longer available.".into());
     }
 
-    // Bound serialization without allocating a second JSON copy. Input and
-    // encoded CSV limits are independent: quoting/escaping can grow the CSV.
     struct Budget(u64);
     impl std::io::Write for Budget {
         fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
@@ -315,8 +304,6 @@ fn retained_csv(columns: &[String], rows: Vec<Vec<serde_json::Value>>) -> String
             if index > 0 {
                 result.push(',');
             }
-            // CSV's physical representation preserves SQL NULL versus an empty
-            // string. Most CSV readers return both as a zero-length field.
             match cell {
                 serde_json::Value::Null => {}
                 serde_json::Value::String(ref s) if s.is_empty() => result.push_str("\"\""),

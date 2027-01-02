@@ -1,4 +1,3 @@
-//! Table-grid data exports own one accepted typed read and its qualified relation.
 use std::{
     collections::HashSet,
     path::Path,
@@ -169,8 +168,6 @@ impl Work {
                         false,
                     )
                     .await?;
-                // Recheck the exact table and attachment while holding the
-                // session lock across no-clobber publication.
                 let (_attachment, _) = receipt.current(live).map_err(invalid)?;
                 self.check_cancel()?;
                 staged.file

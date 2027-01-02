@@ -1,4 +1,3 @@
-//! Default Native Settings AI dialog acceptance; no model actions.
 #![cfg(target_os = "linux")]
 
 use std::{fs, path::Path, sync::Arc};
@@ -44,7 +43,6 @@ use datazen_ui_api::{native_ai_profiles::NativeAiProfileEdit, AiModelProfile};
 
 fn field(rt: &mut Runtime<AppState>, key: &str, text: &str) {
     press(rt, key);
-    // Linux Winit Ctrl+A maps to both Rune cmd and ctrl.
     rt.key(KeyEvent {
         key: Key::Command('a'),
         mods: Mods {
@@ -96,7 +94,7 @@ fn mounted_model_add_cancel_and_encrypted_save() {
             .unwrap();
         assert!(panel.rect[0] >= 0.0 && panel.rect[0] + panel.rect[2] <= width);
         field(&mut rt, "ai-profile-form-model", "");
-        press(&mut rt, "ai-profile-save"); // model is required; display name is optional
+        press(&mut rt, "ai-profile-save");
         assert!(rt.find("model-profile-dialog").is_some());
         assert!(!encrypted.exists());
         press(&mut rt, "ai-profile-cancel");
@@ -223,7 +221,6 @@ fn profile_dialog_keyboard_dismiss_reopen_and_focus_restore() {
             Some(add),
             "Add must be reachable by Tab at width {width}"
         );
-        // Rune Space is the established keyboard button action in this app.
         keyboard(&mut rt, Key::Text(" ".into()));
         assert!(rt.find("model-profile-dialog").is_some());
         assert_ne!(focused_key(&rt).as_deref(), Some(add));

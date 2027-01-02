@@ -1,4 +1,3 @@
-//! Explicit selected-card report requests. UI data cannot assert execution authority.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RunRequest {
     pub board_id: String,

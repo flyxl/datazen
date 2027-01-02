@@ -1,8 +1,3 @@
-//! Resolve the current Rune shell's bare table keys without guessing a schema.
-//!
-//! The UI still sends table names rather than structured relation identities.
-//! Preserve the namespace supplied by the live driver's catalog, and refuse
-//! an ambiguous name rather than reading/writing whichever table is first.
 use datazen_ui_api::native_batch_export::Relation;
 use datazen_ui_api::native_saved_object_filter::SystemTables;
 use std::collections::{hash_map::Entry, HashMap};
@@ -93,7 +88,6 @@ impl LiveTableTargets {
         self.export.get(database)?.get(relation)
     }
 
-    /// Exactly one physical namespace must back the full displayed manifest.
     pub(super) fn er_schema(
         &self,
         database: &str,
@@ -119,8 +113,6 @@ impl LiveTableTargets {
             .flatten()
     }
 
-    /// Map one already resolved physical target to the unique catalog relation
-    /// used by the ordinary view. Never synthesize a display schema for None.
     pub(super) fn ordinary_structure_schema(
         &self,
         table: &str,

@@ -1,10 +1,3 @@
-//! The connections home (A1), aligned with the React ConnectionWorkspaceHome:
-//! a centered content column, a hero with live counts and engine badges, a
-//! header row with filter / import / new-connection actions, the bordered
-//! card list with status pills and connect buttons, show-all paging, a recent
-//! queries section, an MCP promo bar and shortcut hints. Zero connections
-//! renders the centered empty state. Import and the connection form ride the
-//! root modal layer (`views/modals.rs`); interaction keys/tests are preserved.
 
 pub(super) mod cards;
 mod landing;
@@ -36,9 +29,6 @@ fn import_control(el: El) -> El {
     )
 }
 
-/// The connections page body: banners, and the centered empty state or the
-/// landing. The connection form and import dialogs ride the root modal layer
-/// (`views/modals.rs`).
 pub fn connections_home(state: &AppState, theme: tok::Theme, dark: bool) -> El {
     let connections = state.visible_connections();
     let body = if connections.is_empty() && state.tabs.tabs().is_empty() {
@@ -50,8 +40,6 @@ pub fn connections_home(state: &AppState, theme: tok::Theme, dark: bool) -> El {
     super::connection_open_view::compose_home(state, dark, body)
 }
 
-/// The honest banners the connections page shows over either body: the
-/// desktop adapter's failure sentence and an open job in flight.
 pub(super) fn banners(state: &AppState, theme: tok::Theme) -> Vec<El> {
     let mut found = Vec::new();
     if state.failed_connection_open.is_none() {
@@ -90,8 +78,6 @@ pub(super) fn banners(state: &AppState, theme: tok::Theme) -> Vec<El> {
     found
 }
 
-/// React State 1: center exactly one localized empty-state message and its
-/// two real connection actions in the available client area.
 pub(super) fn empty_page(state: &AppState, theme: tok::Theme, dark: bool) -> El {
     let colors = crate::ui::theme::colors(dark);
     let import_label = t("common.importConnections");
@@ -105,7 +91,6 @@ pub(super) fn empty_page(state: &AppState, theme: tok::Theme, dark: bool) -> El 
     page.child(react_key("connection-workspace-home")).child(
         col()
             .key("connections-empty")
-            // Equal-viewport captures place the Native center 8pt below React.
             .offset(0.0, -8.0)
             .w_full()
             .max_w(384.0)
@@ -138,7 +123,6 @@ pub(super) fn empty_page(state: &AppState, theme: tok::Theme, dark: bool) -> El 
                 .wrap()
                 .align(Align::Center),
             )
-            // Legacy React probe aliases do not occupy a gap inside buttons.
             .child(react_key("import-connections-button"))
             .child(react_key("new-connection-button"))
             .child(
@@ -184,14 +168,11 @@ pub(super) fn empty_page(state: &AppState, theme: tok::Theme, dark: bool) -> El 
     )
 }
 
-/// The original `bg-accent/10` composited on the fixed home surface.
-/// Pin the painted flat colors because Blink and Rune quantize alpha differently.
 fn empty_icon_fill(dark: bool, accent: Color) -> Color {
     let painted = if dark { "#11202a" } else { "#e5f2fa" };
     rune::color::hex(painted).unwrap_or(accent.alpha(0.10))
 }
 
-/// A1 hero: title, live counts and the engine badge cluster (React HomeHero).
 pub(super) fn home_hero(
     state: &AppState,
     theme: tok::Theme,
@@ -205,13 +186,10 @@ pub(super) fn home_hero(
         .map(|profile| canonical_db_type(&profile.engine))
         .filter(|engine| seen.insert(engine.clone()))
         .collect();
-    // Match React's distinct nonempty group labels among saved connections,
-    // not the navigator's folder inventory (which can include empty folders).
     let group_count = state
         .native_folders
         .view
         .as_ref()
-        // Never assign saved groups to fallback demo rows.
         .filter(|_| state.desktop_connections.is_some())
         .map_or(0, |view| {
             use std::collections::HashSet;

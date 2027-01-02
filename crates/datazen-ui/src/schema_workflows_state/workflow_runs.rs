@@ -1,4 +1,3 @@
-//! One admission token for a workflow run, and its immutable retained report.
 
 use std::{collections::BTreeMap, rc::Rc, sync::Arc};
 
@@ -15,8 +14,6 @@ pub(crate) enum WorkflowRunReply {
     Legacy(Result<Vec<WorkflowStepResult>, String>),
 }
 
-// Only the admitted legacy reply needs a projection. An actual saved run
-// moves its canonical report straight into the panel's shared result.
 fn legacy_summary_report(summaries: &[WorkflowStepResult]) -> WorkflowExecutionResult {
     WorkflowExecutionResult {
         success: summaries.iter().all(|step| step.ok),
@@ -49,7 +46,6 @@ enum RunOwner {
 }
 
 struct InFlight {
-    // Unmounting retires delivery, not the worker or disconnect guard.
     owner: Option<RunOwner>,
     saved_id: Option<String>,
 }

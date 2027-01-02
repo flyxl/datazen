@@ -1,4 +1,3 @@
-//! Pure diagram-world fitting for the actual interactive chip rectangles.
 
 pub(super) const HEIGHT: f32 = 20.0;
 const MIN_WIDTH: f32 = 40.0;
@@ -32,8 +31,6 @@ impl Rect {
 }
 
 fn ideal_width(label: &str) -> f32 {
-    // Conservative budget, not a dependency on device/font measurement.
-    // The renderer gives the chip this exact width and truncates its text.
     let budget = label
         .chars()
         .take(64)
@@ -42,8 +39,6 @@ fn ideal_width(label: &str) -> f32 {
     (budget + 12.0).clamp(MIN_WIDTH, MAX_WIDTH)
 }
 
-/// Read-only captions use the actual shaped text width. Unlike selectable
-/// chips, they must not cap/truncate a full caption when the corridor fits it.
 pub(super) fn place_read_only(
     shaped_width: f32,
     route: &[[f32; 2]],
@@ -99,7 +94,6 @@ pub(super) fn place(
         })
         .filter(|(_, _, length)| *length > 0.0 && length.is_finite())
         .collect();
-    // Prefer a long continuous portion of the connection over a short elbow.
     segments.sort_by(|a, b| b.2.total_cmp(&a.2));
     let (preferred_a, preferred_b, _) = *segments.first()?;
     let anchor = [
@@ -141,8 +135,6 @@ pub(super) fn place(
             }
         }
     }
-    // At vanishing horizontal gaps, a compact label can instead fit in a
-    // vertical lane. Include all cards, rather than only endpoints/boxes at Y.
     if best.get().is_none() && !cards.is_empty() {
         let top = obstacles().map(|r| r.1).fold(f32::INFINITY, f32::min);
         let bottom = obstacles()
@@ -150,8 +142,6 @@ pub(super) fn place(
             .fold(f32::NEG_INFINITY, f32::max);
         let edge_min = route.iter().map(|p| p[1]).fold(f32::INFINITY, f32::min);
         let edge_max = route.iter().map(|p| p[1]).fold(f32::NEG_INFINITY, f32::max);
-        // Do not place an unrelated-looking control arbitrarily far from its
-        // line, even in an exceptionally dense graph.
         for y in [
             top - CLEARANCE - HEIGHT * 0.5,
             bottom + CLEARANCE + HEIGHT * 0.5,

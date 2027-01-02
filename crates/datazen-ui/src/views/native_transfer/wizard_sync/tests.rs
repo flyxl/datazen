@@ -159,9 +159,6 @@ fn mounted_compare_filters_borrow_actual_table_summaries_and_search_the_display_
     rt.frame(0.0);
     rt.settle_all();
 
-    // A full authoritative result is not reconstructed from a visible page.
-    // This fixture intentionally has no page rows; all three changed counts,
-    // unchanged and incompatible totals must still render in the real Compare.
     for (suffix, key, count) in [
         ("inserts", "sync.summaryInserts", 700),
         ("updates", "sync.summaryUpdates", 3),

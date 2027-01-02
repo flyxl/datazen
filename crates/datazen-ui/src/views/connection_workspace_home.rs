@@ -1,7 +1,3 @@
-//! Connected SQL Home and shared Connections/DDL copy feedback.
-//!
-//! The real KV workbench owns its own Workspace route after a successful
-//! capability-bound connection, not a second surface on the Connections page.
 
 use crate::ui::prelude::*;
 use std::time::Duration;
@@ -13,20 +9,12 @@ use crate::state_def::AppState;
 
 use super::engine_label;
 
-/// React `COPIED_FEEDBACK_MS` (both the home row and the MCP bar use 2000 ms).
 pub const HOME_COPY_FEEDBACK_MS: u64 = 2000;
 
-/// A zero-size, inert keyed marker for a React `data-testid` that has no Rune
-/// element of its own. Keeps React's observable keys without disturbing the
-/// existing A1 keys that other tests depend on.
-// key parity marker; delete with the A1 key migration.
 pub fn react_key(key: &str) -> El {
     el().key(key).a11y_hidden()
 }
 
-/// Revert the feedback label once the real deadline passes. Called from the
-/// app poll with the runtime clock (seconds). Returns `true` when visible state
-/// changed, so the caller can ask for a redraw.
 pub fn home_copy_tick(state: &mut AppState, now: f64) -> bool {
     if state.home_copied_until.is_some_and(|until| now >= until) {
         state.home_copied_until = None;
@@ -37,7 +25,6 @@ pub fn home_copy_tick(state: &mut AppState, now: f64) -> bool {
     }
 }
 
-/// Whether `row_id` currently owns the per-row "copied" marker.
 pub fn home_row_copied(state: &AppState, row_id: &str) -> bool {
     state.home_copied_until.is_some() && state.home_copied_id.as_deref() == Some(row_id)
 }
@@ -57,15 +44,12 @@ pub(super) fn connected_sql_home_available(state: &AppState) -> bool {
         && state.current_desktop_profile().is_some()
 }
 
-/// Only the live, unselected SQL workspace may show its connection home.
 fn connected_sql_home_active(state: &AppState) -> bool {
     connected_sql_home_available(state)
         && state.tabs.selected().is_none()
         && state.visible_er_schema().is_none()
 }
 
-/// The empty, mounted SQL landing has no panel chrome. Require the exact
-/// live profile that the home can paint, not just a retained session ID.
 pub(super) fn empty_connected_sql_home(state: &AppState) -> bool {
     connected_sql_home_active(state)
 }
@@ -97,7 +81,6 @@ pub(crate) fn connected_home_recent_owner(
     Some(owner)
 }
 
-/// Keep delayed clicks from crossing a disconnect/reconnect or panel switch.
 fn connected_sql_home_current(state: &AppState, connection: &str, generation: u32) -> bool {
     connected_sql_home_active(state)
         && state.desktop_connection.as_deref() == Some(connection)
@@ -105,7 +88,6 @@ fn connected_sql_home_current(state: &AppState, connection: &str, generation: u3
 }
 
 fn connected_sql_home_er_available(state: &AppState) -> bool {
-    // AppState::open_er picks the first database's first schema on an empty Home.
     state.desktop_catalog.as_ref().is_some_and(|catalog| {
         catalog
             .databases
@@ -481,7 +463,6 @@ fn connected_recent_rows(state: &AppState, theme: rune::tok::Theme) -> Option<El
             theme,
             format!("{} ms", entry.execution_time_ms),
         ));
-        // No handlers: these summaries never open a query, copy, or execute.
         list = list.child(
             layout::flexible_stack(format!("home-recent-preview-row-{index}"), 4.0)
                 .padding(12.0)

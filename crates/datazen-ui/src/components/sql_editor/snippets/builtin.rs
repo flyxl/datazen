@@ -1,29 +1,6 @@
-//! Port of `packages/frontend/src/components/sql-editor/snippets/
-//! builtinSnippets.ts` (T347).
-//!
-//! Built-in high-frequency SQL snippet library. Dialect-neutral on
-//! purpose: anything dialect-specific belongs in a driver package,
-//! not here.
-//!
-//! Every template ends with an empty terminal tabstop. CodeMirror
-//! deactivates a snippet session as soon as the cursor reaches the
-//! *last* field, so without a trailing stop the final meaningful
-//! placeholder would end the session and Shift-Tab could no longer
-//! walk backwards — the audit below pins that invariant for every
-//! entry, plus the React journey suite's own pins (the `join`
-//! template's repeated `${1:table_name}` placeholder).
-//!
-//! `Object.freeze` is a JS immutability gesture; the Rust face is a
-//! shared `&'static [SqlSnippetItem]` (built once), which is already
-//! immutable to its readers.
-//!
-//! Known deltas: none — the seven entries are the source's verbatim.
 
 use crate::components::sql_editor::snippets::types::SqlSnippetItem;
 
-/// The built-in snippet library, verbatim.
-// consumers: the completion source (T359) and the settings card's
-// import/export collision check; delete this allow when they land.
 pub fn builtin_sql_snippets() -> &'static [SqlSnippetItem] {
     fn item(id: &str, prefix: &str, description_key: &str, template: &str) -> SqlSnippetItem {
         SqlSnippetItem {
@@ -87,7 +64,6 @@ pub fn builtin_sql_snippets() -> &'static [SqlSnippetItem] {
 mod tests {
     use super::*;
 
-    /// `${n}` — an empty terminal tabstop (no `:default`).
     fn ends_with_terminal_tabstop(template: &str) -> bool {
         let Some(open) = template.rfind("${") else {
             return false;
@@ -121,8 +97,6 @@ mod tests {
                 "count"
             ]
         );
-        // One spot check per template body (the journey suite expands
-        // `sel*` and `join`; the others are pinned by prefix+template).
         assert_eq!(
             all[0].template,
             "SELECT *\nFROM ${1:table_name}\nWHERE ${2:condition};${3}"
@@ -167,8 +141,6 @@ mod tests {
 
     #[test]
     fn the_join_template_links_its_repeated_placeholder() {
-        // The journey suite's link pin: `join` reuses ${1:table_name}
-        // twice — one edit updates both instances.
         let join = builtin_sql_snippets()
             .iter()
             .find(|s| s.prefix == "join")

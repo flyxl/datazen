@@ -71,7 +71,6 @@ pub(super) fn width_for_span(available: f32, span: u32, gap: f32) -> f32 {
     (track * span as f32 + gap * span.saturating_sub(1) as f32).max(0.0)
 }
 
-/// The same saved layout and measured content box for every real Dashboard.
 pub(super) fn board_grid<T>(
     widgets: &[T],
     placement: impl Fn(&T) -> WidgetLayout,

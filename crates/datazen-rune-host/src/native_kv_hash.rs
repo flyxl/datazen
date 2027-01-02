@@ -1,4 +1,3 @@
-//! Strict Hash browse reads, separate from the established edit operations.
 
 use datazen_driver_api::{ConnectionHandle, DatabaseDriver};
 use datazen_driver_bundle::key_value::{replies, requests as kv};

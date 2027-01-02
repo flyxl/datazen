@@ -1,4 +1,3 @@
-//! Native connection form wiring for the shared SSH fields and preset dialog.
 use crate::components::connection::{
     http_proxy_tunnel_fields::{HttpProxyTunnelFields, HttpProxyValue},
     save_tunnel_dialog::{SaveTunnelAction, SaveTunnelDialog, SaveTunnelVm},
@@ -359,7 +358,6 @@ fn inline_fields(editor: &Editor, dark: bool, overlays: &mut Vec<El>) -> El {
             s.invalidate_connection_probe();
         })
         .build(kit(dark), overlays);
-    // Match React's padded tunnel panel inside the scroll viewport, including its right gutter.
     let body = col().w_full().gap(10.0).pl(18.0).pr(27.0).child(kind);
     match editor.kind {
         InlineKind::None => body,

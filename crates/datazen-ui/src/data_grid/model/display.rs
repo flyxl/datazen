@@ -1,5 +1,3 @@
-//! Display positions are independent of raw table indexes. Source rows, PKs,
-//! staged edits, and cell/column keys never pass through this projection.
 use super::{DataGrid, Selection};
 
 impl DataGrid {
@@ -46,8 +44,6 @@ impl DataGrid {
         self.pk.iter().any(|key| key == column)
     }
 
-    /// None is all columns, including new columns on a schema refresh.
-    /// An explicit list retains schema order and does not renumber raw cells.
     pub(in crate::data_grid) fn set_displayed_columns(&mut self, names: Option<&[String]>) -> bool {
         let next = names.map(|names| {
             let names: std::collections::HashSet<_> = names.iter().map(String::as_str).collect();
@@ -72,13 +68,9 @@ impl DataGrid {
             self.clear_selection();
         }
         if focus_hidden {
-            // Keep the navigation coordinate usable without implicitly
-            // selecting another cell. Row selection has separate identity.
             self.focus.1 = self.displayed_raw(0).unwrap_or(0);
             self.anchor = self.focus;
         }
-        // Layout may clamp the real viewport on the next frame. Compute a
-        // valid window at the observed offset now, even for a zero-column grid.
         self.origin_col = 0;
         self.sync_scroll();
         true

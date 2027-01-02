@@ -1,4 +1,3 @@
-//! Reviewed table imports shared by the native UI and its host worker.
 use std::sync::{
     atomic::{AtomicBool, Ordering},
     Arc, Mutex,

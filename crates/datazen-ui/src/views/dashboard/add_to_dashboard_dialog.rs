@@ -1,65 +1,3 @@
-//! Port of `packages/frontend/src/windows/dashboard/AddToDashboardDialog.tsx`.
-//!
-//! The "add to dashboard" modal: pick an existing dashboard from the list the
-//! host loads, or switch to creating a new one by name, then confirm.
-//!
-//! ## What maps where
-//!
-//! - `dashboardCommands.listDashboards()` is a host concern, not Rune's: the
-//!   host calls [`AddToDashboardState::begin_open`] when the `open` prop
-//!   turns true, fetches the list out-of-band and delivers it with
-//!   [`AddToDashboardState::deliver_list`]. React's `cancelled` flag — set by
-//!   the effect's cleanup when the dialog closes or re-opens — is the
-//!   `request_epoch` token: a delivery from a superseded request (or after
-//!   close) returns `false` and is dropped, exactly as a cancelled promise's
-//!   `setState` never lands.
-//! - `useLocaleDomains(['dashboard'])` (the web shell's async locale-pack
-//!   gate, including its `title="…"` placeholder dialog) has no native
-//!   counterpart: the zh-CN table is compiled in by `build.rs`, so the gate
-//!   is elided and the dialog never renders half-translated keys.
-//! - The five `useState` values (`dashboards`, `loading`, `selection`,
-//!   `creatingNew`, `newName`) plus the open flag live in
-//!   [`AddToDashboardState`], kept in the owning state `S`. `selection`
-//!   stays a `String` where `""` is React's "nothing selected" (the confirm
-//!   button's disabled guard reads it exactly that way).
-//! - React's `Dashboard` wire type is the host's concern; the dialog needs
-//!   only `id` + `name`, so [`DashboardOptionVm`] is the projection (the
-//!   host converts, as with `PromptTemplateVm` in the AI settings port).
-//! - The OK button's disabled expression — `loading || (creatingNew &&
-//!   !newName.trim()) || (!creatingNew && !selection)` — is
-//!   [`AddToDashboardState::can_confirm`], and `handleConfirm`'s two
-//!   payloads are [`AddToDashboardTarget`] from [`Self::confirm`]: `('new',
-//!   trimmed || t('dashboard.defaultName'))` keeps React's fall-back to the
-//!   default name for a blank input.
-//! - React's `text-accent hover:underline` link buttons (create-new /
-//!   select-existing) render as pressable accent text rows: Rune has no
-//!   `:hover` pseudo-class, so the underline is a documented delta (the
-//!   accent colour and pressability carry the affordance).
-//! - The explicit create branch requests the editable name through Tx; an
-//!   empty dashboard inventory requests focus on the bound TextEdit itself.
-//!
-//! ## Keys
-//!
-//! React `data-testid` values stay verbatim; the rest derive from the
-//! component key (default `"add-to-dashboard"`):
-//!
-//! | part | key |
-//! |------|-----|
-//! | dialog shell | `<key>`, `<key>-title`, `<key>-close`, `<key>-body`, `<key>-footer`, `<key>-scrim`, `<key>-layer` (from `ui/dialog.rs`) |
-//! | body root | `add-to-dashboard-dialog` |
-//! | loading line | `<key>-loading` |
-//! | target select | `dashboard-target-select` (its trigger key from `ui/select.rs`) |
-//! | create-new link | `dashboard-target-new` |
-//! | create-new title | `<key>-create-new-title` |
-//! | name input | `dashboard-new-panel-name` |
-//! | select-existing link | `<key>-select-existing` |
-//! | cancel / confirm | `<key>-cancel`, `add-to-dashboard-confirm` |
-//!
-//! Known deltas (documented, not silent): the panel width is the React
-//! panel's `max-w-xl` (432pt) rather than Tailwind's responsive `w-full`; the
-//! link buttons lose their hover underline; `Input` maps to the kit
-//! `TextField` (the ported-dialog convention); `Plus` is the registry
-//! `ICON_PLUS` at 12pt (React `h-3 w-3`).
 
 use crate::ui::prelude::*;
 use std::rc::Rc;
@@ -70,55 +8,33 @@ use crate::icons::ICON_PLUS;
 use crate::ui::dialog::Dialog;
 use crate::ui::select::Select;
 
-/// React's `Dashboard` projection — the dialog reads only `id` and `name`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct DashboardOptionVm {
     pub id: String,
     pub name: String,
 }
 
-/// The confirm payload: React's `onConfirm(dashboardId | 'new', newName?)`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum AddToDashboardTarget {
-    /// `onConfirm('new', name)` — the name defaults to
-    /// `t('dashboard.defaultName')` when blank.
     New { name: String },
-    /// `onConfirm(selection)` — an existing dashboard id.
     Existing { id: String },
 }
 
-/// Every `useState` of the React component plus the open flag, kept in the
-/// owning state `S`.
 #[derive(Clone, Debug, Default)]
 pub struct AddToDashboardState {
-    /// React's `open` prop; `false` paints nothing at all.
     pub open: bool,
-    /// Bumped on each open; the [`Dialog`](crate::ui::dialog::Dialog) reset
-    /// token for scroll and focus.
     pub open_epoch: u64,
-    /// The load this state waits for; deliveries carrying an older token are
-    /// dropped (React's effect-cleanup `cancelled` flag).
     pub request_epoch: u64,
     pub dashboards: Vec<DashboardOptionVm>,
     pub loading: bool,
-    /// Stable translation key for a real catalog/bind failure.
     pub error: Option<&'static str>,
-    /// React's `selection` (`""` = nothing selected).
     pub selection: String,
     pub creating_new: bool,
     pub new_name: TextEdit,
-    /// The picker listbox's open flag. React's `Select` keeps this inside the
-    /// component; the kit's `Select` is host-driven, so the dialog state owns
-    /// it and the host wires `on_toggle_picker` / `on_close_picker`.
     pub picker_open: bool,
 }
 
 impl AddToDashboardState {
-    /// The `open` effect's synchronous half: start loading, leave the
-    /// create-new branch, prefill the default name. Stale `dashboards` and
-    /// `selection` deliberately survive (React's state does too) until the
-    /// delivery overwrites them. The host bumps `request_epoch` here (it
-    /// mirrors `open_epoch`) and fetches.
     pub fn begin_open(&mut self) {
         self.open = true;
         self.open_epoch = self.open_epoch.saturating_add(1);
@@ -130,21 +46,14 @@ impl AddToDashboardState {
         self.new_name = TextEdit::new(t("dashboard.defaultName").to_owned());
     }
 
-    /// The picker trigger's press (React's `Select` opens its listbox).
     pub fn toggle_picker(&mut self) {
         self.picker_open = !self.picker_open;
     }
 
-    /// Outside press / Escape while the listbox is open (React's `Select`
-    /// closes itself); choosing an option closes it too.
     pub fn close_picker(&mut self) {
         self.picker_open = false;
     }
 
-    /// The async half: the fetched list lands (React's `.then`) and the
-    /// spinner stops (the `finally`). Returns `false` — with the state
-    /// untouched — when the token is stale or the dialog closed, which is
-    /// React's `cancelled` guard; an applied delivery returns `true`.
     pub fn deliver_list(&mut self, list: Vec<DashboardOptionVm>, token: u64) -> bool {
         if !self.open || token != self.request_epoch {
             return false;
@@ -152,12 +61,8 @@ impl AddToDashboardState {
         self.selection = match list.first() {
             Some(first) => first.id.clone(),
             None => {
-                // An empty list goes straight to the create-new branch.
                 if !self.creating_new {
                     self.creating_new = true;
-                    // This may be the first face shown, or it may replace a
-                    // loading body while the modal is already mounted. Ask
-                    // the bound input, not the decoration around it.
                     self.new_name.focused = true;
                 }
                 String::new()
@@ -168,26 +73,21 @@ impl AddToDashboardState {
         true
     }
 
-    /// The `open` prop turning false (header close, Escape, scrim, cancel).
     pub fn close(&mut self) {
         self.open = false;
         self.picker_open = false;
     }
 
-    /// The select's `onChange`.
     pub fn select(&mut self, id: &str) {
         self.selection = id.to_owned();
         self.picker_open = false;
     }
 
-    /// The create-new link (`setCreatingNew(true)`); the name keeps whatever
-    /// it holds (React does not reset it here either).
     pub fn begin_create_new(&mut self) {
         self.creating_new = true;
         self.picker_open = false;
     }
 
-    /// Only the current visible picker branch may transition to create.
     pub fn begin_create_new_at(&mut self, expected_epoch: u64) -> bool {
         if !self.open
             || self.open_epoch != expected_epoch
@@ -201,8 +101,6 @@ impl AddToDashboardState {
         true
     }
 
-    /// The select-existing link: back to the picker, selection back to the
-    /// first dashboard (React `setSelection(dashboards[0]!.id)`).
     pub fn back_to_existing(&mut self) {
         if let Some(first) = self.dashboards.first() {
             self.selection = first.id.clone();
@@ -211,8 +109,6 @@ impl AddToDashboardState {
         }
     }
 
-    /// The OK button's `disabled` expression, verbatim:
-    /// `loading || (creatingNew && !newName.trim()) || (!creatingNew && !selection)`.
     pub fn can_confirm(&self) -> bool {
         !(self.loading
             || self.error.is_some()
@@ -220,9 +116,6 @@ impl AddToDashboardState {
             || (!self.creating_new && self.selection.is_empty()))
     }
 
-    /// `handleConfirm`'s payload: the trimmed name (defaulting to
-    /// `t('dashboard.defaultName')` when blank) for the create-new branch,
-    /// the selection for the picker branch.
     pub fn confirm(&self) -> AddToDashboardTarget {
         if self.creating_new {
             let name = self.new_name.text.trim();
@@ -242,8 +135,6 @@ impl AddToDashboardState {
     }
 }
 
-/// Builder for the dialog, generic over the app state `S` that owns the
-/// state (the ported-dialog pattern of `components/connection`).
 pub struct AddToDashboardDialog<'a, S: 'static> {
     key: &'a str,
     state: &'a AddToDashboardState,
@@ -253,23 +144,12 @@ pub struct AddToDashboardDialog<'a, S: 'static> {
 
 crate::ui::callback_group! {
     Callbacks<S> for AddToDashboardDialog<'_, S> {
-        /// Header close / Escape / scrim / footer cancel.
         on_close(&mut S);
-        /// A dashboard picked from the list.
         on_select(&mut S, String);
-        /// Enter create mode for the expected opening; reporting success moves focus.
         on_begin_new(&mut S, u64) -> bool;
-        /// The select-existing link.
-        /// The picker trigger's press: flip the host's `picker_open`. The kit
-        /// `Select` contract requires an enabled select to open; React's `Select`
-        /// owns the flag inside the component, the host owns it here.
         on_toggle_picker(&mut S);
-        /// Outside press / Escape closing the listbox.
         on_close_picker(&mut S);
         on_back_existing(&mut S);
-        /// The OK action: the only place the confirm payload leaves the dialog.
-        /// The payload is computed from the state at build time — the immediate
-        /// mode equivalent of React reading the state inside `handleConfirm`.
         on_confirm(&mut S, AddToDashboardTarget);
     }
 }
@@ -284,8 +164,6 @@ impl<'a, S: 'static> AddToDashboardDialog<'a, S> {
         }
     }
 
-    /// The name input's edit projection into `S` (`React onChange`), the
-    /// `TextField::on_edit` convention of `ui/field.rs`.
     pub fn on_edit_name(
         mut self,
         f: impl for<'b> Fn(&'b mut S) -> &'b mut TextEdit + Clone + 'static,
@@ -294,8 +172,6 @@ impl<'a, S: 'static> AddToDashboardDialog<'a, S> {
         self
     }
 
-    /// Paints the modal into `layer`; nothing at all while closed (React's
-    /// `Dialog open={false}` renders null).
     pub fn build(self, dark: bool, layer: &mut Vec<El>) {
         if !self.state.open {
             return;
@@ -307,11 +183,10 @@ impl<'a, S: 'static> AddToDashboardDialog<'a, S> {
         panel.c.submit_highlight = colors.accent.alpha(0.0);
         let mut dialog = Dialog::new(self.key, t("dashboard.addToDashboard"))
             .open_at(self.state.open_epoch)
-            .fit_body(448.0); // 70vh at the 640pt minimum window
+            .fit_body(448.0);
 
         dialog = dialog.footer(self.cancel_button(&panel));
         dialog = dialog.footer(self.confirm_button(&panel));
-        // `on_close` leaves `self` before the consuming `body` call.
         let close = self.callbacks.on_close.clone();
         for child in self.body(&panel, dark, layer) {
             dialog = dialog.child(child);
@@ -325,11 +200,10 @@ impl<'a, S: 'static> AddToDashboardDialog<'a, S> {
         dialog.build(&panel, layer);
     }
 
-    // ---- footer ---------------------------------------------------------------
 
     fn cancel_button(&self, k: &Kit) -> El {
         let key = format!("{}-cancel", self.key);
-        let button = button::large(t("common.cancel"), ButtonVariant::Ghost); // React h-8
+        let button = button::large(t("common.cancel"), ButtonVariant::Ghost);
         if let Some(close) = &self.callbacks.on_close {
             let press = Rc::clone(close);
             let enter = Rc::clone(close);
@@ -369,10 +243,7 @@ impl<'a, S: 'static> AddToDashboardDialog<'a, S> {
         button.disabled(true).build(k).h(32.0).key(KEY)
     }
 
-    // ---- body -----------------------------------------------------------------
 
-    /// The three body branches, exactly one painted (React's `loading` /
-    /// `!loading && !creatingNew` / `!loading && creatingNew` guards).
     fn body(self, k: &Kit, dark: bool, layer: &mut Vec<El>) -> Vec<El> {
         if let Some(error) = self.state.error {
             return vec![text(t(error))
@@ -394,11 +265,7 @@ impl<'a, S: 'static> AddToDashboardDialog<'a, S> {
         vec![self.create_branch(k, dark)]
     }
 
-    /// The existing-dashboard picker: hint, select, create-new link.
     fn picker_branch(self, k: &Kit, layer: &mut Vec<El>) -> El {
-        // The UI kit dispatches by label. A shared name must not dispatch
-        // another board's ID. Preserve normal labels and disambiguate only
-        // collisions against the entire current label set.
         let labels = picker_labels(&self.state.dashboards);
         let mut select = Select::from_pairs(
             "dashboard-target-select",
@@ -407,9 +274,6 @@ impl<'a, S: 'static> AddToDashboardDialog<'a, S> {
         .selected_or(&self.state.selection, None)
         .placeholder(t("dashboard.selectPanel"))
         .open(self.state.picker_open);
-        // The kit's contract: an enabled select must be able to open. The
-        // host owns the flag; a host that wires no callback simply keeps the
-        // flag where it is (the listbox opens and closes within one frame).
         {
             let toggle = self.callbacks.on_toggle_picker.clone();
             select = select.on_toggle(move |s: &mut S| {
@@ -451,7 +315,7 @@ impl<'a, S: 'static> AddToDashboardDialog<'a, S> {
             );
         }
 
-        layout::stack("add-to-dashboard-dialog", 8.0) // React space-y-2
+        layout::stack("add-to-dashboard-dialog", 8.0)
             .child(k.muted_text(t("dashboard.selectPanel"), type_xs()))
             .child(select.build(k, layer).h(36.0).fill(k.c.surface_float))
             .child(
@@ -461,7 +325,6 @@ impl<'a, S: 'static> AddToDashboardDialog<'a, S> {
             )
     }
 
-    /// The create-new branch: title, name field, select-existing link.
     fn create_branch(self, k: &Kit, dark: bool) -> El {
         let mut field = TextField::standard("dashboard-new-panel-name", &self.state.new_name)
             .placeholder(t("dashboard.name"))
@@ -491,16 +354,14 @@ impl<'a, S: 'static> AddToDashboardDialog<'a, S> {
             );
         }
 
-        let mut branch = layout::stack("add-to-dashboard-dialog", 8.0) // React space-y-2
+        let mut branch = layout::stack("add-to-dashboard-dialog", 8.0)
             .child(
                 text(t("dashboard.createNewPanel"))
                     .key(format!("{}-create-new-title", self.key))
-                    .font(TextStyle::new(12.0, 500.0)) // React text-xs font-medium
+                    .font(TextStyle::new(12.0, 500.0))
                     .color(k.c.text_base),
             )
             .child(field);
-        // The back-link only exists while at least one dashboard was listed
-        // (React `{dashboards.length > 0 && …}`).
         branch.push_if(!self.state.dashboards.is_empty(), || existing_link);
         branch
     }
@@ -557,7 +418,6 @@ mod picker_labels_tests {
     }
 }
 
-/// React's `text-xs` (12px).
 fn type_xs() -> TextStyle {
     TextStyle::new(12.0, 400.0)
 }

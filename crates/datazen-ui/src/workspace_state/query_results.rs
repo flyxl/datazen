@@ -1,4 +1,3 @@
-//! Result tabs, paging, presentation and completion of a running query.
 use super::query_error_display;
 use crate::components::chart::native_export::ChartExportStatus;
 use crate::components::data_table::data_export_dialog::DataExportStatus;
@@ -46,9 +45,6 @@ impl QueryResultTab {
 }
 
 impl AppState {
-    /// The current retained result must belong to the current editor and the
-    /// same live connection/database target. Neither a display row nor a
-    /// parked editor's result grants that local ownership.
     pub(crate) fn selected_native_result_owner(&self) -> Option<&QueryResultTab> {
         if self.active != crate::types::Section::Workspace {
             return None;
@@ -156,8 +152,6 @@ impl AppState {
         }
     }
 
-    /// A picker may outlive its dialog. Release the original tab without
-    /// starting a write or touching the new editor's form.
     pub(crate) fn accept_query_export_picker(&mut self, id: u32) -> bool {
         let current = self.results.export_dialog == Some(id) && self.results.selected == Some(id);
         let Some(tab) = self.retained_query_result_mut(id) else {
@@ -202,19 +196,16 @@ impl AppState {
             .add_tab(generation, self.query_editor_tabs.result_ids())
     }
 
-    /// A3: select a visible query result sub-tab by id.
     pub fn select_query_result_tab(&mut self, id: u32) -> bool {
         self.results.select(id)
     }
 
-    /// A3: toggle pin state for a result sub-tab.
     pub fn toggle_pin_query_result_tab(&mut self, id: u32) {
         if let Some(tab) = self.results.tabs.iter_mut().find(|t| t.id == id) {
             tab.pinned = !tab.pinned;
         }
     }
 
-    /// A3: close a result sub-tab (pinned or not) if present.
     pub fn close_query_result_tab(&mut self, id: u32) -> bool {
         let Some(index) = self.results.tabs.iter().position(|t| t.id == id) else {
             return false;
@@ -230,7 +221,6 @@ impl AppState {
         true
     }
 
-    /// A3: honest toolbar affordances when no host capability exists.
     pub fn query_action_notice(&mut self, notice: impl Into<String>) {
         self.results.notice = Some(notice.into());
     }
@@ -293,7 +283,6 @@ impl AppState {
         }
     }
 
-    /// Load into the selected editor's result surface.
     pub fn load_result_page(&mut self, columns: Vec<String>, rows: Vec<Vec<String>>) {
         if self.demo_fallback_allowed() {
             self.workspace.mark_result_open();
@@ -301,16 +290,12 @@ impl AppState {
         self.results.install_page(TablePage::read_only_query_result(columns, rows));
     }
 
-    /// Bump and return the next query generation. Every run and every cancel
-    /// starts one.
     pub fn next_query_generation(&mut self) -> u32 {
         self.retire_query_read_only_flight();
         self.query_generation += 1;
         self.query_generation
     }
 
-    /// Synchronous results are produced by the selected editor. Stale
-    /// generations, including cancelled runs, cannot recreate a result.
     pub fn deliver_query_result(&mut self, generation: u32, page: TablePage) {
         if generation == self.query_generation {
             if self.demo_fallback_allowed() {
@@ -343,10 +328,6 @@ impl AppState {
         dirty
     }
 
-    /// Cancel the in-flight query: bumping the generation invalidates every
-    /// outstanding one, so their results are dropped when they arrive. A
-    /// query job in flight also stops waiting: its marker leaves with the
-    /// generation, and a late delivery finds only the stale check.
     pub fn cancel_query(&mut self) {
         if self.desktop.supports_native_query_stop() {
             if let Some(generation) = self
@@ -387,7 +368,6 @@ impl AppState {
         requested
     }
 
-    /// A5: switch the query result presentation (table/chart).
     pub fn set_result_view(&mut self, view: crate::types::ResultView) {
         if let Some(tab) = self.results.selected_mut() {
             tab.auto_chart = false;
@@ -480,7 +460,6 @@ impl QueryResultSession {
         let tab = self.selected_mut()?;
         tab.dismiss_overlays();
         tab.execution_stats = stats;
-        // Only a complete native single-statement publication auto-opens Chart.
         tab.auto_chart = stats.is_some_and(|stats| {
             stats.affected_rows.is_none()
                 && stats.truncated_to.is_none()

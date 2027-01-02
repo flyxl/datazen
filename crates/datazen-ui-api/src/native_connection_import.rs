@@ -1,5 +1,3 @@
-//! Native connection-share import. Only counts and an error classification
-//! cross back to the UI. Paths and passphrases belong to the request.
 
 use std::path::PathBuf;
 

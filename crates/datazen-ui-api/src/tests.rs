@@ -22,8 +22,6 @@ fn the_unwired_adapter_answers_every_method_with_the_fixed_error() {
         DESKTOP_NOT_IMPLEMENTED,
         "commit_cells is not wired yet"
     );
-    // N13: the workflow and dashboard surface starts declined like every
-    // other host method; the memory port stays the fallback.
     assert_eq!(
         adapter.dashboard_widgets().unwrap_err(),
         DESKTOP_NOT_IMPLEMENTED,

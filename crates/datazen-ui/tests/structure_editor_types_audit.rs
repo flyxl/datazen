@@ -1,15 +1,3 @@
-//! Independent tester audit for T156 (`lib/structureEditor/types.ts` contract).
-//!
-//! The port's own tests round-trip the obvious enums; these probes pin the
-//! parts that are easy to get subtly wrong and that its `..Default::default()`
-//! construction cannot see:
-//!
-//! 1. all 20 `StructureCapabilities` fields must be constructible by their
-//!    exact snake_case names (17 booleans + alterStrategy/dialectId/indexMethods);
-//! 2. the full UiConfig mirror's nested option structs default to React's
-//!    "absent" values, and `to_legacy` on that default stays empty;
-//! 3. a source guard: exactly one shared driver capability contract, no duplicate
-//!    types in the structure_editor module and no bare panic/unwrap in types.rs.
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -24,9 +12,6 @@ use datazen_ui::structure_editor::{
 
 #[test]
 fn all_twenty_capability_fields_are_constructible_by_their_exact_names() {
-    // React `StructureCapabilities` has 20 properties: 17 booleans plus
-    // alterStrategy, dialectId and indexMethods. Writing every field literally
-    // (no `..Default`) proves the complete field surface and its names.
     let caps = StructureCapabilities {
         create_table: true,
         add_column: true,

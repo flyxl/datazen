@@ -1,6 +1,3 @@
-//! Temporal paint is strictly presentational. The optional in-process
-//! host must supply exact per-cell storage and physical origin; stock has
-//! no such producer. The grid never changes a raw read or saved value.
 
 #[cfg(test)]
 use std::collections::btree_map::Entry;
@@ -31,7 +28,6 @@ use {
 
 const MAX_ROWS: u32 = 500;
 const MAX_COLUMNS: u32 = 128;
-// The retained host offers at most this many raw UTF-8 bytes per marker.
 const MAX_MARKER_TEXT_BYTES: usize = 64;
 
 fn agrees_with(declaration: TemporalDeclaration, declared_type: &str) -> bool {
@@ -69,8 +65,6 @@ impl TemporalTextIndex {
             {
                 return None;
             }
-            // Identical duplicate data is still an ambiguous receipt. Never
-            // take the first or last marker, even when decoders agree.
             match cells.entry((row, ordinal)) {
                 Entry::Vacant(slot) => {
                     slot.insert(evidence);
@@ -89,7 +83,6 @@ pub(super) struct QualifiedReceipt {
     read_generation: u32,
     preference_epoch: NonZeroU64,
     catalog_database: String,
-    // Receipt origin, NOT inferred from the Navigator's friendly schema label.
     physical_database: String,
     physical_namespace: Option<String>,
     raw_table: String,
@@ -106,7 +99,6 @@ enum PreferenceState {
 
 #[cfg(test)]
 struct CommittedPreference {
-    // None is exhausted, irreversibly fail closed rather than recycling an epoch.
     revision: Option<u64>,
     state: PreferenceState,
 }
@@ -154,8 +146,6 @@ pub(super) fn current_receipt<'a>(
     grid: &'a DataGrid,
     slot: GridSlot,
 ) -> Option<&'a QualifiedReceipt> {
-    // `GridSlot::Table` alone is insufficient: bound tables and other
-    // surfaces share workspace plumbing, and pending reads retain old rows.
     if slot != GridSlot::Table
         || !std::ptr::eq(grid, &state.grid)
         || state.table_loading.is_some()
@@ -254,9 +244,6 @@ impl AcceptedPaint {
         {
             return None;
         }
-        // SQLite's declared temporal columns can contain arbitrary TEXT.
-        // Authenticate every marker, even ones we cannot project. Filtering
-        // before this check would hide a forged or duplicate proof.
         let mut seen = BTreeSet::new();
         for evidence in &proof.cells {
             let row = evidence.row as usize;
@@ -275,9 +262,6 @@ impl AcceptedPaint {
                 return None;
             }
         }
-        // Authentic but unprojectable values stay raw. An authenticated
-        // offer may also have no paintable cells; the exact worker ACK still
-        // governs publication of its raw page.
         let temporal_text = TemporalTextIndex(
             proof
                 .cells
@@ -322,9 +306,6 @@ impl AcceptedPaint {
 }
 
 fn strict_utc_iso(source: &str) -> Option<String> {
-    // The shared temporal parser also accepts abbreviated times, offsets,
-    // and signed/extended years. This native slice accepts only the strict
-    // RFC 3339 profile below before delegating calendar/range and UTC math.
     let bytes = source.as_bytes();
     if !(20..=35).contains(&bytes.len())
         || bytes.get(10) != Some(&b'T')
@@ -346,7 +327,7 @@ fn strict_utc_iso(source: &str) -> Option<String> {
     }
     match bytes.get(at..)? {
         b"Z" => {}
-        b"-00:00" => return None, // RFC 3339's unknown local offset is deliberately excluded.
+        b"-00:00" => return None,
         [b'+' | b'-', h1, h2, b':', m1, m2]
             if [h1, h2, m1, m2].into_iter().all(u8::is_ascii_digit) => {}
         _ => return None,
@@ -361,8 +342,6 @@ fn strict_utc_iso(source: &str) -> Option<String> {
         },
     )
     .ok()?;
-    // Do not turn a strict input at the year boundary into a signed
-    // extended-year label outside the same admitted ISO shape.
     (iso.as_bytes().get(4) == Some(&b'-')).then_some(iso)
 }
 

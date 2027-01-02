@@ -1,45 +1,3 @@
-//! T134: query execution status line — port of
-//! `packages/frontend/src/components/query/QueryExecutionStatus.tsx`.
-//!
-//! The small polite-status strip under the SQL editor: what the running
-//! statement is doing, for how long, and how many rows it touched, plus the
-//! stop button and the honest note when the driver cannot stop a query.
-//!
-//! The component renders a [`QueryExecutionStatusVm`] — the view-model slice
-//! React's `lib/queryExecutionViewModel.ts` derives. That reducer belongs to
-//! the `stores/queryExecActions` area (its own later task); this port carries
-//! only the fields the strip paints, so the state machine can land without
-//! touching the view.
-//!
-//! ## Keys
-//!
-//! | part | key |
-//! |------|-----|
-//! | root | `query-execution-status` (React's `tid`) |
-//! | spinner | `query-execution-status-spinner` |
-//! | phase label | `query-execution-status-phase` |
-//! | elapsed | `query-execution-status-elapsed` |
-//! | row count | `query-execution-status-rows` |
-//! | affected rows | `query-execution-status-affected` |
-//! | stop button | `editor-stop-button` (React's `tid`) |
-//! | stop icon | `editor-stop-button-icon` |
-//! | stop label | `label` |
-//! | capability note | `query-execution-status-cancel-note` |
-//!
-//! ## Deliberate deviations from the React source
-//!
-//! * `aria-live="polite"` has no rune equivalent yet (`el/a11y.rs` has no
-//!   live-region API); the root keeps React's `role="status"`, which the
-//!   access tree does expose. Tracked as an upstream gap, like `aria-controls`.
-//! * The stop button is hand-built from kit tokens in a `role="button"` row,
-//!   the same way `DataTableSelectionBar`'s delete button is: kit
-//!   `ButtonVariant::Danger` paints a filled surface while React wants plain
-//!   `text-danger` ink with a danger-tinted hover wash, focus ring, tooltip
-//!   (`title`) and keyboard activation.
-//! * `lucide-react`'s `Square` maps to the registry's `ICON_SQUARE`
-//!   (12pt, React's `h-3 w-3`).
-//! * React interpolates JS numbers with no grouping (`{rowCount} 行`), so the
-//!   counts render as plain numbers.
 
 use crate::ui::prelude::*;
 use std::rc::Rc;
@@ -47,8 +5,6 @@ use std::rc::Rc;
 use crate::icons::ICON_SQUARE;
 use crate::ui::spinner::{Spinner, SpinnerSize};
 
-/// React's `QueryPhase` union (the render slice; the transitions live with
-/// the `queryExecActions` state machine).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum QueryPhase {
     #[default]
@@ -61,14 +17,11 @@ pub enum QueryPhase {
     OutcomeUnknown,
 }
 
-// the full state machine lands with queryExecActions; the strip follows
 impl QueryPhase {
-    /// React's `active`: a live run, winding down or not.
     fn is_active(self) -> bool {
         matches!(self, Self::Running | Self::CancelRequested)
     }
 
-    /// The i18n key of the phase label (React's nested ternary, in order).
     fn label_key(self) -> &'static str {
         match self {
             Self::CancelRequested => "query.cancelling",
@@ -80,7 +33,6 @@ impl QueryPhase {
     }
 }
 
-/// React's `CancelCapability` union.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum CancelCapability {
     Supported,
@@ -89,8 +41,6 @@ pub enum CancelCapability {
     Unknown,
 }
 
-/// React's `CancelActionState` union (the user-action state of the Cancel
-/// control).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum CancelActionState {
     Available,
@@ -100,9 +50,6 @@ pub enum CancelActionState {
     Failed,
 }
 
-/// The view-model slice the strip paints (React's
-/// `QueryExecutionViewModel`, render fields only: `error` and `executionId`
-/// never appear here).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct QueryExecutionStatusVm {
     pub phase: QueryPhase,
@@ -113,8 +60,6 @@ pub struct QueryExecutionStatusVm {
     pub affected_rows: Option<u64>,
 }
 
-/// The status strip. Stateless: the host derives the VM and owns the cancel
-/// path; `on_cancel` fires only while the button is enabled.
 pub struct QueryExecutionStatus<S: 'static> {
     vm: QueryExecutionStatusVm,
     show_cancel: bool,
@@ -128,7 +73,6 @@ impl<S: 'static> Default for QueryExecutionStatus<S> {
     }
 }
 
-// reachable only through `build`
 impl<S: 'static> QueryExecutionStatus<S> {
     pub fn new() -> Self {
         Self {
@@ -140,21 +84,15 @@ impl<S: 'static> QueryExecutionStatus<S> {
     }
 
     crate::ui::setters! {
-        /// The view-model slice to render.
         pub vm: QueryExecutionStatusVm;
-        /// React's `showCancel` prop (default true).
         pub show_cancel: bool;
-        /// Preserve a host-specific key when the same status control has an
-        /// established native automation contract.
         pub stop_key: &'static str;
     }
 
     crate::ui::callbacks! {
-        /// React's `onCancel` prop.
         on_cancel(&mut S);
     }
 
-    /// The strip, or `None` when React renders `null` (the `idle` phase).
     pub fn build(self, dark: bool) -> Option<El> {
         if self.vm.phase == QueryPhase::Idle {
             return None;
@@ -163,7 +101,6 @@ impl<S: 'static> QueryExecutionStatus<S> {
         let c = k.c;
         let vm = &self.vm;
         let active = vm.phase.is_active();
-        // React's `canCancel`: an active run whose cancel is still available.
         let can_cancel = active && vm.cancel_state == CancelActionState::Available;
 
         let mut strip = row()
@@ -171,7 +108,6 @@ impl<S: 'static> QueryExecutionStatus<S> {
             .role("status")
             .gap(8.0)
             .items_center()
-            // React's `shrink-0`: the strip never gives way to its siblings.
             .shrink();
 
         strip.push_if(active, || {
@@ -214,7 +150,6 @@ impl<S: 'static> QueryExecutionStatus<S> {
             self.stop_button(&k, can_cancel)
         });
 
-        // The honest note while a run is going and the driver cannot stop it.
         if active && vm.cancel_capability != CancelCapability::Supported {
             let note = match vm.cancel_capability {
                 CancelCapability::Unknown => t("query.cancelUnknown"),
@@ -230,12 +165,9 @@ impl<S: 'static> QueryExecutionStatus<S> {
         Some(strip)
     }
 
-    /// React's stop button: a small danger-ink action that cancels the run.
     fn stop_button(&self, k: &rune_kit::Kit, can_cancel: bool) -> El {
         let c = k.c;
         let vm = &self.vm;
-        // React's `title`: the reason the button is inert, when the driver
-        // spells one out (the label/help pair is the rune tooltip).
         let tooltip: Option<&'static str> = match vm.cancel_capability {
             CancelCapability::Unsupported => Some(t("query.cancelUnavailable")),
             CancelCapability::Unknown => Some(t("query.cancelUnknown")),
@@ -255,15 +187,12 @@ impl<S: 'static> QueryExecutionStatus<S> {
             .py(4.0)
             .radius(crate::ui::BUTTON_RADIUS)
             .items_center()
-            // React's `disabled:opacity-50` on an inert control.
             .opacity(if can_cancel { 1.0 } else { 0.5 })
-            // React's `hover:bg-danger/10`.
             .hover(k.alpha(c.danger.bg, 0.1));
         if let Some(tooltip) = tooltip {
             button = button.label(tooltip).help(tooltip);
         }
         if can_cancel {
-            // A disabled control is not focusable and has no press path.
             button = button.focusable(true).focus_ring(2.0, 2.0, c.border_focus);
             button = button.on_optional_press(&self.on_cancel);
         }

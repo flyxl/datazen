@@ -1,4 +1,3 @@
-//! Exact, whole SSCAN / ZSCAN batches for browse-only UI state.
 use super::{ConnectionHandle, DatabaseDriver};
 use datazen_driver_bundle::key_value::{replies, requests as kv};
 use datazen_ui_api::native_kv::{KvMemberKind, KvMemberPage, KvMemberRows};

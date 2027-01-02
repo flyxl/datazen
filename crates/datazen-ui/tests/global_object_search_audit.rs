@@ -1,5 +1,3 @@
-//! Navigator rename contract audit. The old UI-only search schema fixtures
-//! now exercise the actual Native object-search owner in its unit module.
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -52,8 +50,6 @@ fn rename_with_a_valid_name_fires_rename_then_close() {
 
 #[test]
 fn rename_fires_even_when_the_old_name_is_empty() {
-    // React NavigatorDialogs.tsx:108 gates only on `renamingGroup !== null`
-    // and a trimmed new value; `Some("")` is a valid rename in progress.
     let mut vm = NavigatorDialogsVm::default();
     vm.renaming_group = Some(String::new());
     vm.rename_value = rune::TextEdit::new("  new  ".to_owned());

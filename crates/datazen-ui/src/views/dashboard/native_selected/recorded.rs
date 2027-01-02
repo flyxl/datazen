@@ -1,4 +1,3 @@
-//! Read-only persisted Dashboard snapshots, never execution or Native leases.
 use super::*;
 use datazen_ui_api::dashboard_types::{
     Dashboard, DashboardWidget, RunIndexEntry, ViewMode, WidgetRun, WidgetRunStatus,
@@ -73,8 +72,6 @@ impl ReadState {
     }
 
     fn fail(&mut self, failure: DashboardReadFailure) {
-        // The fixed-login transport may have lost authorization. Never show
-        // cached, unverified boards or results after a failed read.
         self.clear();
         self.failed = Some(failure);
     }
@@ -117,8 +114,6 @@ impl AppState {
         self.active == Section::Dashboards && self.desktop.dashboard_read_only()
     }
 
-    /// A single pending request owns both the callback and the input values.
-    /// All four reads share one generation/admission/failure lifecycle.
     fn dispatch_recorded_read(&mut self, request: Request) {
         let read = &mut self.native_dashboard_selection.recorded;
         let Some(generation) = read.generation.checked_add(1) else {
@@ -250,7 +245,6 @@ impl AppState {
             read.fail(DashboardReadFailure::Unavailable);
             return;
         };
-        // Replace the one authoritative board, never maintain a parallel copy.
         *current = board;
     }
 
@@ -288,7 +282,6 @@ impl AppState {
         let Some(mut index) = read.receive(result) else {
             return;
         };
-        // The latest-index request is bounded to one result.
         if index.len() > 1 {
             read.fail(DashboardReadFailure::Unavailable);
             return;

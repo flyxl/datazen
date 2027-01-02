@@ -160,8 +160,6 @@ fn menu_keyboard_selects_and_escape_closes() {
         "open menu surface is present"
     );
 
-    // Entry indices: label0, item1 Alpha, sep2, item3 Beta, item4 Gamma(disabled), item5 Delta.
-    // Down moves through enabled items in order; Enter selects the highlighted item.
     rt.key(KeyEvent {
         key: Key::Down,
         mods: Mods::default(),
@@ -178,7 +176,6 @@ fn menu_keyboard_selects_and_escape_closes() {
         "first Down+Enter should select an enabled item, got {first:?}"
     );
 
-    // Reopen, move down twice from initial highlight and select: reaches Beta or Delta depending on start.
     rt.state.open = true;
     rt.state.selected.clear();
     rt.invalidate();
@@ -207,7 +204,6 @@ fn menu_keyboard_selects_and_escape_closes() {
         "keyboard navigation must not select disabled item"
     );
 
-    // Verify Up moves highlight (select something, reopen, go down then up then enter differs or returns).
     rt.state.open = true;
     rt.state.selected.clear();
     rt.invalidate();
@@ -293,14 +289,12 @@ fn menu_mouse_selects_and_click_outside_closes() {
     let mut rt = Runtime::new(state, menu_layer, (960.0, 640.0), env());
     rt.frame(0.0);
 
-    // Entry indices: label0, item1 Alpha, sep2, item3 Beta, item4 Gamma, item5 Delta.
     let (x, y) = rt.find("probe-item5").expect("Delta item present");
     rt.pointer_down(x + 2.0, y + 2.0);
     rt.pointer_up(x + 2.0, y + 2.0);
     rt.frame(0.0);
     assert_eq!(rt.state.selected, vec!["delta".to_string()]);
 
-    // Click outside closes via scrim.
     rt.state.open = true;
     rt.state.selected.clear();
     rt.invalidate();
@@ -310,7 +304,6 @@ fn menu_mouse_selects_and_click_outside_closes() {
         rt.find("probe-scrim").is_some(),
         "dismiss scrim present when open"
     );
-    // Click near top-left corner, outside the menu surface.
     rt.pointer_down(5.0, 5.0);
     rt.pointer_up(5.0, 5.0);
     rt.frame(0.0);
@@ -331,7 +324,6 @@ fn menu_disabled_item_does_not_trigger_select() {
     let mut rt = Runtime::new(state, menu_layer, (960.0, 640.0), env());
     rt.frame(0.0);
 
-    // Mouse click on disabled Gamma (item4).
     let (x, y) = rt.find("probe-item4").expect("Gamma item present");
     rt.pointer_down(x + 2.0, y + 2.0);
     rt.pointer_up(x + 2.0, y + 2.0);
@@ -342,7 +334,6 @@ fn menu_disabled_item_does_not_trigger_select() {
         rt.state.selected
     );
 
-    // Keyboard: traversing all items must never select the disabled one.
     rt.state.open = true;
     rt.state.selected.clear();
     rt.invalidate();
@@ -364,7 +355,6 @@ fn menu_disabled_item_does_not_trigger_select() {
                 Some("gamma"),
                 "keyboard must not trigger disabled item"
             );
-            // reopen for next step
             rt.state.open = true;
             rt.invalidate();
             rt.frame(0.0);
@@ -453,7 +443,6 @@ fn context_menu_wrapper_mounts_at_point() {
     );
     assert!(rt.find("ctx-item0").is_some(), "context menu item present");
 
-    // Closed when no point.
     rt.state.point = None;
     rt.invalidate();
     rt.frame(0.0);
@@ -575,7 +564,6 @@ fn hovering_submenus_preserves_the_path_and_switches_between_siblings() {
     let hover = |rt: &mut Runtime<HoverMenu>, key| {
         let (x, y) = rt.find(key).unwrap();
         rt.pointer_move(x, y);
-        // Rune Kit waits 200 ms so a diagonal move can cross a sibling.
         for _ in 0..15 {
             rt.frame(1.0 / 60.0);
         }

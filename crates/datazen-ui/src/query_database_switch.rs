@@ -1,4 +1,3 @@
-//! Confirmation and delivery for an ordinary Query tab's database picker.
 use std::{
     rc::Rc,
     sync::mpsc::{Receiver, TryRecvError},

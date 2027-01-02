@@ -1,4 +1,3 @@
-//! Behavior's confirmed cleanup of local workflow run history.
 #[cfg(test)]
 use crate::types::Section;
 use crate::ui::prelude::*;
@@ -123,8 +122,6 @@ fn answer(state: &mut AppState, epoch: u64, accepted: bool) {
             .desktop
             .retain_native_workflow_history_before(&cutoff)
             .map(Feedback::Removed),
-        // Same atomic, workflow-only host operation as the Workflow history
-        // page. It reports completion but not a count; never invent one.
         Plan::ClearAll => state
             .desktop
             .clear_native_workflow_history()
@@ -137,9 +134,6 @@ fn answer(state: &mut AppState, epoch: u64, accepted: bool) {
 }
 
 impl AppState {
-    /// Rune publishes textbox focus on the bound TextEdit. Follow it in the
-    /// existing app poll so click and Tab both select this choice even when the
-    /// user keeps the existing text; leaving the field does not revert the choice.
     pub(crate) fn tick_workflow_retention_focus(&mut self) -> bool {
         if !is_current(self) {
             return false;
@@ -183,8 +177,6 @@ fn step_custom_on_key(state: &mut AppState, event: &KeyEvent) -> bool {
     };
     let draft = days.to_string();
     if form.custom_days.text != draft {
-        // Use a normal undoable editor change, not a reset of the focused
-        // TextEdit and its history. Inserting a value never runs cleanup.
         let len = form.custom_days.text.len();
         form.custom_days.set_selection(0, len);
         form.custom_days.insert(&draft);
@@ -194,9 +186,6 @@ fn step_custom_on_key(state: &mut AppState, event: &KeyEvent) -> bool {
     true
 }
 
-/// The native cleanup card, mounted in the migrated shared Behavior section.
-/// SettingsContent owns the four shared preference rows; this slot keeps the
-/// native workflow/query retention controls on their existing live owner.
 pub(crate) fn retention_view(state: &AppState, dark: bool) -> El {
     let k = kit(dark);
     let mut hints = Vec::new();
@@ -324,8 +313,6 @@ pub(crate) fn retention_view(state: &AppState, dark: bool) -> El {
         .on_edit(|s: &mut AppState| &mut s.settings_content.workflow_retention.custom_days)
         .on_change(|s: &mut AppState, _| change_form(s, |f| f.mode = Mode::Custom));
     if !dark {
-        // The original number field steps with unmodified arrows. Dark
-        // adjustments are deferred; do not replace the shared text control.
         custom = custom.on_key(|s: &mut AppState, event, _| step_custom_on_key(s, event));
     }
     let custom = custom
@@ -405,7 +392,6 @@ pub(crate) fn retention_view(state: &AppState, dark: bool) -> El {
     body.child(card).children(hints)
 }
 
-/// Mounted beside the window, not inside the scrolling Settings content.
 pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
     if let Some(scope) = Scope::active(state) {
         scope.mount(state, dark, layer);
@@ -428,8 +414,6 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
             t("settings.dataCleanup.clearAll"),
         ),
     };
-    // The compact-review recipe keeps this dialog's own geometry, message
-    // style and small footer pair; every key survives the move.
     ConfirmDialog::<AppState>::new(
         "data-cleanup-workflow-confirm",
         t("settings.dataCleanup.confirmTitle"),

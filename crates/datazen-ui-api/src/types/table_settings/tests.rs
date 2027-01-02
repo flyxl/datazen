@@ -47,14 +47,6 @@ fn the_table_read_settings_keep_their_literals() {
 
 #[test]
 fn the_settings_file_default_literals_stay_pinned() {
-    // React types/settings.ts's constants (T255): the file's seven
-    // defaults, pinned by literal. They are NOT on the aggregate's
-    // export surface (types/index.ts re-exports the three types only,
-    // and this module's constants mirror that reachability: the module
-    // path, not the family root) — nobody forces a strategy, the default
-    // order is the primary key ascending, the default density is the
-    // delta of zero, and the chrome toggles keep their pre-setting
-    // behaviour.
     assert_eq!(DEFAULT_ROW_COUNT_MODE, RowCountMode::Auto);
     assert_eq!(DEFAULT_ROW_COUNT_ESTIMATE_THRESHOLD, 200_000);
     assert_eq!(DEFAULT_TABLE_SORT, DefaultTableSort::PrimaryKeyAsc);

@@ -45,8 +45,6 @@ fn tall_menu(state: &S, _cx: &mut rune::Cx<S>) -> El {
     out
 }
 
-/// 30 items anchored near bottom-right exceed viewport height (no clamping/scroll into bounds).
-/// Kept as a known kit limitation: rune-kit does not clamp a menu taller than the window.
 #[test]
 #[ignore = "rune-kit does not clamp a menu taller than the window"]
 fn thirty_items_at_edge_overflow_viewport() {
@@ -102,7 +100,6 @@ fn forced_placement_menu(state: &S, _cx: &mut rune::Cx<S>) -> El {
     out
 }
 
-/// Reverse probe: even with explicit BottomStart + wide menu at edge, anchoring keeps it in bounds.
 #[test]
 fn reverse_forced_placement_still_clamped_by_anchoring() {
     let state = S {
@@ -135,7 +132,6 @@ fn select_close_menu(state: &S, _cx: &mut rune::Cx<S>) -> El {
         .at(100.0, 100.0)
         .item(Item::new("Pick").on_select(|s: &mut S| {
             s.selected.push("pick".into());
-            // intentionally do NOT set open=false in on_select
         }))
         .on_close(|s: &mut S| {
             s.close_calls += 1;
@@ -149,8 +145,6 @@ fn select_close_menu(state: &S, _cx: &mut rune::Cx<S>) -> El {
     out
 }
 
-/// With `close_on_select(false)`, selecting runs on_select but does not auto-close
-/// or trigger the close callback (caller controls close explicitly).
 #[test]
 fn select_does_not_auto_close_or_call_on_close_when_close_on_select_disabled() {
     fn view(state: &S, _cx: &mut rune::Cx<S>) -> El {
@@ -163,7 +157,6 @@ fn select_does_not_auto_close_or_call_on_close_when_close_on_select_disabled() {
             .close_on_select(false)
             .item(Item::new("Pick").on_select(|s: &mut S| {
                 s.selected.push("pick".into());
-                // intentionally do NOT set open=false in on_select
             }))
             .on_close(|s: &mut S| {
                 s.close_calls += 1;
@@ -212,7 +205,7 @@ fn select_and_close_menu(state: &S, _cx: &mut rune::Cx<S>) -> El {
         .at(100.0, 100.0)
         .item(Item::new("Pick").on_select(|s: &mut S| {
             s.selected.push("pick".into());
-            s.open = false; // also sets open in handler
+            s.open = false;
         }))
         .on_close(|s: &mut S| {
             s.close_calls += 1;
@@ -226,8 +219,6 @@ fn select_and_close_menu(state: &S, _cx: &mut rune::Cx<S>) -> El {
     out
 }
 
-/// With `close_on_select(false)`, on_select can close by mutating state without
-/// invoking the close callback.
 #[test]
 fn select_handler_can_close_without_triggering_on_close_when_close_on_select_disabled() {
     fn view(state: &S, _cx: &mut rune::Cx<S>) -> El {
@@ -240,7 +231,7 @@ fn select_handler_can_close_without_triggering_on_close_when_close_on_select_dis
             .close_on_select(false)
             .item(Item::new("Pick").on_select(|s: &mut S| {
                 s.selected.push("pick".into());
-                s.open = false; // handler closes without on_close callback
+                s.open = false;
             }))
             .on_close(|s: &mut S| {
                 s.close_calls += 1;
@@ -298,7 +289,6 @@ fn two_instances(state: &S, _cx: &mut rune::Cx<S>) -> El {
     out
 }
 
-/// Two open menus sharing the same key collide; runtime renames later duplicates (#dupN).
 #[test]
 fn two_menus_same_key_collide_and_runtime_renames() {
     let state = S {
@@ -332,7 +322,6 @@ fn two_menus_same_key_collide_and_runtime_renames() {
     );
 }
 
-/// Three-level nested submenu (connection -> move-to-group -> group item) with default close_on_select.
 #[test]
 fn three_level_submenu_selects_and_closes_once() {
     #[derive(Default)]
@@ -400,7 +389,6 @@ fn three_level_submenu_selects_and_closes_once() {
     assert!(!rt.state.open);
 }
 
-/// close_on_select(true): selecting closes once; subsequent Esc after menu already closed must not double-close.
 #[test]
 fn close_on_select_true_then_escape_does_not_double_close() {
     #[derive(Default)]
@@ -439,7 +427,6 @@ fn close_on_select_true_then_escape_does_not_double_close() {
     assert_eq!(rt.state.selected, vec!["pick".to_string()]);
     assert_eq!(rt.state.close_calls, 1);
     assert!(!rt.state.open);
-    // Menu is closed; Esc should not trigger another close callback.
     rt.key(rune::KeyEvent {
         key: rune::Key::Escape,
         mods: rune::Mods::default(),
@@ -451,7 +438,6 @@ fn close_on_select_true_then_escape_does_not_double_close() {
     );
 }
 
-/// lead(El), badge, icon, and state are forwarded into the rendered menu tree.
 #[test]
 fn lead_badge_icon_and_state_are_rendered() {
     #[derive(Default)]
@@ -502,7 +488,6 @@ fn lead_badge_icon_and_state_are_rendered() {
     let _ = rt.find("vis-item1");
 }
 
-/// items() preserves order with separators and works inside submenus (Entry-based construction).
 #[test]
 fn items_batch_preserves_order_and_submenu_entries() {
     #[derive(Default)]
@@ -556,7 +541,6 @@ fn items_batch_preserves_order_and_submenu_entries() {
     assert!(a < b && b < sep && sep < c && c < more, "top-level order preserved");
 
     assert!(rt.find("ord-item4-sub-menu").is_some(), "submenu opened");
-    // submenu entries: item0 S1, sep1, item2 S2
     assert!(rt.find("ord-item4-sub-item0").is_some(), "submenu S1 present");
     assert!(rt.find("sep1").is_some() || rt.find("ord-item4-sub-sep1").is_some() || elements.iter().any(|e| e.key.as_deref().is_some_and(|k| k.contains("sep1"))), "submenu separator present");
     assert!(rt.find("ord-item4-sub-item2").is_some(), "submenu S2 present");

@@ -1,9 +1,3 @@
-//! T337 independent audit (tester, not coder).
-//!
-//! Precise probes of branches the shipped 11 tests do not pin: initial-database
-//! choice, the query active-result clamp, `show_editor`, real slot composition,
-//! a non-vacuous `visible`-rect geometry check, plus temporary probes for the
-//! hardcoded dark-kit tab underline and a comma inside a string document id.
 
 use rune::{col, Cx, El, Env, Runtime};
 

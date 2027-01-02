@@ -1,10 +1,7 @@
-//! Settings navigation and active section composition.
 use crate::ui::prelude::*;
 use crate::{i18n::t, state_def::AppState};
 use rune::tok::{self};
 
-// The windows/settings/ai subtree port (T015: AiContextSettings). One mod
-// line per ported React file; the ai/ directory mirrors the React layout.
 pub mod ai;
 #[cfg(any(
     test,
@@ -13,13 +10,9 @@ pub mod ai;
 mod view_locale;
 #[cfg(test)]
 mod view_locale_test;
-// T172: the AI settings section shell (context dir, models block,
-// strict-egress safeguard).
 pub mod ai_settings_section;
 pub(crate) mod native_ai_profiles;
-// T198: the AI tool bridge switches (plugins + workflows).
 pub mod ai_tool_bridge_section;
-// T222: the appearance section (color scheme, theme packs).
 pub mod appearance_section;
 mod data_browsing_live;
 mod editor_keymap_live;
@@ -28,88 +21,38 @@ pub(crate) mod native_data_browsing_settings;
 pub(crate) mod native_time_display_live;
 mod native_update_section;
 mod startup_diagnostics_live;
-// T265: the driver settings section (per-driver blocks over the
-// generated entries seam).
 pub mod driver_settings_section;
-// T285: the install-language-pack dialog (pick → review → install).
 pub mod install_language_pack_dialog;
 pub mod manual_update_section;
 mod mcp_client_inventory_live;
 pub(crate) mod mcp_client_live;
-/// `windows/settings/McpClientSection.tsx` (T336, split): the MCP
-/// client administration surface — the saved stdio server configs
-/// (add/edit/delete/enable), the per-server connect/reconnect actions
-/// with their error strips, and the runtime connected list with its
-/// expandable tool inventories.
 pub mod mcp_client_section;
 pub(crate) mod mcp_server_live;
 pub(crate) mod mcp_stdio_editor;
-/// `windows/settings/MemorySection.tsx` (T360, split): the AI memory
-/// administration surface — the settings card (the first-use privacy
-/// gate, auto-learn, the cloud policy), the read-only org list and
-/// the entries list (filters, candidates bar, merge, export).
 pub mod memory_section;
-/// T360's state half: the load walk, the deleted-ids tombstones, the
-/// merge plan and the settings-draft rules (split for the file-size
-/// rule).
 pub mod memory_section_state;
 pub(crate) mod native_appearance_live;
 
-/// `windows/settings/McpSettingsSection.tsx` (T348, split): the MCP
-/// host service's administration surface — the stdio toggle, the HTTP
-/// listener block, the permission modes, the connection allowlist, the
-/// scope textareas, the agent snippet card, the exposed tools and the
-/// audit log.
 pub mod mcp_settings_section;
-/// T348's state half: the view-models, the flow plans, the scope and
-/// tools rules and the carried mcpAgentConfig pure functions (split
-/// for the file-size rule; T557 absorbs the carry).
 pub mod mcp_settings_section_state;
 
 pub(crate) mod installed_language_packs_live;
-/// T336's state half: the view-models, the env converters, the form
-/// draft and the section state machine (split for the file-size rule).
 pub mod mcp_client_section_state;
-/// `windows/settings/PromptSettingsSection.tsx` (T369): the AI prompt
-/// template editor (the driver filter, the scenario cards with their
-/// variables hints and source badges, the override save, the reset
-/// confirm).
 pub mod prompt_settings_section;
 pub(crate) mod prompts_live;
-// T381: the "?" help hint (hover/focus tooltip with the 120ms close
-// grace and the focus-retention rule).
 pub(super) mod behavior_live;
 pub mod setting_hint;
 pub(super) mod snippet_add_live;
-// T434: the table-data settings section (the row count mode + the
-// auto-only threshold, the default sort, the grid density + toggles)
-// with T474's delegated slot.
 pub mod table_data_settings_section;
-// T459: the tunnel live-probe dialog (the target inputs, the
-// kind-scoped honesty note, the elapsed/error answers).
 pub mod tunnel_test_dialog;
 pub(crate) mod tunnels_live;
 mod value_presentation_controls;
-// T469: the global value-presentation rule's edit form (the
-// validated save, the same-road sample preview).
 pub mod value_presentation_rule_editor;
-// T474's split half: the draft / preview pure family (the stored
-// read, the PRD §4 anchors, the same-road preview).
 pub mod value_presentation_section_helpers;
-// T474: the time-display settings section (the draft + explicit
-// save, the T11 per-path sync, the editable rule list over T469's
-// editor).
 pub mod value_presentation_settings_section;
-// T408: the AI skills settings panel (the opt-in switches, the
-// custom directory, the discovered listing).
 pub mod skills_section;
-// Shared Settings nav and content pane, with live bodies for each route.
 pub mod settings_content;
-// T390: the shell's state (the section selection, the local settings
-// mirror, the host reads, the keymap seam).
 pub mod settings_content_state;
-// T399: the settings subtree's shared primitives (SectionTitle,
-// SettingRow, ToggleRow).
 pub mod settings_ui;
 
 mod logging_live;
@@ -123,9 +66,6 @@ fn settings_shell(
         .on_select_section(|state, section| state.set_settings_section(section))
 }
 
-/// A6: grouped settings navigation (2 groups, 12 sections) with deep-link
-/// selection by section key. Only the active section's content renders so
-/// navigation switching is observable and addressable.
 pub fn settings_page(state: &AppState, theme: tok::Theme, dark: bool, layer: &mut Vec<El>) -> El {
     use settings_content_state::SettingsField;
 
@@ -324,7 +264,6 @@ fn settings_content(
             tunnels_live::view(state, dark, layer)
         }
         "tunnels" => placeholder_section("tunnels", t("settings.tunnels.title"), theme),
-        // Runtime contributions are distinct from workspace app management.
         "extensions" => layout::full_column("settings-section-extensions")
             .child(driver_settings_section::native_settings(state, dark, layer)),
         _ => placeholder_section(active, t("settings.title"), theme),
@@ -397,9 +336,7 @@ fn editor_section(state: &AppState, theme: tok::Theme, dark: bool) -> El {
                 .as_ref()
                 .map(|_| settings_error_row(state, theme)),
         )
-        // The custom list uses the native name/SQL store for Add, Edit and Delete.
         .child(snippet_add_live::section(state, k))
-        // This Native-only preference follows every row shared with React.
         .children(soft_wrap)
         .children(overlays)
 }
@@ -452,7 +389,6 @@ fn placeholder_section(id: &str, label: &str, theme: tok::Theme) -> El {
         )
 }
 
-/// Show only acknowledged/observed state, never the queued choice as saved.
 fn general_settings_footer(state: &AppState, theme: tok::Theme, dark: bool) -> El {
     use datazen_ui_api::ports::LanguagePreferencePhase as Phase;
     use rune_kit::Button;

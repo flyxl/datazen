@@ -24,8 +24,6 @@ const BUSY: &str = "The snippet store is busy. Try again.";
 const TOO_LARGE: &str = "The snippet store exceeds the 8 MiB limit.";
 const DUPLICATE: &str = "A snippet with this name already exists.";
 
-// Bridge the existing legacy String-result API into path-free worker
-// outcomes, only via our own fixed diagnostics (never an OS error).
 fn worker_error(error: String) -> Error {
     match error.as_str() {
         BUSY => Error::Busy,
@@ -67,8 +65,6 @@ struct StoredRow {
     metadata: Option<std::ops::Range<usize>>,
 }
 
-// The independent strict parse accepts all syntax and decoded keys first.
-// These spans keep the original bytes, never reserializing unknown values.
 fn scan_row(scan: &mut SpanReader<'_, String>) -> Result<StoredRow, String> {
     scan.peek();
     let start = scan.offset();
@@ -101,9 +97,6 @@ fn scan_row(scan: &mut SpanReader<'_, String>) -> Result<StoredRow, String> {
     })
 }
 
-// The legacy store had no fixture-derived cap. Keep 8 MiB for local
-// snippet templates, but never hold a cooperative lock over an unbounded
-// descriptor read or write a document the next transaction cannot read.
 const STORE_LIMIT: usize = 8 * 1024 * 1024;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -317,8 +310,6 @@ impl FileSnippets {
         Ok((dir, lock))
     }
 
-    // Dedicated host recovery primitive, not a rebase of any live draft:
-    // the caller's original expected Snippet remains immutable.
     pub(crate) fn refresh_latest(&self) -> Result<Vec<Snippet>, String> {
         let (dir, _lock) = self.owned_lock()?;
         let name = Path::new(self.path.file_name().ok_or(IO)?);
@@ -554,8 +545,6 @@ impl FileSnippets {
             return Err(BoundedRead::TooLarge.message());
         }
 
-        // A previous crashed writer's regular leaf is never opened or
-        // reclaimed. Exclusive random leaves can't obstruct future writes.
         let stage_name = format!(".snippets-stage-{}", uuid::Uuid::new_v4());
         let temp_name = Path::new(&stage_name);
         let mut staged = File::from(
@@ -609,8 +598,6 @@ impl FileSnippets {
             let _ = unlinkat(&dir, temp_name, AtFlags::empty());
         }
         result?;
-        // Commit succeeded; repair a poisoned local cache without
-        // reporting a failed write after the durable replacement.
         *self
             .state
             .lock()
@@ -689,7 +676,7 @@ fn cooperating_stores_merge_peers_and_reject_stale_semantic_rows() {
     let second = FileSnippets::open(&path).unwrap();
     let opening = first.list()[0].clone();
     let before_cancel = std::fs::read(&path).unwrap();
-    let cancelled = first.list()[0].clone(); // opening/retiring does not invoke a store mutation.
+    let cancelled = first.list()[0].clone();
     assert_eq!(cancelled, opening);
     assert_eq!(std::fs::read(&path).unwrap(), before_cancel);
     assert!(!path.with_added_extension("lock").exists());

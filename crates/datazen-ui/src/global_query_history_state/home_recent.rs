@@ -1,4 +1,3 @@
-//! Connection Home's exact attachment-scoped recent query projection.
 use super::{GlobalQueryHistoryState, HomeRecent, HomeRecentRow, HomeRecentRows};
 use crate::state_def::AppState;
 use datazen_ui_api::{
@@ -40,7 +39,6 @@ impl GlobalQueryHistoryState {
         }
         let epoch = self.issue_epoch();
         let request = GlobalQueryHistoryRequest {
-            // An actual attachment id, not the global dialog's "all" sentinel.
             connection_id: Some(owner.connection.clone()),
             database: None,
             schema: None,
@@ -79,8 +77,6 @@ impl GlobalQueryHistoryState {
         recent.rows = match result {
             Ok(page) => {
                 let mut ids = std::collections::HashSet::new();
-                // Inspect all returned rows before picking the first three.
-                // A mixed/unknown list is a bad response, not data to salvage.
                 if page.entries.iter().any(|row| {
                     row.connection_id != recent.owner.connection
                         || row.record.id.is_empty()
@@ -127,7 +123,6 @@ impl AppState {
         let next = self.global_query_history.observe_home(current);
         let requested = next.is_some();
         if let Some((epoch, request)) = next {
-            // Recheck the exact painted owner immediately before dispatch.
             let owner = crate::views::connected_home_recent_owner(self);
             let current = self
                 .global_query_history

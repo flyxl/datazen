@@ -1,22 +1,3 @@
-//! Port of `windows/connection/structure/StructureIndexTable.tsx`.
-//!
-//! React is a form table over index drafts: a name input, an ordered column
-//! picker (chips with per-chip remove plus an "add column" select), a unique
-//! checkbox, an optional index-type select (gated by the `indexType` driver
-//! capability) and a delete button (gated by `dropIndex`). An empty draft list
-//! shows `structEditor.noIndexes`. Driver capabilities decide which controls
-//! are enabled and a disabled control carries `structEditor.capDisabled` as its
-//! tooltip. This port keeps that contract and emits every edit/remove/add as a
-//! [`StructureIndexAction`] through an injected host port — no fake IPC.
-//!
-//! ## Keys
-//!
-//! Header and row keys are named after the React elements
-//! (`structure-index-head-{i}`, `structure-index-row-{id}`, ...). The pure
-//! `suggested_index_name` helper is ported verbatim.
-//!
-//! The connection-bound editor owns the drafts and text-edit states; the
-//! table borrows that state while mounting controls.
 
 use crate::ui::bind_action as emit;
 use crate::ui::prelude::*;
@@ -36,7 +17,6 @@ use crate::ui::toggle::Checkbox;
 pub const ROOT_KEY: &str = "structure-index-table";
 pub const EMPTY_KEY: &str = "structure-index-empty";
 
-/// React `suggestedIndexName` (exported from the same file).
 pub fn suggested_index_name(table_name: &str, columns: &[String]) -> String {
     let base = table_name.trim();
     let base = if base.is_empty() { "table" } else { base };
@@ -47,7 +27,6 @@ pub fn suggested_index_name(table_name: &str, columns: &[String]) -> String {
     }
 }
 
-/// A patch to one index draft (`Partial<StructureIndexDraft>`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum IndexPatch {
     Name(String),
@@ -56,12 +35,9 @@ pub enum IndexPatch {
     IndexType(String),
 }
 
-/// Borrow the editor's authoritative drafts and controls while painting.
 #[derive(Clone, Debug, Default)]
 pub struct StructureIndexTableVm<'a> {
     pub caps: Option<&'a StructureCapabilities>,
-    /// Some for local create-table drafts: removal edits the draft, not a
-    /// database index. None retains the ordinary drop-index capability gate.
     pub draft_editable: Option<bool>,
     pub column_names: Vec<&'a str>,
     pub table_name: &'a str,
@@ -88,12 +64,10 @@ impl StructureIndexTableVm<'_> {
         }
     }
 
-    /// React's `indexType` capability gate.
     pub fn show_index_type(&self) -> bool {
         cap_enabled(self.caps, StructureCapabilityFlag::IndexType)
     }
 
-    /// React's `row_order` after the host-owned sort by name / columns / type.
     pub fn row_order(&self) -> Vec<usize> {
         let mut order: Vec<usize> = (0..self.indexes.len()).collect();
         if let Some((column, dir)) = self.sort {
@@ -115,8 +89,6 @@ impl StructureIndexTableVm<'_> {
     }
 }
 
-/// Update the edited draft's selected columns and preserve a custom name.
-/// Return whether the name edit buffer must be refreshed.
 pub fn update_index_columns(
     table_name: &str,
     index: &mut StructureIndexDraft,
@@ -131,7 +103,6 @@ pub fn update_index_columns(
     rename
 }
 
-/// Every intent the table emits.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum StructureIndexAction {
     Update { id: String, patch: IndexPatch },
@@ -155,7 +126,6 @@ fn disabled_title(
     }
 }
 
-/// Build the table into a single element.
 pub fn build<S: 'static>(
     vm: &StructureIndexTableVm<'_>,
     on_action: &Option<StructureIndexActionFn<S>>,
@@ -200,7 +170,6 @@ pub(super) fn build_with_name_edits<S: 'static>(
                 .truncate(),
         );
     }
-    // A keyed sort strip stands in for React's native header menu (host-owned).
     let mut sort_strip = layout::full_row("structure-index-sort-strip").gap(8.0);
     for (index, label) in headers.iter().enumerate() {
         sort_strip = sort_strip.child(
@@ -290,7 +259,6 @@ fn index_row<S: 'static>(
         name_el = name_el.help(title);
     }
 
-    // Column chips in selection order, each with a remove control.
     let mut chips = row()
         .key(format!("structure-index-columns-{}", draft.id))
         .flex_width()
@@ -407,8 +375,6 @@ fn index_row<S: 'static>(
             .radius(crate::ui::BUTTON_RADIUS)
             .fill(k.c.surface_raised)
             .child(typography::body(k, selected));
-        // React renders <Select disabled={!canEdit}>: without the createIndex
-        // capability the control stays visible but emits no change.
         if can_edit {
             method = method.hover(k.c.border_hover).on_press(emit(
                 on_action,

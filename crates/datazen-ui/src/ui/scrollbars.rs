@@ -1,5 +1,5 @@
-//! Shared overlay and gutter scrollbars. Rune owns the viewport. Gutter
-//! strips reserve layout space only on axes with overflowing content.
+
+
 use std::{cell::Cell, rc::Rc, time::Duration};
 
 use rune::{el, Color, Drag, El, Live, Phase, ScrollPos, Tx, WheelEvent};
@@ -33,8 +33,8 @@ impl Gutters {
         };
         let x = content_w > frame_w;
         let y = content_h > frame_h;
-        // Either visible bar can introduce overflow on the other axis. One
-        // promotion is sufficient since both bars only reduce available room.
+
+
         Self {
             x: x || (y && content_w > (frame_w - STRIP).max(0.0)),
             y: y || (x && content_h > (frame_h - STRIP).max(0.0)),
@@ -196,7 +196,7 @@ impl Track {
             .key(track_key)
             .absolute(0.0, 0.0)
             .live_rect(&self.bounds)
-            .a11y_hidden() // the real viewport exposes scroll actions
+            .a11y_hidden()
             .on_drag_any(move |drag, tx| drag_track(axis, &drag_key, at.get(), jumps, drag, tx))
             .on_wheel(move |_: &mut S, wheel, tx| {
                 wheel_over_track(&wheel_key, observed.get(), wheel, tx)
@@ -242,9 +242,9 @@ fn attach_with_gutter<S: 'static>(
     let at = Rc::new(Cell::new(ScrollPos::default()));
     let (horizontal, vertical) = (Track::new(), Track::new());
     let watch = (at.clone(), horizontal.clone(), vertical.clone());
-    // Paint-only reveal: classic gutters stay put while idle. There is
-    // no new Tab stop: existing focus inside the grid (such as an inline
-    // editor) can reveal it without changing Query and Table key routing.
+
+
+
     let outer = if auto_hide && (gutters.x || gutters.y) {
         outer.hover_group_focus()
     } else {
@@ -287,8 +287,8 @@ pub(crate) fn vertical_panel<S: 'static>(
     )
 }
 
-/// A migration wizard's viewport matches the React window's overlay scrollbar:
-/// keep the content width stable when a tall step needs to scroll.
+
+
 pub(crate) fn overlay_vertical_panel<S: 'static>(
     viewport: El,
     viewport_key: &str,
@@ -310,9 +310,9 @@ pub(crate) fn overlay_vertical_panel<S: 'static>(
 }
 
 fn wheel_over_track(key: &str, at: ScrollPos, wheel: WheelEvent, tx: &mut Tx) -> bool {
-    // The physical well sits beside the viewport, so a wheel over it would
-    // otherwise miss the real viewport. The ordinary surface still uses
-    // Rune's default routing (including its wheel gesture/axis lock).
+
+
+
     if wheel.dx.abs() > wheel.dy.abs() && at.max[0] > 0.0 {
         let delta = if at.direction.is_rtl() {
             wheel.dx
@@ -500,7 +500,7 @@ mod tests {
             thumbs
         };
         let settle = |rt: &mut Runtime<bool>| {
-            // Rune's normal hover exit is a 100ms paint transition.
+
             for _ in 0..20 {
                 rt.frame(1.0 / 60.0);
             }

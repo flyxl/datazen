@@ -1,4 +1,3 @@
-//! Convert the shared SSH fields into the host's credential-aware edit.
 use super::ssh_tunnel_fields::{SshAuthMethod, SshFieldsState};
 use datazen_ui_api::{NativeSshLeg, NativeSshLegEdit, NativeTunnelPassword};
 use rune::TextEdit;

@@ -1,19 +1,3 @@
-//! T009-S6 independent audit: AiChatPanel shell + session wiring.
-//!
-//! Fresh vectors against the React source (`AiChatPanel.tsx` 93–404,
-//! 385–949; `stores/aiStore.ts` `initChatSession` / `clearChat`;
-//! `hooks/useAutoScroll.ts` `useTrackUnread`; `lib/kvAiContext.ts`),
-//! not a re-run of the coder's cases. Runtime tests render the panel
-//! in a probe `Runtime` and read back the laid-out element tree — never
-//! the component's own report of itself. Geometry is asserted on
-//! `rt.elements()` rects from the layout engine. i18n is pinned through
-//! `t()` against the literal zh-CN pack text.
-//!
-//! Round-2 retest: the two defects these tests first exposed were fixed
-//! in `e22f84ea2` (`ensure_session` now resets the migration banners,
-//! the candidate notice, the loaded skills and the egress summary;
-//! `clear_chat` no longer dismisses the panel-local remember notice),
-//! so all 35 tests below pass against the fixed implementation.
 
 use rune::{col, Cx, El, Env, Key, KeyEvent, Mods, Runtime};
 
@@ -24,8 +8,6 @@ use datazen_ui::components::ai::{
 };
 use datazen_ui::i18n::t;
 
-// Literal zh-CN text from packages/frontend/src/locales/zh-CN/ai.ts and
-// settings.ts — pinned here, then asserted through `t()` as well.
 const MEMORY_DISABLED: &str = "记忆已关闭，请先在设置 → AI → 记忆 中启用。";
 const REMEMBERED: &str = "已加入记忆候选队列。";
 const REMEMBER_FAILED: &str = "保存记忆候选失败。";
@@ -138,29 +120,22 @@ fn runtime(probe: Probe, w: f32, h: f32) -> Runtime<Probe> {
     rt
 }
 
-// ---- session key ------------------------------------------------------------
 
 #[test]
 fn audit_session_key_fallthrough_edges() {
-    // Empty db session id with no connection falls to 'default'.
     assert_eq!(AiChatPanelState::new("").desired_session_key(), "default::");
-    // Empty connection id falls through to the db session id.
     let mut panel = AiChatPanelState::new("sess-9");
     panel.set_connection_id(Some(String::new()));
     assert_eq!(panel.desired_session_key(), "sess-9::");
-    // A database with spaces and unicode passes through verbatim.
     panel.set_database(Some("my db 数据库".to_string()));
     assert_eq!(panel.desired_session_key(), "sess-9::my db 数据库");
-    // An empty database string is still an empty suffix, not 'default'.
     panel.set_database(Some(String::new()));
     assert_eq!(panel.desired_session_key(), "sess-9::");
-    // A connection id wins over everything, database included.
     panel.set_connection_id(Some("conn::with::colons".to_string()));
     panel.set_database(Some("db".to_string()));
     assert_eq!(panel.desired_session_key(), "conn::with::colons::db");
 }
 
-// ---- ensure_session ---------------------------------------------------------
 
 #[test]
 fn audit_ensure_session_rekey_resets_stream_fields_and_session_memory() {
@@ -187,7 +162,6 @@ fn audit_ensure_session_rekey_resets_stream_fields_and_session_memory() {
         false,
         true,
     );
-    // A database change re-keys the session without a connection change.
     panel.set_database(Some("otherdb".to_string()));
     assert!(panel.ensure_session());
     assert_eq!(panel.session_key(), Some("sess-1::otherdb"));
@@ -200,17 +174,10 @@ fn audit_ensure_session_rekey_resets_stream_fields_and_session_memory() {
     assert!(panel.list().streaming_message().memory_used.is_empty());
     assert_eq!(panel.request_id(), None);
     assert!(!panel.header().has_messages());
-    // The loaded skills and the egress summary are session state too: a
-    // fresh session (`newChatSession`, `stores/ai/sessions.ts:329–348`)
-    // starts with `loadedSkills: []` and `egressSummary: null`.
     assert!(panel.area().loaded_skills().is_empty());
     assert_eq!(panel.area().egress_summary(), None);
 }
 
-/// React `initChatSession` (`stores/aiStore.ts:442–455`) nulls the
-/// migration error/success and the memory-candidate notice when a
-/// session starts: a connection switch must not leave the previous
-/// session's banner or toast on screen.
 #[test]
 fn audit_ensure_session_rekey_clears_migration_and_candidate() {
     let mut panel = AiChatPanelState::new("sess-1");
@@ -219,9 +186,6 @@ fn audit_ensure_session_rekey_clears_migration_and_candidate() {
     panel.set_session_migration_error(Some("migration blew up".to_string()));
     panel.set_session_migration_success(4);
     panel.set_memory_candidate_count(Some(2));
-    // The panel-local remember notice is NOT session state:
-    // `initChatSession` never touches it, so it survives the re-key
-    // (it lives until its 4000ms timeout or a host dismiss).
     assert!(panel.handle_remember(&assistant_msg("remember this")));
     panel.set_connection_id(Some("conn-2".to_string()));
     assert!(panel.ensure_session());
@@ -262,9 +226,6 @@ fn audit_ensure_session_rekey_clears_migration_and_candidate() {
     );
 }
 
-/// React keeps the panel-local state across a session switch: the tab,
-/// the history drawer, the draft and the template choice are not part
-/// of `initChatSession`'s reset.
 #[test]
 fn audit_ensure_session_keeps_tab_history_input_and_template() {
     let mut panel = AiChatPanelState::new("sess-1");
@@ -275,7 +236,6 @@ fn audit_ensure_session_keeps_tab_history_input_and_template() {
     panel.header_mut().set_tab(AiChatTab::Workflows);
     panel.set_session_history_open(true);
     panel.area_mut().set_input("unsent draft".to_string());
-    // A database-driven re-key (no connection change, so no template reset).
     panel.set_database(Some("db2".to_string()));
     assert!(panel.ensure_session());
     assert_eq!(panel.header().template_id(), "t9");
@@ -284,7 +244,6 @@ fn audit_ensure_session_keeps_tab_history_input_and_template() {
     assert_eq!(panel.area().input_text(), "unsent draft");
 }
 
-// ---- snapshot sync ----------------------------------------------------------
 
 #[test]
 fn audit_snapshot_sync_selection_and_error_only() {
@@ -297,7 +256,6 @@ fn audit_snapshot_sync_selection_and_error_only() {
     };
     panel.sync_auto_context(Some(&partial));
     assert_eq!(panel.area().snapshot(), Some(&partial));
-    // Changing only the error leaves the selection untouched.
     let mut changed = partial.clone();
     changed.last_error = Some("timeout".to_string());
     panel.sync_auto_context(Some(&changed));
@@ -348,9 +306,6 @@ fn audit_snapshot_sync_empty_preview_has_no_content() {
 
 #[test]
 fn audit_snapshot_sync_keeps_whitespace_string_but_counts_it_as_empty() {
-    // JS truthiness keeps a whitespace-only string in the snapshot
-    // object (`if (autoContext?.selection)`), while `hasSnapshotContent`
-    // trims it away — so a lone whitespace field still yields null.
     let mut panel = AiChatPanelState::new("sess-1");
     let mixed = AiChatContextSnapshot {
         editor_sql: Some("select 1".to_string()),
@@ -376,7 +331,6 @@ fn audit_snapshot_sync_keeps_whitespace_string_but_counts_it_as_empty() {
     assert_eq!(panel.area().snapshot(), None);
 }
 
-// ---- draft bridge -----------------------------------------------------------
 
 #[test]
 fn audit_draft_bridge_none_and_unconfigured_leave_tab_alone() {
@@ -396,8 +350,6 @@ fn audit_draft_bridge_none_and_unconfigured_leave_tab_alone() {
 
 #[test]
 fn audit_draft_bridge_whitespace_input_prefills_not_conflict() {
-    // React parks a conflict only when `input.trim().length > 0`:
-    // a whitespace-only draft is an empty input, so the draft prefills.
     let mut panel = AiChatPanelState::new("sess-1");
     panel.set_is_configured(true);
     panel.area_mut().set_input("   \n\t  ".to_string());
@@ -409,8 +361,6 @@ fn audit_draft_bridge_whitespace_input_prefills_not_conflict() {
 
 #[test]
 fn audit_draft_bridge_streaming_prefill_switches_tab_and_requests_focus() {
-    // Streaming defers only the ack: the prefill, the tab switch and
-    // the focus request still happen (`AiChatPanel.tsx:221–249`).
     let mut panel = AiChatPanelState::new("sess-1");
     panel.set_is_configured(true);
     assert!(panel.ensure_session());
@@ -449,8 +399,6 @@ fn audit_draft_replay_after_dismiss_with_nonempty_input_reparks() {
     panel.handle_draft_request(Some(&draft("d-1", "new draft")));
     assert!(panel.area().pending_conflict().is_some());
     panel.dismiss_conflict();
-    // The input is still non-empty, so a re-delivered draft parks again
-    // instead of prefilling — and still acks nothing.
     panel.handle_draft_request(Some(&draft("d-1", "new draft")));
     assert_eq!(
         panel.area().pending_conflict(),
@@ -460,15 +408,12 @@ fn audit_draft_replay_after_dismiss_with_nonempty_input_reparks() {
     assert!(panel.consumed_draft_ids().is_empty());
 }
 
-// ---- send -------------------------------------------------------------------
 
 #[test]
 fn audit_send_kv_key_without_block_is_plain() {
     let mut panel = AiChatPanelState::new("sess-1");
     panel.set_is_configured(true);
     assert!(panel.ensure_session());
-    // A key name with no block is no KV context at all
-    // (`composeKvAiMessage` is the identity function for a null context).
     panel.set_kv_context(Some("user:7".to_string()), None);
     panel.area_mut().set_input("hello".to_string());
     let sent = panel.send().expect("a non-blank draft sends");
@@ -516,8 +461,6 @@ fn audit_send_with_scope_connection_ask_mode_and_partial_snapshot() {
 
 #[test]
 fn audit_send_keeps_kv_template_and_scope_for_next_send() {
-    // React's send clears only the input, the snapshot and the context
-    // items; the KV prop, the template pick and the memory scope live on.
     let mut panel = AiChatPanelState::new("sess-1");
     panel.set_is_configured(true);
     assert!(panel.ensure_session());
@@ -540,7 +483,6 @@ fn audit_send_keeps_kv_template_and_scope_for_next_send() {
 
 #[test]
 fn audit_send_answers_two_questions_join_with_blank_line() {
-    // React's QuestionBlock joins per-question lines with '\n\n'.
     let mut panel = AiChatPanelState::new("sess-1");
     panel.set_is_configured(true);
     assert!(panel.ensure_session());
@@ -601,7 +543,6 @@ fn audit_send_answers_unanswered_block_sends_nothing() {
     assert_eq!(panel.list().messages().len(), 2);
 }
 
-// ---- stop / cancel ----------------------------------------------------------
 
 #[test]
 fn audit_stop_twice_records_two_receipts() {
@@ -630,12 +571,9 @@ fn audit_cancel_after_request_id_cleared_records_nothing() {
     );
 }
 
-// ---- remember ---------------------------------------------------------------
 
 #[test]
 fn audit_remember_subject_counts_chars_not_bytes() {
-    // React `firstLine.trim().slice(0, 80)` counts UTF-16 units; the
-    // VM counts chars — identical for BMP text, and never byte-based.
     let mut panel = AiChatPanelState::new("sess-1");
     panel.set_is_configured(true);
     assert!(panel.ensure_session());
@@ -649,8 +587,6 @@ fn audit_remember_subject_counts_chars_not_bytes() {
 
 #[test]
 fn audit_remember_empty_connection_id_is_user_scope() {
-    // React: `connectionId ? 'connection' : 'user'` — an empty id is
-    // falsy, so the memory is user-scoped with no connection id.
     let mut panel = AiChatPanelState::new("sess-1");
     panel.set_is_configured(true);
     assert!(panel.ensure_session());
@@ -677,7 +613,6 @@ fn audit_remember_failure_overwrites_success_notice() {
         panel.list().remember_notice().unwrap_or_default(),
         REMEMBER_FAILED
     );
-    // A blank remember is a no-op and leaves the notice alone.
     assert!(!panel.handle_remember(&assistant_msg("   ")));
     assert_eq!(
         panel.list().remember_notice().unwrap_or_default(),
@@ -685,12 +620,7 @@ fn audit_remember_failure_overwrites_success_notice() {
     );
 }
 
-// ---- clear_chat -------------------------------------------------------------
 
-/// The store `clearChat` (`stores/aiStore.ts:723–750`) clears the
-/// store-owned candidate notice but never touches the panel-local
-/// `rememberNotice` state (`AiChatPanel.tsx:296–326`): after a clear
-/// the toast stays until its 4000ms timeout (or a host dismiss).
 #[test]
 fn audit_clear_chat_keeps_remember_notice() {
     let mut panel = AiChatPanelState::new("sess-1");
@@ -710,8 +640,6 @@ fn audit_clear_chat_keeps_remember_notice() {
     assert_eq!(panel.list().memory_candidate_count(), None);
 }
 
-/// React's clear is a store action: the panel-local input, template,
-/// tab and snapshot are untouched by it.
 #[test]
 fn audit_clear_chat_keeps_input_template_tab_and_snapshot() {
     let mut panel = AiChatPanelState::new("sess-1");
@@ -745,12 +673,9 @@ fn audit_clear_chat_counts_presses() {
     assert_eq!(panel.clear_chat_presses(), 2);
 }
 
-// ---- unread -----------------------------------------------------------------
 
 #[test]
 fn audit_store_arrivals_shrink_then_grow_counts_only_net_new() {
-    // `useTrackUnread`: the delta is counted only when the count grows;
-    // shrinking resets the baseline without touching the unread total.
     let mut panel = Probe::configured().panel;
     panel.list_mut().set_at_bottom(false);
     panel.set_messages(vec![
@@ -778,7 +703,6 @@ fn audit_store_arrivals_shrink_then_grow_counts_only_net_new() {
     );
 }
 
-// ---- i18n -------------------------------------------------------------------
 
 #[test]
 fn audit_i18n_keys_used_by_panel_resolve() {
@@ -789,12 +713,9 @@ fn audit_i18n_keys_used_by_panel_resolve() {
     assert_eq!(t("settings.ai.goToConfigure"), GO_TO_CONFIGURE);
 }
 
-// ---- shell runtime ----------------------------------------------------------
 
 #[test]
 fn audit_history_open_survives_tab_switch() {
-    // `sessionHistoryOpen` is panel-local state: leaving for the
-    // workflows tab and coming back re-opens the drawer.
     let mut rt = runtime(Probe::configured(), 960.0, 640.0);
     click(&mut rt, "ai-session-history-toggle");
     assert!(has_key(&rt, "ai-session-history"));
@@ -809,8 +730,6 @@ fn audit_history_open_survives_tab_switch() {
 
 #[test]
 fn audit_migration_banner_hidden_on_workflows_tab() {
-    // The banners render only while `tab === 'chat'`
-    // (`AiChatPanel.tsx:496–524`).
     let mut probe = Probe::configured();
     probe
         .panel
@@ -829,7 +748,6 @@ fn audit_migration_banner_hidden_on_workflows_tab() {
 
 #[test]
 fn audit_unconfigured_hides_panel_even_with_rich_state() {
-    // The `!isConfigured` early return wins over every other state.
     let mut probe = Probe::new();
     probe.panel.set_messages(vec![
         user_msg("hi").id("m1"),
@@ -880,7 +798,6 @@ fn audit_panel_children_stack_without_overlap_and_within_window() {
             result_preview: None,
         }));
         let rt = runtime(probe, w, h);
-        // Every laid-out node stays inside the window, both axes.
         let mut outside = Vec::new();
         for e in rt.elements() {
             if e.exiting {
@@ -896,7 +813,6 @@ fn audit_panel_children_stack_without_overlap_and_within_window() {
             "{label}: {} node(s) outside the {w}x{h} window: {outside:?}",
             outside.len()
         );
-        // The three stacked children do not overlap each other.
         let header = element(&rt, "ai-chat-header").rect;
         let list = element(&rt, "ai-chat-message-list").rect;
         let input = element(&rt, "ai-chat-input-area").rect;
@@ -933,7 +849,6 @@ fn audit_unconfigured_column_stacks_without_overlap() {
         text[1] + text[3],
         button[1]
     );
-    // The column is centred: icon, text and button share a centre line.
     for (name, r) in [("icon", icon), ("text", text), ("button", button)] {
         let centre = r[0] + r[2] / 2.0;
         assert!(

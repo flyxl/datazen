@@ -1,5 +1,3 @@
-//! Exact-ID native workflow editor. Legacy/name-keyed Save is not an authority
-//! for an already selected native record.
 use std::collections::BTreeMap;
 
 use serde_json::Value;
@@ -63,15 +61,10 @@ pub struct Document {
     pub id: String,
     pub title: String,
     pub revision: String,
-    /// Absent when only the selected saved definition can safely be shown.
     pub draft: Option<Draft>,
-    /// Existing exact-ID static declarations: edit descriptions/required flags only.
     pub editable_variable_metadata: bool,
-    /// Stable variable positions eligible for an isolated rename at this revision.
     pub renamable_variable_rows: Vec<usize>,
-    /// Original unused rows without a default eligible for Visual staged removal.
     pub removable_variable_rows: Vec<usize>,
-    /// An isolated append is permitted in Visual Save for this saved revision.
     pub can_append_variable: bool,
     pub yaml: String,
 }
@@ -89,7 +82,6 @@ pub enum Input {
     Yaml(String),
 }
 
-/// A new user-visible v1 Query workflow; no existing record is the target.
 pub enum CreateInput {
     Visual { id: String, draft: Draft },
     Yaml(String),

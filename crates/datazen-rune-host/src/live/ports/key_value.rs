@@ -66,8 +66,6 @@ impl datazen_ui_api::ports::KeyValuePort for LiveAdapter {
                 });
             }
             Ok((activation, Admission::Work(work))) => {
-                // If a dead worker drops the reply, the caller treats disconnect
-                // as unavailable. Its reserved slot cannot be reused in this adapter.
                 let _ = self.jobs.lock().ok()?.send(HostJob::NativeKvStringSearch {
                     activation,
                     request,

@@ -1,4 +1,3 @@
-//! Rename the exact existing standalone dashboard without altering its reports.
 use crate::NativeDashboardBoard;
 
 pub const MAX_NAME_BYTES: usize = 256;

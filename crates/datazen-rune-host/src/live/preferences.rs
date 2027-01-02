@@ -1,5 +1,3 @@
-//! Scalar settings read from the live cache and written through the strict
-//! repository. Each preference owns one wire key, default and failure label.
 use super::LiveAdapter;
 use crate::settings::{settings_path, FileSettingsRepository};
 use datazen_ui_api::types::{
@@ -84,8 +82,6 @@ impl LiveAdapter {
     }
 }
 
-// Adapter method names remain explicit so they stay searchable. Structured
-// settings, validation and generation checks belong to their own ports.
 macro_rules! scalar_preferences {
     ($($read:ident, $write:ident: $ty:ty, $getter:ident, $key:expr, $default:expr, $name:literal;)+) => {
         $(

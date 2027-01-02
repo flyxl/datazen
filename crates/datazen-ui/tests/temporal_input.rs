@@ -1,8 +1,3 @@
-//! T0-11: the temporal value editor's typing, validation and commit contract.
-//!
-//! The probe mirrors a data-grid cell host: `on_actions` records commits and
-//! restores the cell on cancel, and a second field named `next-field` proves
-//! that `Tab` moves focus after committing.
 
 use rune::{col, Cx, El, Env, Key, KeyEvent, Mods, Runtime, TextEdit};
 

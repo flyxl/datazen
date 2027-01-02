@@ -1,6 +1,3 @@
-//! T528: `ServerStatusView` port — the React test cases as view/state tests:
-//! data-driven cards/charts, the three tabs, header actions, loading/error/empty
-//! states and rect geometry at both sizes in both palettes.
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -157,7 +154,6 @@ fn assert_inside(rt: &Runtime<Scene>, size: (f32, f32), label: &str) {
     assert!(outside.is_empty(), "{label}: outside {outside:?}");
 }
 
-// ── pure helpers ──────────────────────────────────────────────────────────────
 
 #[test]
 fn formatting_helpers_match_react() {
@@ -197,7 +193,6 @@ fn formatting_helpers_match_react() {
     assert_eq!(label_for_key("custom"), "custom");
 }
 
-// ── data-driven cards / charts / details ─────────────────────────────────────
 
 #[test]
 fn stat_cards_render_only_available_fields() {
@@ -301,7 +296,6 @@ fn details_order_and_internal_keys_are_hidden() {
     assert!(version < connections, "React's preferred order is kept");
 }
 
-// ── keys, states and host actions ────────────────────────────────────────────
 
 #[test]
 fn header_and_tab_keys_are_exact() {
@@ -382,8 +376,6 @@ fn busy_button_and_manual_load_are_distinct_intents() {
     let mut vm = ServerStatusVm::default();
     vm.view_tab = ViewTab::Details;
     let mut rt = runtime(scene(vm, true), DESIGN);
-    // No status: the empty guard body has no header, so the action is not
-    // reachable — the host owns the initial load from the session id.
     assert!(has_key(&rt, EMPTY_KEY));
 }
 
@@ -453,12 +445,7 @@ fn geometry_fits_both_sizes_in_both_themes() {
     }
 }
 
-// ── T528 independent audit (appended; reuses this module's helpers) ──────
 
-/// React `formatUptime` (`ServerStatusView.tsx:147-151`) fills `{seconds}` with
-/// the RAW input `String(seconds)`, not `seconds % 60`. So 100 seconds renders
-/// as `{hours}h {minutes}m 100s`, not `...40s`. The port computes a remainder
-/// (and the coder test even pinned the wrong 40).
 #[test]
 fn audit_uptime_uses_raw_seconds_like_react() {
     let expected = t("serverStatus.uptimeFormat")
@@ -472,10 +459,6 @@ fn audit_uptime_uses_raw_seconds_like_react() {
     );
 }
 
-/// React `formatValue` (`ServerStatusView.tsx:154-164`) only formats uptime when
-/// `typeof value === 'number'`; a numeric string such as `"100"` falls through
-/// to `String(value)` → `"100"`. The port's `format_value` parses strings via
-/// `number_from` and formats them, diverging in the Details table.
 #[test]
 fn audit_numeric_uptime_string_is_not_formatted_in_details() {
     let value = status_value_str("100");
@@ -486,9 +469,6 @@ fn audit_numeric_uptime_string_is_not_formatted_in_details() {
     );
 }
 
-/// React's `COMMAND_KEYS = ['select', 'insert', 'update', 'delete']`
-/// (`serverStatusTrends.ts:159`) drives the commands chart's `seriesKeys` and
-/// `seriesLabels` order. The port hardcodes `insert` before `select`.
 #[test]
 fn audit_commands_chart_follows_react_command_key_order() {
     let mut vm = ready();

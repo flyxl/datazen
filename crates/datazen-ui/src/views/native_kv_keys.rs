@@ -1,4 +1,3 @@
-//! Key browsing, scan filters and draft lifecycle.
 use super::*;
 
 impl Draft {
@@ -80,7 +79,6 @@ impl KvWorkbench {
         if !self.can_refresh_keys() || !self.can_leave() {
             return None;
         }
-        // Refresh the applied scan; the search field may contain an unapplied draft.
         self.restart_scan()
     }
 

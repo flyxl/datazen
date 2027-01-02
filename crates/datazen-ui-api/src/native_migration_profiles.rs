@@ -1,6 +1,3 @@
-//! Stable saved migration settings and revision-bound requests for the native tools.
-//! Runtime connection leases, comparison plans, credentials and file targets are
-//! owned by their execution ports and never travel through the profile repository.
 
 use crate::native_transfer::{NativeSqlFileCompression, NativeSqlFileEncoding, NativeSqlFileMode};
 

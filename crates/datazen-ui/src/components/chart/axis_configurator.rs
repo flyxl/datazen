@@ -1,25 +1,3 @@
-//! Port of `packages/frontend/src/components/chart/AxisConfigurator.tsx`.
-//!
-//! The panel that edits `ChartConfig`: X/Y axis field mapping, group-by,
-//! aggregation, sort, color scheme and the optional recommendation hint. React
-//! keeps `collapsed` in local state and reports every edit through `onChange`;
-//! Rune keeps `collapsed` in the host state slice and reports a whole new
-//! `ChartConfig` through `on_change`, so the single React contract is preserved.
-//!
-//! The domain VMs (`ChartConfig`, `ChartField`, `ChartType`, `AggregationType`,
-//! `ChartSort`, `InferredFieldType`) are reused from `chart_canvas` — this file
-//! adds no second copy. `COLOR_PALETTES` mirrors `lib/chart/colors.ts` because
-//! the swatches are data, not runtime chrome; all chrome colors come from
-//! `kit(dark)` tokens, with no new CSS color syntax introduced.
-//!
-//! ## Keys
-//!
-//! React gives this panel no `data-testid`s. The keys below are Rune-side
-//! observation handles named after the controls; the i18n keys are the exact
-//! React ones. `chart-axis-config-toggle` is the collapsed-state button
-//! (React's `ChevronRight` button with `title=chart.configPanel`).
-//!
-//! Axis choices and the recommendation share the same dashboard chart types.
 
 use crate::ui::prelude::*;
 use std::borrow::Cow;
@@ -34,12 +12,9 @@ use crate::components::chart::chart_canvas::{
 use crate::icons::{ICON_CHEVRON_DOWN, ICON_CHEVRON_RIGHT, ICON_PLUS, ICON_X};
 use crate::ui::select::Select;
 
-/// The panel's fixed React width (`w-52` = 13rem).
 const PANEL_WIDTH: f32 = 208.0;
 
-/// Mirror of `lib/chart/colors.ts` `COLOR_PALETTES`, in declaration order.
-/// Eight palettes, each with at least four swatches (React shows `slice(0, 4)`).
-#[allow(dead_code)] // palette data; consumed by this module's build.
+#[allow(dead_code)]
 pub const COLOR_PALETTES: [(&str, &[&str]); 8] = [
     (
         "default",
@@ -93,13 +68,10 @@ pub use datazen_ui_api::ChartRecommendation as AxisRecommendation;
 
 type ChangeFn<S> = Rc<dyn Fn(&mut S, ChartConfig) + 'static>;
 type CollapsedFn<S> = Rc<dyn Fn(&mut S, bool, &mut Tx) + 'static>;
-/// Per-select open state, keyed by the select key (React owns it inside each
-/// `Select`; one shared bool would open every listbox at once).
 type OpenFn<S> = Rc<dyn Fn(&mut S, &str, bool) + 'static>;
 type PickFn<S> = Rc<dyn Fn(&mut S, &str) + 'static>;
 type ActionFn<S> = Rc<dyn Fn(&mut S) + 'static>;
 
-/// Raw TS spelling of `InferredFieldType`, used in `"name (type)"` labels.
 fn inferred_label(kind: InferredFieldType) -> &'static str {
     match kind {
         InferredFieldType::Numeric => "numeric",
@@ -129,7 +101,6 @@ fn find_field<'a>(fields: &'a [ChartField], name: &str) -> Option<&'a ChartField
     fields.iter().find(|f| f.name == name)
 }
 
-/// `config.xAxis ?? ''` → the matching option label (kit selects match labels).
 fn x_current(config: &ChartConfig, fields: &[ChartField]) -> String {
     match config.x_axis.as_deref() {
         None => t("chart.autoIndex").to_owned(),
@@ -188,7 +159,6 @@ fn from_sort(value: &str) -> ChartSort {
     }
 }
 
-/// Apply one React-style `{...config, field: value}` edit through the host.
 fn emit<S: 'static>(
     change: &Option<ChangeFn<S>>,
     base: &ChartConfig,
@@ -202,7 +172,6 @@ fn emit<S: 'static>(
     }
 }
 
-/// The kit select wrapper: option values (not labels) reach `pick`.
 fn select_el<S: 'static>(
     key: &str,
     labels: &[String],
@@ -238,7 +207,6 @@ fn select_el<S: 'static>(
             a(s, &owned_key, false);
         });
     } else {
-        // An enabled select needs a toggle to be a live control, not a dead one.
         select = select.on_toggle(|_s: &mut S| {});
         select = select.on_choose(move |s: &mut S, chosen: &str, _tx: &mut Tx| pick(s, chosen));
     }
@@ -290,8 +258,7 @@ fn icon_button<S: 'static>(
     button
 }
 
-/// Builder for the ported panel.
-#[allow(dead_code)] // consumer: the chart view (not wired); remove when wired.
+#[allow(dead_code)]
 pub struct AxisConfigurator<'a, S: 'static> {
     fields: &'a [ChartField],
     config: &'a ChartConfig,
@@ -305,7 +272,7 @@ pub struct AxisConfigurator<'a, S: 'static> {
     open_values: HashMap<String, bool>,
 }
 
-#[allow(dead_code)] // consumer: the chart view (not wired); remove when wired.
+#[allow(dead_code)]
 impl<'a, S: 'static> AxisConfigurator<'a, S> {
     pub fn new(
         fields: &'a [ChartField],
@@ -326,14 +293,11 @@ impl<'a, S: 'static> AxisConfigurator<'a, S> {
         }
     }
 
-    /// The parent drawer owns scrolling and provides the form width.
     pub(crate) fn embedded(mut self) -> Self {
         self.embedded = true;
         self
     }
 
-    /// Give portals unique trigger identities when multiple charts are mounted.
-    /// Unscoped, single-chart callers keep their existing element keys.
     pub(crate) fn select_scope(mut self, scope: &'a str) -> Self {
         self.select_scope = Some(scope);
         self
@@ -345,13 +309,11 @@ impl<'a, S: 'static> AxisConfigurator<'a, S> {
     }
 
     crate::ui::setters! {
-        /// React's local `collapsed` state at build time.
         pub collapsed: bool;
     }
 
     crate::ui::tx_callbacks! {
         on_collapsed(value: bool)
-        /// A host whose icon is replaced on collapse can explicitly transfer focus.
         pub(crate) on_collapsed_tx;
     }
 
@@ -359,8 +321,6 @@ impl<'a, S: 'static> AxisConfigurator<'a, S> {
         on_change(&mut S, ChartConfig);
     }
 
-    /// Per-select open state accessor and its current values (React keeps this
-    /// inside each `Select`).
     pub fn select_open(
         self,
         values: HashMap<String, bool>,
@@ -417,7 +377,6 @@ impl<'a, S: 'static> AxisConfigurator<'a, S> {
 
         let mut body = layout::stack("chart-axis-config-body", 12.0).padding(12.0);
 
-        // X axis — every field plus the "auto (row index)" empty option.
         let numeric: Vec<&ChartField> = self.fields.iter().filter(|f| is_numeric(f)).collect();
         let categorical: Vec<&ChartField> =
             self.fields.iter().filter(|f| is_categorical(f)).collect();
@@ -460,8 +419,6 @@ impl<'a, S: 'static> AxisConfigurator<'a, S> {
                 )),
         );
 
-        // Y axes — one select per chosen series; the remove control only exists
-        // when more than one series is selected (React's `length > 1`).
         let num_labels: Vec<String> = numeric.iter().map(|f| f.name.clone()).collect();
         let num_values: Vec<&str> = numeric.iter().map(|f| f.name.as_str()).collect();
         let mut y_block = layout::stack("chart-axis-y-block", 4.0)
@@ -534,7 +491,6 @@ impl<'a, S: 'static> AxisConfigurator<'a, S> {
         }
         body = body.child(y_block);
 
-        // Group by — hidden for pie/scatter or when there are no categorical fields.
         if self.config.chart_type != ChartType::Pie
             && self.config.chart_type != ChartType::Scatter
             && !categorical.is_empty()
@@ -573,7 +529,6 @@ impl<'a, S: 'static> AxisConfigurator<'a, S> {
             );
         }
 
-        // Aggregation — the six React options (no invented `distinct_count`).
         let agg_values = ["none", "sum", "avg", "count", "min", "max"];
         let agg_labels: Vec<String> = agg_values
             .iter()
@@ -605,7 +560,6 @@ impl<'a, S: 'static> AxisConfigurator<'a, S> {
                 )),
         );
 
-        // Sort — the five React options.
         let sort_values = ["none", "x_asc", "x_desc", "y_asc", "y_desc"];
         let sort_keys = [
             "chart.sort.none",
@@ -645,7 +599,6 @@ impl<'a, S: 'static> AxisConfigurator<'a, S> {
                 )),
         );
 
-        // Color scheme — one pressable swatch group per palette.
         let palettes = layout::stack("chart-axis-color-block", 4.0)
             .child(typography::caption(k, t("chart.colorScheme")).key("chart-axis-color-label"));
         let mut swatches = layout::full_row("chart-axis-color-options")
@@ -687,8 +640,6 @@ impl<'a, S: 'static> AxisConfigurator<'a, S> {
         }
         body = body.child(palettes.child(swatches));
 
-        // Recommendation hint — the lightbulb glyph is omitted: the icon
-        // registry has no lightbulb, and no new glyph is invented here.
         if let Some(recommendation) = self.recommendation {
             body = body.child(
                 layout::stack("chart-axis-recommendation", 4.0)
@@ -727,8 +678,3 @@ impl<'a, S: 'static> AxisConfigurator<'a, S> {
             ))
     }
 }
-
-// Leftover L1 (removal stage): when the chart view mounts this panel, bind
-// `select_open` / `on_collapsed` to its state slice, map `on_change` into its
-// config setter,
-// and drop the per-item allows.

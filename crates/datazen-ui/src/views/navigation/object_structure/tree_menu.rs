@@ -1,4 +1,3 @@
-//! Shared Rune menu bindings for database and schema nodes.
 
 use datazen_ui_api::{NativeQueryDatabase, TabKind};
 use rune::El;
@@ -16,8 +15,6 @@ use super::{
 };
 use crate::navigator_commands::Action;
 
-/// Each action carries the label and the closure for the same live lease.
-/// Optional groups get a separator only when they have something to show.
 #[derive(Default)]
 pub(super) struct Actions {
     pub main: Vec<Item<AppState>>,
@@ -27,8 +24,6 @@ pub(super) struct Actions {
     pub drop_object: Option<Item<AppState>>,
 }
 
-// The displayed object and the open session may refer to different databases.
-// Preserve both identities until the confirmation revalidates the action.
 pub(super) fn drop_item(state: &AppState, request: &Request) -> Option<Item<AppState>> {
     let Authority::Live(token) = &request.owner else {
         return None;

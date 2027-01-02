@@ -1,4 +1,3 @@
-//! List-only browsing for the selected key. Later pages are never edit inputs.
 use super::{collection_preview, control, AppState, KvWorkbench};
 use crate::ui::layout::Flexible;
 use datazen_ui_api::native_kv::{

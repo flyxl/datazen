@@ -1,4 +1,3 @@
-//! Native host wiring for the shared React-port SkillsSection.
 use super::{owns_model_settings, AppState, El};
 use crate::views::skills_section::{SkillsSection, SkillsSectionState};
 use datazen_ui_api::{AiSkillSummary, AiSkillsSettings};

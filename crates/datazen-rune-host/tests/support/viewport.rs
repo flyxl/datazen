@@ -1,4 +1,3 @@
-//! Exercise the real settings scroller before pressing an off-screen control.
 use datazen_ui::AppState;
 use rune::Runtime;
 

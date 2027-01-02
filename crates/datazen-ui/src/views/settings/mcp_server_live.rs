@@ -1,4 +1,3 @@
-//! Live Native host wiring for the React-port MCP Server settings section.
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -32,7 +31,6 @@ fn apply_snapshot(
 ) {
     let section = &mut state.native_mcp_settings;
     section.settings = settings;
-    // The real stdio permission is owned by the separate launch controls.
     section.stdio_enabled = false;
     section.resync_from_settings();
     section.all_tools = vec![QUERY_TOOL.to_owned()];
@@ -46,8 +44,6 @@ fn apply_snapshot(
             name: connection.name.clone(),
         })
         .collect();
-    // The only unmasked token lives in the one-time field; never leave
-    // a second copy on the retained, renderable status DTO or on disable.
     let token = status.token.take();
     if !status.enabled {
         section.http_token = None;
@@ -492,9 +488,6 @@ mod tests {
             "draft is separate from receipt"
         );
 
-        // Neither a status-only poll nor a disable receipt can leak a token
-        // into the retained status. Ordinary read-back preserves only the
-        // earlier authorized one-time display until disabled.
         let mut poll = section.http_status.clone().unwrap();
         poll.token = Some("unexpected-poll-token".to_owned());
         section.deliver_http_status(Some(poll));

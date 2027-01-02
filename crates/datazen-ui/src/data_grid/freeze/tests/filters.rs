@@ -47,7 +47,6 @@ impl datazen_ui_api::ports::TablePort for PreviewOnly {
 
 impl DesktopAdapter for PreviewOnly {
     fn begin_job(&mut self, job: AdapterJob) -> bool {
-        // Accepting an editable page also probes the transaction state.
         if matches!(
             job,
             AdapterJob::TableTransaction {
@@ -229,11 +228,9 @@ fn filter_global_and_explicit_draft_changes_do_not_enqueue_a_table_read() {
     click(&mut rt, "table-filter-toggle");
     click(&mut rt, "filter-logic-and");
     assert_eq!(rt.state.grid.filter_draft_logic, And);
-    click(&mut rt, "filter-condition-and-0"); // selecting inherited AND makes it explicit
+    click(&mut rt, "filter-condition-and-0");
     assert_eq!(rt.state.grid.filter_extra[0].connector, Some(And));
     assert_eq!(rt.state.grid.filter_extra[1].connector, None);
-    // Reset takes Add's former position. Inspect the actual pointer target
-    // once the new controls have been laid out.
     let reset = "filter-connector-reset";
     let (x, y) = rt.find(reset).expect("explicit logic offers a reset");
     let hit = rt.element_at_with(x, y, rune::Pick::new().interactive(true));
@@ -341,7 +338,6 @@ fn filter_sql_uses_only_an_accepted_owned_read_through_the_mounted_table() {
             if filter.is_some() {
                 deliver(&mut rt.state, filter, sql);
             }
-            // A pending text edit must not leak into the accepted SQL.
             rt.state.grid.filter_first.value.text = "未提交".into();
             rt.invalidate();
             rt.frame(0.0);
@@ -426,7 +422,7 @@ fn filter_sql_uses_only_an_accepted_owned_read_through_the_mounted_table() {
         let before = clip.text();
         click(&mut rt, "filter-sql-preview-copy");
         assert_eq!(clip.text(), before, "failed Copy cannot change clipboard");
-        rt.state.read_generation += 1; // a sort/page reload superseded this snapshot
+        rt.state.read_generation += 1;
         assert!(filter_sql::retire_stale(&mut rt.state, 0.0));
         rt.invalidate();
         rt.frame(0.0);
@@ -436,11 +432,6 @@ fn filter_sql_uses_only_an_accepted_owned_read_through_the_mounted_table() {
     }
 }
 
-// T540's old isolated toolbar scene has no production caller. Its active,
-// seed/close/loading, geometry and capability assertions live here on the
-// real AppState. The actual quick-input submit/clear/error-recovery/blur
-// assertions are in e2e/rune/table_quick_filter.py, and genuine saved/AI
-// entries are exercised in e2e/rune/table_toolbar_light.py.
 #[test]
 fn mounted_table_manual_toggle_keeps_seed_draft_and_loading_guards() {
     use rune::{Env, Runtime};
@@ -471,15 +462,10 @@ fn mounted_table_manual_toggle_keeps_seed_draft_and_loading_guards() {
                     "real {key} inside {size:?} dark={dark}"
                 );
             }
-            // The adapter lacks the actual toolbar capability. No placeholder
-            // caption or icon may simulate saved views or the AI action.
             assert!(rt.find("named-view-trigger").is_none());
             assert!(rt.find("smart-filter-toggle").is_none());
             assert!(rt.find("table-quick-filter-error").is_none());
             assert_eq!(element(&rt, "table-filter-toggle").expanded, Some(false));
-            // The default Grid already contains an empty draft slot. The real
-            // panel has not acquired it yet, and must not show an active row.
-            // Opening adopts a fresh draft for the exact selected grid owner.
             assert!(rt.state.grid.filter_draft_owner.is_none());
             assert!(rt.find("filter-body").is_none());
             assert!(rt.state.effective_structured_filter().is_empty());
@@ -492,7 +478,6 @@ fn mounted_table_manual_toggle_keeps_seed_draft_and_loading_guards() {
             assert_eq!(rt.state.grid.filter_first.column, 0);
             assert_eq!(rt.state.grid.column_name(0), Some("id"));
             assert!(rt.state.grid.filter_extra.is_empty());
-            // The actual draft owner is preserved across a close and reopen.
             rt.state.grid.filter_first.value = rune::TextEdit::new("draft retained");
             click(&mut rt, "table-filter-toggle");
             assert_eq!(element(&rt, "table-filter-toggle").expanded, Some(false));
@@ -508,8 +493,6 @@ fn mounted_table_manual_toggle_keeps_seed_draft_and_loading_guards() {
                 "opening, closing and editing a draft do not query rows"
             );
 
-            // Hold a real UI read-in-flight state rather than a fake toolbar
-            // VM's pending flag: neither the button nor the real input acts.
             rt.state.table_loading = Some(generation);
             rt.invalidate();
             rt.frame(0.0);

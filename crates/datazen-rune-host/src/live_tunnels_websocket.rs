@@ -1,10 +1,7 @@
-//! Redacted WebSocket editor and atomic saved relay updates.
 use super::*;
 use datazen_driver_api::WebSocketTunnelConfig as CoreRelay;
 use datazen_ui_api::{NativeWebSocketDefinition, WebSocketMode, WebSocketTunnelConfig};
 
-// Only the editor's public DTO crosses this boundary. The original driver
-// config has already been validated; never relax the UI's closed mode decoder.
 fn redacted_relay(core: CoreRelay) -> Result<(WebSocketTunnelConfig, bool), Error> {
     let CoreRelay {
         enabled,
@@ -18,7 +15,6 @@ fn redacted_relay(core: CoreRelay) -> Result<(WebSocketTunnelConfig, bool), Erro
     let mode = match mode.as_str() {
         "datazen_v1" => WebSocketMode::DatazenV1,
         "raw_binary" => WebSocketMode::RawBinary,
-        // The previous UI serde decoder refused unknown and noncanonical case.
         _ => return Err(Error::Unreadable),
     };
     Ok((

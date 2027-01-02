@@ -1,10 +1,8 @@
-//! The visual editor's variable rows and step cards.
 use super::command::command_fields;
 use super::*;
 use crate::ui::field::FieldFrame;
 use rune_kit::TextArea;
 impl<'a, S: 'static> WorkflowForm<'a, S> {
-    // ── variables ────────────────────────────────────────────────────────
 
     pub(super) fn variables_section(&self, s: &S, k: &Kit, dark: bool, layer: &mut Vec<El>) -> El {
         let draft = (self.slots.draft)(s);
@@ -16,8 +14,6 @@ impl<'a, S: 'static> WorkflowForm<'a, S> {
         let staged_append = original_count.is_some_and(|count| draft.variables.len() > count);
         let stable_shape = !staged_removal && !staged_append;
         let can_edit_metadata = rules.is_some_and(|rules| rules.can_edit_variable_metadata);
-        // Header: `flex items-center justify-between mb-2` with the accent
-        // `+ 添加变量` text button.
         let mut header = layout::full_row("workflow-form-variables-head")
             .shrink()
             .center_y()
@@ -96,7 +92,6 @@ impl<'a, S: 'static> WorkflowForm<'a, S> {
         section
     }
 
-    // ── steps ─────────────────────────────────────────────────────────────
 
     pub(super) fn steps_section(&self, s: &S, k: &Kit, dark: bool, layer: &mut Vec<El>) -> El {
         let draft = (self.slots.draft)(s);
@@ -123,14 +118,12 @@ impl<'a, S: 'static> WorkflowForm<'a, S> {
                             original_ids.as_deref().unwrap_or_default(),
                         ));
                     } else {
-                        // React's unrestricted editor adds a Command step.
                         let id = format!("step{}", draft.steps.len() + 1);
                         draft.steps.push(WorkflowStepDraft::command(&id));
                     }
                 },
             ));
         let section = col().gap(8.0).child(header);
-        // The cards carry React's `mb-3` spacing between them.
         let mut cards = layout::full_column("workflow-form-steps")
             .shrink()
             .gap(12.0);
@@ -141,8 +134,6 @@ impl<'a, S: 'static> WorkflowForm<'a, S> {
     }
 }
 
-/// One variable row: `mb-2 flex items-center gap-2` with name (25%), type
-/// select (20%), description (35%), required checkbox and the trash button.
 fn variable_row<S: 'static>(
     slots: WorkflowFormSlots<S>,
     s: &S,
@@ -161,7 +152,6 @@ fn variable_row<S: 'static>(
     let key = format!("workflow-form-variable-{i}");
     let mut var_row = layout::full_row(key.clone()).shrink().gap(8.0).center_y();
 
-    // name input, w-[25%] → a 5/16 grow share of the row.
     var_row = var_row.child(
         TextField::standard(format!("{key}-name"), &var.name)
             .disabled(name_locked)
@@ -177,7 +167,6 @@ fn variable_row<S: 'static>(
             .grow(5.0),
     );
 
-    // type select, w-[20%]; show even an unrecognized saved kind unchanged.
     let label_for = |kind: &str| {
         if kind == "connection" {
             t("workflows.form.varTypeConnection").to_owned()
@@ -222,7 +211,6 @@ fn variable_row<S: 'static>(
             .grow(4.0),
     );
 
-    // description input, w-[35%].
     var_row = var_row.child(
         TextField::standard(format!("{key}-description"), &var.description)
             .disabled(metadata_locked)
@@ -238,7 +226,6 @@ fn variable_row<S: 'static>(
             .grow(7.0),
     );
 
-    // required checkbox, whitespace-nowrap.
     var_row = var_row.child(
         Checkbox::new(format!("{key}-required"), var.required)
             .disabled(metadata_locked)
@@ -281,7 +268,6 @@ fn variable_row<S: 'static>(
     var_row
 }
 
-/// One step card: `mb-3 rounded-lg border p-3 space-y-2`.
 fn step_card<S: 'static>(
     form: &WorkflowForm<'_, S>,
     s: &S,
@@ -303,13 +289,11 @@ fn step_card<S: 'static>(
         .outlined(k, k.radius.lg)
         .padding(PAD_3);
 
-    // ── header row: `flex items-center gap-2` ──
     let mut head = layout::full_row(format!("{key}-head"))
         .shrink()
         .gap(8.0)
         .center_y();
 
-    // step id input, `h-7 w-28`.
     head = head.child(
         TextField::standard(format!("{key}-id"), &step.id)
             .disabled(
@@ -353,9 +337,6 @@ fn step_card<S: 'static>(
                         "ai" => WorkflowStepKind::Ai,
                         _ => WorkflowStepKind::Query,
                     };
-                    // React's patch: switching to command keeps the (already
-                    // cleared) command and defaults the input to `{}`;
-                    // switching away clears both.
                     if next != step.kind {
                         step.edit_lease = WorkflowEditLease::default();
                     }
@@ -372,7 +353,6 @@ fn step_card<S: 'static>(
         .w(128.0),
     );
 
-    // connection + database selects (query/command steps with connections).
     if matches!(
         step.kind,
         WorkflowStepKind::Query | WorkflowStepKind::Command
@@ -399,9 +379,6 @@ fn step_card<S: 'static>(
                 slots.open,
                 slots.set_open,
                 move |s, value| {
-                    // React: choosing a connection clears the chosen command
-                    // (the command list is per connection) and resets the
-                    // input editor's text state.
                     let draft = (slots.draft_mut)(s);
                     if let Some(step) = draft.steps.get_mut(i) {
                         step.connection = (!value.is_empty()).then(|| value.to_owned());
@@ -417,7 +394,6 @@ fn step_card<S: 'static>(
             .grow(1.0),
         );
 
-        // database select, `flex-1` (multi-db connections only).
         if needs_database && !form.native_create {
             let databases = slots.database_names(s, conn_id);
             if !databases.is_empty() {
@@ -462,7 +438,6 @@ fn step_card<S: 'static>(
         }
     }
 
-    // remove button (only with more than one step).
     if draft.steps.len() > 1 {
         head = head.child(trash_button(
             k,
@@ -500,12 +475,10 @@ fn step_card<S: 'static>(
         );
     }
 
-    // ── the command body ──
     if step.kind == WorkflowStepKind::Command {
         card = command_fields(card, slots, s, k, dark, i, layer);
     }
 
-    // ── the query body: the h-36 SQL frame (React's `workflow-sql-editor`) ──
     if step.kind == WorkflowStepKind::Query {
         let mut field = TextArea::new(&step.sql)
             .placeholder("SELECT ...")
@@ -556,9 +529,6 @@ fn step_card<S: 'static>(
                     return false;
                 }
                 let draft = (slots.draft_mut)(s);
-                // on_key is dispatched synchronously by the actual focused
-                // child input. Observe its live range, never the render's
-                // old SQL, and refuse duplicate/moving IDs and composition.
                 if WorkflowQueryStepOwner::capture(draft, i).is_none() {
                     return false;
                 }
@@ -583,7 +553,6 @@ fn step_card<S: 'static>(
         );
     }
 
-    // ── the AI body: the prompt textarea (rows=4) ──
     if step.kind == WorkflowStepKind::Ai {
         card = card.child(
             TextArea::new(&step.prompt)

@@ -1,5 +1,3 @@
-//! Native workbench’s typed, owned String Value and Search All. Key SCAN
-//! and the connection-wide text tool retain their existing presentation.
 use std::{
     collections::BTreeSet,
     sync::mpsc::{Receiver, TryRecvError},
@@ -50,8 +48,6 @@ enum Mode {
 struct Hit {
     key: String,
     origin: Origin,
-    // All receives a bounded preview in the same typed batch as this key.
-    // String Value keeps its previous key-only presentation.
     preview: Option<String>,
 }
 
@@ -158,7 +154,6 @@ impl Search {
             Key::Enter if self.all_draft.text.trim().is_empty() => {}
             _ => return false,
         }
-        // Same-mode presentation reset: no new host request and no focus change.
         self.apply_mode(Mode::All);
         true
     }
@@ -213,8 +208,6 @@ impl Search {
             self.require_reconnect(Error::Invalid);
             return;
         }
-        // The host validates this cumulative count. Do not sum batches or
-        // substitute a local cap for the server’s scanned-key count.
         if let Some(scanned) = all_scanned {
             self.all_scanned = Some(scanned);
         }
@@ -268,15 +261,12 @@ impl Search {
     fn failed_operation(&mut self, starting: bool, error: Error) {
         match error {
             Error::Stale => {
-                // Only an exact echoed operation calls this reducer. An
-                // already terminal/busy-retired lease cannot be reused.
                 self.clear_results();
                 self.lease = None;
                 self.phase = Phase::Failed;
                 self.error = Some(Error::Stale);
             }
             error @ (Error::Busy | Error::Invalid) if starting => {
-                // Rejected before admission; we acquired no lease to cancel.
                 self.lease = None;
                 self.phase = Phase::Failed;
                 self.error = Some(error);
@@ -407,8 +397,6 @@ fn request<A>(vm: &mut KvWorkbench, owner: Owner, action: A) -> Option<NativeKvS
     })
 }
 
-// Poll the two independently typed mailboxes identically. A closed channel
-// still reports the exact operation, so it cannot settle a newer scan.
 fn receive<A: Clone, R>(
     expected: &NativeKvSearchRequest<A>,
     receiver: &Receiver<NativeKvSearchDelivery<A, R>>,
@@ -463,13 +451,10 @@ pub(super) fn retire(state: &mut AppState) {
     let Some(owner) = previous.owner else {
         return;
     };
-    // Retire only an owner which was accepted or still has an Attach in
-    // flight. Default/unsupported adapters never acquired anything.
     if !previous.attached && previous.pending.is_none() {
         return;
     }
     if let Some(message) = request(vm, owner, Action::Retire) {
-        // The adapter owns the cleanup; no off-pane result is renderable.
         let _ = state.desktop.begin_native_kv_string_search(message);
     }
 }
@@ -486,8 +471,6 @@ pub(crate) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
             let Some(vm) = state.native_kv.as_mut() else {
                 return true;
             };
-            // Even a remount after a failed connection handoff needs a new
-            // host-authorized epoch; the same pane descriptor is not enough.
             vm.string_view_epoch = vm.string_view_epoch.wrapping_add(1);
             if let Some(owner) = pane_owner(vm) {
                 vm.string_search.owner = Some(owner.clone());
@@ -524,7 +507,6 @@ pub(crate) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
         _ => None,
     };
     if !search.accept_delivery(receipt) {
-        // An unexpected echo cannot authorize UI or consume a newer operation.
         tx.wake_after(Duration::from_millis(30));
         return rebound;
     }
@@ -670,8 +652,6 @@ fn stop(state: &mut AppState, owner: &Owner, run: u64) {
     };
     search.phase = Phase::Stopping;
     search.error = None;
-    // Replace the active scan receiver so a late batch cannot paint after
-    // Stop. All's pending Start is cancelled with its original request ID.
     if let Some(target) = all_target {
         if let Some(message) = request(vm, owner.clone(), AllAction::Cancel { target }) {
             send_all(state, message);
@@ -744,8 +724,6 @@ fn status(search: &Search) -> &'static str {
     }
 }
 
-/// Preserve printable characters from the bounded receipt without letting
-/// line breaks or control characters escape the single preview line.
 fn preview_line(preview: &str) -> String {
     let mut label = String::with_capacity(preview.len());
     for ch in preview.chars() {

@@ -1,4 +1,3 @@
-//! Bridge the interactive Settings job to the shared streaming export use case.
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -157,8 +156,6 @@ impl Work {
         job: &FileJob,
         file: tempfile::NamedTempFile,
     ) -> Result<(), String> {
-        // Keep the matching attachment locked across the atomic publication;
-        // Stop shares the completion lock in FileJob. No SQL runs under either lock.
         let _attachment = self.current(live)?;
         job.publish_export(&self.path, file)
     }

@@ -15,9 +15,6 @@ impl AppState {
     fn read_theme_pack_id(&self) -> Result<Option<String>, String> {
         let settings = match self.desktop.read_ui_settings() {
             Ok(settings) => settings,
-            // A fresh profile has no theme-pack preference yet. Treat that as
-            // the built-in palette so the Appearance route can render and the
-            // first Wapp theme selection can create the preference.
             Err(error) if error == NO_UI_SETTINGS_YET => return Ok(None),
             Err(error) => return Err(error),
         };
@@ -27,9 +24,6 @@ impl AppState {
         }))
     }
 
-    /// Re-read the active pack after startup or a Wapp registry change. A
-    /// missing, disabled or malformed contribution falls back to the built-in
-    /// Rune palette and keeps the stored preference visible as an orphan.
     pub(crate) fn sync_native_theme_pack(&mut self) {
         let pack_id = match self.read_theme_pack_id() {
             Ok(pack_id) => pack_id,

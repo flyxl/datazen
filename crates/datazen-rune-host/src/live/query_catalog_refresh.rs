@@ -1,8 +1,3 @@
-//! Refresh completion and Navigator metadata over the already-open SQL handle.
-//!
-//! This deliberately reads a complete catalog without opening or replacing a
-//! connection. The caller installs the result only after confirming that the
-//! exact session owner is still current.
 
 use super::sql_catalog;
 use datazen_ui_api::Catalog;

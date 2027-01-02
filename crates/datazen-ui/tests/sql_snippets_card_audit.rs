@@ -1,4 +1,3 @@
-//! Mounted SQL snippets in Settings.
 
 #[path = "common/mounted_settings.rs"]
 mod mounted_settings;

@@ -52,9 +52,6 @@ impl SchemaDeployForm {
         self.confirmation = TextEdit::default();
     }
 
-    /// A fresh reviewed plan can require a transaction even if the user
-    /// turned the optional setting off for an earlier plan. The review's
-    /// capability still wins: unsupported transactions never run.
     pub(crate) fn reviewed_transaction(&self, review: &ReviewedPlan) -> (bool, bool) {
         let required = review
             .statements
@@ -323,7 +320,6 @@ impl AppState {
             return;
         }
         form.pending = None;
-        // Both terminal outcomes consume the approved capability.
         form.reviewed_scope = None;
         match result {
             Ok(result) => form.result = Some(result),

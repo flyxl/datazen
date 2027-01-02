@@ -1,25 +1,3 @@
-//! Create-user dialog, ported from
-//! `packages/frontend/src/windows/connection/CreateUserDialog.tsx`.
-//!
-//! React is a two-step flow: create the user (username + optional password),
-//! then optionally grant privileges on a database. Both steps call the driver
-//! through injected commands; this port emits [`CreateUserAction`]s and the
-//! host executes them — no fake IPC, no store dependency.
-//!
-//! ## Local stand-ins (removal stage)
-//!
-//! `PrivilegeSelector` / `usePrivilegeOptions` read the driver command
-//! definition; this view layer has no such port, so [`CreateUserState`] carries
-//! a host-supplied privilege list (empty with no definition, exactly React's
-//! fallback). Remove when `commandSchema` lands and derive the list there.
-//! `show_grant_option` / `show_grant_step` use the same host-supplied facts.
-//!
-//! ## Keys
-//!
-//! Preserves T223's slot keys: `content-view-create-user-dialog` with `-body`,
-//! `-context`, `-cancel`, `-confirm`. Added: `-username`, `-password`,
-//! `-success`, `-database`, `-privileges`, `-privilege-<n>`, `-select-all`,
-//! `-grant-option`, `-skip`, `-error`.
 
 use crate::ui::prelude::*;
 use std::rc::Rc;
@@ -42,7 +20,6 @@ const USER_FIELD_TEXT: TextStyle = TextStyle::new(13.0, 400.0)
     .lh(20.0)
     .family(Family::SystemMono);
 
-/// React's `step` state.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum CreateUserStep {
     #[default]
@@ -50,8 +27,6 @@ pub enum CreateUserStep {
     Grant,
 }
 
-/// Host calls the two steps emit. The host owns `dbSessionId` and the command
-/// names; the actions carry only the form values.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CreateUserAction {
     Close,
@@ -73,7 +48,6 @@ pub enum CreateUserAction {
     },
 }
 
-/// All `useState` values plus the host-supplied fact snapshot.
 #[derive(Clone, Debug, Default)]
 pub struct CreateUserState {
     pub username: TextEdit,
@@ -81,13 +55,10 @@ pub struct CreateUserState {
     pub selected_privileges: Vec<String>,
     pub grant_option: bool,
     pub target_database: String,
-    /// Rune's Select needs its open state from the caller; React keeps it inside.
     pub database_select_open: bool,
     pub databases: Vec<String>,
     pub privileges: Vec<String>,
     pub privilege_groups: Vec<PrivilegeGroup>,
-    /// Native grants are restricted to the attached current database.
-    /// The reusable React-aligned view keeps its all-databases option by default.
     pub current_database_only: bool,
     pub show_grant_option: bool,
     pub show_grant_step: bool,
@@ -99,7 +70,6 @@ pub struct CreateUserState {
 }
 
 impl CreateUserState {
-    /// React `resetForm`.
     pub fn reset(&mut self) {
         *self = Self {
             privileges: self.privileges.clone(),
@@ -118,7 +88,6 @@ impl CreateUserState {
         };
     }
 
-    /// React `togglePrivilege`: insertion-ordered set semantics.
     pub fn toggle_privilege(&mut self, privilege: &str) {
         if let Some(index) = self.selected_privileges.iter().position(|p| p == privilege) {
             self.selected_privileges.remove(index);
@@ -127,7 +96,6 @@ impl CreateUserState {
         }
     }
 
-    /// React `selectAllPrivileges`: selecting everything toggles to empty.
     pub fn select_all_privileges(&mut self) {
         if self.selected_privileges.len() == self.privileges.len() {
             self.selected_privileges.clear();
@@ -136,7 +104,6 @@ impl CreateUserState {
         }
     }
 
-    /// React `handleCreate` guard + command payload.
     pub fn begin_create(&mut self) -> Option<CreateUserAction> {
         let username = self.username.text.trim().to_owned();
         if username.is_empty() {
@@ -150,7 +117,6 @@ impl CreateUserState {
         })
     }
 
-    /// Resolve the create answer: success advances to the grant step.
     pub fn apply_create(
         &mut self,
         result: Result<(), String>,
@@ -170,7 +136,6 @@ impl CreateUserState {
         }
     }
 
-    /// React `handleGrant` guard + command payload.
     pub fn begin_grant(&mut self) -> Option<CreateUserAction> {
         if self.selected_privileges.is_empty() {
             return None;
@@ -185,7 +150,6 @@ impl CreateUserState {
         })
     }
 
-    /// Resolve the grant answer: success resets and reports creation.
     pub fn apply_grant(&mut self, result: Result<(), String>) -> Vec<CreateUserAction> {
         self.running = false;
         match result {
@@ -206,14 +170,12 @@ impl CreateUserState {
         }
     }
 
-    /// React `handleSkipGrant`.
     pub fn skip_grant(&mut self) -> Vec<CreateUserAction> {
         let username = self.created_username.clone();
         self.reset();
         vec![CreateUserAction::Skip { username }, CreateUserAction::Close]
     }
 
-    /// React `t('createUser.success').replace('{name}', createdUsername)`.
     pub fn success_text(&self) -> String {
         t("createUser.success").replace("{name}", &self.created_username)
     }
@@ -221,7 +183,6 @@ impl CreateUserState {
 
 type ActionFn<S> = Rc<dyn Fn(&mut S, CreateUserAction) + 'static>;
 
-/// Render the dialog into `layer`. The open gate is applied by the slot host.
 pub fn build<S: 'static>(
     state: &CreateUserState,
     context: Option<&str>,
@@ -431,8 +392,6 @@ fn build_grant_body<S: 'static>(
         labels.insert(0, t("createUser.allDatabases").to_owned());
         values.insert(0, String::new());
     }
-    // The kit matches `current` against option labels; an empty target means
-    // React's "All databases" default, not an empty string.
     let current = if state.target_database.is_empty() && !state.current_database_only {
         t("createUser.allDatabases")
     } else {
@@ -443,8 +402,6 @@ fn build_grant_body<S: 'static>(
         .current(Some(current))
         .label(t("createUser.database"))
         .open(state.database_select_open)
-        // The base requires a toggle even when no host state is wired; without
-        // an accessor the list simply never opens rather than panicking.
         .on_toggle(move |_s: &mut S| {});
     if let Some(on_db) = state_edit.clone() {
         let open = on_db.clone();
@@ -509,7 +466,6 @@ fn build_grant_body<S: 'static>(
     root
 }
 
-/// Snapshot entry point for the T223 slot: the host owns no form state there.
 pub fn build_snapshot<S: 'static>(
     state: &CreateUserState,
     context: Option<&str>,

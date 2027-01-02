@@ -1,6 +1,3 @@
-//! Actual Table Details selection and local TEXT staging. The strict
-//! single-row owner used by Query Details, Quick Look and row export is
-//! deliberately separate from this Table-only representative.
 use super::{bounded_detail_text, DataGrid};
 use crate::components::data_table::detail_panel::OwnedValue;
 
@@ -26,9 +23,6 @@ impl DataGrid {
         if count < 2 || !self.has_selection() {
             return None;
         }
-        // A toggle-off or Select All can leave no currently selected anchor.
-        // Show a deterministic selected row, but do not authorize a bulk edit
-        // from an ambiguous or removed representative.
         let anchor = self
             .row_selection
             .anchor
@@ -42,10 +36,6 @@ impl DataGrid {
         })
     }
 
-    /// The actual typed page receipt proved all primitive keys once at read.
-    /// Refuse ambiguous local selection or a newly staged key/deletion now.
-    /// A true bit only enables staging; the Host must independently match the
-    /// same physical attachment and revalidate the original typed rows.
     pub(in crate::data_grid) fn detail_inline_keys_valid(&self, row: u32, revision: u64) -> bool {
         let Some(owner) = self
             .table_detail_row()
@@ -54,7 +44,7 @@ impl DataGrid {
             return false;
         };
         if owner.count == 1 {
-            return true; // Preserve the existing strict single-row path.
+            return true;
         }
         if !owner.anchored
             || !self.source_complete
@@ -96,8 +86,6 @@ impl DataGrid {
         }
     }
 
-    /// Outer None is no writable evidence; inner None is a delivered SQL NULL.
-    /// All members must be valid before any of them receives a local draft.
     pub(in crate::data_grid) fn owned_inline_text_source(
         &self,
         row: u32,
@@ -134,11 +122,6 @@ impl DataGrid {
         self.inline_row_source(row, raw)
     }
 
-    /// React's unchanged/empty/null behavior is applied to the selected
-    /// representative; a changed value is copied into the exact set of valid
-    /// selected rows only. All validation precedes local staging, so a failed
-    /// member cannot create a partial write intent. The ordinary Pending
-    /// Changes commit path still owns every database write.
     pub(in crate::data_grid) fn stage_owned_inline_text(
         &mut self,
         row: u32,

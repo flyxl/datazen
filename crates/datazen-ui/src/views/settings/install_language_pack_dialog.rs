@@ -1,38 +1,3 @@
-//! Port of `packages/frontend/src/windows/settings/
-//! InstallLanguagePackDialog.tsx` (T285) — install an external language
-//! pack from a local `.zip` package.
-//!
-//! The two-step flow (the `InstallWappDialog` mirror): native pick →
-//! inspect (validate only, NOTHING written — `pickToken` names the
-//! host-held pick) → review the label/code/version, the author line
-//! and the per-domain message counts → the explicit confirmation
-//! performs the actual install. Filesystem paths never cross IPC.
-//!
-//! ## What maps where
-//!
-//! - `languagePackCommands` (T331's family) are seams:
-//!   [`InstallLanguagePackDialogState::begin_pick`] arms the inspect,
-//!   the host runs the dialog+inspect and answers through
-//!   `note_pick`/`note_pick_error`; `begin_install`/`note_install_ok`/
-//!   `note_install_error` ride the same shape (the install's own
-//!   refetch-and-close / back-to-select-with-error halves).
-//! - A cancelled picker (`picked == None`) stays on the select step,
-//!   silent (React's bare `return`).
-//! - The install success: refetch the store (the broadcast covers the
-//!   other windows; the refetch covers this one), back to select,
-//!   close. The install failure: back to select with the error inline
-//!   (the dialog stays open).
-//! - `backToSelect` resets everything (the token, the label, the
-//!   preview, the error) — the review step never leaks into a fresh
-//!   pick.
-//!
-//! ## Keys
-//!
-//! React `data-testid` values stay verbatim: `language-pack-review`,
-//! `language-pack-review-domains`, `language-pack-domain-{domain}`,
-//! `language-pack-review-file`, `language-pack-install-pick`,
-//! `language-pack-install-error`, `language-pack-install-back`,
-//! `language-pack-install-confirm`.
 
 use crate::ui::prelude::*;
 use std::rc::Rc;
@@ -41,14 +6,12 @@ use crate::ui::badge::Badge;
 use crate::ui::copyable::CopyableError;
 use crate::ui::dialog::{focused_enter, Dialog};
 
-/// React `InstallStep`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum InstallStep {
     Select,
     Review,
 }
 
-/// React `LanguagePackManifest` (the pack's declared identity).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LanguagePackManifest {
     pub code: String,
@@ -57,14 +20,12 @@ pub struct LanguagePackManifest {
     pub author: Option<String>,
 }
 
-/// React `LanguagePackDomainStat`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LanguagePackDomainStat {
     pub domain: String,
     pub message_count: u32,
 }
 
-/// React `LanguagePackPreview` (the validate-only inspect's answer).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LanguagePackPreview {
     pub pick_token: String,
@@ -74,7 +35,6 @@ pub struct LanguagePackPreview {
     pub domains: Vec<LanguagePackDomainStat>,
 }
 
-/// The dialog's state (React's useState fields, owned).
 #[derive(Clone, Default)]
 pub struct InstallLanguagePackDialogState {
     pub step: InstallStep,
@@ -97,8 +57,6 @@ impl InstallLanguagePackDialogState {
         Self::default()
     }
 
-    /// `backToSelect`: reset everything — the token, the label, the
-    /// preview and the error.
     pub fn back_to_select(&mut self) {
         self.step = InstallStep::Select;
         self.pick_token = None;
@@ -107,8 +65,6 @@ impl InstallLanguagePackDialogState {
         self.error = None;
     }
 
-    /// `handlePick`'s start: the inspect arms (the guard: never while
-    /// inspecting or installing).
     pub fn begin_pick(&mut self) -> bool {
         if self.inspecting || self.installing {
             return false;
@@ -118,8 +74,6 @@ impl InstallLanguagePackDialogState {
         true
     }
 
-    /// The inspect's answer: a cancelled picker stays on select,
-    /// silent; a preview advances to review.
     pub fn note_pick(&mut self, picked: Option<LanguagePackPreview>) {
         self.inspecting = false;
         let Some(picked) = picked else { return };
@@ -129,7 +83,6 @@ impl InstallLanguagePackDialogState {
         self.step = InstallStep::Review;
     }
 
-    /// The inspect's rejection: the halves reset, the error inline.
     pub fn note_pick_error(&mut self, message: String) {
         self.inspecting = false;
         self.pick_token = None;
@@ -138,8 +91,6 @@ impl InstallLanguagePackDialogState {
         self.error = Some(message);
     }
 
-    /// `handleInstall`'s start (the guard: a token, a preview, not
-    /// already installing).
     pub fn begin_install(&mut self) -> bool {
         if self.pick_token.is_none() || self.preview.is_none() || self.installing {
             return false;
@@ -149,15 +100,11 @@ impl InstallLanguagePackDialogState {
         true
     }
 
-    /// The install succeeded: back to select, the caller closes the
-    /// dialog (the store refetch is the host's).
     pub fn note_install_ok(&mut self) {
         self.installing = false;
         self.back_to_select();
     }
 
-    /// The install failed: back to select with the error inline (the
-    /// dialog stays open).
     pub fn note_install_error(&mut self, message: String) {
         self.installing = false;
         self.back_to_select();
@@ -165,7 +112,6 @@ impl InstallLanguagePackDialogState {
     }
 }
 
-/// The install dialog (React `InstallLanguagePackDialog`).
 pub struct InstallLanguagePackDialog<'a, S: 'static> {
     state: &'a InstallLanguagePackDialogState,
     open: bool,
@@ -240,24 +186,19 @@ impl<'a, S: 'static> InstallLanguagePackDialog<'a, S> {
     }
 
     crate::ui::tx_callbacks! {
-        /// The dialog's close (`onClose`).
         on_close()
         pub(crate) on_close_tx;
 
-        /// The pick press (step 1's inspect).
         on_pick()
         pub(crate) on_pick_tx;
 
-        /// The back press (review → select).
         on_back()
         pub(crate) on_back_tx;
 
-        /// The confirm press (the actual install).
         on_install()
         pub(crate) on_install_tx;
     }
 
-    /// Build the dialog (nothing while closed).
     pub fn build(self, dark: bool, layer: &mut Vec<El>) {
         if !self.open {
             return;
@@ -279,8 +220,6 @@ impl<'a, S: 'static> InstallLanguagePackDialog<'a, S> {
         .description(t("settings.languagePacks.install.description"));
         let caption = crate::ui::typography::SMALL;
 
-        // The body: the review step's manifest panel or the select
-        // step's pick button + error.
         if let Some(preview) = state
             .preview
             .as_ref()
@@ -372,7 +311,6 @@ impl<'a, S: 'static> InstallLanguagePackDialog<'a, S> {
             dialog = dialog.child(select);
         }
 
-        // The footer: review offers back + confirm; select offers cancel.
         if state.step == InstallStep::Review {
             dialog = dialog.footer(control(
                 k,

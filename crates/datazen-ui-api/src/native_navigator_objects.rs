@@ -1,13 +1,9 @@
-//! Connection-scoped Navigator queries. The host validates the attachment
-//! again when each request reaches the driver.
 
 use std::collections::BTreeMap;
 use std::sync::mpsc::Receiver;
 
 use crate::{NativeStructureTarget, ObjectKind, TableSchema};
 
-/// Registry facts used to offer navigator actions. Neither variant proves
-/// ownership of a live session or authorizes a write.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EditorProfile<'a> {
     Sql,

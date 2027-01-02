@@ -1,5 +1,3 @@
-//! Standalone integration witness; runs through the public Native adapter.
-//! cargo run --locked -p datazen-rune-host --example sqlite_er_prediction_witness
 use datazen_ui_api::ports::{ConnectionPort, SchemaPort};
 use std::{
     fs,

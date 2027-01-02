@@ -1,18 +1,7 @@
-//! Independent audit for T110: the `ConnectionPage.tsx` → `connection_page.rs`
-//! container port. These are observer-side checks on the laid-out element tree
-//! (keys and runtime rects), not on any component's self-report. They target
-//! branches the port-mover could silently drop: the root paste glue, the full
-//! contract-key families the React page composes, and a stronger geometry
-//! assertion than "nothing hangs past the edge" (a collapsed body passes that
-//! test but is visibly wrong).
 
 use datazen_ui::test_support::*;
 
 fn key_set(rt: &Runtime<AppState>) -> std::collections::HashSet<String> {
-    // Rune keeps exiting nodes in `elements()` for animation; they are inert
-    // and stale. Only non-exiting elements are actually mounted in the current
-    // tree, so a key-presence assertion after a state transition must ignore
-    // them or it passes whether or not the new state mounted the key.
     rt.elements()
         .into_iter()
         .filter(|e| !e.exiting)
@@ -20,9 +9,6 @@ fn key_set(rt: &Runtime<AppState>) -> std::collections::HashSet<String> {
         .collect()
 }
 
-/// The React page composes these key families into its shell. With a session
-/// open the navigator mounts its object tree, and on the Workspace section the
-/// tab strip mounts. The port must keep every one of them reachable.
 #[test]
 fn the_port_keeps_the_contract_key_families_composed() {
     use datazen_ui_api::WorkspaceApi;
@@ -55,8 +41,6 @@ fn the_port_keeps_the_contract_key_families_composed() {
         );
     }
 
-    // Tabs are a Workspace-only mount (React ContentView). The tree must still
-    // produce `tab-strip` once that section is active.
     rt.state.active = Section::Workspace;
     let tab = rt
         .state
@@ -80,8 +64,6 @@ fn the_port_keeps_the_contract_key_families_composed() {
     }
 }
 
-/// Database tabs appear after opening database content and stay out of
-/// Workspace mode.
 #[test]
 fn the_database_tab_strip_stays_in_databases() {
     let mut rt = runtime();
@@ -104,10 +86,6 @@ fn the_database_tab_strip_stays_in_databases() {
     );
 }
 
-/// The root `on_paste` closure was moved verbatim from `app.rs::view` into the
-/// new container. With a loaded grid and no focused field, an OS paste must
-/// still reach the grid through the composed root — a port that forgets the
-/// handler renders correctly but silently breaks pasting.
 #[test]
 fn the_composed_root_still_routes_paste_to_the_grid() {
     use datazen_ui_api::WorkspaceApi;
@@ -119,7 +97,6 @@ fn the_composed_root_still_routes_paste_to_the_grid() {
     assert_eq!(rt.state.active, Section::Workspace);
     assert!(rt.state.grid.has_page(), "the grid has a loaded page");
 
-    // No field is focused, so the paste falls through to the app/root handler.
     rt.paste("Z9\tY8");
     rt.frame(0.0);
     assert_eq!(
@@ -134,9 +111,6 @@ fn the_composed_root_still_routes_paste_to_the_grid() {
     );
 }
 
-/// A no-horizontal-overflow check alone is weak: a zero-width body trivially
-/// satisfies it. Assert the composed page actually fills the window in both
-/// sizes and both palettes, via the laid-out rects.
 #[test]
 fn the_composed_page_fills_both_windows_in_both_themes() {
     for (width, height) in [(960.0, 640.0), (1440.0, 816.0)] {
@@ -154,7 +128,6 @@ fn the_composed_page_fills_both_windows_in_both_themes() {
                     .unwrap_or_else(|| panic!("{k} is laid out at {width}x{height} dark={dark}"))
             };
 
-            // ElementInfo.rect is [x, y, w, h]; the right edge is x + w.
             let root = by_key("datazen-root");
             assert!(
                 root.rect[0].abs() <= 0.5 && (root.rect[0] + root.rect[2] - width).abs() <= 0.5,

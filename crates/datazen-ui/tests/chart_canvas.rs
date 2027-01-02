@@ -1,9 +1,3 @@
-//! T008: `ChartCanvas` dispatcher, measured viewport and honest placeholders.
-//!
-//! Observations come from `rt.elements()` (runtime-measured rects/text/keys),
-//! not from the component's self-report. The measured-rect probe is the one
-//! exception where an `on_measured` callback records into app state; that is
-//! cross-checked against the independently measured element rect.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -79,7 +73,6 @@ fn sample_data() -> Vec<ChartDataPoint> {
     ]
 }
 
-// ---- Probe view ------------------------------------------------------------
 
 #[derive(Clone, Default)]
 struct Scenario {
@@ -118,8 +111,6 @@ fn canvas_view(s: &ChartState, _cx: &mut Cx<ChartState>) -> El {
     col().w_full().h_full().child(canvas.build())
 }
 
-/// A stand-in for a real renderer, used to prove the factory seam injects the
-/// five concrete renderers later without touching `chart_canvas.rs`.
 struct InjectedRenderer;
 impl<S: 'static> ChartRenderer<S> for InjectedRenderer {
     fn render(&self, ctx: &ChartRenderContext<'_, S>) -> El {
@@ -165,7 +156,6 @@ fn scenario(chart_type: ChartType, dark: bool) -> Scenario {
     }
 }
 
-// ---- Tests -----------------------------------------------------------------
 
 #[test]
 fn each_chart_type_selects_its_own_placeholder_renderer() {

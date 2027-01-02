@@ -1,13 +1,9 @@
 use super::*;
 
-/// Test decode helper: fails the test with the serde error instead of
-/// silently defaulting (the wire round-trips must be exact).
 fn decode<T: serde::de::DeserializeOwned>(wire: serde_json::Value) -> T {
     serde_json::from_value(wire).unwrap_or_else(|error| panic!("wire decode failed: {error}"))
 }
 
-/// Every provider literal, one row per variant — the wire table is
-/// the contract; a dropped or misspelled variant fails here.
 #[test]
 fn provider_types_keep_the_react_literals() {
     let table = [
@@ -33,7 +29,6 @@ fn provider_types_keep_the_react_literals() {
     assert_eq!(table.len(), 18, "the React union has exactly 18 members");
     for (value, literal) in table {
         assert_eq!(value.as_str(), literal);
-        // The serde wire spelling is the same literal.
         assert_eq!(
             serde_json::to_value(value).ok(),
             Some(serde_json::json!(literal))
@@ -60,7 +55,6 @@ fn the_small_enums_keep_the_react_literals() {
         AiToolPermissionPolicy::Unrestricted.as_str(),
         "unrestricted"
     );
-    // serde round-trips the same spellings, both directions.
     for (literal, value) in [("ask", AiAgentMode::Ask), ("agent", AiAgentMode::Agent)] {
         let parsed: AiAgentMode = decode(serde_json::json!(literal));
         assert_eq!(parsed, value);
@@ -96,8 +90,6 @@ fn the_small_enums_keep_the_react_literals() {
     }
 }
 
-/// The kernel's legacy wire aliases are intentionally *not* accepted
-/// here — the UI contract is exactly types/ai.ts.
 #[test]
 fn legacy_wire_aliases_are_rejected_like_the_react_union() {
     for alias in [
@@ -114,8 +106,6 @@ fn legacy_wire_aliases_are_rejected_like_the_react_union() {
     }
 }
 
-/// A full settings config round-trips through the wire unchanged,
-/// including the optional-key omission rules.
 #[test]
 fn a_settings_config_round_trips_the_wire() {
     let wire = serde_json::json!({
@@ -172,14 +162,11 @@ fn a_settings_config_round_trips_the_wire() {
     );
     assert_eq!(config.profiles[0].max_tokens, Some(8192));
     assert_eq!(config.memory.cloud_policy.as_str(), "normal_only");
-    // Pre-T17 host: the skills key is absent and stays absent.
     assert_eq!(config.skills, None);
     let back = serde_json::to_value(&config).ok();
     assert_eq!(back, Some(wire));
 }
 
-/// Option semantics: absent optional keys deserialize to `None` and
-/// `None` serializes back to absent (never an explicit null).
 #[test]
 fn optional_provider_fields_stay_absent_rather_than_null() {
     let wire = serde_json::json!({

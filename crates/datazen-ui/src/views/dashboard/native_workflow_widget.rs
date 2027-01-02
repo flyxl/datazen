@@ -1,4 +1,3 @@
-//! State transitions and ownership checks for a saved workflow tile.
 mod render;
 pub(super) use render::{has_current_output, overlay, pending_chrome, visible};
 
@@ -14,8 +13,6 @@ use datazen_ui_api::{
 };
 use rune::Tx;
 
-/// Recheck the exact ticket before asking the adapter to authorize the operation.
-/// Polling keeps these checks separate because a changed scope revokes the view differently.
 fn qualified(desktop: &dyn DesktopAdapter, target: &Target, ticket: Ticket) -> bool {
     desktop.native_dashboard_workflow_widget_scope(target) == Some(ticket)
         && desktop.native_dashboard_workflow_widget_qualified(ticket)
@@ -106,8 +103,6 @@ impl View {
 
     fn revoke(&mut self, static_scope_still_matches: bool, tx: &mut Tx) {
         if (self.drawer_open || self.expansion.is_some()) && static_scope_still_matches {
-            // Physical invalidation leaves Check as the safe successor,
-            // never restore focus to a stale History action.
             tx.return_focus(
                 widget_key(&self.target.widget, "check"),
                 self.expansion
@@ -525,8 +520,6 @@ impl AppState {
             {
                 view.failed = true;
                 if view.pending_report && matches!(operation, Operation::Run(_)) {
-                    // A failed pending-Query Run cannot label an older success
-                    // as the current terminal. History remains separately scoped.
                     view.output = None;
                 }
                 None
@@ -534,8 +527,6 @@ impl AppState {
             _ => None,
         };
         if let Some((scope, execution)) = auto_select {
-            // Restore the newest saved detail only; this is a scoped read
-            // and can never enter the Run FIFO.
             self.begin_native_workflow_widget(&target, Operation::Detail(scope, execution), tx);
         }
         true

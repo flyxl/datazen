@@ -1,4 +1,3 @@
-//! File-backed profile port and process-local profile revisions.
 use super::fresh_profile;
 use async_trait::async_trait;
 use datazen::connection::application::ConnectionService;
@@ -11,13 +10,7 @@ use datazen::shared::id::{ConfigRevision, ConnectionId, CredentialRevision, Idem
 use datazen_driver_api::ConnectionConfig;
 use std::{collections::HashMap, sync::Mutex};
 
-// ---------------------------------------------------------------------------
-// Profiles: the file store as the runtime's profile port
-// ---------------------------------------------------------------------------
 
-/// The per-connection revision counters. In-memory on purpose: the runtime's
-/// sessions and caches die with the process, so a restart resetting revisions
-/// to one never lies to a live session.
 #[derive(Default)]
 struct Revisions {
     config: HashMap<String, u64>,
@@ -188,9 +181,6 @@ impl ProfileRepository for HostProfiles {
         ctx: &RequestContext,
         id: ConnectionId,
     ) -> Result<ProfileRecord, PortError> {
-        // The file store has no disabled flag; the honest disable under this
-        // store is a delete. No UI writes through this port yet — this
-        // answers the trait truthfully for the store it has.
         if ctx.organization_id != crate::host_request_context().organization_id {
             return Err(PortError::NotFound("profile".into()));
         }
@@ -218,9 +208,6 @@ impl ProfileRepository for HostProfiles {
 }
 
 impl HostProfiles {
-    /// The connection's current config revision — the same value the
-    /// runtime's sessions were opened with, so the commit's facts gate
-    /// agrees with the session it executes in.
     pub fn revision_of(&self, connection_id: &str) -> u64 {
         self.revisions
             .lock()

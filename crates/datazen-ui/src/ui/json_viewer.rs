@@ -1,53 +1,3 @@
-//! The JSON viewer: one raw text source rendered as tree/raw/pretty/minify.
-//!
-//! This reusable viewer is ported from `packages/ui/src/JsonViewer.tsx` and powers
-//! the table's Quick Look for structured values.
-//!
-//! ## What it owns
-//!
-//! - Four views from the same original text: `tree` (collapsible, read-only),
-//!   `raw` (exact original), `pretty` (two-space indent), and `minify` (single line).
-//! - A mode bar with focusable mode buttons and an optional `on_mode` callback.
-//! - Parse-on-build via `serde_json::Value`. When unparseable (including empty or
-//!   whitespace-only input), modes collapse to `raw` only, a parse-error bar is shown,
-//!   and the original text remains visible as raw content (never hidden).
-//! - Default-open depth (default 2): nodes at depth `< open_depth` start expanded.
-//!   Collapsed branch children are not generated at all, so large documents only
-//!   render opened nodes.
-//! - Text/tree content bodies are clamped in height (`max_h(360.0)`) and scroll internally.
-//!
-//! Everything visual comes from [`Kit`] (`c.*`, `k.ty.*`, `k.radius.*`); no
-//! colour literals live here.
-//!
-//! ## What it leaves out
-//!
-//! - Persistence of mode/toggle state. The caller owns state and rebuilds the
-//!   view: pass `mode(...)`, `toggled(...)` (paths whose open state differs from
-//!   the default), `on_mode(...)`, and `on_toggle(...)`.
-//! - Editing, selection/copy affordances beyond selectable text, and keyboard
-//!   navigation inside the tree (arrow-key traversal) — recorded as follow-up
-//!   gaps; mode buttons are focusable and activatable.
-//!
-//! ## Key convention and React mapping
-//!
-//! Caller passes a prefix key (e.g. `jv`). Suffixes align with React testids where
-//! applicable; tree node/toggle keys remain path-based (Rune-specific) for stable
-//! element-level assertions.
-//!
-//! | React testid/suffix      | Rune key                | Notes |
-//! |--------------------------|-------------------------|-------|
-//! | `<key>`                  | `<key>`                 | Equivalent root container |
-//! | `<key>-mode-bar`         | `<key>-mode-bar`        | Equivalent mode bar |
-//! | `<key>-mode-{id}`        | `<key>-mode-{id}`       | Equivalent mode button (`tree/raw/pretty/minify`) |
-//! | `<key>-parse-error`      | `<key>-parse-error`     | Equivalent parse error badge/bar; shown when unparseable |
-//! | `<key>-text`            | `<key>-text`            | Equivalent text content container (raw/pretty/minify, incl. unparseable raw) |
-//! | `<key>-tree`             | `<key>-tree`            | Equivalent tree container (valid JSON, tree mode) |
-//! | *(none in React)*        | `<key>-node-{path}`     | Rune-specific: path-keyed tree node (`root`, `.key`, `[i]`) for assertions |
-//! | *(none in React)*        | `<key>-toggle-{path}`   | Rune-specific: path-keyed expand/collapse control |
-//! | *(none in React)*        | `<key>-slot-*-{open\|closed}` | Rune-internal reconciliation slot, not part of React contract |
-//!
-//! `path` is `root` for the document root, then `.<name>` for object members and
-//! `[i]` for array items (for example `root.a[0]`).
 
 use crate::ui::kit::KitBorder;
 use crate::ui::layout;
@@ -62,7 +12,6 @@ use serde_json::Value;
 
 use crate::i18n;
 
-/// Display mode for a JSON document.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum JsonDisplayMode {
     #[default]
@@ -86,13 +35,11 @@ impl JsonDisplayMode {
     }
 }
 
-/// Default number of levels opened in tree mode.
 pub const DEFAULT_OPEN_DEPTH: usize = 2;
 
 type ModeBind = Box<dyn Fn(El, JsonDisplayMode) -> El>;
 type ToggleBind = Box<dyn Fn(El, String) -> El>;
 
-/// A read-only JSON viewer with tree/raw/pretty/minify modes.
 pub struct JsonViewer {
     key: String,
     text: String,
@@ -127,7 +74,6 @@ impl JsonViewer {
         pub open_depth: usize;
     }
 
-    /// Paths whose open state is flipped from the default (`depth < open_depth`).
     pub fn toggled<I, P>(mut self, paths: I) -> Self
     where
         I: IntoIterator<Item = P>,
@@ -146,7 +92,6 @@ impl JsonViewer {
         pub height: f32 => Some;
     }
 
-    /// Called when a mode button is pressed.
     pub fn on_mode<S: 'static>(
         mut self,
         f: impl Fn(&mut S, JsonDisplayMode) + Clone + 'static,
@@ -158,7 +103,6 @@ impl JsonViewer {
         self
     }
 
-    /// Called when a tree node toggle is pressed, with the node path.
     pub fn on_toggle<S: 'static>(mut self, f: impl Fn(&mut S, String) + Clone + 'static) -> Self {
         self.on_toggle = Some(Box::new(move |el, path| {
             let f = f.clone();
@@ -167,8 +111,6 @@ impl JsonViewer {
         self
     }
 
-    // This consumer supplies a validated projection and uses collision-free
-    // opaque tree keys without the built-in selection-copy path.
     pub(crate) fn restricted_read_only(mut self, validated: Rc<Value>) -> Self {
         self.validated_value = Some(validated);
         self
@@ -206,8 +148,6 @@ impl JsonViewer {
         }
 
         if let Some(err) = parse_error {
-            // Unparseable (including empty/whitespace-only): restrict to raw mode,
-            // show parse error, and keep original text visible as raw content.
             let invalid = typography::warning_caption(
                 k,
                 format!("{} · {err}", i18n::t("jsonViewer.invalid")),
@@ -383,7 +323,6 @@ impl JsonViewer {
                     let mut c = children;
                     for (kname, item) in map.iter() {
                         let child_path = if self.validated_value.is_some() {
-                            // Distinguish literal dotted/bracket/slash names from nested paths.
                             let component: String = kname
                                 .as_bytes()
                                 .iter()
@@ -407,7 +346,6 @@ impl JsonViewer {
             };
             node = node.child(children.key(format!("{}-slot-{}-open", self.key, path)));
         } else {
-            // Keep a stable empty slot when collapsed so reconciliation drops the open subtree.
             node = node.child(col().key(format!("{}-slot-{}-closed", self.key, path)));
         }
 
@@ -499,6 +437,5 @@ fn write_pretty(value: &Value, depth: usize, out: &mut String) {
 }
 
 fn escape_json_string(s: &str) -> String {
-    // serde_json::to_string produces a properly escaped JSON string literal.
     serde_json::to_string(s).unwrap_or_else(|_| format!("\"{}\"", s.replace('"', "\\\"")))
 }

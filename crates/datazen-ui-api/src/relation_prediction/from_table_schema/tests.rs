@@ -3,14 +3,7 @@ use crate::relation_prediction::predict_relations::{
     predict_relations, PredictionOptions, PredictionTier,
 };
 
-// The React suite (`relationPrediction/__tests__/fromTableSchema.test.ts`)
-// is carried case by case, including the end-to-end case that calls
-// `predictRelations` over the converted schema pair — the engine
-// (predict_relations/, tasklist T082) now in reach of this adapter's
-// output.
 
-/// The suite's `schema(over)` helper: one `id` column, itself the primary
-/// key, no indexes, no foreign keys.
 fn schema(table_name: &str) -> TableSchema {
     TableSchema {
         table_name: table_name.to_string(),
@@ -87,7 +80,6 @@ fn collects_the_primary_key_and_unique_indexes_as_targetable_key_sets() {
         index(&["total"], false),
     ];
     let table = to_prediction_table_from_schema("orders", &source);
-    // A non-unique index is not a key and must not become a target.
     assert_eq!(
         table.unique_column_sets,
         vec![vec!["id"], vec!["tenant_id", "code"]]
@@ -114,9 +106,6 @@ fn marks_only_indexed_columns_as_indexed() {
 
 #[test]
 fn index_membership_folds_case_on_both_sides() {
-    // React lowercases the index column and the schema column before the
-    // membership check, so an uppercase index spelling still marks the
-    // column (and a casing mismatch cannot hide the signal).
     let mut source = schema("orders");
     source.columns = vec![column("user_id", "integer", false)];
     source.indexes = vec![index(&["USER_ID"], false)];
@@ -140,11 +129,6 @@ fn carries_declared_foreign_keys_so_ground_truth_is_not_re_predicted() {
 
 #[test]
 fn does_not_alias_the_schema_arrays_into_the_prediction_input() {
-    // React asserts `table.columns` is not the same array as
-    // `source.columns` (and likewise for the primary key). The Rust
-    // stand-in for that referential check: mutating the source after the
-    // conversion must not reach the converted table, because every
-    // collection is owned/cloned rather than shared.
     let mut source = schema("orders");
     let table = to_prediction_table_from_schema("orders", &source);
     source.columns.push(column("extra", "text", true));
@@ -166,12 +150,6 @@ fn does_not_alias_the_schema_arrays_into_the_prediction_input() {
 
 #[test]
 fn prepares_the_er_schema_pair_the_engine_infers_from() {
-    // No constraint anywhere: only the naming convention links the two,
-    // which is exactly the case the ER diagram has to draw. React feeds
-    // this pair straight into predictRelations and finds `orders →
-    // users`; the conversion half is pinned here — the tables enter with
-    // the ids, names and columns the convention check reads — and the
-    // inference half rides along now that the engine has landed.
     let mut users = schema("users");
     users.columns = vec![column("id", "integer", false)];
     let mut orders = schema("orders");
@@ -215,9 +193,6 @@ fn an_empty_schema_list_yields_no_tables() {
 
 #[test]
 fn a_default_schema_converts_to_an_empty_but_well_formed_table() {
-    // All-empty input stays all-empty output — in particular an empty
-    // primary key is not pushed as a (zero-column) key set, and the
-    // schema namespace stays unknown.
     let table = to_prediction_table_from_schema("t", &TableSchema::default());
     assert_eq!(table.id, "t");
     assert_eq!(table.name, "");
@@ -271,9 +246,6 @@ fn composite_keys_and_foreign_keys_keep_their_column_order() {
 
 #[test]
 fn a_self_referential_foreign_key_is_carried_verbatim() {
-    // `employees.manager_id → employees.id`: the adapter has no
-    // self-reference filter of its own — the engine decides what a
-    // self-reference means, and ground truth rides along untouched.
     let mut source = schema("employees");
     source.columns = vec![
         column("id", "integer", false),
@@ -289,9 +261,6 @@ fn a_self_referential_foreign_key_is_carried_verbatim() {
 
 #[test]
 fn nullable_and_type_flags_ride_along_untouched() {
-    // The adapter must not editorialize the driver-reported type spelling
-    // or nullability — folding is the engine's job (normalize.rs), and it
-    // needs the raw spelling for the exact-type bonus.
     let mut source = schema("mixed");
     source.columns = vec![
         column("payload", "NUMERIC(10,2)", false),

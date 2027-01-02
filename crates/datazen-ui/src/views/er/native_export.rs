@@ -1,5 +1,3 @@
-//! Native ER export. The OS picker runs first. A bounded synchronous commit
-//! after its callback avoids a worker queue where the graph can become stale.
 use crate::{
     graph_canvas::{
         svg_scene::{self, ExportFormat},

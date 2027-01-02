@@ -21,8 +21,6 @@ fn the_widget_and_workflow_forms_save_through_the_host() {
     runtime.state.desktop = Box::new(adapter);
     runtime.frame(0.0);
 
-    // The widget form's save lands in the host's dashboard use case and
-    // the form clears.
     let (x, y) = runtime
         .find("rail-dashboards")
         .expect("dashboards navigation");
@@ -45,9 +43,6 @@ fn the_widget_and_workflow_forms_save_through_the_host() {
         "the form cleared after the host's save"
     );
 
-    // The workflow page's edit pane saves through the host's registry, and
-    // the run panel runs through the host's engine (T145's page port — the
-    // lite inline editor's save/run pair it replaces).
     let (x, y) = runtime
         .find("rail-workflows")
         .expect("workflows navigation");
@@ -122,8 +117,6 @@ fn the_workflow_list_is_sorted_by_name() {
     runtime.pointer_up(x, y);
     runtime.frame(0.0);
 
-    // T145: the page port's root (the lite page's `workflows-page` went with
-    // it); the list still keys the rows `workflow-{name}`.
     assert!(runtime.find("workflow-workspace").is_some());
     assert!(runtime.find("workflow-list").is_some());
     let audit = runtime
@@ -157,9 +150,6 @@ fn the_workflow_yaml_edits_and_undoes_through_the_document_model() {
     runtime.pointer_up(x, y);
     runtime.frame(1.0);
 
-    // T145: the edit pane's yaml mode carries the document (the lite page's
-    // inline yaml surface it replaces) — the row's edit affordance opens the
-    // pane, the mode tab writes the document over the loaded draft.
     let (x, y) = runtime.find("workflow-audit-edit").unwrap();
     runtime.pointer_down(x, y);
     runtime.pointer_up(x, y);
@@ -188,8 +178,6 @@ fn the_workflow_yaml_edits_and_undoes_through_the_document_model() {
     let doc = runtime.state.workflow_yaml().unwrap().doc().to_owned();
     assert!(doc.starts_with("name: audit\nsteps:\n"), "{doc}");
     assert!(doc.contains("  - compare structures\n"));
-    // The plain panel shares the editor's line renderer (sql-line-* keys),
-    // just without the SQL spans.
     assert!(runtime.find("sql-line-2").is_some(), "plain lines render");
 
     runtime.state.workflow_yaml_mut().unwrap().focus();
@@ -224,8 +212,6 @@ fn workflow_run_results_separate_failures_from_successes() {
     runtime.pointer_down(x, y);
     runtime.pointer_up(x, y);
     runtime.frame(1.0);
-    // T145: the row's press opens the run panel (React's openRunPanel), and
-    // the variables row's Execute runs it.
     let (x, y) = runtime.find("workflow-audit").unwrap();
     runtime.pointer_down(x, y);
     runtime.pointer_up(x, y);
@@ -240,8 +226,6 @@ fn workflow_run_results_separate_failures_from_successes() {
     runtime.pointer_up(x, y);
     runtime.frame(0.0);
 
-    // The run status row: the failed run's ✗ mark (0ms — the lite report
-    // carries no timing).
     assert!(runtime.find("workflow-run-status").is_some());
     let status = runtime
         .elements()
@@ -250,8 +234,6 @@ fn workflow_run_results_separate_failures_from_successes() {
         .expect("the run status line");
     assert!(status.text.as_deref().unwrap_or_default().starts_with('✗'));
 
-    // The steps bar (desc order — the settings default): the applying step
-    // is first, and only its selected detail is shown.
     assert!(runtime.find("workflow-step-apply plan").is_some());
     assert!(runtime.find("workflow-step-compare structures").is_some());
     assert!(runtime.find("workflow-step-detail").is_some());
@@ -542,7 +524,6 @@ fn the_unwired_desktop_adapter_shows_its_fixed_error_and_keeps_the_demo_list() {
     runtime.pointer_up(x, y);
     runtime.frame(0.0);
 
-    // The adapter is not wired yet: its one fixed sentence is on the page.
     let message = runtime
         .elements()
         .into_iter()
@@ -551,7 +532,6 @@ fn the_unwired_desktop_adapter_shows_its_fixed_error_and_keeps_the_demo_list() {
         .expect("the adapter's message is displayed");
     assert_eq!(message, datazen_ui_api::DESKTOP_NOT_IMPLEMENTED);
 
-    // The memory port's demo list stays behind it.
     assert!(
         runtime.find("connection-local").is_some(),
         "the port's list is the fallback"
@@ -594,8 +574,6 @@ fn a_wired_adapter_replaces_the_demo_list_with_the_use_case_answer() {
     use datazen_ui_api::{ConnectionProfile, DemoAdapter};
 
     let mut runtime = runtime();
-    // H3: the desktop process lists connections through the adapter; the
-    // port's demo list is only the fallback.
     runtime.state.desktop = Box::new(DemoAdapter::with_connections(vec![ConnectionProfile {
         id: "warehouse".into(),
         name: "Warehouse".into(),
@@ -626,8 +604,6 @@ fn a_wired_adapter_replaces_the_demo_list_with_the_use_case_answer() {
     assert!(runtime.state.desktop_connections.is_some());
 }
 
-/// An adapter whose read use case serves one distinctive row, to see it
-/// win over the port's page in the wired path.
 
 #[test]
 fn the_wired_adapter_serves_the_table_page_before_the_port() {
@@ -662,8 +638,6 @@ fn a_read_that_fails_everywhere_keeps_the_previous_grid_page() {
     let (page, total) = (runtime.state.grid.page(), runtime.state.grid.total_rows());
     assert_eq!(total, 40, "the port answered the first read");
 
-    // A table no use case knows: the adapter fails (it is unwired in the
-    // tests), the port fails, and the grid keeps the page it had.
     assert!(
         !runtime.state.show_table("ghost"),
         "no read use case knows this table"
@@ -681,8 +655,6 @@ fn a_read_that_fails_everywhere_keeps_the_previous_grid_page() {
     );
 }
 
-/// An adapter that serves a writable page but rejects every commit with a
-/// real error, to see the dirty marks survive the failure.
 
 #[test]
 fn a_failed_commit_keeps_the_dirty_marks() {
@@ -694,7 +666,6 @@ fn a_failed_commit_keeps_the_dirty_marks() {
     runtime.state.open_table_tab("customers").unwrap();
     runtime.frame(0.0);
 
-    // One edited cell: the adapter's page is writable, the edit stages.
     runtime.state.grid.select(0, 1);
     runtime.state.grid.begin_edit();
     runtime.state.grid.editor = rune::TextEdit::new(String::new());
@@ -704,8 +675,6 @@ fn a_failed_commit_keeps_the_dirty_marks() {
     assert_eq!(runtime.state.grid.cell(0, 1), "renamed");
     assert_eq!(runtime.state.grid.dirty_cells(), 1);
 
-    // The commit fails with a real error: the dirty mark and the edit
-    // stay exactly as they were.
     let (x, y) = runtime.find("commit-staged").expect("commit button");
     runtime.pointer_down(x, y);
     runtime.pointer_up(x, y);

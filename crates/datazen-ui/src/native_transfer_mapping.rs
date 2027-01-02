@@ -1,4 +1,3 @@
-//! Catalog-bound column mapping drafts for the native insert-only transfer.
 use crate::native_transfer_state::{MigrationStep, NativeTool, NativeTransferState};
 use crate::state_def::AppState;
 use crate::views::data_transfer::{

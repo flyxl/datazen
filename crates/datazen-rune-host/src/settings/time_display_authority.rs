@@ -1,6 +1,3 @@
-//! Private Linux settings port. Only a verified, already-open default
-//! profile may supply this authority. No environment lookup, UI route, worker
-//! thread, or automatic startup read/write is started here.
 
 pub(crate) use super::TimeDisplayLease;
 use super::{
@@ -58,8 +55,6 @@ pub(crate) struct TimeDisplayAuthority {
 }
 
 impl TimeDisplayAuthority {
-    /// Caller must attach this only to the real Native file adapter that
-    /// already approved this persisted default profile's connection store.
     pub(crate) fn from_approved_profile(owner: &ProfileAnchor, data_dir: &Path) -> Option<Self> {
         if !owner.app_root_matches(data_dir) {
             return None;
@@ -97,10 +92,6 @@ impl TimeDisplayAuthority {
         self.with_owned(lease, || ()).is_some()
     }
 
-    /// Hold only the in-memory lease guard for short, synchronous result
-    /// publication. The callback must not perform I/O, await, or re-enter
-    /// preference authority. Receipt and consumer-specific checks remain
-    /// the caller's responsibility.
     pub(crate) fn with_owned<T>(
         &self,
         lease: &TimeDisplayLease,
@@ -110,9 +101,6 @@ impl TimeDisplayAuthority {
         state.epoch.owns(lease).then(f)
     }
 
-    /// Worker path: verify current persisted preference before starting
-    /// presentation-aware work and before accepting its result. This
-    /// cannot be used as an I/O operation in the render loop.
     pub(crate) fn refresh(&self) -> Result<Option<TimeDisplayLease>, AuthorityFailure> {
         let mut operation = self.begin()?;
         let observed = self.read_current();
@@ -120,8 +108,6 @@ impl TimeDisplayAuthority {
         observed.map(|_| state.epoch.lease()).map_err(read_failure)
     }
 
-    /// Explicit editor review, never passive paint. At most one outstanding
-    /// token is retained; re-review replaces it and an error clears it.
     pub(crate) fn begin_review(&self) -> Result<ReviewedSettings, AuthorityFailure> {
         let mut operation = self.begin()?;
         self.state_lock()?.review = None;
@@ -150,10 +136,6 @@ impl TimeDisplayAuthority {
         }
     }
 
-    /// Explicit editor Save. Consume the exact matching token before I/O.
-    /// A busy operation did not accept a Save; other outcomes are final for
-    /// the matched token. A replay or unrelated token cannot consume a
-    /// different genuine review.
     pub(crate) fn save(
         &self,
         expected: NonZeroU64,
@@ -172,8 +154,6 @@ impl TimeDisplayAuthority {
         }
 
         let prior = review.observed.enabled();
-        // The anchor may be renewed for an ordinary connections update, but
-        // neither this authority nor its repository adopts a replacement root.
         let saved = self.approved_action(|checked| {
             self.repository.save_pinned_time_display(
                 &self.profile,
@@ -192,11 +172,6 @@ impl TimeDisplayAuthority {
                 })
             }
             Err(error) => {
-                // Reconcile an external/stale change before making another
-                // presentation claim. If anything is unverified, stay raw.
-                // In particular, a failed Save may already have observed an
-                // invalid document. Even if it is repaired on the reconcile
-                // read, never revive the epoch that preceded this refusal.
                 self.state_lock()?.epoch.retire();
                 let observed = self.read_current();
                 drop(operation.finish(&observed)?);

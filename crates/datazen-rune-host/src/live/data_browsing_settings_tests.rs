@@ -136,7 +136,6 @@ fn stale_windows_edit_different_value_presentation_paths_on_the_real_fresh_file(
         second.read_native_value_presentation_settings().unwrap(),
         observed
     );
-    // Both windows observed the old snapshot. A saves the renderer first.
     let options = serde_json::json!({
         "interpretation": {"kind": "native"},
         "format": "iso-tz",
@@ -152,9 +151,6 @@ fn stale_windows_edit_different_value_presentation_paths_on_the_real_fresh_file(
             column_override: None,
         })
         .unwrap();
-    // The second adapter still holds its own earlier snapshot, and sends only
-    // its explicit rules+column command. The real file repository must merge
-    // with the latest file instead of that stale cache.
     assert_eq!(
         second.read_native_value_presentation_settings().unwrap(),
         observed

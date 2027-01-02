@@ -1,4 +1,3 @@
-//! Presentation for the guarded, explicitly requested native legacy report.
 use crate::ui::prelude::*;
 use datazen_ui_api::native_legacy_dashboard_report::{ReportNumber, ReportRow};
 use rune::ScrollSpec;

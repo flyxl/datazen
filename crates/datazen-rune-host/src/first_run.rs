@@ -1,4 +1,3 @@
-//! Admit only positively empty profiles and keep a directory handle across the welcome window.
 use super::fs::{
     changed, create_directory, empty_except, missing, open_directory, verify_directory, StagedFile,
 };
@@ -61,8 +60,6 @@ impl Fresh {
         verify_directory(&self.owner, destination)
     }
 
-    /// Prepare missing ancestors only after the user has explicitly chosen to open.
-    /// Keep the profile itself absent so publication cannot replace an existing directory.
     pub fn prepare_connection_parent(&mut self) -> io::Result<(&File, &Path)> {
         if !self.can_publish_connection() {
             return Err(changed());
@@ -94,7 +91,6 @@ impl Fresh {
             return Err(changed());
         }
         stage.publish(OsStr::new("settings.json"))?;
-        // Publication is authoritative even if some filesystems cannot sync directories.
         let _ = self.owner.sync_all();
         Ok(())
     }

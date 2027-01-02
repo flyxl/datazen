@@ -1,8 +1,3 @@
-//! T498 independent audit (tester, not coder).
-//!
-//! Precise probes of branches the shipped 9 tests do not pin: empty-cell /
-//! numeric-cell styling, rendered→base pid mapping under sort, the killing
-//! guard on the kill button, and a non-vacuous `visible`-rect geometry channel.
 
 use std::rc::Rc;
 
@@ -34,7 +29,6 @@ struct Scene {
 
 fn view(s: &Scene, _cx: &mut Cx<Scene>) -> El {
     let actions: Rc<dyn Fn(&mut Scene, ProcessListAction)> = Rc::new(|_s, _a| {});
-    // build needs an `ActionFn<Scene>`; pass a no-op callback of the right type.
     let cb: Rc<dyn Fn(&mut Scene, ProcessListAction) + 'static> = actions;
     col()
         .w_full()
@@ -75,9 +69,7 @@ fn highlighted_pid_maps_through_the_rendered_sort_order() {
         highlighted_row: Some(1),
         ..Default::default()
     };
-    // No sort: rendered row 1 is base row 1 (pid 111).
     assert_eq!(vm.highlighted_pid(), Some(111));
-    // Ascending by pid: numeric order puts 9 before 111 (lexicographic would reverse).
     vm.sort = Some((0, SortDir::Ascending));
     let order = rendered_order(vm.result.as_ref().unwrap(), vm.sort);
     assert_eq!(order, vec![0, 1], "numeric sort, not lexicographic");

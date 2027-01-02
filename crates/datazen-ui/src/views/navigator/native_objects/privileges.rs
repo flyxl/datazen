@@ -1,4 +1,3 @@
-//! Database-scoped privilege catalog backed by the connected driver's read command.
 use std::rc::Rc;
 
 use datazen_ui_api::{

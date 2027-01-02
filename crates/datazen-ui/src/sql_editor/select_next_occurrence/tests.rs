@@ -84,8 +84,6 @@ fn next_occurrence_preserves_direction_and_normalizes_overlap_without_moving_mai
 #[test]
 fn next_occurrence_matches_word_at_for_mixed_carets_and_partial_literals() {
     let mut mixed = SqlEditor::from_doc("cat dog cat");
-    // Native input historically stores an appended caret, even when it
-    // occurs to the left of another range. CM always uses sorted ranges.
     select(&mut mixed, &[(5, 5), (3, 2)], 0);
     assert_eq!(
         mixed.select_next_query_occurrence(),

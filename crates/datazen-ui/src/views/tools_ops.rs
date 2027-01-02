@@ -1,4 +1,3 @@
-//! View functions for the DataZen Rune UI.
 
 use super::*;
 use crate::ui::prelude::*;

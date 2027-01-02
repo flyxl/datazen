@@ -1,39 +1,3 @@
-//! Port of `packages/frontend/src/lib/valuePresentation/columnPresentationSession.ts`
-//! (issue-32 T09, design §7/§9) plus the area's `index.ts` re-export shell
-//! (X-class: its duty is the area `mod.rs`'s module surface, which the
-//! earlier tasks already wired).
-//!
-//! The session-effect seam for column overrides: the panel's saves write
-//! here first (optimistic — a failed persist keeps the user's fresh
-//! choice), and the snapshot consumer merges the session over the
-//! persisted snapshot so grid, aside and preview agree.
-//!
-//! This is **not** a persistence layer: no settings store, no backend, no
-//! disk. Refresh/restart loses session overrides; persistence is
-//! `columnOverrides.ts` (T037), which also clears the same key's session
-//! entry after a successful save.
-//!
-//! Semantics (React verbatim):
-//! - `inherit` stores nothing: saving inherit deletes the column's session
-//!   entry (clear-override-restores-inheritance, PRD acceptance 4); with
-//!   no entry it is a no-op — no revision bump, no notification.
-//! - `raw` / `custom` store one entry per [`column_override_key`].
-//! - The merge: session values win over the snapshot's own overrides; an
-//!   empty session returns the snapshot unchanged (same revision — the
-//!   revision-passthrough invariant the snapshot tests pin).
-//! - revision = snapshot revision + session revision: both only grow, so
-//!   the merged revision grows monotonically and plan caches invalidate.
-//!
-//! # What maps where
-//!
-//! - React's module-level mutable singleton + `useSyncExternalStore`
-//!   subscription becomes an owned [`ColumnPresentationSession`] struct
-//!   the host holds (AppState / the snapshot hook); `reset` for test
-//!   isolation becomes simply constructing a fresh instance — no global
-//!   to clean. Listeners unsubscribe via tokens (the registry's pattern).
-//! - The empty-session identity return ("the very same object") becomes
-//!   the same owned snapshot with the same revision; only actual session
-//!   override entries are copied from the still-live session store.
 
 use std::collections::BTreeMap;
 
@@ -43,15 +7,12 @@ use crate::support::value_presentation::presentation_plan::{
     column_override_key, ValuePresentationSnapshot,
 };
 
-/// A read-only view of the session state (React
-/// `ColumnPresentationSessionState`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct ColumnPresentationSessionState {
     pub overrides: BTreeMap<String, ColumnPresentationOverride>,
     pub revision: u64,
 }
 
-/// A subscription release handle (single-ownership, like the registry's).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SessionSubscription {
     token: u64,
@@ -62,8 +23,6 @@ struct Listener {
     callback: Box<dyn Fn()>,
 }
 
-/// The in-process session override store (React's module singleton,
-/// owned).
 #[derive(Default)]
 pub struct ColumnPresentationSession {
     overrides: BTreeMap<String, ColumnPresentationOverride>,
@@ -77,8 +36,6 @@ impl ColumnPresentationSession {
         Self::default()
     }
 
-    /// The current state (a snapshot; callers cannot mutate the store
-    /// through it).
     pub fn state(&self) -> ColumnPresentationSessionState {
         ColumnPresentationSessionState {
             overrides: self.overrides.clone(),
@@ -86,16 +43,10 @@ impl ColumnPresentationSession {
         }
     }
 
-    /// The revision alone — the hook layer's poll key (T158). Cheaper
-    /// than [`Self::state`], which clones the override map for every
-    /// read; every mutation bumps the revision, so "revision moved" is
-    /// exactly "the state object changed" (React's `useSyncExternalStore`
-    /// re-render condition).
     pub fn revision(&self) -> u64 {
         self.revision_counter
     }
 
-    /// Subscribe to change notifications; the handle unsubscribes.
     pub fn subscribe(&mut self, callback: Box<dyn Fn()>) -> SessionSubscription {
         self.next_token += 1;
         let token = self.next_token;
@@ -108,9 +59,6 @@ impl ColumnPresentationSession {
             .retain(|listener| listener.token != handle.token);
     }
 
-    /// Save one column's session override. `inherit` deletes the entry
-    /// (a no-op without one: no bump, no notify); `raw`/`custom` store by
-    /// source key. Callers have already validated the override.
     pub fn set_column_override(
         &mut self,
         source: ColumnSourceBase<'_>,
@@ -130,15 +78,10 @@ impl ColumnPresentationSession {
         self.changed();
     }
 
-    /// Clear one column's session override (saving `inherit`).
     pub fn clear_column_override(&mut self, source: ColumnSourceBase<'_>, column_name: &str) {
         self.set_column_override(source, column_name, &ColumnPresentationOverride::Inherit);
     }
 
-    /// The single merge point: session overrides over the snapshot's own,
-    /// session values winning; the merged revision is the sum (both parts
-    /// only grow, so the sum grows monotonically). An empty session
-    /// returns the snapshot with its revision untouched.
     pub fn apply_session_column_overrides(
         &self,
         mut snapshot: ValuePresentationSnapshot,

@@ -1,10 +1,3 @@
-//! T241: the SQL syntax preview's coder tests — the preset lookup (all
-//! seven ids, the unknown-id fallback), the background / foreground
-//! fallbacks (a preset without them, a preset with them), the
-//! one-text span construction (the full sample text, the 52 covering
-//! spans with no gaps, the comment italics, the per-slot colours), and
-//! the mounted preview's palette-backed geometry and fill in both
-//! palettes.
 
 use rune::{col, Cx, El, Env, Runtime};
 
@@ -18,9 +11,6 @@ fn hex(color: &str) -> rune::Color {
     rune::color::hex(color).unwrap_or_else(|| panic!("{color} is a hex colour"))
 }
 
-// ---------------------------------------------------------------------------
-// The preset lookup
-// ---------------------------------------------------------------------------
 
 #[test]
 fn all_seven_presets_resolve_by_id() {
@@ -41,23 +31,16 @@ fn all_seven_presets_resolve_by_id() {
 
 #[test]
 fn an_unknown_id_falls_back_to_the_first_preset() {
-    // React: `?? SQL_SYNTAX_PRESETS[0]` — the default palette, not an
-    // error (the settings key may hold anything).
     assert_eq!(preset_for("no-such-theme").id, "default");
     assert_eq!(preset_for("").id, "default");
 }
 
-// ---------------------------------------------------------------------------
-// The palette fallbacks
-// ---------------------------------------------------------------------------
 
 #[test]
 fn a_preset_without_background_or_foreground_takes_the_react_fallbacks() {
     let default = preset_for("default");
-    // React: `palette.background ?? (dark ? '#1e1e1e' : '#ffffff')`.
     assert_eq!(hex("#1e1e1e"), background_of(&default.dark, true));
     assert_eq!(hex("#ffffff"), background_of(&default.light, false));
-    // React: `palette.foreground ?? (dark ? '#d4d4d4' : '#000000')`.
     assert_eq!(hex("#d4d4d4"), foreground_of(&default.dark, true));
     assert_eq!(hex("#000000"), foreground_of(&default.light, false));
 }
@@ -73,19 +56,12 @@ fn a_preset_with_background_and_foreground_uses_them() {
 
 #[test]
 fn a_missing_slot_falls_back_to_the_foreground() {
-    // The shipped presets carry all ten slots, so the fallback arm needs
-    // a palette that lacks one — an empty-hex slot models the missing
-    // entry the `?? fg` contract covers.
     let preset = preset_for("default");
     let fg = foreground_of(&preset.dark, true);
     assert_eq!(slot_of(&preset.dark, "keyword", fg), hex("#93c5fd"));
-    // The unknown slot name is the fallback arm's other visitor.
     assert_eq!(slot_of(&preset.dark, "not-a-slot", fg), fg);
 }
 
-// ---------------------------------------------------------------------------
-// The one-text span construction
-// ---------------------------------------------------------------------------
 
 #[test]
 fn the_sample_text_is_the_react_query_verbatim() {
@@ -148,19 +124,14 @@ fn the_token_colours_read_the_palette_slots() {
             .unwrap_or_else(|| panic!("{text} is a token"))
     };
 
-    // The keyword, the dotted member, the literal, the operator.
     assert_eq!(token("SELECT").color, Some(hex("#ff7b72")));
     assert_eq!(token("name").color, Some(hex("#d2a8ff")));
     assert_eq!(token("u").color, Some(hex("#c9d1d9")));
     assert_eq!(token("'active'").color, Some(hex("#a5d6ff")));
     assert_eq!(token("=").color, Some(hex("#ff7b72")));
-    // The foreground tokens (the spaces) carry the pre's own colour.
     assert_eq!(token(" ").color, Some(fg));
 }
 
-// ---------------------------------------------------------------------------
-// The mounted preview
-// ---------------------------------------------------------------------------
 
 struct Probe {
     theme_id: String,
@@ -194,15 +165,12 @@ fn element<S: 'static>(rt: &Runtime<S>, key: &str) -> rune::ElementInfo {
 
 #[test]
 fn the_mounted_preview_paints_the_preset_background_and_foreground() {
-    // The monokai preview in the dark palette: the root fills with the
-    // preset's own background, the pre reads the preset's foreground.
     let rt = runtime("monokai", true, (800.0, 600.0));
     let root = element(&rt, "sql-syntax-preview");
     assert_eq!(root.fill, hex("#272822"), "the preset background fills the root");
     let pre = element(&rt, "sql-syntax-preview-pre");
     assert_eq!(pre.text_color, Some(hex("#f8f8f2")));
 
-    // The default preview in the light palette: the fallback pair.
     let rt = runtime("default", false, (800.0, 600.0));
     let root = element(&rt, "sql-syntax-preview");
     assert_eq!(root.fill, hex("#ffffff"));
@@ -233,15 +201,9 @@ fn the_root_keeps_react_paddings_and_the_pre_paddings() {
     for dark in [false, true] {
         let rt = runtime("monokai", dark, size);
         let root = element(&rt, "sql-syntax-preview");
-        // React's `mt-2`: the strip starts 8 points down the probe.
         assert_eq!(root.rect[1], 8.0, "mt-2, dark={dark}");
-        // React's `rounded-lg`.
         assert_eq!(root.radius, kit(dark).radius.lg, "rounded-lg, dark={dark}");
 
-        // React's `px-4 py-3`: the padding rides inside the pre's own
-        // box (the element rect spans the padding), so the py shows as
-        // the box growing past its five 20.4pt lines, and the root's
-        // border rides on top without taking room.
         let pre = element(&rt, "sql-syntax-preview-pre");
         let lines = 5.0 * 20.4;
         assert!(

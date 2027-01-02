@@ -1,8 +1,3 @@
-//! T360 independent audit (tester): fresh vectors — the limit's boundary
-//! integers, the toggle's destruction of the mounted editor, the
-//! all-empty tuple deletion keeping the sibling bound, the limit error
-//! paragraph, and a mixed scalar/tuple range starting scalar (the first
-//! tuple edit clears the scalar trio on the mounted model).
 
 use rune::{col, Cx, El, Env, Runtime, TextEdit};
 
@@ -90,17 +85,14 @@ fn the_limit_boundaries_match_the_js_gates() {
         order_by: Some("id".to_owned()),
         ..Default::default()
     };
-    // The smallest and the largest safe integers pass.
     for good in ["1", "9007199254740991"] {
         let (next, error) = set_limit(Some(&base), good);
         assert!(!error, "{good} passes the JS gates");
         assert!(next.limit.is_some(), "{good} writes the model");
     }
-    // One past the largest safe integer is rejected.
     let (next, error) = set_limit(Some(&base), "9007199254740992");
     assert!(error);
     assert_eq!(next.limit, None, "the model is never written by a reject");
-    // Leading zeros stay valid digits.
     let (next, error) = set_limit(Some(&base), "007");
     assert!(!error);
     assert_eq!(next.limit, Some(7.0));
@@ -122,7 +114,6 @@ fn the_toggle_unmounts_the_whole_editor_body() {
     assert!(has_key(&rt, "data-sync-recordset-editor"));
     click(&mut rt, "data-sync-recordset-toggle");
     assert!(rt.state.applied[0].is_none());
-    // The host model dropped: the next frame renders no editor body.
     rt.frame(1.0 / 60.0);
     assert!(
         !has_key(&rt, "data-sync-recordset-editor"),
@@ -163,8 +154,6 @@ fn an_all_empty_tuple_deletion_keeps_the_sibling_bound() {
 
 #[test]
 fn a_scalar_first_recordset_switches_to_tuple_mode_on_the_first_tuple_edit() {
-    // Composite keys with a scalar recordset: typing one tuple component
-    // clears the scalar trio (the React `updateTupleBound` chain).
     let base = TransferRecordset {
         order_by: Some("a".to_owned()),
         start: Some(TransferRecordsetBound {
@@ -196,7 +185,6 @@ fn the_limit_error_paragraph_mounts_from_the_host_flag() {
         (960.0, 640.0),
     );
     assert!(has_key(&rt, "data-sync-recordset-limit-error"));
-    // Without the flag, no paragraph.
     let rt = mount(
         Scene {
             primary_keys: keys(&["id"]),
@@ -210,7 +198,6 @@ fn the_limit_error_paragraph_mounts_from_the_host_flag() {
         (960.0, 640.0),
     );
     assert!(!has_key(&rt, "data-sync-recordset-limit-error"));
-    // The text itself exists in the locale.
     assert!(!t("sync.recordsetLimitInvalid").is_empty());
 }
 

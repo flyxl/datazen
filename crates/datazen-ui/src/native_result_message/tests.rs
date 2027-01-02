@@ -1,4 +1,3 @@
-//! Verify the real AppState message slot, clipboard feedback, and closure.
 use super::*;
 use crate::{
     i18n::t,

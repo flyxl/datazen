@@ -35,7 +35,7 @@ impl datazen_ui_api::ports::DashboardPort for LiveAdapter {
             board_id: target.board.clone(),
             widget_id: target.widget.clone(),
             workflow_id: target.workflow.clone(),
-            generation: 1, // one non-cloneable job per explicit action; never reused
+            generation: 1,
         };
         let Ok(job) = legacy_dashboard_report::prepare_integer_table(self, request) else {
             return false;
@@ -658,7 +658,6 @@ impl datazen_ui_api::ports::DashboardPort for LiveAdapter {
             }
         }
         let default = if self.drivers.file(&profile.database_type) {
-            // The SQL file driver exposes its selected file as the main database.
             Some(local_db::CATALOG.to_owned())
         } else {
             profile.database.filter(|name| !name.trim().is_empty())
@@ -677,8 +676,6 @@ impl datazen_ui_api::ports::DashboardPort for LiveAdapter {
     }
 
     fn dashboard_widgets(&self) -> Result<Vec<DashboardWidget>, String> {
-        // N13: the dashboard rows through the domain rules; a fresh install
-        // has no dashboard row yet and answers no widgets.
         let scope = crate::dashboards::host_scope();
         match dashboard_rules::get_dashboard(
             &scope,
@@ -691,7 +688,6 @@ impl datazen_ui_api::ports::DashboardPort for LiveAdapter {
                 .map(|widget| DashboardWidget {
                     id: crate::dashboards::widget_ui_id(&widget.id),
                     title: widget.title.clone(),
-                    // The UI's kind names the chart the widget renders.
                     kind: match widget.view_mode {
                         ViewMode::Chart => "bar",
                         ViewMode::Table => "table",
@@ -705,11 +701,6 @@ impl datazen_ui_api::ports::DashboardPort for LiveAdapter {
     }
 
     fn widget_bars(&self, _id: u64) -> Result<Vec<(String, u32)>, String> {
-        // E2: the widget's query runs as a job over the live session — a
-        // query is unbounded IO and never the frame loop's to wait for.
-        // The chart renders the cached answer the delivery fills; this
-        // synchronous path stays closed so no caller can block the loop
-        // by accident.
         Err(
             "the widget's data goes through the bars job — the chart renders its cached answer"
                 .into(),

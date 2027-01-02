@@ -9,7 +9,6 @@ fn saved_workflow_session_admission_rejects_the_same_profile_replacement() {
         .build()
         .unwrap();
     let driver = runtime.block_on(registry.get(&"sqlite".into())).unwrap();
-    // Synthetic handle identifiers; the test never connects to SQLite.
     let session = |pool: &str| LiveSession {
         connection: Some("fixture".into()),
         generation: 9,
@@ -108,8 +107,6 @@ fn workflow_sidebar_drag_commits_to_file_and_remounts_at_the_saved_width() {
     );
 
     drop(app);
-    // Rebuild both host and UI; neither shares the old settings cache,
-    // pane layout, drag state, or any AppState from the first mount.
     let reopened = mount_workflow(dir.path());
     assert_eq!(reopened.state.splitter_preview, None);
     assert_eq!(
@@ -126,11 +123,6 @@ fn the_workflow_engine_runs_every_step_kind_over_the_live_session() {
     let dir = temp_dir("workflow-engine");
     let mut adapter = opened_adapter(&dir);
 
-    // A definition with the step kinds the engine owns: a query, a
-    // catalog read command, a condition on the query's answer, and a
-    // foreach over the query's rows. The UI's save path writes
-    // query-only definitions, so the test writes the definition into
-    // the registry directly.
     let definition = WorkflowDefinition {
         database: None,
         id: "engine-test".into(),
@@ -208,8 +200,6 @@ fn the_workflow_engine_runs_every_step_kind_over_the_live_session() {
         .expect("the run answers")
         .expect("the engine ran the workflow");
 
-    // count, tables, condition, first_row (the then branch), the three
-    // echo iterations, the foreach's own row — in engine order.
     assert_eq!(results.len(), 8, "{results:?}");
     assert!(results.iter().all(|result| result.ok), "{results:?}");
     assert_eq!(results[0].step, "SELECT id, name FROM users LIMIT 3");
@@ -243,8 +233,6 @@ fn an_ai_step_and_a_past_deadline_answer_honestly() {
     let dir = temp_dir("workflow-honest");
     let mut adapter = opened_adapter(&dir);
 
-    // An AI step: the honest missing-backend sentence, and the workflow
-    // report carries it as a failed step.
     let definition = WorkflowDefinition {
         database: None,
         id: "ai-test".into(),
@@ -289,7 +277,6 @@ fn an_ai_step_and_a_past_deadline_answer_honestly() {
         results[0].summary
     );
 
-    // A deadline already past: the host refuses before running anything.
     let host = LiveWorkflowHost {
         session: Arc::clone(&adapter.session),
         attachment: super::super::workflow_host::WorkflowAttachment {

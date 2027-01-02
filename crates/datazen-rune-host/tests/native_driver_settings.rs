@@ -1,5 +1,3 @@
-//! Mounted Settings → Extensions uses the admitted Redis setting and the
-//! Native settings repository without disturbing unrelated preferences.
 
 use std::{fs, path::Path, sync::Arc};
 

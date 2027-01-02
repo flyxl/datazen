@@ -106,7 +106,6 @@ fn start_read(s: &mut AppState, path: PathBuf, tx: &mut Tx) {
     }
 }
 
-// Re-read the chosen file. A discarded editor buffer never enters this list.
 pub(super) fn recent(state: &AppState, dark: bool) -> Option<El> {
     let mut rows = list(dark);
     let mut count = 0;

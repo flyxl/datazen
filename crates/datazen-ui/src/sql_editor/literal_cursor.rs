@@ -1,5 +1,3 @@
-//! CodeMirror string-search coordinates with a Unicode-safe UTF-8 boundary.
-//! The matching stream is UTF-16, not normalized byte positions in the source.
 use std::ops::Range;
 
 use unicode_normalization::UnicodeNormalization;
@@ -15,8 +13,6 @@ pub(super) struct UnrepresentableRange;
 pub(super) struct LiteralDocument<'a> {
     raw: &'a str,
     units: Vec<u16>,
-    /// UTF-16 boundary -> UTF-8 boundary; the middle of a surrogate pair
-    /// does not correspond to *any* valid byte offset.
     byte_boundary: Vec<usize>,
     newlines: Vec<usize>,
     projected_breaks: bool,
@@ -32,8 +28,6 @@ impl<'a> LiteralDocument<'a> {
         while let Some((byte, mut scalar)) = input.next() {
             byte_boundary.push(byte);
             if whole_word && scalar == '\r' {
-                // CM's Text has LF line breaks. Map the entire original
-                // CR/CRLF to one search unit without rewriting stored SQL.
                 scalar = '\n';
                 projected_breaks = true;
                 if input.peek().is_some_and(|&(_, c)| c == '\n') {
@@ -61,8 +55,6 @@ impl<'a> LiteralDocument<'a> {
     }
 
     pub(super) fn offset(&self, byte: usize) -> Result<usize, UnrepresentableRange> {
-        // The editor selection is given as UTF-8 bytes, but CodeMirror's
-        // wrapping and its 10k backward chunks are in original UTF-16 units.
         if self.projected_breaks {
             if !self.raw.is_char_boundary(byte) {
                 return Err(UnrepresentableRange);
@@ -90,9 +82,6 @@ impl<'a> LiteralDocument<'a> {
         Ok(at(range.start)?..at(range.end)?)
     }
 
-    /// Project a possibly large set of selections without rescanning the
-    /// SQL prefix for each edge. The surrogate slots sort with their scalar's
-    /// start; lower_bound chooses the first (representable) one.
     pub(super) fn occurrence_offset(&self, byte: usize) -> Option<usize> {
         let (mut lo, mut hi) = (0, self.byte_boundary.len());
         while lo < hi {
@@ -148,9 +137,6 @@ fn normalize(value: &str, match_case: bool) -> Vec<u16> {
 
 impl LiteralQuery {
     pub(super) fn new(raw: &str, match_case: bool, whole_word: bool) -> Option<Self> {
-        // Normalize the entire query, but the cursor below normalizes one
-        // *source scalar* at a time. Whole-string lowercase on the document
-        // would disagree on contextual Greek final sigma, for example.
         let target = normalize(raw, match_case);
         if target.is_empty() {
             return None;
@@ -175,9 +161,6 @@ impl LiteralQuery {
         })
     }
 
-    /// Visit matches without allocating a normalized copy of the document.
-    /// KMP recognizes overlapping matches; its ring of source positions lets
-    /// a folded/decomposed match still address its original scalar boundaries.
     fn scan(
         &self,
         doc: &LiteralDocument<'_>,
@@ -217,9 +200,6 @@ impl LiteralQuery {
                 normalized = normalize(&scalar, self.match_case);
                 &normalized
             } else {
-                // A wrap/chunk bound can itself split a surrogate pair.
-                // Preserve the unit in the comparison stream, not in the
-                // original document. Real edits are checked at both edges.
                 source
             };
             let mut pos = cursor;
@@ -234,8 +214,6 @@ impl LiteralQuery {
                 }
                 if matched == size {
                     matched = self.prefix_fallback[matched - 1];
-                    // The CM cursor publishes only a match ending on the
-                    // last projected unit of this source scalar.
                     let candidate = starts[written]..end;
                     if i + 1 == projection.len()
                         && (!self.whole_word
@@ -318,8 +296,6 @@ impl LiteralQuery {
             .filter(|range| range != &cursor)
     }
 
-    /// The stock Select Next Occurrence cursor has directional ranges of its
-    /// own, not the Find-next wrap length or dock's Whole Word predicate.
     pub(super) fn next_occurrence(
         &self,
         doc: &LiteralDocument<'_>,
@@ -355,9 +331,6 @@ impl LiteralQuery {
         None
     }
 
-    /// CodeMirror StringQuery.highlight: non-overlapping from the start
-    /// of this viewport's search-length margin, not from document zero.
-    /// Keep paint-only safe hits even when another range splits a surrogate.
     pub(super) fn visible_matches(
         &self,
         doc: &LiteralDocument<'_>,
@@ -393,9 +366,6 @@ impl LiteralQuery {
         out
     }
 
-    /// Non-overlapping matches for an explicit multi-selection. Exactly
-    /// limit is allowed. The next match aborts rather than truncating, as
-    /// CodeMirror's StringQuery.matchAll does for Select All Matches.
     pub(super) fn all_up_to(
         &self,
         doc: &LiteralDocument<'_>,

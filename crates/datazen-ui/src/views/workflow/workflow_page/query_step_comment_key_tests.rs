@@ -268,8 +268,6 @@ fn mounted_workflow_format_uses_configured_key_real_selection_and_drops_stale_re
     };
     {
         let mut wire = wire.borrow_mut();
-        // LiveHost's nonblocking shortcut read can yield None while
-        // its worker holds the cached settings lock.
         wire.shortcut_unavailable = true;
         wire.replies.push_back(WorkflowFormatDelivery {
             generation: first,
@@ -302,7 +300,6 @@ fn mounted_workflow_format_uses_configured_key_real_selection_and_drops_stale_re
         request.generation
     };
     assert_ne!(first, second);
-    // Move the actual cursor while the formatter is in flight.
     rt.update(|s, _| s.workflow_draft_mut().steps[1].sql.set_selection(0, 0));
     rt.frame(0.05);
     assert!(wire.borrow().canceled.contains(&second));
@@ -318,8 +315,6 @@ fn mounted_workflow_format_uses_configured_key_real_selection_and_drops_stale_re
     assert_eq!(rt.state.workflow_draft().steps[1].sql.text, doc);
     assert!(!rt.state.workflow_run_is_pending());
 
-    // Park an in-flight request, then reopen immediately with exactly the
-    // same row, text, profile and selection. The old mount must still fail.
     let first_panel = rt.state.workflow_active_panel.clone().unwrap();
     click_inner(&mut rt, "workflow-form-step-1-sql-input");
     rt.update(|s, _| s.workflow_draft_mut().steps[1].sql.set_selection(0, 0));

@@ -2,7 +2,6 @@ use super::*;
 use crate::ui::prelude::*;
 
 impl<'a, S: 'static> McpSettingsSection<'a, S> {
-    /// The three permission mode cards.
     pub(super) fn permission_block(&self, k: &Kit, layer: &mut Vec<El>) -> El {
         let state = self.state;
         let selected_mode = state.settings.permission_mode;
@@ -57,7 +56,6 @@ impl<'a, S: 'static> McpSettingsSection<'a, S> {
         )
     }
 
-    /// The connection allowlist.
     pub(super) fn allowlist_block(&self, k: &Kit, layer: &mut Vec<El>) -> El {
         let state = self.state;
         let content = if state.connections.is_empty() {
@@ -108,7 +106,6 @@ impl<'a, S: 'static> McpSettingsSection<'a, S> {
         )
     }
 
-    /// The database/namespace scope block.
     pub(super) fn scope_block(&self, k: &Kit, layer: &mut Vec<El>, dark: bool) -> El {
         let state = self.state;
 
@@ -130,7 +127,7 @@ impl<'a, S: 'static> McpSettingsSection<'a, S> {
         });
         if !state.draft_override {
             let mut save = Button::new(t("mcp.scope.save"))
-                .variant(ButtonVariant::Submit) // React primary
+                .variant(ButtonVariant::Submit)
                 .control_size(ControlSize::Regular);
             if !state.scope_dirty() {
                 save = save.state(State::Disabled).disabled(true);

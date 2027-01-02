@@ -1,4 +1,3 @@
-//! Native Agent chat turn wiring and streamed response delivery.
 
 use std::sync::{mpsc, Arc};
 

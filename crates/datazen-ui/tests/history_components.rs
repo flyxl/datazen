@@ -1,4 +1,3 @@
-//! T029: history components (HistoryEntryCard + HistoryFilterBar).
 
 use rune::{col, Cx, El, Env, Key, KeyEvent, Mods, Runtime, TextEdit, Tx};
 
@@ -65,12 +64,11 @@ fn sample_entry() -> HistoryEntryVm {
     }
 }
 
-// ---- HistoryEntryCard --------------------------------------------------------
 
 #[derive(Clone, Default)]
 struct CardState {
     toggled: Vec<String>,
-    actions: Vec<(String, String)>, // (action, id)
+    actions: Vec<(String, String)>,
     copied_id: Option<String>,
     copy_calls: usize,
 }
@@ -193,10 +191,8 @@ fn history_entry_card_copy_button_copies_and_shows_copied_label() {
     assert_eq!(rt.state.copy_calls, 1, "on_copy callback reached");
     assert_eq!(rt.state.copied_id.as_deref(), Some("h1"));
 
-    // label becomes copied feedback (prop-driven; on_copy updated state)
     rt.frame(0.0);
     let copied_label = t("common.copied");
-    // action button carries copied label text in its subtree
     let has_copied = rt
         .elements()
         .iter()
@@ -216,7 +212,6 @@ fn history_entry_card_geometry_dark_light_and_sizes() {
             assert_in_window(&rt, w, h, &format!("card dark={dark} {w}x{h}"));
         }
     }
-    // selected + error variant and no-open variant
     for (w, h) in [(960.0, 640.0), (1440.0, 816.0)] {
         let mut rt = Runtime::new(
             CardState::default(),
@@ -252,7 +247,6 @@ fn history_entry_card_long_sql_wraps_and_stays_in_window() {
     }
 }
 
-// ---- HistoryFilterBar --------------------------------------------------------
 
 #[derive(Clone)]
 struct FilterState {
@@ -328,7 +322,6 @@ fn history_filter_bar_renders_search_and_select_keys() {
     ] {
         assert!(has_key(&rt, key), "expected key present: {key}");
     }
-    // connection is "all" so db/schema hidden; reset hidden in default state
     assert!(
         !has_key(&rt, "history-filter-bar-database"),
         "database hidden when connection all"

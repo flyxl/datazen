@@ -1,10 +1,3 @@
-//! Independent audit for T057 (`QueryArtifactExport` port). Pins branches the
-//! coder's own suite does not: the in-flight guard changing nothing on a
-//! re-entry, a cancelled / failed outcome leaving a prior saved mark alone
-//! (React only ever *sets* saved, on a `saved` receipt), a saved receipt for
-//! an unchecked artifact id, the second-layer guard swallowing a press that
-//! reaches a stale tree while busy, and the saved + partial lines rendering
-//! together. No existing assertion is weakened here.
 
 use rune::{col, Cx, El, Env, Runtime};
 
@@ -89,12 +82,9 @@ fn click<S>(rt: &mut Runtime<S>, key: &str) {
     rt.frame(1.0 / 60.0);
 }
 
-// ---- state machine: outcomes React only sets, never clears ----
 
 #[test]
 fn begin_export_when_busy_changes_nothing() {
-    // React's `if (inFlight.current) return` before any setState: a
-    // re-entry leaves the previous outcome exactly as it was.
     let mut state = ArtifactExportState {
         busy: true,
         saved: true,
@@ -108,8 +98,6 @@ fn begin_export_when_busy_changes_nothing() {
 
 #[test]
 fn a_cancelled_receipt_leaves_a_prior_saved_mark_alone() {
-    // React's receipt handling is `if (receipt.status === 'saved')
-    // setSaved(true)` — a cancellation never touches the saved mark.
     let mut state = ArtifactExportState {
         saved: true,
         ..ArtifactExportState::default()
@@ -122,7 +110,6 @@ fn a_cancelled_receipt_leaves_a_prior_saved_mark_alone() {
 
 #[test]
 fn a_saved_receipt_for_another_id_still_marks_saved() {
-    // React checks only `receipt.status`, never the receipt's artifact id.
     let mut state = ArtifactExportState::default();
     assert!(state.begin_export());
     state.finish_export(&ArtifactExportReceipt::Saved {
@@ -135,8 +122,6 @@ fn a_saved_receipt_for_another_id_still_marks_saved() {
 
 #[test]
 fn fail_export_leaves_a_prior_saved_mark_alone() {
-    // React's catch sets the error and clears busy in `finally`; it never
-    // touches the saved mark.
     let mut state = ArtifactExportState {
         saved: true,
         ..ArtifactExportState::default()
@@ -147,14 +132,9 @@ fn fail_export_leaves_a_prior_saved_mark_alone() {
     assert_eq!(state.error.as_deref(), Some("boom"));
 }
 
-// ---- mounted bar: the second-layer guard and co-rendered lines ----
 
 #[test]
 fn a_stale_press_while_busy_is_swallowed_by_the_guard() {
-    // The bar was built while idle, so its button still carries a press
-    // handler; the state flips to busy before the next frame rebuilds the
-    // tree. The press must still be a no-op via `begin_export` returning
-    // false — the guard's second layer, not just the handler being off.
     let mut rt = mount(
         Scene::with(artifacts(&["artifact-1"], ResultCompleteness::Complete)),
         (800.0, 600.0),

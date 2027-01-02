@@ -4,8 +4,6 @@ const MCP_URL: &str = "https://mcp.example.com/mcp";
 
 #[test]
 fn mcp_qualified_name_matches_the_shared_routing_rule() {
-    // The kernel rule (datazen::ai::application::mcp_tools) is
-    // `mcp/{serverId}/{toolName}` — mirrored here, pinned by this row.
     assert_eq!(
         mcp_qualified_name("my-server_1", "search"),
         "mcp/my-server_1/search"
@@ -15,8 +13,6 @@ fn mcp_qualified_name_matches_the_shared_routing_rule() {
 
 #[test]
 fn web_mcp_wire_shapes_pin_the_camel_case_spelling() {
-    // The serde faces mirror the React/desktop wire exactly
-    // (desktop `test_mcp_tool_info_serialization` parity).
     let info = WebMcpToolInfo {
         server_id: "s1".to_string(),
         server_name: "Server 1".to_string(),

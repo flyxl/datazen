@@ -1,4 +1,3 @@
-//! Desktop operations owned by the active table or view toolbar.
 
 use crate::NamedView;
 use std::path::PathBuf;

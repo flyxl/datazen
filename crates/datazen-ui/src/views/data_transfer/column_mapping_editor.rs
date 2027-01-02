@@ -1,15 +1,3 @@
-//! Transfer column mapping editor.
-//!
-//! The three actual callers own the destination table and source scope.
-//! This component only maps columns: Auto Match/Clear, unmapped warning,
-//! sticky header, per-row edits and select overlays. It renders no duplicate
-//! target-name draft, recordset editor or placeholder source filter.
-//!
-//! The wizard database mapping owns the target field and the per-table
-//! SourceDraft. The insert-only mapping routes own their exact catalog target.
-//! Rows mount through ColumnMappingRow::build_inner, collecting all select
-//! overlays into the caller's single kit root. The header stays above the
-//! scrolling rows, with keys suffixed by the exact source column.
 
 use crate::ui::prelude::*;
 use std::collections::HashMap;
@@ -26,14 +14,7 @@ use super::transfer_mapping_view::{
     show_target_type, unmapped_target_columns, ColumnMappingTablePatch, TransferTableVm,
 };
 
-// ---------------------------------------------------------------------------
-// Host-owned editor state
-// ---------------------------------------------------------------------------
 
-/// The per-row host state: the two `TextEdit` buffers the row edits into
-/// and the target select's open flag. The shell owns one per normalized
-/// mapping row, keyed by source column, and re-seeds the buffers from the
-/// model whenever a patch lands (see [`ColumnMappingEditorState::resync_rows`]).
 #[derive(Clone, Debug)]
 pub struct ColumnMappingRowHost {
     pub source_column: String,
@@ -55,10 +36,6 @@ impl ColumnMappingRowHost {
     }
 }
 
-/// The host-owned editor state: the table snapshot, the two shell props,
-/// and the edit buffers. The shell takes `&state` each frame and drives
-/// every callback through one `editor_mut` accessor, the same shape as
-/// `AiChatPanel`'s `panel_mut`.
 #[derive(Clone, Debug)]
 pub struct ColumnMappingEditorState {
     pub table: TransferTableVm,
@@ -81,23 +58,15 @@ impl ColumnMappingEditorState {
         state
     }
 
-    /// The normalized mapping rows the shell renders (the same list React
-    /// maps over: `normalizeColumnMappings(table)`).
     pub fn mappings(&self) -> Vec<TransferColumnMapping> {
         normalize_column_mappings(&self.table)
     }
 
-    /// Re-seed column edits after applying a mapping patch.
     pub fn apply_table_patch(&mut self, patch: &ColumnMappingTablePatch) {
         patch.apply_to(&mut self.table);
         self.resync_rows();
     }
 
-    /// Rebuild the per-row hosts from the current normalized mappings,
-    /// reusing a host (with its select-open flag) when the same source
-    /// column is still present, and re-seeding both edit buffers from the
-    /// mapping — so an auto-match or clear that rewrites the model cannot
-    /// leave a stale buffer behind.
     pub fn resync_rows(&mut self) {
         let mappings = normalize_column_mappings(&self.table);
         let mut old: HashMap<String, ColumnMappingRowHost> = std::mem::take(&mut self.rows)
@@ -123,8 +92,6 @@ impl ColumnMappingEditorState {
         self.rows = next;
     }
 
-    /// The S1 view model for row `index`, or `None` when the index is
-    /// outside the normalized rows (defensive: the shell skips it).
     pub fn row_vm(&self, index: usize) -> Option<ColumnMappingRowVm> {
         let mappings = self.mappings();
         let mapping = mappings.get(index)?;
@@ -136,8 +103,6 @@ impl ColumnMappingEditorState {
         Some(self.row_vm_for(index, mapping, options))
     }
 
-    /// The frame already owns the normalized list. Project only this row;
-    /// do not normalize and clone every other column for each visible row.
     fn row_vm_for(
         &self,
         index: usize,
@@ -169,14 +134,6 @@ impl ColumnMappingEditorState {
 type EditorFn<S> = Rc<dyn Fn(&mut S) -> &mut ColumnMappingEditorState>;
 type TableChange<S> = Rc<dyn Fn(&mut S, ColumnMappingTablePatch)>;
 
-/// `ColumnMappingEditor` (React 35–193): the target-table input +
-/// create-new toggle, the auto-match / clear-unmapped buttons, the
-/// unmapped-target warning, the table header, and the row list.
-///
-/// `build` returns the inner editor element, **not** a kit root: the
-/// caller roots the editor once (see the module docs on the mounting
-/// decision). The rows' select listboxes are pushed into `layer`, which
-/// the caller mounts alongside the root.
 pub struct ColumnMappingEditor<'a, S: 'static> {
     state: &'a ColumnMappingEditorState,
     editor: Option<EditorFn<S>>,
@@ -192,9 +149,6 @@ impl<'a, S: 'static> ColumnMappingEditor<'a, S> {
         }
     }
 
-    /// The state accessor every callback drives, e.g.
-    /// `|state| &mut state.editor`. One accessor wires the whole editor;
-    /// without it the shell renders read-only (see the module docs).
     pub fn editor_mut(
         mut self,
         f: impl Fn(&mut S) -> &mut ColumnMappingEditorState + 'static,
@@ -204,7 +158,6 @@ impl<'a, S: 'static> ColumnMappingEditor<'a, S> {
     }
 
     crate::ui::callbacks! {
-        /// Every row/button commit carries the full column mapping list.
         on_change(&mut S, ColumnMappingTablePatch);
     }
 
@@ -212,7 +165,6 @@ impl<'a, S: 'static> ColumnMappingEditor<'a, S> {
         let k = kit(dark);
         let state = self.state;
         let table = &state.table;
-        // Both buttons own the same frame snapshot; the row renderer borrows it.
         let mappings = Rc::new(state.mappings());
         let unmapped_targets = unmapped_target_columns(table);
         let show_types = show_target_type(state.structure_mode, table);
@@ -220,7 +172,6 @@ impl<'a, S: 'static> ColumnMappingEditor<'a, S> {
         let change: TableChange<S> = self.on_change.clone().unwrap_or_else(|| Rc::new(|_, _| {}));
         let editor = self.editor.clone();
 
-        // React root: `flex min-h-0 flex-1 flex-col gap-3`.
         let mut root = crate::ui::layout::full_column("data-transfer-column-editor")
             .h_full()
             .min_w(0.0)
@@ -239,9 +190,6 @@ impl<'a, S: 'static> ColumnMappingEditor<'a, S> {
             );
         }
 
-        // React table: `min-h-0 flex-1 overflow-auto rounded-lg border
-        // border-edge bg-surface`. The header lives above the rows'
-        // scroll container (sticky by construction, see the module docs).
         let mut table_el = crate::ui::layout::flexible_column("data-transfer-column-table")
             .flex_height()
             .fill(k.c.surface_base)
@@ -251,7 +199,6 @@ impl<'a, S: 'static> ColumnMappingEditor<'a, S> {
         root.child(table_el)
     }
 
-    /// React 131–149: the auto-match / clear-unmapped ghost small buttons.
     fn actions_row(
         &self,
         k: &'static rune_kit::Kit,
@@ -266,8 +213,6 @@ impl<'a, S: 'static> ColumnMappingEditor<'a, S> {
             .gap(8.0)
             .fit_width();
 
-        // `handleAutoMatch`: the target pool is the source columns while
-        // creating a new table, the target columns otherwise.
         let source_columns = table.auto_match_sources(&mappings);
         let target_columns = if table.create_new {
             source_columns.clone()
@@ -332,10 +277,6 @@ impl<'a, S: 'static> ColumnMappingEditor<'a, S> {
         actions
     }
 
-    /// React 152–166: the sticky header — source / [source type] /
-    /// target / [target type] / skip, `text-[11px] font-semibold
-    /// uppercase tracking-wider text-fg-muted`, `px-3 py-1.5`, on the
-    /// `bg-surface-alt` strip with a bottom border.
     fn header_row(&self, k: &'static rune_kit::Kit, show_types: bool) -> El {
         let mut header = crate::ui::layout::control_group("data-transfer-column-header", 12.0)
             .px(12.0)
@@ -367,7 +308,6 @@ impl<'a, S: 'static> ColumnMappingEditor<'a, S> {
                 k,
             )
         });
-        // `w-16 shrink-0 text-center`.
         header = header.child(row().w(64.0).center().child(header_cell(
             t("transfer.mapping.skip").to_uppercase(),
             None,
@@ -376,10 +316,6 @@ impl<'a, S: 'static> ColumnMappingEditor<'a, S> {
         header
     }
 
-    /// React 167–181: the mapping rows, one S1 row per normalized mapping,
-    /// mounted through `build_inner` (see the module docs). Rows without a
-    /// host entry — impossible after `resync_rows`, guarded anyway — are
-    /// skipped rather than panicking on an index.
     fn rows_list(
         &self,
         dark: bool,
@@ -392,8 +328,6 @@ impl<'a, S: 'static> ColumnMappingEditor<'a, S> {
         let columns = state.table.target_columns.as_deref().unwrap_or_default();
         let pick_label = t("transfer.mapping.pickTargetColumn");
         let has_empty = columns.iter().any(String::is_empty);
-        // Preserve the Select debug uniqueness diagnostic for malformed
-        // catalogs even while closed; valid rows need only their caption.
         let malformed_labels = cfg!(debug_assertions) && !state.table.create_new && {
             let labels: std::collections::BTreeSet<_> =
                 columns.iter().map(String::as_str).collect();
@@ -406,9 +340,6 @@ impl<'a, S: 'static> ColumnMappingEditor<'a, S> {
             let Some(host) = state.rows.get(index) else {
                 continue;
             };
-            // A closed target select only opens on input; it never steps
-            // through its choices while closed. The opening frame restores
-            // every option in the original order and with the original IDs.
             let current = mapping.target_column.as_str();
             let options = if state.table.create_new {
                 Vec::new()
@@ -436,8 +367,6 @@ impl<'a, S: 'static> ColumnMappingEditor<'a, S> {
             if let Some(acc) = editor.clone() {
                 let change = Rc::clone(change);
                 let disabled = state.disabled;
-                // Each closure below captures its own clone of the
-                // accessor; the row builder takes them one at a time.
                 let change_acc = Rc::clone(&acc);
                 let close_source = row_source.clone();
                 row_builder = row_builder
@@ -456,11 +385,6 @@ impl<'a, S: 'static> ColumnMappingEditor<'a, S> {
                             patch.apply_to(&mut current[index]);
                             current
                         };
-                        // Choosing closes the listbox: the kit's
-                        // `on_choose` documents that closing is the app's
-                        // call, so the shell closes the row it chose from
-                        // (matched by source column, not by index — the
-                        // index can shift across a resync).
                         {
                             let ed = change_acc(s);
                             if let Some(host) = ed
@@ -505,9 +429,6 @@ impl<'a, S: 'static> ColumnMappingEditor<'a, S> {
     }
 }
 
-/// One header cell: 11pt semibold uppercase muted text. `width` is
-/// `Some(w)` for the fixed `w-28` / `w-36` cells, `None` for the `flex-1`
-/// source / target cells.
 fn header_cell(label: String, width: Option<f32>, k: &rune_kit::Kit) -> El {
     let mut cell = k
         .muted_text(label, TextStyle::new(11.0, 600.0).lh(16.0).tracking(0.55))

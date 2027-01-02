@@ -1,4 +1,3 @@
-//! Typed key-value tool jobs and session-owned stream lifetimes.
 
 use super::ENGINE;
 use datazen_driver_bundle::key_value::{archive, console, inspection, replies, requests as kv};
@@ -379,7 +378,6 @@ pub(super) async fn run(
             }
             let (mut removed, mut retained) = (0, 0);
             for key in keys {
-                // One exact key per operation also works across Cluster slots.
                 match call(driver, handle, kv::delete_key(db, key)).await {
                     Ok(data) if data.as_u64() == Some(1) => removed += 1,
                     Ok(data) if data.as_u64() == Some(0) => (),

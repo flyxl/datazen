@@ -1,5 +1,3 @@
-//! A tab owns its page's row identities and the corresponding fallback writes.
-//! Returning to a draft must not re-run a filter or sort against changed data.
 use super::{MemoryWorkspace, OpenTable};
 use std::collections::HashMap;
 

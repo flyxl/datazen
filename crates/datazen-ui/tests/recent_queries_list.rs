@@ -1,6 +1,3 @@
-//! Actual home history tests replacing the unmounted five-row React prop
-//! fixture. The real connected preview is bounded and read-only; real
-//! Copy/Open/keyboard actions belong to the scoped global history modal.
 
 #[path = "recent_queries/mounted.rs"]
 mod mounted;
@@ -120,8 +117,6 @@ fn actual_home_header_and_empty_card_fit_both_windows_and_themes() {
     for dark in [false, true] {
         for size in [(960.0, 640.0), (1440.0, 816.0)] {
             let (rt, _) = runtime(false, false, dark, size);
-            // The surrounding page scrolls vertically. Preserve horizontal
-            // containment and the actual section/empty-state keys.
             for key in [
                 "connections-recent-queries",
                 "connections-recent-card",

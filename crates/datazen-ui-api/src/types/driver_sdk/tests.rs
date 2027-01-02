@@ -30,7 +30,6 @@ fn saved_tunnel_summaries_stay_secret_free_and_narrow_to_real_strategies() {
         name: "Prod Bastion".into(),
         kind: SavedTunnelKind::WebSocket,
     };
-    // Exactly three keys — no credential leg exists to leak.
     assert_eq!(
         encode(&summary),
         serde_json::json!({ "id": "t1", "name": "Prod Bastion", "kind": "websocket" })
@@ -57,14 +56,12 @@ fn tunnel_usage_keeps_two_parallel_lists() {
 
 #[test]
 fn table_options_snapshot_mirrors_the_driver_api_skip_wire() {
-    // Absent stays absent (the twin's own emission)…
     let bare = TableOptionsSnapshot {
         comment: None,
         engine: None,
         charset: None,
     };
     assert_eq!(encode(&bare), serde_json::json!({}));
-    // …while each leg can carry a value…
     let full = TableOptionsSnapshot {
         comment: Some("facts since 2019".into()),
         engine: Some("InnoDB".into()),
@@ -78,8 +75,6 @@ fn table_options_snapshot_mirrors_the_driver_api_skip_wire() {
             "charset": "utf8mb4",
         })
     );
-    // …and explicit `null` payloads decode too (the `?: string | null`
-    // union's other leg).
     let from_nulls: TableOptionsSnapshot =
         decode(serde_json::json!({ "comment": null, "engine": null, "charset": null }));
     assert_eq!(from_nulls, bare);

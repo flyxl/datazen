@@ -1,17 +1,3 @@
-//! T054-S2 coder tests: `ColumnPresentationDialog` 的对话框组件 +
-//! 状态 + 保存/开启接线 + 渲染（`column_presentation_plan.rs`、
-//! `column_presentation_dialog_state.rs`、
-//! `column_presentation_dialog_view.rs`）。
-//!
-//! 覆盖：语义种、来源键与快照剥离、样本、规则匹配、计划决策顺序、
-//! 预览四种结果、状态机（打开重建 / 草稿补丁 / 保存两路 / 开启两
-//! 路 / outbox）、渲染（标题、总开关提示、贡献缺失 T11、来源行、
-//! 模式切换、custom 表单、预览框、无来源禁用、就地报错）。
-//!
-//! 时间引擎是接线口：测试用桩 presenter（unix 秒/毫秒 → UTC ISO、
-//! 原生带时区串 → UTC ISO，其余 `not-applicable`），只证“候选覆盖
-//! 与样本走到了 presenter、结果回到了预览”，不等同真实时间引擎
-//! （T253/T209/T274 的活；PRD 的 +08:00 锚点由那几片 pin）。
 
 use std::rc::Rc;
 
@@ -53,16 +39,11 @@ use datazen_ui::i18n::t;
 use datazen_ui::support::formatters::format_timestamp;
 use datazen_ui::ui::kit::kit;
 
-// ---------------------------------------------------------------------------
-// 桩与构造器
-// ---------------------------------------------------------------------------
 
-/// 桩已知性：只认 Asia/Shanghai 与 Europe/London（与 S1 审计同一桩）。
 fn known(name: &str) -> bool {
     matches!(name, "Asia/Shanghai" | "Europe/London")
 }
 
-/// React 测试的 GLOBAL_OPTIONS：native / iso-tz / IANA Asia/Shanghai。
 fn global_options_json() -> Value {
     json!({
         "interpretation": { "kind": "native" },
@@ -162,9 +143,6 @@ fn registry_with_timestamp() -> ValuePresentationRegistry {
     registry
 }
 
-/// 测试桩 presenter：只证接线，不冒充时间引擎。unix 秒/毫秒数字与
-/// 原生带时区串走已有的 UTC 归一化；其余一律 `not-applicable`，
-/// null → `null`（与 `timestampContribution.ts` 的门禁顺序一致）。
 fn presenter_stub() -> TimestampPresenter {
     Rc::new(
         |options: &TimestampOptions,
@@ -259,9 +237,6 @@ fn plan_column(name: &str, data_type: &str) -> PresentationPlanColumn {
     }
 }
 
-// ---------------------------------------------------------------------------
-// 语义种 / 来源键 / 样本
-// ---------------------------------------------------------------------------
 
 #[test]
 fn semantic_kind_maps_cell_types() {
@@ -395,12 +370,9 @@ fn snapshot_without_override_removes_only_that_key() {
     );
     let stripped = snapshot_without_column_override(&snapshot, Some(&source()), "epoch_ms");
     assert!(stripped.overrides.is_empty());
-    // 原快照不动。
     assert_eq!(snapshot.overrides.len(), 1);
-    // 无条目时返回等值快照。
     let same = snapshot_without_column_override(&snapshot, Some(&source()), "other");
     assert_eq!(same, snapshot);
-    // 无来源列时返回等值快照。
     let no_source = snapshot_without_column_override(&snapshot, None, "epoch_ms");
     assert_eq!(no_source, snapshot);
 }
@@ -430,9 +402,6 @@ fn override_from_snapshot_falls_back_to_inherit() {
     );
 }
 
-// ---------------------------------------------------------------------------
-// 规则匹配
-// ---------------------------------------------------------------------------
 
 #[test]
 fn rule_matching_exact_regex_and_conditions() {
@@ -466,7 +435,6 @@ fn rule_matching_exact_regex_and_conditions() {
         },
         "created_ms"
     ));
-    // `i` 折叠大小写（共享引擎为 Unicode 折叠）。
     assert!(match_name_pattern(
         &ValuePresentationNamePattern::Regex {
             source: "^EPOCH_.*".to_owned(),
@@ -474,7 +442,6 @@ fn rule_matching_exact_regex_and_conditions() {
         },
         "epoch_ms"
     ));
-    // 未验证的非法 pattern 编译失败 → 不匹配（TS 的防御性 catch）。
     assert!(!match_name_pattern(
         &ValuePresentationNamePattern::Regex {
             source: "(".to_owned(),
@@ -482,7 +449,6 @@ fn rule_matching_exact_regex_and_conditions() {
         },
         "epoch_ms"
     ));
-    // 表级条件缺失时不满足。
     let no_table = ValuePresentationRuleContext {
         table: None,
         ..context
@@ -535,7 +501,6 @@ fn registry_register_rejects_duplicates_and_unregister_bumps_revision() {
         .expect("register the bundled timestamp contribution");
     assert_eq!(registry.revision(), 1);
     assert!(registry.get(TIMESTAMP_CONTRIBUTION_ID).is_some());
-    // 重复注册被拒：一个 id 只允许一个在场贡献，绝不覆盖。
     assert!(
         registry
             .register(
@@ -544,7 +509,6 @@ fn registry_register_rejects_duplicates_and_unregister_bumps_revision() {
             .is_err()
     );
     assert_eq!(registry.revision(), 1);
-    // 注销不在场的贡献不动 revision；在场的删掉并 +1。
     registry.unregister("datazen.nope");
     assert_eq!(registry.revision(), 1);
     registry.unregister(TIMESTAMP_CONTRIBUTION_ID);
@@ -576,7 +540,6 @@ fn rule_matching_checks_every_condition() {
         options: valid_unix_ms_options(),
     };
     assert!(match_value_presentation_rule(&full, &context));
-    // 每个条件失配都让整条规则不命中。
     for (label, mismatch) in [
         (
             "connection",
@@ -635,9 +598,6 @@ fn rule_matching_checks_every_condition() {
     }
 }
 
-// ---------------------------------------------------------------------------
-// 计划决策顺序
-// ---------------------------------------------------------------------------
 
 #[test]
 fn plan_raw_override_is_raw_without_presenter() {
@@ -669,7 +629,6 @@ fn plan_raw_override_is_raw_without_presenter() {
 #[test]
 fn plan_custom_override_ready_invalid_and_missing() {
     let presenter = presenter_stub();
-    // 合法 custom → ready，presenter 出文本。
     let snapshot = snapshot_with(
         global_options_json(),
         false,
@@ -697,11 +656,9 @@ fn plan_custom_override_ready_invalid_and_missing() {
             interpretation: Some("unix".to_owned()),
         }
     );
-    // custom bypass enabled 门禁：快照里总开关是关的，仍 ready。
     assert!(!snapshot
         .enabled_renderer_ids
         .contains(&TIMESTAMP_CONTRIBUTION_ID.to_owned()));
-    // 非法 options → invalid-config。
     let bad = snapshot_with(
         global_options_json(),
         true,
@@ -722,7 +679,6 @@ fn plan_custom_override_ready_invalid_and_missing() {
         Some(&presenter),
     );
     assert_eq!(plan.status(), ColumnPresentationStatus::InvalidConfig);
-    // 贡献缺失 → missing-renderer。
     let plan = build_column_presentation_plan(
         &plan_column("epoch_ms", "bigint"),
         Some(&source()),
@@ -739,7 +695,6 @@ fn plan_default_route_checks_enabled_contribution_config_version() {
     let presenter = presenter_stub();
     let registry = registry_with_timestamp();
     let column = plan_column("created_at", "timestamptz");
-    // 总开关关 → disabled。
     let snapshot = snapshot_with(global_options_json(), false, Vec::new(), Vec::new());
     let plan = build_column_presentation_plan(
         &column,
@@ -749,7 +704,6 @@ fn plan_default_route_checks_enabled_contribution_config_version() {
         Some(&presenter),
     );
     assert_eq!(plan.status(), ColumnPresentationStatus::Disabled);
-    // 贡献缺失 → missing-renderer。
     let snapshot = make_snapshot();
     let plan = build_column_presentation_plan(
         &column,
@@ -759,7 +713,6 @@ fn plan_default_route_checks_enabled_contribution_config_version() {
         Some(&presenter),
     );
     assert_eq!(plan.status(), ColumnPresentationStatus::MissingRenderer);
-    // 配置缺失 → missing-config。
     let plan = build_column_presentation_plan(
         &column,
         Some(&source()),
@@ -768,7 +721,6 @@ fn plan_default_route_checks_enabled_contribution_config_version() {
         Some(&presenter),
     );
     assert_eq!(plan.status(), ColumnPresentationStatus::MissingConfig);
-    // 版本不一致 → invalid-config。
     let plan = build_column_presentation_plan(
         &column,
         Some(&source()),
@@ -777,7 +729,6 @@ fn plan_default_route_checks_enabled_contribution_config_version() {
         Some(&presenter),
     );
     assert_eq!(plan.status(), ColumnPresentationStatus::InvalidConfig);
-    // 非时间列 → default。
     let plan = build_column_presentation_plan(
         &plan_column("name", "text"),
         Some(&source()),
@@ -787,7 +738,6 @@ fn plan_default_route_checks_enabled_contribution_config_version() {
     );
     assert_eq!(plan.status(), ColumnPresentationStatus::Default);
     assert_eq!(plan.reason(), Some("no-renderer"));
-    // 全通 → ready。
     let plan = build_column_presentation_plan(
         &column,
         Some(&source()),
@@ -823,7 +773,6 @@ fn plan_rule_hit_sets_matched_rule_name() {
             interpretation: Some("unix".to_owned()),
         }
     );
-    // 贡献缺失时规则不报规则错，落到默认路由（number 列 → default）。
     let plan = build_column_presentation_plan(
         &plan_column("epoch_ms", "bigint"),
         Some(&source()),
@@ -853,9 +802,6 @@ fn plan_without_presenter_falls_back_to_plan_error() {
     );
 }
 
-// ---------------------------------------------------------------------------
-// 预览
-// ---------------------------------------------------------------------------
 
 #[test]
 fn preview_inherit_raw_custom_and_unavailable() {
@@ -863,7 +809,6 @@ fn preview_inherit_raw_custom_and_unavailable() {
     let registry = registry_with_timestamp();
     let column = plan_column("epoch_ms", "bigint");
     let sample = json!(1705316400000i64);
-    // inherit + 规则命中 → presenter 文本。
     let snapshot = snapshot_with(
         global_options_json(),
         true,
@@ -887,7 +832,6 @@ fn preview_inherit_raw_custom_and_unavailable() {
             sample: sample.clone(),
         }
     );
-    // raw → unchanged raw-override。
     let preview = compute_column_presentation_preview(
         &ColumnPresentationOverride::Raw,
         &column,
@@ -904,7 +848,6 @@ fn preview_inherit_raw_custom_and_unavailable() {
             sample: sample.clone(),
         }
     );
-    // custom → presenter 文本。
     let preview = compute_column_presentation_preview(
         &ColumnPresentationOverride::Custom {
             renderer_id: TIMESTAMP_CONTRIBUTION_ID.to_owned(),
@@ -925,7 +868,6 @@ fn preview_inherit_raw_custom_and_unavailable() {
             sample: sample.clone(),
         }
     );
-    // custom + 非法 options → invalid（路径与 TS validateTimestampOptions 一致）。
     let preview = compute_column_presentation_preview(
         &ColumnPresentationOverride::Custom {
             renderer_id: TIMESTAMP_CONTRIBUTION_ID.to_owned(),
@@ -944,7 +886,6 @@ fn preview_inherit_raw_custom_and_unavailable() {
             .iter()
             .any(|problem| problem.path == "interpretation"));
     }
-    // 贡献缺失 → unavailable。
     let preview = compute_column_presentation_preview(
         &ColumnPresentationOverride::Custom {
             renderer_id: TIMESTAMP_CONTRIBUTION_ID.to_owned(),
@@ -963,7 +904,6 @@ fn preview_inherit_raw_custom_and_unavailable() {
             sample: sample.clone()
         }
     );
-    // 无 presenter → plan-error 回退（不是编造的文本）。
     let preview = compute_column_presentation_preview(
         &ColumnPresentationOverride::Custom {
             renderer_id: TIMESTAMP_CONTRIBUTION_ID.to_owned(),
@@ -985,14 +925,10 @@ fn preview_inherit_raw_custom_and_unavailable() {
     );
 }
 
-// ---------------------------------------------------------------------------
-// U+FEFF 判定（S1 tester 非阻塞发现 1 的 pin）
-// ---------------------------------------------------------------------------
 
 #[test]
 fn renderer_id_with_feff_trims_like_javascript() {
     let options = valid_unix_ms_options().to_json();
-    // 首尾 U+FEFF 是 JS 空白：trim 后合法。
     let trailing = json!({
         "mode": "custom",
         "rendererId": "datazen.timestamp\u{feff}",
@@ -1005,7 +941,6 @@ fn renderer_id_with_feff_trims_like_javascript() {
         "options": options,
     });
     assert!(validate_column_presentation_override(&leading).is_ok());
-    // 名内 U+FEFF 是空白：非法。
     let inner = json!({
         "mode": "custom",
         "rendererId": "datazen\u{feff}.timestamp",
@@ -1017,9 +952,6 @@ fn renderer_id_with_feff_trims_like_javascript() {
     );
 }
 
-// ---------------------------------------------------------------------------
-// 状态机
-// ---------------------------------------------------------------------------
 
 #[test]
 fn open_dialog_rebuilds_draft_from_stored_custom_override() {
@@ -1045,7 +977,6 @@ fn open_dialog_defaults_number_columns_to_unix_milliseconds() {
         state.draft().interpretation,
         InterpretationChoice::UnixMilliseconds
     );
-    // 文本列默认 native。
     let mut config = dialog_config();
     config.column_name = "name".to_owned();
     config.column_type = Some("varchar".to_owned());
@@ -1061,7 +992,6 @@ fn open_dialog_clears_errors_and_rebuilds_on_reopen() {
         ..ColumnPresentationDraftPatch::default()
     });
     assert_eq!(state.draft().mode, PresentationMode::Raw);
-    // 人为置一个错误，再重开：错误清掉、草稿重建。
     state.save_failed();
     assert!(state.error().is_some());
     state.open_dialog(&make_snapshot());
@@ -1096,7 +1026,6 @@ fn choose_select_accepts_valid_and_ignores_invalid() {
         InterpretationChoice::UnixSeconds
     );
     assert!(!state.is_select_open(ColumnPresentationSelect::Interpretation));
-    // 非法值忽略，草稿不动。
     state.choose_select(ColumnPresentationSelect::Interpretation, "bogus");
     assert_eq!(
         state.draft().interpretation,
@@ -1152,7 +1081,6 @@ fn global_options_from_snapshot() {
     );
     assert_eq!(state.global_options(&bad), None);
     assert_eq!(state.global_options(&snapshot_without_config()), None);
-    // S1 入口同义：快照扩展没动 configs 语义。
     assert_eq!(
         global_timestamp_options_from_snapshot(&make_snapshot()).map(|options| options.format),
         Some(TimestampOutputFormat::IsoTz)
@@ -1175,20 +1103,17 @@ fn time_enabled_and_contribution_missing() {
 
 #[test]
 fn sample_prefers_caller_value_then_fallback() {
-    // 调用方给真实行值。
     let mut config = dialog_config();
     config.sample_value = Some(json!("2024-01-15T10:00:00Z"));
     let state = open_state(config, &make_snapshot());
     let (sample, has_sample) = state.sample();
     assert_eq!(sample, json!("2024-01-15T10:00:00Z"));
     assert!(has_sample);
-    // 缺省时按语义种给锚点。
     let state = open_state(dialog_config(), &make_snapshot());
     let (sample, has_sample) = state.sample();
     assert_eq!(sample, json!(1705316400000i64));
     assert!(has_sample);
     assert_eq!(state.sample_text(), "1705316400000");
-    // 文本列无样本。
     let mut config = dialog_config();
     config.column_name = "name".to_owned();
     config.column_type = Some("varchar".to_owned());
@@ -1196,7 +1121,6 @@ fn sample_prefers_caller_value_then_fallback() {
     let (sample, has_sample) = state.sample();
     assert_eq!(sample, Value::Null);
     assert!(!has_sample);
-    // 显式 null 也是样本（调用方给了值）。
     let mut config = dialog_config();
     config.sample_value = Some(Value::Null);
     let state = open_state(config, &make_snapshot());
@@ -1228,9 +1152,7 @@ fn draft_problems_cover_iana_branches() {
         mode: Some(PresentationMode::Custom),
         ..ColumnPresentationDraftPatch::default()
     });
-    // 默认草稿（number 列 + unix-ms + 全局 iana Shanghai）合法。
     assert!(state.draft_problems(&known).is_empty());
-    // 展示 IANA 名内空白非法。
     state.set_display_iana_name("Asia/Shang hai");
     assert_eq!(
         state.draft_problems(&known),
@@ -1239,13 +1161,11 @@ fn draft_problems_cover_iana_branches() {
             "expected a valid IANA time zone name"
         )]
     );
-    // 格式合法但未知 → unknown。
     state.set_display_iana_name("Mars/Olympus");
     assert_eq!(
         state.draft_problems(&known),
         vec![problem("displayTimeZone.name", "unknown time zone name")]
     );
-    // 源时区只在 text / native 下校验。
     state.set_display_iana_name("Asia/Shanghai");
     state.set_source_iana_name("Mars/Olympus");
     state.update_draft(ColumnPresentationDraftPatch {
@@ -1264,7 +1184,6 @@ fn draft_problems_cover_iana_branches() {
         state.draft_problems(&known),
         vec![problem("sourceTimeZone.name", "unknown time zone name")]
     );
-    // 非 custom 不校验。
     state.update_draft(ColumnPresentationDraftPatch {
         mode: Some(PresentationMode::Raw),
         ..ColumnPresentationDraftPatch::default()
@@ -1272,9 +1191,6 @@ fn draft_problems_cover_iana_branches() {
     assert!(state.draft_problems(&known).is_empty());
 }
 
-// ---------------------------------------------------------------------------
-// 保存 / 开启
-// ---------------------------------------------------------------------------
 
 fn custom_state() -> ColumnPresentationDialogState {
     let mut state = open_state(dialog_config(), &make_snapshot());
@@ -1346,10 +1262,8 @@ fn save_default_records_persist_and_host_answers() {
     assert_eq!(saved_source, &source());
     assert_eq!(column_name, "epoch_ms");
     assert_eq!(column_override, &draft_to_column_override(&custom_draft()));
-    // 保存中二次保存是 no-op（按钮禁用 + in-flight guard）。
     state.save(&known);
     assert_eq!(state.save_requests().len(), 1);
-    // 成功 → 关闭。
     state.save_succeeded();
     assert!(!state.saving());
     assert!(!state.is_open());
@@ -1366,7 +1280,6 @@ fn save_failure_reports_in_place_and_stays_open() {
         state.error(),
         Some(t("settings.valuePresentation.saveFailed"))
     );
-    // 用户可重试：错误在下一次保存尝试前由 update_draft 清掉。
     state.update_draft(ColumnPresentationDraftPatch {
         format: Some(TimestampOutputFormat::Iso),
         ..ColumnPresentationDraftPatch::default()
@@ -1376,7 +1289,6 @@ fn save_failure_reports_in_place_and_stays_open() {
 
 #[test]
 fn enable_through_callback_and_default_paths() {
-    // 回调路径：只记 OnEnable。
     let mut config = dialog_config();
     config.has_on_enable_time_display = true;
     let mut state = open_state(config, &make_snapshot());
@@ -1389,14 +1301,11 @@ fn enable_through_callback_and_default_paths() {
     state.enable_succeeded();
     assert!(!state.enabling());
     assert!(state.enable_error().is_none());
-    // 再次开启记第二条请求，开启中二次开启是 no-op（第二调必须在
-    // enabling 为真时发，否则它就是一次新的开启）。
     state.enable_time_display(&make_snapshot());
     assert!(state.enabling());
     assert_eq!(state.enable_requests().len(), 2);
     state.enable_time_display(&make_snapshot());
     assert_eq!(state.enable_requests().len(), 2);
-    // 失败就地报错，不假装成功。
     state.enable_failed();
     assert!(!state.enabling());
     assert_eq!(
@@ -1422,7 +1331,6 @@ fn enable_default_uses_global_options_or_native_iso_local() {
             }
         }]
     );
-    // 快照里没有合法全局值 → 默认 native / iso / local。
     let mut state = open_state(dialog_config(), &make_snapshot());
     state.enable_time_display(&snapshot_without_config());
     assert_eq!(
@@ -1438,15 +1346,11 @@ fn enable_default_uses_global_options_or_native_iso_local() {
     );
 }
 
-// ---------------------------------------------------------------------------
-// 来源标签与当前计划（T09-BUG-001）
-// ---------------------------------------------------------------------------
 
 #[test]
 fn effective_source_label_by_mode_and_plan() {
     let presenter = presenter_stub();
     let registry = registry_with_timestamp();
-    // custom / raw → 列覆盖，不看计划。
     let mut state = custom_state();
     let plan = state.current_plan(&make_snapshot(), &registry, Some(&presenter));
     assert_eq!(
@@ -1462,7 +1366,6 @@ fn effective_source_label_by_mode_and_plan() {
         state.effective_source_label(&plan),
         t("columnPresentation.source.override")
     );
-    // inherit + 规则命中 → 规则名。
     let state = open_state(dialog_config(), &make_snapshot());
     let snapshot = snapshot_with(
         global_options_json(),
@@ -1476,7 +1379,6 @@ fn effective_source_label_by_mode_and_plan() {
         state.effective_source_label(&plan),
         t("columnPresentation.source.rule").replace("{name}", "unix-ms")
     );
-    // inherit + 无规则 → 全局默认。
     let plan = state.current_plan(&make_snapshot(), &registry, Some(&presenter));
     assert_eq!(
         state.effective_source_label(&plan),
@@ -1486,8 +1388,6 @@ fn effective_source_label_by_mode_and_plan() {
 
 #[test]
 fn current_plan_inherit_ignores_stored_override() {
-    // 快照里存着本列的 custom 覆盖；草稿为 inherit 时计划按「清除
-    // 覆盖后」建：规则命中（而不是仍存的覆盖优先）。
     let snapshot = snapshot_with(
         global_options_json(),
         true,
@@ -1504,7 +1404,6 @@ fn current_plan_inherit_ignores_stored_override() {
     let registry = registry_with_timestamp();
     let state = open_state(dialog_config(), &snapshot);
     assert_eq!(state.draft().mode, PresentationMode::Custom);
-    // 草稿切到 inherit：计划命中规则，不再是 stored custom。
     let mut state = state;
     state.update_draft(ColumnPresentationDraftPatch {
         mode: Some(PresentationMode::Inherit),
@@ -1513,9 +1412,6 @@ fn current_plan_inherit_ignores_stored_override() {
     let plan = state.current_plan(&snapshot, &registry, Some(&presenter));
     assert_eq!(plan.matched_rule_name(), Some("unix-ms"));
     assert_eq!(plan.status(), ColumnPresentationStatus::Ready);
-    // 反证：不剥离直接建计划会看到 stored custom（本测试只证剥离
-    // 后的计划与它不同 —— stored custom 的 options 与规则相同，
-    // 所以用 matched_rule_name 区分：stored custom 的计划无规则名）。
     let direct = build_column_presentation_plan(
         &plan_column("epoch_ms", "bigint"),
         Some(&source()),
@@ -1526,9 +1422,6 @@ fn current_plan_inherit_ignores_stored_override() {
     assert_eq!(direct.matched_rule_name(), None);
 }
 
-// ---------------------------------------------------------------------------
-// 渲染（Runtime）
-// ---------------------------------------------------------------------------
 
 struct Scene {
     state: ColumnPresentationDialogState,
@@ -1622,7 +1515,6 @@ fn click<S>(runtime: &mut Runtime<S>, key: &str) {
     runtime.frame(0.0);
 }
 
-/// 滚到预览区底部，验证滚动正文不会移走保存操作。
 fn scroll_dialog_body_to_end(runtime: &mut Runtime<Scene>) {
     let (bx, by) = runtime
         .find("column-presentation-dialog")
@@ -1677,7 +1569,6 @@ fn not_enabled_block_shows_and_hides_with_switch() {
         text_of(&runtime, "column-presentation-not-enabled-text"),
         t("columnPresentation.notEnabled")
     );
-    // 总开关开时提示消失。
     let runtime = scene_runtime(open_scene(dialog_config()));
     assert!(maybe(&runtime, "column-presentation-not-enabled").is_none());
 }
@@ -1688,8 +1579,6 @@ fn contribution_missing_notice_follows_registry_while_open() {
     scene.registry = ValuePresentationRegistry::new();
     let mut runtime = scene_runtime(scene);
     assert!(maybe(&runtime, "column-presentation-contribution-missing").is_some());
-    // 面板打开期间重注册：提示即时消失（T11，不依赖父级快照重建）。
-    // 直接改 `runtime.state` 不会脏标记，必须 `settle_all()` 强制重跑 view。
     runtime.state.registry = registry_with_timestamp();
     runtime.settle_all();
     runtime.frame(0.0);
@@ -1719,15 +1608,12 @@ fn effective_source_row_shows_rule_name() {
 #[test]
 fn pressing_raw_mode_hides_custom_form() {
     let mut scene = open_scene(dialog_config());
-    // 先切到 custom：表单出现。
     scene.state.update_draft(ColumnPresentationDraftPatch {
         mode: Some(PresentationMode::Custom),
         ..ColumnPresentationDraftPatch::default()
     });
     let mut runtime = scene_runtime(scene);
-    // kit Select 挂载的 trigger key 是 `{key}-trigger`（见视图模块头的 Key 约定）。
     assert!(maybe(&runtime, "column-presentation-interpretation-trigger").is_some());
-    // 点 raw（第二项）：表单消失。
     click(&mut runtime, "column-presentation-mode-item-1");
     assert!(maybe(&runtime, "column-presentation-interpretation-trigger").is_none());
     assert_eq!(runtime.state.state.draft().mode, PresentationMode::Raw);
@@ -1741,8 +1627,6 @@ fn custom_form_shows_iana_input_when_display_kind_is_iana() {
         ..ColumnPresentationDraftPatch::default()
     });
     let mut runtime = scene_runtime(scene);
-    // 全局默认显示时区就是 IANA Asia/Shanghai，所以切到 custom 后 IANA
-    // 输入一开始就在；先切 local 让它消失，再切回 iana 让它出现。
     assert!(maybe(&runtime, "column-presentation-display-iana-name").is_some());
     runtime
         .state
@@ -1758,7 +1642,6 @@ fn custom_form_shows_iana_input_when_display_kind_is_iana() {
     runtime.settle_all();
     runtime.frame(0.0);
     assert!(maybe(&runtime, "column-presentation-display-iana-name").is_some());
-    // 源时区选择只在 text / native 下出现；unix-ms 下没有（trigger key 同理）。
     assert!(maybe(&runtime, "column-presentation-source-timezone-trigger").is_none());
 }
 
@@ -1843,7 +1726,6 @@ fn save_failure_shows_error_in_place() {
     let mut runtime = scene_runtime(scene);
     runtime.state.state.save(&known);
     runtime.state.state.save_failed();
-    // 直接调状态机不经过 runtime 事件，必须 `settle_all()` 强制重跑 view。
     runtime.settle_all();
     runtime.frame(0.0);
     assert!(maybe(&runtime, "column-presentation-error").is_some());

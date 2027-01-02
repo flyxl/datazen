@@ -1,5 +1,3 @@
-//! Shared presentation for native Dashboard overlays.
-//! Callers own the data, actions, and focus restoration for each session.
 use super::run_history_drawer::{DRAWER_MAX_W, LIST_W, SCRIM_ALPHA};
 use crate::ui::button::{self, KeyedButton};
 use crate::{
@@ -27,7 +25,6 @@ pub(super) fn close_icon(
     crate::ui::dialog::focused_enter(icon, key.into(), close)
 }
 
-/// The same keys identify the selected control when the caller restores focus.
 pub(super) fn view_buttons(
     k: &Kit,
     show_chart: bool,

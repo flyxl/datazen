@@ -1,5 +1,3 @@
-//! Keep the identifier and display string of a UI choice on the same row.
-//! Parsing and unknown-value handling remain specific to each control.
 macro_rules! choice_labels {
     (
         $(#[$a:meta])* $va:vis fn $value:ident;

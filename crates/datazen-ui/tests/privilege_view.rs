@@ -1,5 +1,3 @@
-//! T495: `PrivilegeView` port — tree grouping, keys, actions, empty/loading
-//! states and two-window/two-palette geometry.
 
 use std::rc::Rc;
 
@@ -64,10 +62,6 @@ fn view(s: &Probe, _cx: &mut Cx<Probe>) -> El {
     let host = PrivilegeHostPort {
         on_action: Some(Rc::new(|st: &mut Probe, action| st.events.push(action))),
     };
-    // The actual Native host mounts this same real form in the modal layer.
-    // Its overlay/confirmation lifecycle is separately exercised in real PG
-    // E2E. Here mount the genuine shared component, not the removed inline
-    // panel surrogate.
     if let Some(grant) = s.grant.as_ref().filter(|_| s.vm.show_grant) {
         return col().w_full().h_full().child(grant_dialog(
             grant,
@@ -388,12 +382,7 @@ fn panel_fits_both_windows_in_both_palettes() {
     }
 }
 
-// ── T495 independent audit (appended; reuses this module's Probe) ────────
 
-/// React `ByObjectView` gives each privilege leaf a revoke button
-/// (`PrivilegeView.tsx:718-721`, `:741-744`) carrying the table/schema as the
-/// revoke object. The port's `privilege_tree` never gives a revoke target to
-/// by-object nodes, so no revoke affordance is mounted at all.
 #[test]
 fn audit_by_object_view_offers_revoke() {
     let mut p = probe();
@@ -416,9 +405,6 @@ fn audit_by_object_view_offers_revoke() {
     );
 }
 
-/// React `ByUserView` table leaves revoke with `tableName` as the object
-/// (`PrivilegeView.tsx:574`). The port stores `(privilege, None)` for table
-/// leaves (`model.rs:143-146`), so the emitted object name is empty.
 #[test]
 fn audit_by_user_table_revoke_pins_the_table_name() {
     let mut p = probe();
@@ -436,9 +422,6 @@ fn audit_by_user_table_revoke_pins_the_table_name() {
     );
 }
 
-/// React's role-level leaf (`PrivilegeView.tsx:531-537`) passes no `onRevoke`,
-/// so it renders no per-privilege X. The port gives every by-user leaf a
-/// revoke target through `revoke_user`, including the role-level ones.
 #[test]
 fn audit_role_level_leaf_has_no_revoke() {
     let mut p = probe();
@@ -454,9 +437,6 @@ fn audit_role_level_leaf_has_no_revoke() {
     );
 }
 
-/// React's `ByObjectView` has no drop-user button (only `ByUserView` does,
-/// gated by `supportsDropUser` at `PrivilegeView.tsx:500-514`). The port's
-/// `tree_node` adds one to every `user-*` node regardless of view mode.
 #[test]
 fn audit_by_object_view_has_no_drop_user() {
     let mut p = probe();

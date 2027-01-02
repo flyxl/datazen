@@ -1,5 +1,3 @@
-//! Native single-tenant persistent references. Inspect one live snapshot per
-//! repository; the caller must re-read evidence at the eventual save boundary.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -21,8 +19,6 @@ pub(crate) fn persistent_workflow_and_dashboard_impact(
     let mut seen = BTreeSet::new();
     let mut workflows_complete = false;
     let mut dashboards_complete = false;
-    // Claim neither category if the owner is invalid or its repository isn't
-    // readable. Never return repository errors containing paths or YAML.
     if !connection_id.is_empty() {
         if let Ok(records) = workflows.state.lock() {
             workflows_complete = true;

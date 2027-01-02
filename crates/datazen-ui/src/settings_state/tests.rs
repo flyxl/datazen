@@ -24,12 +24,10 @@ fn shell_preferences_without_projection_keep_distinct_legacy_fallbacks() {
 
 #[test]
 fn the_backend_sets_match_the_react_tables() {
-    // The 12-section page in order.
     let all = all_settings_sections();
     assert_eq!(all.len(), 12);
     assert_eq!(all[0], "general");
     assert_eq!(all[11], "extensions");
-    // The native-host seven.
     assert_eq!(
         DESKTOP_SETTINGS_SECTIONS,
         [
@@ -42,7 +40,6 @@ fn the_backend_sets_match_the_react_tables() {
             "extensions"
         ]
     );
-    // The filter keeps the page's order, not the input's.
     let web = [
         "behavior",
         "general",
@@ -62,12 +59,8 @@ fn the_backend_sets_match_the_react_tables() {
         ],
         "the page order rules"
     );
-    // An empty set shows nothing.
     assert!(settings_sections_for_backend(&[]).is_empty());
-    // The full set shows everything.
     assert_eq!(settings_sections_for_backend(&all).len(), 12);
-    // Unknown ids drop (a web build's narrower set never
-    // invents sections).
     assert_eq!(settings_sections_for_backend(&["nope", "general"]).len(), 1);
 }
 
@@ -167,8 +160,6 @@ fn live_editor_builds_from_one_typed_projection_or_one_legacy_read() {
         assert_eq!(state.editor_preferences(), configured);
         assert_eq!(reads.replace((0, 0)), expected);
 
-        // Exercise the actual Settings and CodeEditor builders, not a test
-        // facsimile of their preference access.
         state.active = crate::types::Section::Settings;
         state.set_settings_section("editor");
         reads.set((0, 0));
@@ -183,8 +174,6 @@ fn live_editor_builds_from_one_typed_projection_or_one_legacy_read() {
         assert_eq!(reads.get(), expected);
     }
 
-    // Successful but empty authority must not silently revive the demo's
-    // local value. Only unsupported/error preserves the legacy memory path.
     let mut state = AppState::default();
     state
         .workspace

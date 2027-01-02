@@ -1,9 +1,6 @@
-//! Shared column descriptors for the table and row detail views.
 
 #[derive(Clone, Debug, Default)]
 pub struct Column {
-    /// React's list key (`key={col.id}`); Rune derives element keys from the
-    /// column index, so this is kept for the port's parity only.
     pub id: String,
     pub name: String,
     pub ty: Option<String>,

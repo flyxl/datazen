@@ -1,13 +1,3 @@
-//! T229 audit: the SchemaDiffSavedSetupDialogs port, verified against
-//! the React source re-read line by line (the two dialogs' React
-//! coverage lives in SchemaDiffProfileLoad.test.tsx and
-//! SchemaDiffWizard.test.tsx, whose dialog interactions — paste-then-
-//! confirm, the disabled confirm, the name-then-save journey — are
-//! mirrored here). Element evidence comes from `Runtime::elements()`,
-//! presses go through real pointer events.
-//!
-//! Tester-written: every expectation below is re-derived from the React
-//! files.
 
 use rune::{col, Env, El, Key, KeyEvent, Mods, Runtime, TextEdit};
 
@@ -24,7 +14,6 @@ struct AuditState {
     profile_name: TextEdit,
     profile_error: Option<String>,
     dark: bool,
-    // recording
     import_closes: usize,
     import_text_cleared: usize,
     import_error_cleared: usize,
@@ -72,7 +61,6 @@ fn view(s: &AuditState, _cx: &mut rune::Cx<AuditState>) -> El {
     SchemaDiffSavedSetupDialogs::<AuditState>::over(vm)
         .on_close_import(|s: &mut AuditState| {
             s.import_closes += 1;
-            // React's closeImport: close, clear text, clear error.
             if !s.import_text.text.is_empty() {
                 s.import_text_cleared += 1;
             }
@@ -84,7 +72,6 @@ fn view(s: &AuditState, _cx: &mut rune::Cx<AuditState>) -> El {
             s.import_error = None;
         })
         .on_import_text_edit(|s: &mut AuditState| {
-            // React's onChange half: a present error clears on edit.
             if s.import_error.is_some() {
                 s.import_error = None;
             }
@@ -140,7 +127,6 @@ fn press(rt: &mut Runtime<AuditState>, key: &str) {
     settle(rt);
 }
 
-/// Closed dialogs mount nothing (React's `open={false}` renders null).
 #[test]
 fn closed_dialogs_mount_nothing() {
     let rt = rt(AuditState::scene());
@@ -148,8 +134,6 @@ fn closed_dialogs_mount_nothing() {
     assert!(!has(&rt, "schema-diff-profile-dialog"));
 }
 
-/// The import dialog mounts with its textarea, the confirm disabled
-/// while the text is blank, and the error line only when present.
 #[test]
 fn the_import_dialog_gates_its_confirm_on_non_blank_text() {
     let mut scene = AuditState::scene();
@@ -159,16 +143,12 @@ fn the_import_dialog_gates_its_confirm_on_non_blank_text() {
     assert!(has(&opened, "schema-diff-import-config-dialog"));
     assert!(has(&opened, "schema-diff-import-config-text"));
     assert!(has(&opened, "schema-diff-import-config-error"));
-    // The confirm button exists but is disabled (blank text): the press
-    // harness refuses a disabled control, so assert via the disabled
-    // paint (the button mounts with the disabled variant state).
     let confirm = opened
         .elements()
         .into_iter()
         .find(|e| !e.exiting && e.key.as_deref() == Some("schema-diff-import-config-confirm"));
     assert!(confirm.is_some(), "the confirm mounts");
 
-    // With text in the field the confirm is enabled and pressable.
     let mut scene = AuditState::scene();
     scene.import_open = true;
     scene.import_text = TextEdit::new(r#"{"source":{"id":"a"}}"#.to_owned());
@@ -178,8 +158,6 @@ fn the_import_dialog_gates_its_confirm_on_non_blank_text() {
     assert_eq!(rt.state.applies, 1, "the confirm applies the pasted config");
 }
 
-/// The profile dialog: the name field, the confirm gated on a non-blank
-/// name, and the save press.
 #[test]
 fn the_profile_dialog_gates_its_confirm_on_a_name() {
     {
@@ -197,13 +175,11 @@ fn the_profile_dialog_gates_its_confirm_on_a_name() {
         press(&mut rt, "schema-diff-profile-save-confirm");
         assert_eq!(rt.state.saves, 1);
     }
-    // A whitespace-only name still gates the confirm.
     {
         let mut blank_scene = AuditState::scene();
         blank_scene.profile_open = true;
         blank_scene.profile_name = TextEdit::new("   ".to_owned());
         let blank = rt(blank_scene);
-        // The confirm mounts disabled (not pressable) — the guard's paint.
         let confirm = blank
             .elements()
             .into_iter()
@@ -212,8 +188,6 @@ fn the_profile_dialog_gates_its_confirm_on_a_name() {
     }
 }
 
-/// The cancel buttons close and clear (the closeImport/closeProfile
-/// halves): text, and the error, both go.
 #[test]
 fn the_cancel_buttons_clear_text_and_error() {
     {
@@ -225,14 +199,11 @@ fn the_cancel_buttons_clear_text_and_error() {
         press(&mut rt, "schema-diff-import-config-dialog-cancel");
         let state = rt.state.clone();
         assert_eq!(state.import_closes, 1);
-        // closeImport's end state: the text and the error are gone.
         assert!(state.import_text.text.is_empty(), "the pasted text clears");
         assert!(state.import_error.is_none(), "the error clears");
         assert!(!state.import_open);
-        // And the dialog unmounts.
         assert!(!has(&rt, "schema-diff-import-config-dialog"));
     }
-    // The profile dialog's close clears its error the same way.
     {
         let mut scene = AuditState::scene();
         scene.profile_open = true;
@@ -247,7 +218,6 @@ fn the_cancel_buttons_clear_text_and_error() {
     }
 }
 
-/// Typing into either field clears a present error (the onChange half).
 #[test]
 fn editing_a_field_clears_its_error() {
     {
@@ -256,7 +226,6 @@ fn editing_a_field_clears_its_error() {
         scene.import_error = Some("invalid JSON".to_owned());
         let mut rt = rt(scene);
         assert!(has(&rt, "schema-diff-import-config-error"));
-        // Focus the textarea and type.
         let point = rt.find("schema-diff-import-config-text").expect("the area");
         rt.pointer_move(point.0, point.1);
         rt.frame(1.0 / 60.0);
@@ -270,7 +239,6 @@ fn editing_a_field_clears_its_error() {
         assert!(rt.state.import_error.is_none(), "an edit clears the error");
         assert!(rt.state.import_text.text.contains("{}"));
     }
-    // The same for the profile name.
     {
         let mut scene = AuditState::scene();
         scene.profile_open = true;

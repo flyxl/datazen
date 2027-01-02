@@ -89,7 +89,6 @@ fn absent_default_and_legacy_settings_never_enroll_without_explicit_write() {
     assert_eq!(publish(f.anchor()), Publication::NotEnabled);
     assert!(!f.consent.exists());
     assert!(!f.diagnostics().exists());
-    // Simulate an unrelated Settings save which normalizes duplicate keys.
     let normal: serde_json::Value = serde_json::from_slice(old).unwrap();
     fs::write(&settings, serde_json::to_vec(&normal).unwrap()).unwrap();
     assert_eq!(publish(f.anchor()), Publication::NotEnabled);
@@ -320,7 +319,6 @@ fn same_uid_noncooperating_race_rechecks_target_and_never_removes_foreign_stage(
     let anchor = f.anchor();
     let lock = anchor.lock(true).ok().unwrap();
     let absent = ConsentEntry::read(&anchor.root).ok().unwrap();
-    // Intentionally bypass the advisory lock, like an ordinary owner edit.
     assert_eq!(
         anchor.write_consent(&absent, true, || f.private(NO)),
         ConsentPersistence::Stale

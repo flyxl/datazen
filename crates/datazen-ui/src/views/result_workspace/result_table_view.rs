@@ -1,4 +1,3 @@
-//! The selected query result table, backed by the native virtualized grid.
 
 pub(crate) mod cells;
 use crate::ui::layout;
@@ -44,10 +43,6 @@ pub(crate) fn mount(
             dark,
         )
     };
-    // At full width retain the real read-only message in the status strip.
-    // Narrow views keep the wrapping message and the existing Find button.
-    // React places the same permission reason inside a selected row's
-    // Detail drawer; never mount it twice or consume the main grid height.
     let reason = (!data_grid::query_detail::owns_result_reason(state))
         .then(|| live_write::reason(state))
         .flatten();

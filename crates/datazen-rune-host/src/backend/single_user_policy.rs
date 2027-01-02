@@ -1,4 +1,3 @@
-//! Desktop organization admission and exact delegated report authority.
 use async_trait::async_trait;
 use datazen::execution::application::policy::{
     AuthorizationAction, AuthorizationDecision, AuthorizationSubject, PolicyChangeStream,
@@ -9,9 +8,6 @@ use datazen::shared::error::PortError;
 use datazen::shared::id::PolicyIsolationKey;
 use std::sync::Arc;
 
-// ---------------------------------------------------------------------------
-// Policy: the single-tenant local answer
-// ---------------------------------------------------------------------------
 
 pub struct HostPolicy {
     pub(super) monitor: Arc<std::sync::OnceLock<Arc<crate::live::report_monitor::Authority>>>,
@@ -110,8 +106,6 @@ impl PolicyService for HostPolicy {
     }
 
     fn subscribe_version_changes(&self) -> PolicyChangeStream {
-        // Interactive policy has no revision stream. Delegated calls recheck
-        // the durable grant, and each replacement has a fresh isolation key.
         Box::new(std::iter::empty::<PolicyVersionChange>())
     }
 }

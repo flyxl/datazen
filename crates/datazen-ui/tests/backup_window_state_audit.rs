@@ -1,13 +1,3 @@
-//! T026-S1 independent audit: `BackupWindowVm` state model + selection
-//! logic (`BackupWindow.tsx`).
-//!
-//! Written against the React sources, not against the coder's tests:
-//! the full driver-label table, every dialect alias, the select /
-//! session journey's untouched fields, grouping quirks React itself
-//! has (duplicate declared groups), and the timestamp parser's
-//! edges. Where the port pins a known limitation instead of fixing
-//! it, the test name says so and the finding is listed in the audit
-//! report (finding N1: bare fractional timestamps).
 
 use rune::{Cx, El, Env, Runtime};
 
@@ -55,12 +45,9 @@ fn option_ids(options: &[datazen_ui::views::BackupOption]) -> Vec<&str> {
     options.iter().map(|o| o.id).collect()
 }
 
-// ---- full driver-meta table -----------------------------------------------
 
 #[test]
 fn audit_full_driver_label_table() {
-    // Every label straight from crates/drivers/*/ui/meta.ts (and the
-    // redis shared meta); React's getDbLabel falls back to the id.
     for (db_type, label) in [
         ("mysql", "MySQL"),
         ("mariadb", "MariaDB"),
@@ -121,14 +108,11 @@ fn audit_all_alias_types_share_dialect_options() {
 
 #[test]
 fn audit_oracle_dialect_has_no_driver() {
-    // extra.ts declares an oracle dialect (3 options) but no driver
-    // meta selects it, so the Backup window never sees it.
     assert_eq!(db_label("oracle"), "oracle");
     assert!(!db_supports_backup("oracle"));
     assert!(backup_options_for("oracle").is_empty());
 }
 
-// ---- select journey: what begin does and does not touch --------------------
 
 #[test]
 fn audit_unknown_type_select_is_unsupported() {
@@ -154,8 +138,6 @@ fn audit_begin_select_preserves_unrelated_state() {
     vm.progress_log = vec!["old line".to_owned()];
     vm.backing = true;
     vm.db_session_id = Some("old-session".to_owned());
-    // React's handleSelectConnection resets only the per-connection
-    // fields; file name, gzip, searches, log and backing survive.
     let pg = conn("pg", "PG", "postgresql");
     assert_eq!(
         vm.begin_select_connection(&pg),
@@ -169,8 +151,6 @@ fn audit_begin_select_preserves_unrelated_state() {
     assert_eq!(vm.search_db, "logs");
     assert_eq!(vm.progress_log, ["old line"]);
     assert!(vm.backing);
-    // The old session stays until connect succeeds: React only clears
-    // it on the unsupported-type branch.
     assert_eq!(vm.db_session_id.as_deref(), Some("old-session"));
 }
 
@@ -272,7 +252,6 @@ fn audit_db_type_label_falls_back_to_id_with_version() {
     assert_eq!(vm.db_type_display_label(), "presto 1.0");
 }
 
-// ---- filtering / grouping ---------------------------------------------------
 
 #[test]
 fn audit_filtered_dbs_blank_query_returns_all() {
@@ -303,8 +282,6 @@ fn audit_grouped_search_keeps_declared_empty_groups() {
 
 #[test]
 fn audit_declared_ungrouped_group_duplicates_like_react() {
-    // React pushes '' once in the declared-groups loop and again in
-    // the trailing ungrouped block; the port mirrors the duplication.
     let conns = vec![conn_full("u1", "U1", "mysql", None, false, None)];
     let groups = group_connections(&conns, &["".to_owned()], "");
     assert_eq!(
@@ -349,12 +326,9 @@ fn audit_toggle_group_on_ungrouped_key() {
     assert!(!vm.expanded_groups.contains(""));
 }
 
-// ---- search ranking ---------------------------------------------------------
 
 #[test]
 fn audit_rank_matches_type_label() {
-    // "libsql" only occurs in the Turso label, at the offset-30
-    // database-type tier, as a contains match.
     assert_eq!(
         connection_match(&conn("t", "zzz", "turso"), "libsql"),
         Some(ConnectionMatch {
@@ -379,9 +353,6 @@ fn audit_connection_match_is_case_insensitive_and_trims() {
 
 #[test]
 fn audit_connection_match_unknown_type_label_candidate() {
-    // React scores no label candidate for an unknown type; the Rust
-    // fallback label is the id itself, so the observable match is
-    // identical: rank 30, context the id.
     assert_eq!(
         connection_match(&conn("p", "zzz", "presto"), "presto"),
         Some(ConnectionMatch {
@@ -394,10 +365,6 @@ fn audit_connection_match_unknown_type_label_candidate() {
 
 #[test]
 fn audit_best_candidate_context_tie_prefers_label_with_space() {
-    // Both the id ("sqlserver") and the label ("SQL Server") start
-    // with "sql" at rank 31; the lowercased contexts sort the label
-    // first ("sql server" < "sqlserver"), matching React's
-    // localeCompare order for this pair.
     assert_eq!(
         connection_match(&conn("s", "zzz", "sqlserver"), "sql"),
         Some(ConnectionMatch {
@@ -408,7 +375,6 @@ fn audit_best_candidate_context_tie_prefers_label_with_space() {
     );
 }
 
-// ---- timestamp parsing ------------------------------------------------------
 
 #[test]
 fn audit_timestamp_leap_day_and_bare_datetime() {
@@ -425,9 +391,6 @@ fn audit_timestamp_leap_day_and_bare_datetime() {
         ),
         conn_full("never", "Never", "mysql", None, false, None),
     ];
-    // 2024 is a leap year (valid), 2025-02-29 is not; a bare datetime
-    // without Z/offset is rejected by the ISO-only parser, like an
-    // invalid date, and sorts last with the nulls by name.
     assert_eq!(
         ids(&rank_connections(&conns, "")),
         ["good", "bad", "bare", "never"]
@@ -436,12 +399,6 @@ fn audit_timestamp_leap_day_and_bare_datetime() {
 
 #[test]
 fn audit_bare_fractional_timestamp_sorts_last_known_limitation() {
-    // Finding N1 (non-blocking): "2026-08-30T10:00:00.500" is valid
-    // ISO-8601 and Date.parse accepts it, but parse_iso_timestamp
-    // returns None when the fractional part runs to the end of the
-    // string with no Z/offset suffix, so it sorts last. Stored
-    // lastConnectedAt values come from toISOString() (always Z and a
-    // 3-digit fraction), so no live data hits this path.
     let conns = vec![
         conn_full(
             "bare",
@@ -463,7 +420,6 @@ fn audit_bare_fractional_timestamp_sorts_last_known_limitation() {
     assert_eq!(ids(&rank_connections(&conns, "")), ["zulu", "bare"]);
 }
 
-// ---- misc state -------------------------------------------------------------
 
 #[test]
 fn audit_file_name_empty_stays_empty_prefix() {
@@ -500,7 +456,6 @@ fn audit_vm_progress_default_phase_is_object() {
     );
 }
 
-// ---- ProgressLog mount ------------------------------------------------------
 
 fn audit_mount_view(_s: &(), _cx: &mut Cx<()>) -> El {
     rune_kit::root(progress_log_mount(), Vec::new())

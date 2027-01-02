@@ -1,4 +1,3 @@
-//! Ephemeral exact-execution negative evidence; never part of policy or output.
 use super::rc::ExecutionId;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -16,7 +15,6 @@ impl Receipts {
     }
 
     fn record_at(&self, id: &ExecutionId, now: Instant) {
-        // This is never a reason to alter the underlying execution result.
         if id.as_str().is_empty() || id.as_str().len() > MAX_ID_BYTES {
             return;
         }

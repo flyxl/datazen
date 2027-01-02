@@ -1,10 +1,3 @@
-//! Source range fields in the sync wizard.
-//!
-//! The wizard owns the draft buffers, the order dropdown and the limit error.
-//! Text edits commit on Enter. Only an empty string clears a bound. Composite
-//! values are padded to the number of primary keys, and clearing their last
-//! nonempty component removes that bound. Invalid limits leave the model
-//! unchanged so the user can correct the input.
 
 use crate::ui::prelude::*;
 use std::rc::Rc;
@@ -24,21 +17,14 @@ pub use changes::{
     set_tuple_component, toggle_recordset, tuple_mode,
 };
 
-/// The controlled view model of the editor.
 #[derive(Clone, Debug, Default)]
 pub struct SyncRecordsetEditorVm {
     pub primary_keys: Vec<String>,
     pub recordset: Option<TransferRecordset>,
-    /// The kit `Select` open flag the host owns.
     pub order_select_open: bool,
-    /// React's `limitError` `useState`, owned by the host here: the flag
-    /// the limit validation raises and the error paragraph renders.
     pub limit_error: bool,
 }
 
-/// The editor builder. `S` is the host state that owns the recordset, the
-/// input buffers ([`RecordsetHost`]), the limit-error flag, and the order
-/// select's open flag.
 pub struct SyncRecordsetEditor<'a, S: 'static> {
     data: Rc<RecordsetSnapshot>,
     order_select_open: bool,
@@ -49,19 +35,12 @@ pub struct SyncRecordsetEditor<'a, S: 'static> {
 
 crate::ui::callback_group! {
     Callbacks<S> for SyncRecordsetEditor<'_, S> {
-        /// React `onChange`.
         on_change(&mut S, Option<TransferRecordset>);
-        /// The host records the order select opening.
         on_toggle_order(&mut S);
-        /// The host closes the order select.
         on_close_order(&mut S);
-        /// Where the start-bound input's buffer lives in the host.
         bind_start<'b>(&'b mut S) -> &'b mut TextEdit;
-        /// Where the end-bound input's buffer lives in the host.
         bind_end<'b>(&'b mut S) -> &'b mut TextEdit;
-        /// Where the limit input's buffer lives in the host.
         bind_limit<'b>(&'b mut S) -> &'b mut TextEdit;
-        /// Where one tuple component's buffer lives in the host.
         bind_tuple(&mut S, BoundName, usize) -> &mut TextEdit;
     }
 }
@@ -80,13 +59,11 @@ impl<'a, S: 'static> SyncRecordsetEditor<'a, S> {
         }
     }
 
-    /// Render the live drafts so cursor, focus and uncommitted text survive redraws.
     pub fn draft_edits(mut self, edits: &'a RecordsetHost) -> Self {
         self.edits = Some(edits);
         self
     }
 
-    /// The editor on its own kit root.
     pub fn build(self, dark: bool) -> El {
         let k = kit(dark);
         let mut layer = Vec::new();
@@ -94,8 +71,6 @@ impl<'a, S: 'static> SyncRecordsetEditor<'a, S> {
         rune_kit::root(root, layer)
     }
 
-    /// The same editor without its kit root (for a parent that roots the
-    /// overlay once).
     pub fn build_inner(self, dark: bool, k: &Kit, layer: &mut Vec<El>) -> El {
         let mut root = layout::stack("data-sync-recordset", 8.0)
             .framed(k, k.radius.lg, k.c.surface_weak)
@@ -107,7 +82,6 @@ impl<'a, S: 'static> SyncRecordsetEditor<'a, S> {
         root
     }
 
-    /// The header: the title + hint, and the toggle button.
     fn header(&self, k: &Kit) -> El {
         let recordset = self.data.recordset.as_ref();
         let primary_keys = &self.data.primary_keys;
@@ -151,8 +125,6 @@ impl<'a, S: 'static> SyncRecordsetEditor<'a, S> {
             .child(toggle)
     }
 
-    /// The editor body: the tuple editor or the scalar editor, plus the
-    /// limit row.
     fn editor_body(&self, dark: bool, k: &Kit, layer: &mut Vec<El>) -> El {
         let mut body = layout::stack("data-sync-recordset-editor", 8.0);
         if tuple_mode(&self.data.primary_keys, self.data.recordset.as_ref()) {
@@ -168,7 +140,6 @@ impl<'a, S: 'static> SyncRecordsetEditor<'a, S> {
         body
     }
 
-    /// The tuple editor: the key chain line, then the start/end boxes.
     fn tuple_editor(&self, dark: bool, k: &Kit) -> El {
         let mut editor = layout::stack("data-sync-recordset-tuple-editor", 8.0).child(
             typography::caption(k, self.data.primary_keys.join(" → "))
@@ -180,8 +151,6 @@ impl<'a, S: 'static> SyncRecordsetEditor<'a, S> {
         editor
     }
 
-    /// One tuple bound box: a labelled input per key component, and the
-    /// inclusive checkbox while the bound exists.
     fn tuple_bound_box(&self, dark: bool, k: &Kit, name: BoundName) -> El {
         let label = t(name.pick("sync.recordsetStart", "sync.recordsetEnd"));
         let bound = self
@@ -217,7 +186,6 @@ impl<'a, S: 'static> SyncRecordsetEditor<'a, S> {
         box_el
     }
 
-    /// One tuple component input.
     fn tuple_component_input(
         &self,
         dark: bool,
@@ -234,7 +202,6 @@ impl<'a, S: 'static> SyncRecordsetEditor<'a, S> {
                 .unwrap_or_default(),
         );
         let bind = self.callbacks.bind_tuple.clone();
-        // Without a buffer binding render only the model value.
         let edit = bind
             .as_ref()
             .and(self.edits)
@@ -271,9 +238,6 @@ impl<'a, S: 'static> SyncRecordsetEditor<'a, S> {
         field.build(dark)
     }
 
-    /// The tuple inclusive row (a checkbox while the bound exists):
-    /// `updateTupleBound(name, { inclusive })` — the values stay, the
-    /// scalar trio is cleared by the same call in React.
     fn tuple_inclusive_row(&self, k: &Kit, name: BoundName) -> El {
         let key = format!(
             "data-sync-recordset-{}-inclusive",
@@ -300,8 +264,6 @@ impl<'a, S: 'static> SyncRecordsetEditor<'a, S> {
                             .and_then(|r| r.tuple_bound(name))
                             .map(|bound| bound.values.clone())
                             .unwrap_or_default(),
-                        // The kit checkbox reports its next state; React's
-                        // onChange receives `checked`.
                         inclusive: !inclusive,
                     },
                 );
@@ -319,8 +281,6 @@ impl<'a, S: 'static> SyncRecordsetEditor<'a, S> {
         .child(checkbox.build(k))
     }
 
-    /// The scalar editor: the order select, the start/end rows, and the
-    /// limit row.
     fn scalar_editor(&self, dark: bool, k: &Kit, layer: &mut Vec<El>) -> El {
         let mut editor =
             layout::stack("data-sync-recordset-scalar-editor", 8.0).child(self.order_row(k, layer));
@@ -330,7 +290,6 @@ impl<'a, S: 'static> SyncRecordsetEditor<'a, S> {
         editor
     }
 
-    /// The order row: `sync.recordsetOrder` + the select over the keys.
     fn order_row(&self, k: &Kit, layer: &mut Vec<El>) -> El {
         let key_refs: Vec<&str> = self.data.primary_keys.iter().map(String::as_str).collect();
         let order_by = self
@@ -372,8 +331,6 @@ impl<'a, S: 'static> SyncRecordsetEditor<'a, S> {
             .child(select.build(k, layer).w(0.0).min_w(144.0).grow(1.0).h(28.0))
     }
 
-    /// One scalar bound row: the label, the input (empty deletes the
-    /// bound on submit), and the inclusive flag while the bound exists.
     fn bound_row(&self, dark: bool, k: &Kit, name: BoundName) -> El {
         let (label, key) = match name {
             BoundName::Start => (t("sync.recordsetStart"), "data-sync-recordset-start"),
@@ -418,7 +375,6 @@ impl<'a, S: 'static> SyncRecordsetEditor<'a, S> {
             row_el = row_el.child(field);
         }
         if bound.is_some() {
-            // The inclusive flag: `updateBound(name, { inclusive })`.
             let inclusive = bound.map(|b| b.inclusive).unwrap_or(true);
             let mut checkbox = Checkbox::new(format!("{key}-inclusive"), inclusive)
                 .label(t("sync.recordsetInclusive"));
@@ -435,7 +391,6 @@ impl<'a, S: 'static> SyncRecordsetEditor<'a, S> {
         row_el
     }
 
-    /// The limit row: `sync.recordsetLimit` + the numeric input.
     fn limit_row(&self, dark: bool, k: &Kit) -> El {
         let limit = self.data.recordset.as_ref().and_then(|r| r.limit);
         let mut row_el = layout::control_group("data-sync-recordset-limit-row", 8.0).child(
@@ -472,8 +427,6 @@ impl<'a, S: 'static> SyncRecordsetEditor<'a, S> {
     }
 }
 
-/// An Enter handler helper the tests reuse: nothing here — the limit error
-/// paragraph renders from the host's flag, whose wiring the panel owns.
 pub fn limit_error_text() -> &'static str {
     t("sync.recordsetLimitInvalid")
 }

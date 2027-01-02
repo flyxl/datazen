@@ -1,19 +1,6 @@
-//! Independent audit for the T0-03 batch 3 translation sweep (`62c4e00ae`).
-//!
-//! The batch's own guard (`crates/datazen-ui/src/tests/i18n_sweep.rs`) skips every
-//! line whose text contains a translation-call opener. That substring is also a
-//! tail of `text(`, so display copy drawn through `text(...)` bypasses its
-//! reverse index entirely. This audit parses the literals itself and skips only
-//! the literal that really is an argument of a translation call, so `text(…)`
-//! stays under the guard.
-//!
-//! The regression pins below are active: they assert the batch-3 gaps stay fixed
-//! (explain.title, the home counts/empty states, the status bar, Columns, and the
-//! generic Save/Select all/New query takeovers).
 
 include!(concat!(env!("OUT_DIR"), "/i18n_builtin.rs"));
 
-/// The migrated files, addressed by the same relative path the sweep uses.
 const VIEWS: &[(&str, &str)] = &[
     (
         "../views/connections.rs",
@@ -95,7 +82,6 @@ fn source(file: &str) -> &'static str {
         .unwrap_or_else(|| panic!("{file} is not one of the swept files"))
 }
 
-/// The `//`-stripped string literals on one line, with the quote offset.
 fn literals(line: &str) -> Vec<(usize, String)> {
     let bytes = line.as_bytes();
     let mut out = Vec::new();
@@ -137,7 +123,6 @@ fn literals(line: &str) -> Vec<(usize, String)> {
     out
 }
 
-/// The identifier of the call whose first argument starts at `quote`.
 fn call_name(line: &str, quote: usize) -> Option<&str> {
     let before = line[..quote].trim_end();
     let head = before.strip_suffix('(')?.trim_end();
@@ -147,7 +132,6 @@ fn call_name(line: &str, quote: usize) -> Option<&str> {
     head[start..].rsplit('.').next()
 }
 
-/// `views/connections.rs:201` matches the runtime notice text, not a label.
 fn allowed(file: &str, literal: &str) -> bool {
     file.contains("views/connections.rs") && literal == "失败"
 }
@@ -189,12 +173,6 @@ fn no_display_literal_bypasses_the_translation_table() {
     );
 }
 
-/// `(file, key, how many times the batch-3 commit asks for it at that site)`.
-///
-/// The batch's own pin list asserts `source.contains("t(\"key\")")` once per
-/// key, so a partial revert of a key that is used at several places survives.
-/// Counting the sites closes that hole; `objectSearch.ddl` was missing from the
-/// batch's list altogether.
 #[path = "common/translation_sites.rs"]
 mod translation_sites;
 
@@ -240,8 +218,6 @@ fn every_batch_three_call_site_keeps_its_translation() {
     let mut failures = Vec::new();
     translation_sites::check();
     for (file, key, count) in PINNED {
-        // Count only real calls: skip `//` comment lines, otherwise a comment that
-        // happens to spell a translation call for the same key can mask a revert.
         let asked = source(file)
             .lines()
             .filter(|line| !line.trim_start().starts_with("//"))

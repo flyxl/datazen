@@ -1,10 +1,3 @@
-//! T479: `windows/settings/ai/useModelProfileDraft.ts` — the draft state
-//! machine behind the model-profile form. Every assertion comes from
-//! re-reading the React hook (and the `lib/aiSafetyPresets.ts` /
-//! `lib/aiProviders.ts` slices it carries): the preset tables, the provider
-//! normalization rules, the reseed effect's exact reset set, the provider
-//! change branches, the fetch/validate payloads, the save name chain and
-//! the high-risk egress gate.
 
 use datazen_ui_api::{
     AiDataEgressLevel, AiModelProfile, AiProviderType, AiSafetyGateConfig,
@@ -64,7 +57,6 @@ fn profile(id: &str, provider_type: AiProviderType) -> AiModelProfile {
     }
 }
 
-// ---- normalizeCustomProtocol -------------------------------------------------
 
 #[test]
 fn normalize_custom_protocol_accepts_the_legacy_and_canonical_spellings() {
@@ -72,12 +64,10 @@ fn normalize_custom_protocol_accepts_the_legacy_and_canonical_spellings() {
     assert_eq!(normalize_custom_protocol("open_ai_compatible"), "open_ai_compatible");
     assert_eq!(normalize_custom_protocol("open_ai_responses"), "open_ai_responses");
     assert_eq!(normalize_custom_protocol("anthropic_compatible"), "anthropic_compatible");
-    // Unknown values (including undefined's empty stand-in) fall back.
     assert_eq!(normalize_custom_protocol(""), "open_ai_compatible");
     assert_eq!(normalize_custom_protocol("bogus"), "open_ai_compatible");
 }
 
-// ---- the AI_SAFETY_PRESETS table and detection -------------------------------
 
 #[test]
 fn the_three_preset_gates_match_the_react_table() {
@@ -112,7 +102,6 @@ fn the_three_preset_gates_match_the_react_table() {
     assert_eq!(local.max_context_bytes, 64000);
     assert_eq!(local.api_retries, 2);
 
-    // The three literals.
     assert_eq!(SafetyPresetKey::CloudStrict.as_str(), "cloud_strict");
     assert_eq!(SafetyPresetKey::EnterpriseBalanced.as_str(), "enterprise_balanced");
     assert_eq!(SafetyPresetKey::LocalTrust.as_str(), "local_trust");
@@ -123,7 +112,6 @@ fn detect_safety_preset_recognizes_the_presets_and_calls_the_rest_custom() {
     assert_eq!(detect_safety_preset(&default_safety_gate(SafetyPresetKey::CloudStrict)), AiSafetyPreset::CloudStrict);
     assert_eq!(detect_safety_preset(&default_safety_gate(SafetyPresetKey::EnterpriseBalanced)), AiSafetyPreset::EnterpriseBalanced);
     assert_eq!(detect_safety_preset(&default_safety_gate(SafetyPresetKey::LocalTrust)), AiSafetyPreset::LocalTrust);
-    // One field off any preset is custom.
     let mut tweaked = default_safety_gate(SafetyPresetKey::CloudStrict);
     tweaked.mcp_tool_policy = AiToolPermissionPolicy::RequireConfirm;
     assert_eq!(detect_safety_preset(&tweaked), AiSafetyPreset::Custom);
@@ -142,11 +130,9 @@ fn is_local_endpoint_matches_reacts_six_markers_case_insensitively() {
     assert!(is_local_endpoint("http://10.0.0.5/v1"));
     assert!(is_local_endpoint("http://my-host:11434"));
     assert!(!is_local_endpoint("https://api.openai.com/v1"));
-    // React's `if (!endpoint) return false`: an empty endpoint is remote.
     assert!(!is_local_endpoint(""));
 }
 
-// ---- the PROVIDER_PRESETS table ---------------------------------------------
 
 #[test]
 fn provider_presets_keep_the_react_metadata() {
@@ -168,14 +154,12 @@ fn provider_presets_keep_the_react_metadata() {
     assert_eq!(ollama.default_endpoint, "http://127.0.0.1:11434/v1");
     assert_eq!(ollama.default_model.as_deref(), Some("llama3.2"));
 
-    // The compatible/custom presets carry empty endpoints and no model.
     for t in [AiProviderType::OpenAiCompatible, AiProviderType::AnthropicCompatible, AiProviderType::Custom] {
         let preset = provider_preset(t);
         assert_eq!(preset.default_endpoint, "");
         assert_eq!(preset.default_model, None);
     }
 
-    // Every local CLI agent: streaming only, local_cli protocol, no endpoint.
     for t in [
         AiProviderType::ClaudeCode, AiProviderType::Codex, AiProviderType::Cursor,
         AiProviderType::OpenCode, AiProviderType::Grok, AiProviderType::Qoder,
@@ -196,17 +180,14 @@ fn provider_type_literals_round_trip_through_the_select_edge() {
     for t in PROVIDER_ORDER {
         assert_eq!(provider_type_from_str(t.as_str()), Some(t));
     }
-    // The deliberately-unhyphenated local-CLI spellings.
     assert_eq!(provider_type_from_str("opencode"), Some(AiProviderType::OpenCode));
     assert_eq!(provider_type_from_str("codebuddy"), Some(AiProviderType::CodeBuddy));
     assert_eq!(provider_type_from_str("minimax"), None, "not a types/ai.ts spelling");
 }
 
-// ---- normalizeAiProviders ----------------------------------------------------
 
 #[test]
 fn normalize_fills_missing_presets_and_follows_the_prd_order() {
-    // Old backend: only OpenAI, with metadata.
     let raw = vec![provider(AiProviderType::OpenAi, "OpenAI", "https://api.openai.com/v1", Some("gpt-4o"))];
     let normalized = normalize_ai_providers(&raw);
     assert_eq!(normalized.len(), 18);
@@ -215,7 +196,6 @@ fn normalize_fills_missing_presets_and_follows_the_prd_order() {
     assert_eq!(normalized[1].display_name, "OpenAI");
     assert_eq!(normalized[9].provider_type, AiProviderType::Custom);
     assert_eq!(normalized[10].provider_type, AiProviderType::ClaudeCode);
-    // Missing entries are the canonical presets.
     assert_eq!(normalized[0].default_endpoint, "https://api.anthropic.com");
 }
 
@@ -238,11 +218,9 @@ fn normalize_merges_backend_metadata_over_the_preset() {
     let raw = vec![provider(AiProviderType::Gemini, "Google Gemini (EU)", "https://eu.example.com", Some("gemini-2.5-flash"))];
     let normalized = normalize_ai_providers(&raw);
     let gemini = normalized.iter().find(|p| p.provider_type == AiProviderType::Gemini).unwrap();
-    // The backend's names win…
     assert_eq!(gemini.display_name, "Google Gemini (EU)");
     assert_eq!(gemini.default_endpoint, "https://eu.example.com");
     assert_eq!(gemini.default_model.as_deref(), Some("gemini-2.5-flash"));
-    // …and empty backend strings fall back to the preset (JS `||`).
     let blank = vec![provider(AiProviderType::Gemini, "", "", None)];
     let normalized = normalize_ai_providers(&blank);
     let gemini = normalized.iter().find(|p| p.provider_type == AiProviderType::Gemini).unwrap();
@@ -251,7 +229,6 @@ fn normalize_merges_backend_metadata_over_the_preset() {
     assert_eq!(gemini.default_model.as_deref(), Some("gemini-2.5-pro"));
 }
 
-// ---- createEmptyProfile / reseed ---------------------------------------------
 
 #[test]
 fn create_empty_profile_seeds_from_the_open_ai_provider() {
@@ -266,7 +243,6 @@ fn create_empty_profile_seeds_from_the_open_ai_provider() {
     assert_eq!(fresh.safety_gate, default_safety_gate(SafetyPresetKey::CloudStrict));
     assert_eq!(fresh.is_default, Some(false));
 
-    // Without providers the endpoint and model stay blank.
     let bare = create_empty_profile("n2", &[]);
     assert_eq!(bare.endpoint, None);
     assert_eq!(bare.model, "");
@@ -290,7 +266,6 @@ fn reseed_from_a_profile_clones_its_fields_and_resets_the_tab() {
     assert_eq!(draft.safety_gate, source.safety_gate);
     assert_eq!(draft.tab, DraftTab::Basic);
     assert_eq!(draft.validate_ok_until, None);
-    // What React's effect leaves alone, the reseed leaves alone.
     assert!(draft.manual_model_input);
 }
 
@@ -303,13 +278,11 @@ fn reseed_normalizes_a_custom_profiles_legacy_protocol() {
     draft.reseed(Some(&source), "ignored", &[]);
     assert_eq!(draft.custom_protocol, "anthropic_compatible");
 
-    // A non-custom profile leaves customProtocol stale (React's quirk).
     let mut draft = ModelProfileDraft::default();
     draft.custom_protocol = "open_ai_responses".to_owned();
     draft.reseed(Some(&profile("p3", AiProviderType::OpenAi)), "ignored", &[]);
     assert_eq!(draft.custom_protocol, "open_ai_responses");
 
-    // The new-profile branch does not reset it either.
     let mut draft = ModelProfileDraft::default();
     draft.custom_protocol = "anthropic_compatible".to_owned();
     draft.reseed(None, "fresh", &[]);
@@ -331,7 +304,6 @@ fn reseed_seeds_a_cli_profiles_paths_from_extra() {
     draft.reseed(Some(&source), "ignored", &[]);
     assert_eq!(draft.local_cli_path(), "/usr/local/bin/claude");
     assert_eq!(draft.local_cli_workspace(), "/tmp/w");
-    // The unknown key survives into the effective extra.
     let extra = draft.effective_extra().unwrap();
     assert_eq!(extra.get("note"), Some(&serde_json::json!("keep me")));
     assert_eq!(extra.get("executablePath"), Some(&serde_json::json!("/usr/local/bin/claude")));
@@ -339,31 +311,24 @@ fn reseed_seeds_a_cli_profiles_paths_from_extra() {
 
 #[test]
 fn fill_provider_defaults_fills_only_blank_fields() {
-    // Editing a profile whose endpoint is blank.
     let mut draft = ModelProfileDraft::default();
     let mut source = profile("p1", AiProviderType::OpenAi);
     source.endpoint = None;
     source.model = String::new();
     draft.reseed(Some(&source), "ignored", &[]);
     assert_eq!(draft.endpoint.text, "");
-    // The metadata arrives late.
     draft.fill_provider_defaults(&[provider(AiProviderType::OpenAi, "OpenAI", "https://api.openai.com/v1", Some("gpt-4o"))]);
     assert_eq!(draft.endpoint.text, "https://api.openai.com/v1");
     assert_eq!(draft.model.text, "gpt-4o");
-    // What the user typed survives a second fill.
     draft.endpoint = TextEdit::new("https://proxy.example.com".to_owned());
     draft.fill_provider_defaults(&[provider(AiProviderType::OpenAi, "OpenAI", "https://api.openai.com/v1", Some("gpt-4o"))]);
     assert_eq!(draft.endpoint.text, "https://proxy.example.com");
-    // A provider the list lacks changes nothing.
     draft.fill_provider_defaults(&[]);
     assert_eq!(draft.endpoint.text, "https://proxy.example.com");
 }
 
 #[test]
 fn a_fresh_draft_seeds_from_the_normalized_presets_even_with_no_store_list() {
-    // React's `providerDefaults` memo fills all eighteen presets from
-    // PROVIDER_PRESETS, so `createEmptyProfile(providerDefaults)` finds the
-    // open_ai preset even when the store's provider list is empty.
     let mut draft = ModelProfileDraft::default();
     draft.reseed(None, "n1", &[]);
     assert_eq!(draft.provider_type, AiProviderType::OpenAi);
@@ -371,7 +336,6 @@ fn a_fresh_draft_seeds_from_the_normalized_presets_even_with_no_store_list() {
     assert_eq!(draft.model.text, "gpt-4o");
 }
 
-// ---- handleProviderChange ----------------------------------------------------
 
 #[test]
 fn provider_change_reseeds_the_provider_dependent_fields() {
@@ -381,7 +345,6 @@ fn provider_change_reseeds_the_provider_dependent_fields() {
     draft.validate_ok_until = Some(9.0);
     draft.model = TextEdit::new("typed".to_owned());
 
-    // Ollama: the key is preset, the gate trusts the local runtime.
     draft.handle_provider_change(AiProviderType::Ollama, &[]);
     assert_eq!(draft.api_key.text, "ollama");
     assert_eq!(draft.endpoint.text, "http://127.0.0.1:11434/v1");
@@ -391,7 +354,6 @@ fn provider_change_reseeds_the_provider_dependent_fields() {
     assert_eq!(draft.validate_ok_until, None);
     assert_eq!(draft.extra, None);
 
-    // Custom: the protocol select's value and the {protocol} extra.
     draft.handle_provider_change(AiProviderType::Custom, &[]);
     assert_eq!(draft.api_key.text, "");
     assert_eq!(draft.endpoint.text, "");
@@ -399,7 +361,6 @@ fn provider_change_reseeds_the_provider_dependent_fields() {
     assert_eq!(draft.effective_extra(), Some(serde_json::json!({ "protocol": "open_ai_compatible" })));
     assert_eq!(draft.safety_gate, default_safety_gate(SafetyPresetKey::CloudStrict));
 
-    // A local CLI: blank endpoint, strict cloud gate, the two path keys.
     draft.handle_provider_change(AiProviderType::ClaudeCode, &[]);
     assert_eq!(draft.api_key.text, "");
     assert_eq!(draft.endpoint.text, "");
@@ -411,7 +372,6 @@ fn provider_change_reseeds_the_provider_dependent_fields() {
         Some(serde_json::json!({ "executablePath": "", "workspaceDir": "" }))
     );
 
-    // Gemini through the store's provider list (the merge path).
     draft.handle_provider_change(
         AiProviderType::Gemini,
         &[provider(AiProviderType::Gemini, "Google Gemini", "https://generativelanguage.googleapis.com/v1beta/openai/", Some("gemini-2.5-pro"))],
@@ -437,7 +397,6 @@ fn cli_path_edits_clear_the_validate_badge_and_merge_into_extra() {
     draft.validate_ok_until = Some(5.0);
     draft.note_cli_path_edit();
     assert_eq!(draft.validate_ok_until, None);
-    // The buffer write is the view's edit; the extra picks it up at read time.
     draft.local_cli_path = TextEdit::new("/opt/opencode/bin".to_owned());
     assert_eq!(
         draft.effective_extra(),
@@ -445,18 +404,14 @@ fn cli_path_edits_clear_the_validate_badge_and_merge_into_extra() {
     );
 }
 
-// ---- fetch / validate payloads ----------------------------------------------
 
 #[test]
 fn fetch_models_guard_requires_an_endpoint_and_a_key() {
     let mut draft = ModelProfileDraft::default();
     draft.reseed(None, "n1", &[]);
-    // No endpoint: nothing.
     assert_eq!(draft.fetch_models_request(&[]), None);
-    // Endpoint but no key on a keyed provider: nothing.
     draft.endpoint = TextEdit::new("https://api.openai.com/v1".to_owned());
     assert_eq!(draft.fetch_models_request(&[]), None);
-    // Ollama needs no key and answers 'ollama' as the key.
     draft.handle_provider_change(AiProviderType::Ollama, &[]);
     let request = draft.fetch_models_request(&[]).unwrap();
     assert_eq!(
@@ -467,13 +422,11 @@ fn fetch_models_guard_requires_an_endpoint_and_a_key() {
             api_key: "ollama".to_owned(),
         }
     );
-    // A keyed provider carries its key and the selected provider's protocol.
     draft.handle_provider_change(AiProviderType::DeepSeek, &[]);
     draft.api_key = TextEdit::new(" sk-2 ".to_owned());
     let request = draft.fetch_models_request(&[]).unwrap();
     assert_eq!(request.protocol, "open_ai_responses");
     assert_eq!(request.api_key, "sk-2");
-    // Custom uses the chosen protocol (and still needs a key, like React).
     draft.handle_provider_change(AiProviderType::Custom, &[]);
     draft.endpoint = TextEdit::new("https://proxy.example.com".to_owned());
     draft.api_key = TextEdit::new("sk-3".to_owned());
@@ -515,7 +468,6 @@ fn note_validate_arms_the_three_second_badge() {
     assert!(!draft.validate_ok(20.0), "a failed validation never arms the badge");
 }
 
-// ---- presets, gate setters, maxTokens ---------------------------------------
 
 #[test]
 fn apply_preset_swaps_the_whole_gate_and_setters_touch_one_field() {
@@ -559,7 +511,6 @@ fn max_tokens_parses_like_parse_int_with_the_200000_fallback() {
     assert_eq!(draft.max_tokens_value(), DEFAULT_MAX_TOKENS, "NaN falls back");
 }
 
-// ---- credentials, save payload, the high-risk gate ---------------------------
 
 #[test]
 fn has_credentials_accepts_ollama_cli_and_a_trimmed_key() {
@@ -582,20 +533,12 @@ fn save_payload_walks_reacts_name_fallback_chain() {
     draft.reseed(None, "n1", &[]);
     draft.fill_provider_defaults(&[provider(AiProviderType::OpenAi, "OpenAI", "https://api.openai.com/v1", Some("gpt-4o"))]);
 
-    // Blank name → the model.
     draft.model = TextEdit::new("gpt-4o".to_owned());
     assert_eq!(draft.save_payload(&[]).name, "gpt-4o");
-    // A whitespace name is blank; the model wins over the display name.
     draft.name = TextEdit::new("   ".to_owned());
     assert_eq!(draft.save_payload(&[]).name, "gpt-4o");
-    // Blank name and model → the selected provider's display name. The
-    // normalized provider list always holds the preset, even with an empty
-    // store list, so React's display-name arm wins here too; the trailing
-    // `draft.providerType` literal stays as the unreachable-on-typed-mirror
-    // fallback the React chain keeps.
     draft.model = TextEdit::new(String::new());
     assert_eq!(draft.save_payload(&[]).name, "OpenAI");
-    // A real name wins, trimmed of its padding.
     draft.name = TextEdit::new("  My Profile  ".to_owned());
     assert_eq!(draft.save_payload(&[]).name, "My Profile");
 }
@@ -612,7 +555,6 @@ fn save_payload_carries_the_fields_and_the_effective_extra() {
     assert_eq!(payload.max_tokens, Some(8192));
     assert_eq!(payload.is_default, Some(false));
 
-    // Custom saves exactly {protocol}; an empty key/endpoint saves as absent.
     draft.handle_provider_change(AiProviderType::Custom, &[]);
     draft.handle_protocol_change("anthropic_compatible");
     let payload = draft.save_payload(&[]);
@@ -625,26 +567,21 @@ fn save_payload_carries_the_fields_and_the_effective_extra() {
 fn request_save_gates_unrestricted_remote_egress_behind_the_confirmation() {
     let mut draft = ModelProfileDraft::default();
     draft.reseed(Some(&profile("p1", AiProviderType::OpenAi)), "ignored", &[]);
-    // cloud_strict on a remote endpoint: straight to the payload.
     assert!(matches!(draft.request_save(&[]), SaveRequest::Save(_)));
     assert!(!draft.show_high_risk_modal);
 
-    // Unrestricted + remote: the confirmation opens, nothing is saved yet.
     draft.apply_preset(SafetyPresetKey::LocalTrust);
     assert_eq!(draft.request_save(&[]), SaveRequest::ConfirmHighRisk);
     assert!(draft.show_high_risk_modal);
-    // Confirming closes it and hands over the payload.
     let SaveRequest::Save(payload) = draft.confirm_high_risk(&[]) else {
         panic!("confirm hands the payload to the save callback");
     };
     assert_eq!(payload.id, "p1");
     assert!(!draft.show_high_risk_modal);
 
-    // Unrestricted + local endpoint: no confirmation.
     draft.endpoint = TextEdit::new("http://127.0.0.1:11434/v1".to_owned());
     assert!(matches!(draft.request_save(&[]), SaveRequest::Save(_)));
 
-    // Unrestricted + EMPTY endpoint counts as remote (React's !endpoint).
     draft.endpoint = TextEdit::new(String::new());
     assert_eq!(draft.request_save(&[]), SaveRequest::ConfirmHighRisk);
 }

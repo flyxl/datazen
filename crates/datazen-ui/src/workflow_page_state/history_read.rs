@@ -1,4 +1,3 @@
-//! One pending request owned by the mounted, read-only Workflow History page.
 use super::*;
 use crate::types::Section;
 use datazen_ui_api::WorkflowExecutionResult;
@@ -104,9 +103,6 @@ impl AppState {
         let Some(Requested::Report(row)) = self.take_workflow_history_read(generation) else {
             return;
         };
-        // The history row is immutable and the server queried exactly both
-        // IDs. Never install a response for a replaced/dismissed row or a
-        // different summary (including another run with the same title).
         if !self.workflow_history_items.contains(&row) {
             return;
         }
@@ -123,8 +119,6 @@ impl AppState {
         self.workflow_history_read.failed = true;
         self.retire_workflow_history_read();
         self.workflow_history_items.clear();
-        // A login-bound read may have lost authorization. Its old inventory
-        // and report panels cannot masquerade as the new user's data.
         self.workflow_list = Rc::default();
         self.workflow_list_loading = false;
         self.workflow_list_refresh_again = false;

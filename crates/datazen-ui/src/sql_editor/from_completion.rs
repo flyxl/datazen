@@ -1,4 +1,3 @@
-//! Conservative scoped relation completion for a native SELECT's first FROM or JOIN.
 use datazen_ui_api::{
     infer_sql_completion_kind, last_bare_sql_keyword_with_offset, BaseTableSqlGenerator, Catalog,
     NativeEditorCompletionQuotePolicy, SqlCompletionKind,
@@ -37,8 +36,6 @@ pub(super) fn from_prefix(doc: &str, head: usize, explicit: bool) -> Option<(usi
     {
         return None;
     }
-    // This pilot deliberately doesn't infer complex/nested scope, comments,
-    // quoted text or SQL outside a single simple SELECT.
     if rest.contains([';', '\'', '"', '`', '$', '\\', '[', ']'])
         || rest.contains("--")
         || rest.contains("/*")
@@ -83,8 +80,6 @@ pub(super) fn from_prefix(doc: &str, head: usize, explicit: bool) -> Option<(usi
     Some((start, prefix))
 }
 
-// Deliberately cover only the first JOIN after one simple FROM relation.
-// Do not infer scope for subqueries, multiple sources, or more joins.
 fn simple_join_projection(before_join: &str) -> Option<&str> {
     fn bare(part: &str) -> bool {
         let mut chars = part.bytes();
@@ -120,8 +115,6 @@ fn simple_join_projection(before_join: &str) -> Option<&str> {
     }
     let (at, after) = from?;
     let projection = before_join.get(..at)?;
-    // A shared SELECT projection may contain function parentheses; the existing
-    // outer clause parser already rejects unbalanced/nested SELECT scope.
     if projection
         .split(|ch: char| !ch.is_alphanumeric() && ch != '_')
         .any(|word| word.eq_ignore_ascii_case("select"))
@@ -145,8 +138,6 @@ fn simple_join_projection(before_join: &str) -> Option<&str> {
     }
 }
 
-/// Enrich only the scoped catalog source. Without a persisted policy paired
-/// with a verified active dialect, retain the existing worksheet output.
 pub(super) fn relations_with_policy(
     catalog: &Catalog,
     database: &str,
@@ -173,8 +164,6 @@ pub(super) fn relations_with_policy(
     })
 }
 
-/// Quote each identifier independently, then rank the fully qualified labels.
-/// Callers choose which parts are identifiers and which are literal prefixes.
 pub(super) fn catalog_items<T>(
     entries: impl Iterator<Item = T>,
     policy: Option<(NativeEditorCompletionQuotePolicy, &SqlCompletionDialect)>,
@@ -212,10 +201,6 @@ pub(super) fn catalog_items<T>(
     items
 }
 
-/// The least `COMPLETION_LIMIT` distinct fully formatted labels of any prefix
-/// suffice to rank every later label. Compact a small batch, not every item:
-/// the common short list still uses exactly one sort, while a huge catalog
-/// never retains more than twice the result limit.
 fn push_catalog_item(items: &mut Vec<String>, label: String) {
     if items.len() == 2 * COMPLETION_LIMIT {
         rank_and_limit(items);

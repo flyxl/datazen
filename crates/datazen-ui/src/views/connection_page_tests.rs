@@ -256,10 +256,6 @@ fn mounted_rail_routes_each_entry_and_only_shows_the_database_tree_in_database_c
     page(&rt, Section::Settings, "settings-page");
     assert!(!has_key(&rt, "object-tree"));
 
-    // Settings inserts a titlebar control and moves the menu's existing
-    // controls. Finish that transition before hit-testing Back, as a user
-    // clicking its visible, settled position would. The runtime still sends
-    // real pointer move/down/up events; do not bypass the routed action.
     rt.try_click("settings-back")
         .expect("Settings Back is mounted and visibly clickable");
     rt.settle_all();
@@ -763,7 +759,6 @@ fn mounted_kv_home_uses_the_accepted_connection_owner_and_returns_to_real_landin
             assert!(jobs.borrow().iter().any(|job| {
                 matches!(job, AdapterJob::OpenConnection { id, .. } if id == "redis-profile")
             }));
-            // A late/foreign generation is not an admitted owner.
             rt.state
                 .deliver_host_job(AdapterDelivery::ConnectionOpened {
                     generation: generation + 1,
@@ -773,7 +768,6 @@ fn mounted_kv_home_uses_the_accepted_connection_owner_and_returns_to_real_landin
             assert!(rt.state.native_kv.is_none());
             assert_eq!(rt.state.connect_loading, Some(generation));
 
-            // The original, accepted worker receipt binds the actual KV port.
             rt.state
                 .deliver_host_job(AdapterDelivery::ConnectionOpened {
                     generation,
@@ -850,8 +844,6 @@ fn mounted_kv_home_uses_the_accepted_connection_owner_and_returns_to_real_landin
             assert!(x >= -0.5 && y >= -0.5 && w > 0.0 && h > 0.0);
             assert!(x + w <= size.0 + 0.5 && y < size.1);
 
-            // Navigation uses the real landing without painting a second driver
-            // surface or losing the independently retained connection owner.
             rt.state.select(Section::Connections);
             rt.invalidate();
             for _ in 0..12 {

@@ -1,4 +1,3 @@
-//! Relation identity and column metadata shared by the table and SQL APIs.
 
 pub use datazen_sql::schema::RelationRef;
 

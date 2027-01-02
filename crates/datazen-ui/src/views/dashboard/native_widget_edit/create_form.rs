@@ -1,5 +1,3 @@
-//! Layout of the manual/captured report creation form. The parent owns the
-//! draft lease, exact board admission, save/cancel actions and feedback.
 use super::super::native_overlay;
 use super::{controls, valid_title, widget_input, CreateDraft, CREATE_INPUT};
 use crate::{

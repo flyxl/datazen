@@ -1,5 +1,3 @@
-//! Base common SQL functions in the mounted Query canvas. Registry-backed
-//! driver additions and schema/semantic sources are not part of this source.
 use std::collections::BTreeMap;
 
 use datazen_ui_api::{build_function_completions, last_bare_sql_keyword, FunctionCompletion};
@@ -13,8 +11,6 @@ pub(super) fn applications(doc: &str, start: usize, prefix: &str) -> FunctionApp
         return FunctionApplications::new();
     }
 
-    // Keep the existing common registry's label, apply text, and detail.
-    // There is no live Native driver-function registry here yet.
     build_function_completions(None, &Vec::new())
         .into_iter()
         .filter(|entry| starts_with_ignore_ascii_case(&entry.label, prefix))
@@ -23,8 +19,6 @@ pub(super) fn applications(doc: &str, start: usize, prefix: &str) -> FunctionApp
 }
 
 pub(super) fn plain_select_expression(doc: &str, start: usize, prefix: &str) -> bool {
-    // Intentionally do not guess across SQL dialect quoting/comment rules,
-    // previous statements, schema-qualified names, aliases or split tokens.
     if doc.len() > 8_192 {
         return false;
     }

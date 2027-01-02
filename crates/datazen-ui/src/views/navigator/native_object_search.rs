@@ -1,4 +1,3 @@
-//! Scope-owned read/open search over the connected Native catalog.
 use std::rc::Rc;
 
 use datazen_ui_api::{Catalog, NativeRelationKind};
@@ -95,7 +94,6 @@ impl AppState {
         self.native_object_search.epoch = self.native_object_search.epoch.wrapping_add(1);
         self.native_object_search.scope = Some(scope);
         self.native_object_search.query = TextEdit::default();
-        // Rune-kit mounts the editable input inside a nonfocusable shell.
         self.native_object_search.query.focused = true;
         self.native_object_search.index = index;
     }
@@ -117,8 +115,6 @@ impl AppState {
         if !self.native_object_search_owns(epoch, scope) {
             return;
         }
-        // The callback carries a position in the exact immutable snapshot,
-        // not an independently forgeable SQL/connection/table DTO.
         let Some(result) = self.native_object_search.index.relation(position) else {
             return;
         };
@@ -130,8 +126,6 @@ impl AppState {
             return;
         }
         let name = result.name.to_owned();
-        // Preserve the existing tree route and its independent bare-name
-        // namespace checks. No unreviewed SQL/DDL actions are offered.
         if self.open_table_tab(&name).is_some() {
             self.close_native_object_search();
         }

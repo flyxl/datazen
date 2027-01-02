@@ -1,31 +1,4 @@
-//! Split half of the `ValuePresentationSettingsSection` port
-//! (T474) — the pure draft / preview family the React file exports
-//! from the section itself (kept next to it the way
-//! `transfer_job_run_helpers.rs` sits beside T438's machine).
-//!
-//! - The draft half ([`DEFAULT_TIMESTAMP_OPTIONS`],
-//!   [`TimestampDisplayDraft`], [`draft_from_stored`]): the panel
-//!   reads the `datazen.timestamp` entry out of the stored value —
-//!   a missing entry is the default-off face, an illegal options
-//!   value keeps the switch and falls the options back to the
-//!   default (an illegal configuration never enters the draft; the
-//!   save writes a legal one back).
-//! - The preview half ([`preview_sample_for`],
-//!   [`build_preview_options`], [`compute_timestamp_preview`]):
-//!   the same road as the runtime — the contribution's
-//!   validateConfig → prepare → present over the PRD §4
-//!   double-anchor samples. The preview's time-source choice never
-//!   participates in the save; a unix preview carries no source
-//!   zone (the validator forbids it), a text preview borrows the
-//!   draft's source zone defaulting to UTC (preview-only).
-//!
-//! Known deltas: `PresentationValue` is `serde_json::Value` here,
-//! so the unix samples ride as JSON numbers (React's `bigint`
-//! transport is a driver-side concern the serde host cannot
-//! carry).
 
-// Carried by the T474 section; this crate's tests are the callers
-// meanwhile.
 
 use serde_json::{json, Value};
 
@@ -43,8 +16,6 @@ use crate::support::value_presentation::timestamp_contribution::TIMESTAMP_CONTRI
 use crate::support::value_presentation::timestamp_format::TimeZoneSpec;
 use crate::views::settings::value_presentation_rule_editor::InterpretationChoice;
 
-/// The global default time options' initial value: native
-/// interpretation, UTC-dispatched ISO, following the local zone.
 pub const DEFAULT_TIMESTAMP_OPTIONS: TimestampOptions = TimestampOptions {
     interpretation: TimestampInterpretation::Native,
     format: FormatSerde::Iso,
@@ -52,17 +23,12 @@ pub const DEFAULT_TIMESTAMP_OPTIONS: TimestampOptions = TimestampOptions {
     source_time_zone: None,
 };
 
-/// The panel draft: the switch + the global default options (the
-/// interpretation stays native — see the section header's ruling 2).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TimestampDisplayDraft {
     pub enabled: bool,
     pub options: TimestampOptions,
 }
 
-/// `draftFromStored(stored)`: no entry → the default-off face; an
-/// entry with illegal options keeps the switch and falls the
-/// options back to the default.
 pub fn draft_from_stored(stored: &StoredValuePresentationSettings) -> TimestampDisplayDraft {
     let Some(entry) = stored.renderers.get(TIMESTAMP_CONTRIBUTION_ID) else {
         return TimestampDisplayDraft {
@@ -79,10 +45,6 @@ pub fn draft_from_stored(stored: &StoredValuePresentationSettings) -> TimestampD
     }
 }
 
-// The section previously compared the serialized stored document to decide
-// whether a fresh receipt changed. Preserve that exact change detection for
-// opaque JSON, including signed zero and the active map iterator order, without
-// serializing the document on every receipt.
 fn same_json(a: &Value, b: &Value) -> bool {
     match (a, b) {
         (Value::Number(a), Value::Number(b)) => {
@@ -148,13 +110,11 @@ pub(super) fn same_stored_snapshot(
         && same_json_members(&a.extra, &b.extra)
 }
 
-/// One PRD §4 double-anchor sample.
 pub struct PreviewSample {
     pub value: Value,
     pub semantic_kind: SemanticKind,
 }
 
-/// `previewSampleFor(preview)`.
 pub fn preview_sample_for(preview: InterpretationChoice) -> PreviewSample {
     match preview {
         InterpretationChoice::Native => PreviewSample {
@@ -176,10 +136,6 @@ pub fn preview_sample_for(preview: InterpretationChoice) -> PreviewSample {
     }
 }
 
-/// `buildPreviewOptions(draft, preview)`: only the interpretation
-/// is replaced — a unix preview carries no source zone (the
-/// validator forbids it), a text preview borrows the draft's source
-/// zone defaulting to UTC (preview-only, never saved).
 pub fn build_preview_options(
     draft: &TimestampOptions,
     preview: InterpretationChoice,
@@ -199,31 +155,24 @@ pub fn build_preview_options(
     }
 }
 
-/// `TimestampPreviewResult`.
 #[derive(Clone, Debug, PartialEq)]
 pub enum TimestampPreviewResult {
-    /// The contribution is not registered.
     Unavailable { sample: Value },
-    /// The configuration is illegal (the pathed problems).
     Invalid {
         problems: Vec<(String, String)>,
         sample: Value,
     },
-    /// The presented text.
     Text {
         text: String,
         interpretation: Option<String>,
         sample: Value,
     },
-    /// The honest fallback (with the reason).
     Unchanged {
         reason: Option<String>,
         sample: Value,
     },
 }
 
-/// `computeTimestampPreview` — the same road as the runtime: the
-/// contribution's validateConfig → prepare → present.
 pub fn compute_timestamp_preview(
     contribution: Option<&std::rc::Rc<dyn ValuePresentationContribution>>,
     options: &TimestampOptions,
@@ -280,7 +229,6 @@ pub fn compute_timestamp_preview(
     }
 }
 
-/// `formatPreviewSample(value)`.
 pub fn format_preview_sample(value: &Value) -> String {
     if let Some(text) = value.as_str() {
         return text.to_owned();

@@ -1,11 +1,7 @@
-//! SQL attachment authority shared by admission and the live worker.
 
 use super::LiveSession;
 use std::sync::Mutex;
 
-/// Snapshot the SQL session at host dispatch. Include the driver handle
-/// identity as well as generation so a same-ID successor is not conflated
-/// with the original pool.
 #[derive(Debug, PartialEq, Eq)]
 pub(super) struct QueuedSqlOwner {
     pub(super) connection: String,
@@ -14,8 +10,6 @@ pub(super) struct QueuedSqlOwner {
     pub(super) pool_id: String,
 }
 
-/// Same four fields as the owned queue token, but comparison never needs to
-/// duplicate connection/handle/pool strings under the current session lock.
 #[derive(PartialEq, Eq)]
 struct Attachment<'a> {
     connection: &'a str,
@@ -101,8 +95,6 @@ impl QueuedSqlAdmission {
     }
 
     pub(super) fn edit_review_prefix(&self) -> Result<String, String> {
-        // No profile, handle, or pool name leaves the worker. The existing
-        // opaque fingerprint carries only its digest and the plan digest.
         self.attachment_digest(b"datazen-native-cell-edit-review-owner-v1")
             .map(|digest| format!("native-review-v1:{digest}:"))
             .ok_or_else(|| "Open the SQL connection and preview the changes again.".into())
@@ -118,8 +110,6 @@ impl QueuedSqlAdmission {
         }
     }
 
-    /// Check the already locked session. Callers must not release the lock
-    /// between this check and obtaining the driver handle for that session.
     pub(super) fn matches_session(&self, session: &LiveSession) -> bool {
         match self {
             Self::Legacy => true,

@@ -1,4 +1,3 @@
-//! Native settings wire the existing model profile editor to the host store.
 use crate::ui::button::KeyedButton;
 use datazen_ui_api::native_ai_profiles::ContextOpenStatus;
 use datazen_ui_api::{
@@ -72,7 +71,6 @@ impl NativeAiSettings {
 
     fn allows_local_models(&self, validate: bool) -> bool {
         let draft = &self.draft;
-        // An edited saved profile can have a retained, redacted credential. Never reuse it.
         if !self.view.dialog_open
             || self.view.editing_profile.is_some()
             || !draft.is_ollama()
@@ -229,8 +227,6 @@ impl AppState {
         true
     }
 
-    /// Read the current profile summary only. An explicit AI action can use
-    /// this without mounting Settings or fetching memory/tools/context files.
     pub(crate) fn refresh_native_ai_profile_snapshot(&mut self) -> bool {
         if !self.desktop.supports_native_ai_profiles() {
             return false;
@@ -659,7 +655,6 @@ fn dialog_slots(state: &AppState) -> ModelProfileDialogSlots<AppState> {
             } else {
                 None
             },
-            // ModelProfileDialog supplies the four dialog actions itself.
             on_cancel: |_| {},
             on_save: |_| {},
             on_cancel_high_risk: |_| {},

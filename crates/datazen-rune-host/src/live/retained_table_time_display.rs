@@ -1,6 +1,3 @@
-//! Worker-only retained table read. This layer returns a staged typed result
-//! after closing the transaction; the separate port gates cache and export
-//! publication on the mounted UI's exact acknowledgement.
 
 use super::{
     file_close_owner, ApiError, Cell, ConnectionHandle, ConnectionId, Counter,
@@ -24,8 +21,6 @@ use datazen_ui_api::native_sql_close::Owner as Attachment;
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 
-/// No raw SQL, identifiers, paths, row values, or underlying backend
-/// diagnostic may escape the retained worker on failure.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Refusal {
     Stale,
@@ -37,11 +32,6 @@ pub(super) enum Refusal {
 
 type OpenedProfile = (Attachment, Arc<SavedDeleteTicket>);
 
-/// Internal receipt for the already accepted ordinary raw first page, not
-/// constructed from UI-supplied names or the Grid Export receipt. Its schema
-/// is the unmodified authoritative schema already observed by the stock read.
-/// It cannot certify ordinary vs virtual/shadow: the separate explicit action
-/// may learn that only inside the typed retained driver preflight.
 #[derive(Clone)]
 pub(super) struct AcceptedRawPage {
     pub(super) attachment: Attachment,
@@ -54,9 +44,6 @@ pub(super) struct AcceptedRawPage {
     pub(super) count_strategy: Option<CountStrategy>,
 }
 
-/// Candidate made by the future Worker only after checking AppState's exact
-/// explicit-action owner and the active committed preference lease. No mutable
-/// settings, filesystem path, filter, sort, or custom SQL is accepted here.
 pub(super) struct ReadScope {
     pub(super) prior: AcceptedRawPage,
     pub(super) next_generation: u32,
@@ -64,8 +51,6 @@ pub(super) struct ReadScope {
     pub(super) current_count_strategy: Option<CountStrategy>,
 }
 
-/// Positive per-cell provenance, indexed in the raw page (before column hide
-/// or reorder). The exact bytes come from that slot of the same typed result.
 #[derive(Debug, PartialEq, Eq)]
 pub(super) struct CellEvidence {
     pub(super) row: usize,
@@ -75,8 +60,6 @@ pub(super) struct CellEvidence {
     pub(super) raw_text: String,
 }
 
-/// Single-owner staged capacity. No clone/serialization, worker-side
-/// cache/export operations, or transaction may escape with this result.
 pub(super) struct StagedRead {
     pub(super) scope: ReadScope,
     pub(super) result: RetainedTablePage,
@@ -99,8 +82,6 @@ fn source(
     if attachment != &prior.attachment || !Arc::ptr_eq(ticket, &prior.profile) {
         return Err(Refusal::Stale);
     }
-    // Check the actual attach ticket, never reopen or derive authority from
-    // a database pathname. This is synchronous Worker I/O, not UI-frame I/O.
     if !repo
         .saved_delete_ticket_current(&crate::host_connection_scope(), ticket)
         .unwrap_or(false)
@@ -235,8 +216,6 @@ impl RetainedTableReader for Runner {
         if !self.owns(binding) {
             return Err(api_refused());
         }
-        // This is exclusively the owning FIFO worker; no app-frame lock or
-        // UI acknowledgment may be acquired while the runner holds a lease.
         let mut state = self.state.lock().await;
         if state.evidence.is_some() {
             return Err(api_refused());
@@ -259,9 +238,6 @@ impl RetainedTableReader for Runner {
     }
 }
 
-/// Run only over the exact live driver Arc and handle already owned by the
-/// FIFO. Once begin is attempted, refusal is terminal (no stock path/retry).
-/// Return staged data only after explicit rollback has succeeded.
 pub(super) async fn run(
     live: &Mutex<LiveSession>,
     repo: &FileConnectionRepository,
@@ -280,7 +256,6 @@ pub(super) async fn run(
         .await
         .map_err(|_| Refusal::ReadFailed)?;
     if lease.schema() != &scope.prior.schema {
-        // Same-name schema changes are not authorization to switch shape.
         lease
             .rollback()
             .await
@@ -338,8 +313,6 @@ pub(super) async fn run(
     })
 }
 
-/// Bound duplicated proof data; dropping excess evidence never touches any
-/// raw row. RFC3339's supported input is shorter than the per-cell byte cap.
 const MAX_EVIDENCE_CELLS: usize = 512;
 const MAX_TEXT_BYTES: usize = 64;
 const MAX_NAME_BYTES: usize = 1024;
@@ -392,8 +365,6 @@ fn check_evidence(
         {
             return Err(Refusal::InvalidResult);
         }
-        // A text value must also have survived the unchanged legacy decoder
-        // as an exact String. Missing/unsupported typed slots stay raw.
         if let Some(Cell::String(raw_text)) = cell {
             if evidence.len() < MAX_EVIDENCE_CELLS
                 && raw_text.len() <= MAX_TEXT_BYTES

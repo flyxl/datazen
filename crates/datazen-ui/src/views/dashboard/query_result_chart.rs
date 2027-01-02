@@ -18,14 +18,11 @@ use crate::components::chart::{
 };
 use crate::AppState;
 
-/// A new chart omits empty ticks. Saved charts preserve their wire encoding.
 pub(super) fn new_chart_config(mut config: ChartConfig) -> ChartConfig {
     config.time_ticks = config.time_ticks.filter(|ticks| !ticks.is_empty());
     config
 }
 
-/// Only fields represented by the configurator may change. In particular,
-/// preserve the exact dormant time encoding (empty ticks vs. absent).
 pub(super) fn config_update(current: &ChartConfig, next: &ChartConfig) -> Option<ChartConfig> {
     let mut config = next.clone();
     config.time_domain = current.time_domain;
@@ -56,8 +53,6 @@ pub(super) fn mount_retained(
     )
 }
 
-/// An admitted history plot can only be empty when the retained source had
-/// compatible columns and no rows; invalid/non-numeric sources stay Table-only.
 pub(super) fn mount_history_chart(plot: &TransformResult, config: &ChartConfig, dark: bool) -> El {
     if plot.data.is_empty() {
         return empty_chart(RETAINED_CHART, None, ChartEmptyReason::NoData, dark);
@@ -114,8 +109,6 @@ fn mount_plot(
     canvas.build().key(key)
 }
 
-/// Reuse the result of the exact numeric admission test for the renderer.
-/// The authorized report and its settings remain borrowed from history.
 pub(super) fn prepare_history_chart(
     table: &NativeWorkflowDashboardTable,
     config: &ChartConfig,
@@ -124,8 +117,6 @@ pub(super) fn prepare_history_chart(
     packed_report_plot(columns, &table.rows, config).ok()
 }
 
-/// Present an admitted successful recorded run with its saved configuration.
-/// Missing and ambiguous bindings are visible; never recommend replacement axes.
 pub(super) fn widget_run_chart(
     run: &WidgetRun,
     config: Option<&ChartConfig>,
@@ -178,9 +169,6 @@ fn prepare_plot(table: &NativeWorkflowDashboardTable, config: &ChartConfig) -> T
     )
 }
 
-/// Only configured axes enter the bounded chart projection. Source column
-/// order is unchanged, so loose inline charts keep the existing last-match
-/// rule; a missing trailing cell stays absent, not an explicit JSON null.
 fn transform_report_rows<'a>(
     columns: impl ExactSizeIterator<Item = &'a str>,
     rows: &[Vec<Value>],

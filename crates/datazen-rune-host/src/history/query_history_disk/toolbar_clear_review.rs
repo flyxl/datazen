@@ -1,6 +1,3 @@
-//! Linux-only preview and commit core for an exact Query toolbar Clear.
-//! Cooperating app-owned writers use the same secure history sidecar lock.
-//! This file is not a UI authority or a public path-based deletion interface.
 use super::{
     anchored_transaction_with_revision, err, read_rows, Result, Revision, Row, BUSY, DISK, IO,
     STALE,
@@ -34,17 +31,12 @@ fn commit_error(error: HistoryError) -> ToolbarHistoryClearCommitError {
     }
 }
 
-/// The caller must establish the live connection and authoritative raw DB.
-/// A search response's effective/fallback scope is not a valid source.
 #[derive(PartialEq, Eq)]
 pub(crate) enum ToolbarHistoryClearScope {
     CurrentExactDb(String),
     AllForConnection,
 }
 
-/// An opaque, process-local proof. The worker still needs a one-use, expiring
-/// confirmation token tied to the exact live editor / attachment generation.
-/// An explicit confirmation controller, not this proof, owns the actor identity.
 pub(crate) struct ToolbarHistoryClearReview {
     parent: File,
     path: PathBuf,
@@ -71,8 +63,6 @@ impl FileQueryHistory {
         preview(&self.path, connection_id, scope)
     }
 
-    /// Read-only freshness check, not an authorization to erase. A mutation
-    /// independently compares the proof inside the disk lock.
     pub(crate) fn verify_toolbar_history_clear_review(
         &self,
         review: &ToolbarHistoryClearReview,
@@ -96,12 +86,6 @@ impl FileQueryHistory {
         DISK.current_parent(&self.path, &parent)
     }
 
-    /// Consumes the exact review; callers must first consume their own
-    /// one-use explicit confirmation for this editor / connection / attachment.
-    /// At the final rename boundary, supply a fresh exact-session guard held
-    /// until the rename completes. The session check must be nonblocking
-    /// (e.g. try_lock), since the cache and stable disk sidecar are held.
-    /// A refusal aborts; this function never retries or accepts a UI path.
     pub(crate) fn commit_toolbar_history_clear<Authorization>(
         &self,
         review: ToolbarHistoryClearReview,
@@ -149,8 +133,6 @@ fn validate_scope(connection_id: &str, scope: &ToolbarHistoryClearScope) -> Resu
         return Err(err(INVALID_SCOPE));
     }
     if let ToolbarHistoryClearScope::CurrentExactDb(database) = scope {
-        // Refuse paths / unknown labels under the existing policy; don't let
-        // display normalization silently change the authoritative identity.
         if !is_identity(database) || history_database_label(database) != Some(database.as_str()) {
             return Err(err(INVALID_SCOPE));
         }
@@ -183,8 +165,6 @@ fn apply_reviewed_scope(
     {
         return Err(err(STALE));
     }
-    // Raw Row objects for all unselected statements survive unchanged in
-    // their original order. The disk helper only reassembles the outer array.
     let previous = rows.len();
     rows.retain(|row| !matches_scope(row, connection_id, scope));
     let removed = (previous - rows.len()) as u64;
@@ -208,9 +188,6 @@ fn scoped_rows<'a>(
         if let ToolbarHistoryClearScope::CurrentExactDb(database) = scope {
             let persisted = row.entry.database.as_str();
             if persisted != database.as_str() {
-                // The list folds whitespace and unknown labels for display.
-                // If that aliases another raw DB, refuse Current rather than
-                // confirm a misleading count or widen the reviewed deletion.
                 if history_database_label(persisted) == Some(database.as_str()) {
                     return Err(err(INVALID_SCOPE));
                 }

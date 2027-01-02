@@ -1,4 +1,3 @@
-//! Live connection form save, probe, and saved-tunnel lock.
 use super::*;
 
 impl LiveAdapter {
@@ -75,11 +74,6 @@ impl LiveAdapter {
         tunnel_preset: Option<&str>,
         inline: Option<datazen_ui_api::NativeInlineTunnel>,
     ) -> Result<(), String> {
-        // E5: the form's six fields land as one config through the
-        // connection use case. The store's save seals the password (T10)
-        // before the file ever sees it; the engine must be one the host's
-        // registry admitted — linked means offered, anything else is a
-        // hard error by construction and gets its sentence here too.
         let engine = draft.engine.trim();
         let engines = self.registry.available_types();
         if !engines.iter().any(|linked| linked == engine) {

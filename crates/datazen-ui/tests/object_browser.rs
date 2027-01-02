@@ -1,5 +1,3 @@
-//! Actual read-only Object Browser renderer: capability tabs, typed identities,
-//! immutable row callbacks, DDL display/copy and the existing layout.
 use datazen_ui::i18n::t;
 use datazen_ui::views::object_browser::{
     self, ObjectBrowserAction, ObjectBrowserActionFn, ObjectBrowserVm, EDITOR_KEY, ITEM_KEY, KINDS,

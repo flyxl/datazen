@@ -1,15 +1,11 @@
-//! Chat memory, diagnostics, MCP and workflow contracts.
 use super::*;
 
 use crate::ai_types::AiMessageRole;
 
-/// Test decode helper: fails the test with the serde error instead of
-/// silently defaulting (the wire round-trips must be exact).
 fn decode<T: serde::de::DeserializeOwned>(wire: serde_json::Value) -> T {
     serde_json::from_value(wire).unwrap_or_else(|error| panic!("wire decode failed: {error}"))
 }
 
-// ── The inline string-literal unions ──
 
 #[test]
 fn memory_modes_keep_the_react_literals() {
@@ -31,8 +27,6 @@ fn memory_modes_keep_the_react_literals() {
 
 #[test]
 fn memory_scopes_keep_the_react_literals() {
-    // The seven-literal run filter, in the React union's order — no
-    // `org` (that one belongs to `ai_types::AiMemoryScopeKind`).
     let table = [
         (AiMemoryScope::Organization, "organization"),
         (AiMemoryScope::User, "user"),
@@ -53,37 +47,17 @@ fn memory_scopes_keep_the_react_literals() {
     }
 }
 
-// ── T126 audit round: near-miss rejection pins ──
-//
-// The accept tables above only prove the seven/three React literals
-// decode. They stay green while the union is *widened* — an extra
-// variant (the T234 lesson: a widened literal table decodes its new
-// spellings all the same). The React unions are closed, so the
-// near-miss spellings must be pinned to *fail*.
 
-/// The literal unions of `generateSql`/`sendChatMessage`
-/// (`types.ts` 112/174: `'off' | 'ask' | 'auto'`) are closed at
-/// three values: the plausible widen spellings must not decode.
-/// Verified blind before this round: adding a variant survived
-/// every existing test.
 #[test]
 fn memory_mode_rejects_the_widen_near_misses() {
     for near_miss in ["on", "always", "manual", "none", "off "] {
         let err = serde_json::from_value::<AiMemoryMode>(serde_json::json!(near_miss));
         assert!(err.is_err(), "AiMemoryMode decoded near-miss {near_miss:?}");
     }
-    // The scope union's own literals must not leak into the mode
-    // union either (the two enums share a param object).
     let err = serde_json::from_value::<AiMemoryMode>(serde_json::json!("organization"));
     assert!(err.is_err());
 }
 
-/// `types.ts` 113-120/175-182: the run scope union is the
-/// **seven-literal subset without `org`** — the module docs name the
-/// near-miss (`ai_types::AiMemoryScopeKind`'s eighth literal). A
-/// variant copy-paste from that enum must be caught: `"org"` is the
-/// one spelling the widened table would decode. Verified blind
-/// before this round (the `Org` variant survived every test).
 #[test]
 fn memory_scope_rejects_the_widen_near_misses() {
     for near_miss in ["org", "db", "global", "workspace"] {
@@ -93,16 +67,10 @@ fn memory_scope_rejects_the_widen_near_misses() {
             "AiMemoryScope decoded near-miss {near_miss:?}"
         );
     }
-    // The mode union's literals must not leak into the scope union.
     let err = serde_json::from_value::<AiMemoryScope>(serde_json::json!("ask"));
     assert!(err.is_err());
 }
 
-/// `types/index.ts` 164: `StepStatus = 'success' | 'failed' |
-/// 'skipped' | 'timed_out'`. Only `timed_out`/`failed` had wire
-/// coverage before this round — a `Success` → `Succeeded` rename
-/// survived every test (verified by mutation). This table pins all
-/// four literals both ways, plus the widened-rename near-misses.
 #[test]
 fn step_statuses_keep_the_react_literals() {
     let table = [
@@ -125,9 +93,9 @@ fn step_statuses_keep_the_react_literals() {
 #[test]
 fn step_status_rejects_the_widen_near_misses() {
     for near_miss in [
-        "timeout",   // the un-snaked spelling
-        "timedout",  // the joined spelling
-        "succeeded", // the rename drift of `Success`
+        "timeout",
+        "timedout",
+        "succeeded",
         "running",
         "cancelled",
     ] {
@@ -136,10 +104,6 @@ fn step_status_rejects_the_widen_near_misses() {
     }
 }
 
-/// `types/index.ts` 513: `transport: 'stdio'` — a single-literal
-/// union. Widening it (the web host's `'http'`, the classic `'sse'`)
-/// or a case drift must not decode: verified blind before this
-/// round (adding an `Sse` variant survived every test).
 #[test]
 fn mcp_server_transport_rejects_the_widen_near_misses() {
     for near_miss in ["sse", "http", "Stdio", "STDIO"] {
@@ -151,14 +115,7 @@ fn mcp_server_transport_rejects_the_widen_near_misses() {
     }
 }
 
-// ── T126 audit round: Option serde semantics ──
 
-/// `types/index.ts` 430-433 `ConnectionSolution.command?: string` —
-/// the module ruling's "missing key = None vs explicit null"
-/// distinction: both spellings fold to `None`, and the serializer
-/// drops the key either way (round-trips to the missing-key wire).
-/// Without this pin a `#[serde(default)]` removal only breaks the
-/// missing-key half, leaving the explicit-null half unpinned.
 #[test]
 fn wire_optionals_fold_explicit_null_like_a_missing_key() {
     let with_key = serde_json::json!({
@@ -171,8 +128,6 @@ fn wire_optionals_fold_explicit_null_like_a_missing_key() {
     });
     let solution: ConnectionDiagnosis = decode(with_key.clone());
     assert_eq!(solution.solutions[0].command, None);
-    // Null folds to None, and None skips — the explicit-null wire
-    // round-trips to the missing-key spelling.
     let round = serde_json::to_value(&solution).unwrap();
     assert_eq!(
         round,
@@ -185,9 +140,6 @@ fn wire_optionals_fold_explicit_null_like_a_missing_key() {
     );
     assert_ne!(round, with_key);
 
-    // The same fold for `McpServerConfig.enabledForAi?`
-    // (`types/index.ts` 519) and `WorkflowListItem.scheduled?`
-    // (backend-client workflow.ts 161): explicit null ≡ missing.
     let config: McpServerConfig = decode(serde_json::json!({
         "id": "srv-1", "name": "n", "transport": "stdio",
         "command": null, "enabled": true, "enabledForAi": null
@@ -201,15 +153,6 @@ fn wire_optionals_fold_explicit_null_like_a_missing_key() {
     assert_eq!(item.scheduled, None);
 }
 
-/// `McpToolInfo.inputSchema` (`types/index.ts` 554) is **required**
-/// in React (`Record<string, unknown>`, no `?`), but this mirror
-/// decodes a missing key leniently via its explicit
-/// `#[serde(default)]`: the pin locks the committed behavior — the
-/// key may be absent on decode (folding to `Value::Null`), and the
-/// serializer always emits the key (no skip annotation, so `Null`
-/// serializes as `"inputSchema": null`). Removing the `default`
-/// silently (verified surviving every test by mutation) would
-/// change this contract unannounced.
 #[test]
 fn mcp_tool_input_schema_is_leniently_defaulted_when_absent() {
     let without_key = serde_json::json!({
@@ -220,11 +163,6 @@ fn mcp_tool_input_schema_is_leniently_defaulted_when_absent() {
     });
     let tool: McpToolInfo = decode(without_key);
     assert_eq!(tool.input_schema, serde_json::Value::Null);
-    // The two annotation strategies side by side, pinned: the
-    // `Option` half (`description`) **skips** its key when `None`
-    // (its `skip_serializing_if`), while the defaulted `Value` half
-    // (`input_schema`, no skip) always emits the key — `null` when
-    // the default fired.
     let round = serde_json::to_value(&tool).unwrap();
     assert_eq!(
         round,
@@ -239,14 +177,7 @@ fn mcp_tool_input_schema_is_leniently_defaulted_when_absent() {
     assert!(!round.as_object().unwrap().contains_key("description"));
 }
 
-// ── T126 audit round: number-fold and container-choice pins ──
 
-/// React `number` folds to unsigned integers on the wire mirrors
-/// (`McpClientStatus.toolsCount` — `types/index.ts` 530;
-/// `StepExecutionResult.executionTimeMs` / `WorkflowExecutionResult
-/// .totalTimeMs` — workflow.ts 171/181). The fold is a decision,
-/// not an accident: negative and fractional counts/times must be
-/// rejected (a `f64`/`i64` fold would accept them).
 #[test]
 fn unsigned_number_folds_reject_negative_and_fractional() {
     let base = serde_json::json!({
@@ -271,19 +202,8 @@ fn unsigned_number_folds_reject_negative_and_fractional() {
     assert!(serde_json::from_value::<WorkflowExecutionResult>(run).is_err());
 }
 
-/// `McpServerConfig.env?: Record<string, string>`
-/// (`types/index.ts` 516) takes `BTreeMap` — the deterministic
-/// serialization rule the module docs inherit from `ai_types`
-/// (contrasted with the store-internal `mcpServerErrors` taking
-/// `HashMap`). A `HashMap` swap survives every round-trip (verified
-/// by mutation — single-key wires cannot observe key order), so the
-/// container choice is pinned as a type identity here, next to the
-/// `mcp_server_errors` `HashMap` pin above.
 #[test]
 fn mcp_server_env_is_the_btreemap_wire_choice() {
-    // Type identity first: the field is the deterministic-serialization
-    // container the ai_types rule prescribes for wire `Record`s (the
-    // store-internal `mcpServerErrors` is the HashMap counterpart).
     let config = McpServerConfig {
         id: "srv-1".to_owned(),
         name: "n".to_owned(),
@@ -296,9 +216,6 @@ fn mcp_server_env_is_the_btreemap_wire_choice() {
     };
     let env: std::collections::BTreeMap<String, String> = config.env.clone().unwrap();
     assert_eq!(env.get("NO_COLOR").map(String::as_str), Some("1"));
-    // Deterministic order on the wire: a two-key env serializes its
-    // keys sorted, whatever the insertion order was (a HashMap swap
-    // here survives every round-trip — verified by mutation).
     let mut sorted_env = BTreeMap::new();
     sorted_env.insert("Z".to_owned(), "z".to_owned());
     sorted_env.insert("A".to_owned(), "a".to_owned());
@@ -316,7 +233,6 @@ fn mcp_server_env_is_the_btreemap_wire_choice() {
     assert_eq!(keys, vec!["A", "Z"]);
 }
 
-/// Shared contracts must remain available through the public API.
 #[test]
 fn the_crate_root_re_exports_every_module_name() {
     let _: crate::AiMemoryMode = crate::AiMemoryMode::Off;
@@ -397,15 +313,10 @@ fn the_crate_root_re_exports_every_module_name() {
         connection_name: None,
         sql_executed: None,
     };
-    // The action param structs + the teardown alias.
-    // The React tail's two message re-exports ride the root through
-    // `ai_types` (already re-exported there); the module-level `pub
-    // use` this file adds is the direct counterpart.
     let _: Option<crate::AiChatMessage> = None;
     let _: Option<crate::AiChatSession> = None;
 }
 
-// ── Lean mirrors: wire round-trips (field names + camelCase pins) ──
 
 #[test]
 fn connection_diagnosis_round_trips_the_react_wire() {
@@ -558,12 +469,7 @@ fn workflow_execution_result_round_trips_the_react_wire() {
     assert_eq!(serde_json::to_value(&result).ok(), Some(wire));
 }
 
-// ── The tail re-exports ──
 
-/// The React tail re-export keeps the message types importable from
-/// the aiStore path; the Rust spelling is this module's `pub use`
-/// (both names resolve here, and the crate root carries them from
-/// `ai_types`).
 #[test]
 fn the_tail_re_exports_resolve_from_this_module_path() {
     let message: AiChatMessage = AiChatMessage::new(AiMessageRole::User, "hi");

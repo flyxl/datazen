@@ -1,4 +1,3 @@
-//! In-memory workspace state, seed data, and settings and query ports.
 use super::*;
 
 mod contract;
@@ -9,8 +8,6 @@ mod tests;
 pub use contract::{QueryApi, WorkspaceApi};
 pub use table_draft::MemoryTableDraft;
 
-/// One export job the fallback port runs. The memory port advances a job
-/// on every progress read; real drivers advance by themselves.
 #[derive(Clone, Debug)]
 struct MemoryJob {
     job: u64,
@@ -24,18 +21,12 @@ struct MemoryJob {
 struct StoredTable {
     columns: Vec<String>,
     rows: Vec<Vec<String>>,
-    /// Staged cell edits keyed by (stored row, column index); open_table overlays
-    /// them, commit_staged applies them, rollback_staged drops them.
     staged: HashMap<(u32, usize), String>,
-    /// Why the table cannot be edited; None means writable.
     read_only: Option<String>,
-    /// The schema the table lives in.
     schema: String,
-    /// Per-column SQL types, parallel to `columns`; missing entries read "text".
     column_types: Vec<String>,
 }
 
-/// The table the workspace last opened, with the page window it asked for.
 #[derive(Clone, Debug)]
 struct OpenTable {
     name: String,
@@ -49,19 +40,12 @@ pub struct MemoryWorkspace {
     session: Option<Session>,
     tables: Vec<(String, StoredTable)>,
     open: Option<OpenTable>,
-    /// A query result is showing: the port rejects staging until a table reopens.
     result_open: bool,
-    /// DDL scripts the port has applied, in order.
     applied_ddl: Vec<String>,
-    /// The settings store, one entry per kind.
     settings: Vec<Setting>,
-    /// The saved SQL snippets.
     snippets: Vec<Snippet>,
-    /// Export jobs the memory port runs.
     jobs: Vec<MemoryJob>,
-    /// The dashboard's widgets.
     widgets: Vec<DashboardWidget>,
-    /// The workflows, stored unordered; reads sort by name.
     workflows: Vec<Workflow>,
 }
 
@@ -72,8 +56,6 @@ impl Default for MemoryWorkspace {
 }
 
 impl MemoryWorkspace {
-    /// Host-backed state can use local UI defaults without seeing demo
-    /// profiles, relations, workflows or other business data.
     pub fn empty() -> Self {
         Self {
             demo_fallback: false,
@@ -95,8 +77,6 @@ impl MemoryWorkspace {
         }
     }
 
-    /// A migration fallback is confined to the explicit demo constructor.
-    /// An empty inventory from a real host never implies demo mode.
     pub fn allows_demo_fallback(&self) -> bool {
         self.demo_fallback
     }
@@ -113,15 +93,12 @@ impl MemoryWorkspace {
         job
     }
 
-    /// Whether any staged cells are still held by this fallback workspace.
-    /// A parked table's staged values may not be reflected in the active grid.
     pub fn has_staged_cells(&self) -> bool {
         self.tables
             .iter()
             .any(|(_, table)| !table.staged.is_empty())
     }
 
-    /// The intentional demo workspace with browsable sample data.
     pub fn new() -> Self {
         let columns = vec![
             "id", "name", "city", "status", "note", "orders", "email", "country",
@@ -143,7 +120,6 @@ impl MemoryWorkspace {
                 "CN".to_owned(),
             ]);
         }
-        // A wide demo table for the analytics schema: 30 columns x 60 rows.
         let wide_columns: Vec<String> = (0..30).map(|i| format!("c{i}")).collect();
         let wide_rows: Vec<Vec<String>> = (0..60)
             .map(|row| {
@@ -255,9 +231,6 @@ fn setting_kind(setting: &Setting) -> u8 {
     }
 }
 
-/// Whether `existing` holds the slot `incoming` writes: the same entry for
-/// the scalar settings, the same region key for layout sizes — one size per
-/// region, every region coexists.
 fn replaces_slot(existing: &Setting, incoming: &Setting) -> bool {
     match (existing, incoming) {
         (Setting::Layout { key: a, .. }, Setting::Layout { key: b, .. }) => a == b,
@@ -266,12 +239,10 @@ fn replaces_slot(existing: &Setting, incoming: &Setting) -> bool {
 }
 
 impl MemoryWorkspace {
-    /// Compatibility entry point for the stateless, read-only query page.
     pub fn result_page(columns: Vec<String>, rows: Vec<Vec<String>>) -> TablePage {
         TablePage::read_only_query_result(columns, rows)
     }
 
-    /// A visible demo query result cannot edit the last open demo table.
     pub fn mark_result_open(&mut self) {
         self.result_open = true;
     }

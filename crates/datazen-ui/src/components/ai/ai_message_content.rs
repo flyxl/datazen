@@ -1,58 +1,3 @@
-//! T167: `components/ai/AiMessageContent.tsx` port — the message body
-//! renderer. React splits the content into alternating text / fenced-code
-//! segments (`lib/aiMessageBlocks.ts`), renders code segments through
-//! `AiCodeBlock` and the text segments through `marked` (GFM + `breaks`),
-//! sanitizes the HTML, links `[M1]`-style memory citations, and mounts the
-//! result with `dangerouslySetInnerHTML`.
-//!
-//! The Rune port keeps the segment split and the `AiCodeBlock` track and
-//! replaces the HTML pipeline with a structured renderer:
-//!
-//! | React source | Rune item |
-//! |---|---|
-//! | `parseMessageSegments` / `MessageSegment` (`lib/aiMessageBlocks.ts`, T230-S2) | [`MessageSegment`] + [`parse_message_segments`] (ported here; the S2 task reuses it) |
-//! | `marked.parse` GFM subset | [`Block`] + [`inline_parse`] (paragraphs, ATX headings, bullet / ordered lists, quotes, rules, bold, italic, inline code, links, citations) |
-//! | `sanitizeHtml` | nothing to port: the renderer builds `El`s directly, so there is no script-carrying HTML to sanitize |
-//! | `linkMemoryCitations` (`[M1]` → `<a href="#memory-M1">`) | `Link` id `memory-M1` on the citation range, dispatched through `on_cite_memory` |
-//! | `AiCodeBlock` code segments | [`AiCodeBlock`] with per-index state wiring ([`AiMessageCodeWiring`]) |
-//! | `animate-pulse` while streaming | `LoopSpec::opacity(2.0, 0.0, 0.5, 1.0)`, the same Tailwind pulse keyframes `ChatBubble` and `AiCodeBlock` use |
-//!
-//! # State ownership
-//!
-//! The component is a pure render: like `ChatBubble`, it owns no runtime
-//! state. `AiCodeBlockState` slots are the caller's — one slot per code
-//! segment of the message, addressed by the segment index through
-//! [`AiMessageCodeWiring`] (the caller's closures locate the slot in its
-//! own `S`). The SQL callbacks are the host's and are forwarded verbatim.
-//!
-//! # Deliberate boundaries
-//!
-//! * **Inline markup does not nest.** marked nests (`**a *b* c**`); the
-//!   scanner matches one marker level, so an inner marker inside a bold
-//!   run stays literal text. Chat messages in practice use one level.
-//! * **No strikethrough.** `~~text~~` keeps its text without the strike
-//!   (the `Span` API has no strikethrough field); the markers themselves
-//!   are consumed as they are in GFM.
-//! * **No tables.** GFM pipe tables render as their source text, as they
-//!   would if `marked`'s table extension were off.
-//! * **No HTML entities.** React decodes `&amp;` in the HTML layer; the
-//!   port has no HTML layer, so an entity stays literal.
-//! * **Quote blocks are one level.** `>` lines collect into one quoted
-//!   block with inline parsing, but no nested block parsing inside it.
-//! * **`decoration-dotted underline-offset-2` is an underline.** The
-//!   citation / link resting style is an accent underline in one weight
-//!   (the `Span` API has one underline, no dot pattern or offset).
-//! * **Heading sizes are one step, not prose multiples.** React's
-//!   `prose` `h1` is 2.25em of the surrounding `text-xs`; the port maps
-//!   `h1`/`h2` to `text_small` / `text_small_medium` and `h3`–`h6` to
-//!   `text_xsmall` bold, which keeps chat-sized headings inside the
-//!   bubble width.
-//! * **A message with no code segments still needs the wiring struct**
-//!   (type-level honesty: the caller cannot construct a half-wired
-//!   component for a message that does have code).
-//! * **Code dialect normalisation is `AiCodeBlock`'s.** The `sqlDialect`
-//!   prop seeds each block's dialect select; unknown values fall back to
-//!   PostgreSQL there, exactly as the `AiCodeBlockProps` port does.
 
 use crate::ui::prelude::*;
 use std::rc::Rc;
@@ -62,23 +7,12 @@ use rune::{LoopSpec, Span};
 use super::ai_code_block::AiCodeBlock;
 use super::ai_code_block_state::{AiCodeBlockProps, AiCodeBlockState, SqlDialect};
 
-/// React `MessageSegment` (`lib/aiMessageBlocks.ts`): alternating text and
-/// fenced-code segments, in order.
 #[derive(Clone, Debug, PartialEq)]
 pub enum MessageSegment {
-    /// React `{ type: 'text', content }`.
     Text { content: String },
-    /// React `{ type: 'code', language, code }`; `language` is already
-    /// lower-cased by the parser, as the React regex does.
     Code { language: String, code: String },
 }
 
-/// React `parseMessageSegments`: split on fenced code blocks
-/// (`FENCE_RE = /```([\w-]*)\s*\n([\s\S]*?)```/g`). An unclosed fence
-/// (streaming) matches nothing and stays text, as the regex does. The
-/// closing fence may be anywhere in the remaining text (the regex is not
-/// line-anchored); the captured code is `trimEnd()`-ed and the language
-/// tag lower-cased.
 pub fn parse_message_segments(src: &str) -> Vec<MessageSegment> {
     if src.is_empty() {
         return Vec::new();
@@ -92,8 +26,6 @@ pub fn parse_message_segments(src: &str) -> Vec<MessageSegment> {
             i += 1;
             continue;
         }
-        // Language tag: `[\w-]*` (ASCII word chars plus dash), then `\s*\n`
-        // to the end of the fence line.
         let mut j = i + 3;
         let lang_start = j;
         while j < bytes.len()
@@ -102,18 +34,14 @@ pub fn parse_message_segments(src: &str) -> Vec<MessageSegment> {
             j += 1;
         }
         let language = src[lang_start..j].to_ascii_lowercase();
-        // `\s*\n`: the regex eats same-line whitespace up to the newline.
         while j < bytes.len() && (bytes[j] as char).is_ascii_whitespace() && bytes[j] != b'\n' {
             j += 1;
         }
         if j >= bytes.len() || bytes[j] != b'\n' {
-            // No newline after the fence line: the regex does not match
-            // here; keep scanning from the next byte.
             i += 1;
             continue;
         }
         j += 1;
-        // Non-greedy capture to the next ``` anywhere ahead.
         let code_start = j;
         let mut close = None;
         let mut k = j;
@@ -127,7 +55,6 @@ pub fn parse_message_segments(src: &str) -> Vec<MessageSegment> {
         let code_end = match close {
             Some(c) => c,
             None => {
-                // Unclosed: not a match; keep scanning past this fence.
                 i += 1;
                 continue;
             }
@@ -151,26 +78,16 @@ pub fn parse_message_segments(src: &str) -> Vec<MessageSegment> {
     segments
 }
 
-/// One block-level markdown element of a text segment.
 #[derive(Clone, Debug)]
 enum Block {
-    /// A paragraph: consecutive non-blank lines joined with `\n`
-    /// (`marked` `breaks: true` renders each as a line).
     Paragraph(String),
-    /// An ATX heading `#`..`######`.
     Heading { level: u8, text: String },
-    /// Consecutive `-` / `*` / `+` items.
     Bullet(Vec<String>),
-    /// Consecutive `N.` items with the first source number.
     Ordered { first: u64, items: Vec<String> },
-    /// Consecutive `>` lines, joined with `\n`.
     Quote(String),
-    /// `---` / `***` / `___` (three or more, alone on the line).
     Rule,
 }
 
-/// Split a text segment's trimmed content into blocks. GFM pipe tables
-/// are not recognised (see the module docs) and render as paragraph text.
 fn parse_blocks(src: &str) -> Vec<Block> {
     let mut blocks: Vec<Block> = Vec::new();
     let mut paragraph: Vec<&str> = Vec::new();
@@ -211,7 +128,6 @@ fn parse_blocks(src: &str) -> Vec<Block> {
             flush_quote(&mut blocks, &mut quote);
             continue;
         }
-        // Horizontal rule: three or more of one marker, alone on the line.
         if is_rule_line(line) {
             flush_paragraph(&mut blocks, &mut paragraph);
             flush_lists(&mut blocks, &mut bullet, &mut ordered);
@@ -219,7 +135,6 @@ fn parse_blocks(src: &str) -> Vec<Block> {
             blocks.push(Block::Rule);
             continue;
         }
-        // ATX heading: 1-6 `#`, then a space or the line end.
         if let Some((level, rest)) = heading_level(line) {
             flush_paragraph(&mut blocks, &mut paragraph);
             flush_lists(&mut blocks, &mut bullet, &mut ordered);
@@ -230,26 +145,21 @@ fn parse_blocks(src: &str) -> Vec<Block> {
             });
             continue;
         }
-        // Block quote: `>` or `> ` prefix.
         if let Some(rest) = line.strip_prefix('>') {
             flush_paragraph(&mut blocks, &mut paragraph);
             flush_lists(&mut blocks, &mut bullet, &mut ordered);
             quote.push(rest.trim_start());
             continue;
         }
-        // Bullet item: `- ` / `* ` / `+ `.
         if let Some(rest) = bullet_item(line) {
             flush_paragraph(&mut blocks, &mut paragraph);
             flush_quote(&mut blocks, &mut quote);
-            // A bullet ends an ordered list and vice versa, as a blank line
-            // would not be needed for in GFM.
             if let Some((first, items)) = ordered.take() {
                 blocks.push(Block::Ordered { first, items });
             }
             bullet.push(rest.to_owned());
             continue;
         }
-        // Ordered item: `N. `.
         if let Some((n, rest)) = ordered_item(line) {
             flush_paragraph(&mut blocks, &mut paragraph);
             flush_quote(&mut blocks, &mut quote);
@@ -264,7 +174,6 @@ fn parse_blocks(src: &str) -> Vec<Block> {
             }
             continue;
         }
-        // Plain line: a paragraph line, ending any list or quote.
         flush_lists(&mut blocks, &mut bullet, &mut ordered);
         flush_quote(&mut blocks, &mut quote);
         paragraph.push(line);
@@ -275,7 +184,6 @@ fn parse_blocks(src: &str) -> Vec<Block> {
     blocks
 }
 
-/// `---` / `***` / `___`, three or more of the one character, nothing else.
 fn is_rule_line(line: &str) -> bool {
     let t = line.trim();
     for marker in ['-', '*', '_'] {
@@ -286,8 +194,6 @@ fn is_rule_line(line: &str) -> bool {
     false
 }
 
-/// ATX heading level: 1–6 `#` followed by a space (or the line end, which
-/// React's `marked` also accepts).
 fn heading_level(line: &str) -> Option<(u8, &str)> {
     let mut level = 0usize;
     let bytes = line.as_bytes();
@@ -305,9 +211,6 @@ fn heading_level(line: &str) -> Option<(u8, &str)> {
     }
 }
 
-/// `- ` / `* ` / `+ ` item text (the marker needs the space; a lone
-/// `-`/`*`/`+` is not an item; rule lines are checked before this, so
-/// `***` never reaches here).
 fn bullet_item(line: &str) -> Option<&str> {
     for marker in ['-', '*', '+'] {
         if let Some(after) = line.strip_prefix(marker) {
@@ -319,7 +222,6 @@ fn bullet_item(line: &str) -> Option<&str> {
     None
 }
 
-/// `N. ` item text (GFM allows up to nine digits).
 fn ordered_item(line: &str) -> Option<(u64, &str)> {
     let digits_end = line
         .find(|c: char| !c.is_ascii_digit())
@@ -336,23 +238,17 @@ fn ordered_item(line: &str) -> Option<(u64, &str)> {
     Some((n, rest))
 }
 
-/// The inline parse result: the cleaned text plus byte-range spans and
-/// links over it.
 struct Inlined {
     content: String,
     spans: Vec<Span>,
     links: Vec<rune::Link>,
 }
 
-/// The scanner context: the kit (for colors) and the allowed citation
-/// references (React `memoryReferences`).
 struct InlineCtx<'a> {
     k: &'a Kit,
     citations: Option<&'a [String]>,
 }
 
-/// React's inline pipeline (marked spans + `sanitizeHtml` + the citation
-/// link post-pass), as one left-to-right scan of one block's text.
 fn inline_parse(src: &str, ctx: &InlineCtx<'_>) -> Inlined {
     let mut out = String::with_capacity(src.len());
     let mut spans: Vec<Span> = Vec::new();
@@ -361,14 +257,11 @@ fn inline_parse(src: &str, ctx: &InlineCtx<'_>) -> Inlined {
     let mut i = 0usize;
     while i < bytes.len() {
         let b = bytes[i];
-        // Backslash escape of a marker keeps the escaped character.
         if b == b'\\' && i + 1 < bytes.len() && is_inline_marker(bytes[i + 1]) {
             out.push(bytes[i + 1] as char);
             i += 2;
             continue;
         }
-        // Bold: `**` / `__`. The close must sit after non-empty content,
-        // so an unclosed run stays literal (marked's behaviour).
         if (b == b'*' && starts_with_at(bytes, i, b"**"))
             || (b == b'_' && starts_with_at(bytes, i, b"__"))
         {
@@ -382,9 +275,6 @@ fn inline_parse(src: &str, ctx: &InlineCtx<'_>) -> Inlined {
                 continue;
             }
         }
-        // Italic: `*` / `_`; same non-empty-content rule (the fallback of
-        // an unclosed `**` must not eat the second star as an empty
-        // italic).
         if b == b'*' || b == b'_' {
             if let Some(end) =
                 find_marker(bytes, i + 1, if b == b'*' { "*" } else { "_" }).filter(|&e| e > i + 1)
@@ -397,8 +287,6 @@ fn inline_parse(src: &str, ctx: &InlineCtx<'_>) -> Inlined {
                 continue;
             }
         }
-        // Strikethrough: `~~text~~` keeps the text, no strike style
-        // (see the module docs).
         if b == b'~' && starts_with_at(bytes, i, b"~~") {
             if let Some(end) = find_marker(bytes, i + 2, "~~").filter(|&e| e > i + 2) {
                 out.push_str(&src[i + 2..end]);
@@ -406,7 +294,6 @@ fn inline_parse(src: &str, ctx: &InlineCtx<'_>) -> Inlined {
                 continue;
             }
         }
-        // Inline code: `` `code` ``.
         if b == b'`' {
             if let Some(end) = find_marker(bytes, i + 1, "`").filter(|&e| e > i + 1) {
                 let inner = &src[i + 1..end];
@@ -417,10 +304,7 @@ fn inline_parse(src: &str, ctx: &InlineCtx<'_>) -> Inlined {
                 continue;
             }
         }
-        // Link or citation: `[` … `]`.
         if b == b'[' {
-            // Citation first (React links `[M1]` after the markdown render,
-            // so bold inside a citation stays bold; here one range gets both).
             if let Some(reference) = citation_at(src, i) {
                 let allowed = ctx
                     .citations
@@ -442,7 +326,6 @@ fn inline_parse(src: &str, ctx: &InlineCtx<'_>) -> Inlined {
                     continue;
                 }
             }
-            // Markdown link: `[label](url)`.
             if let Some((label, url)) = markdown_link_at(src, i) {
                 let start = out.len();
                 out.push_str(&label);
@@ -456,7 +339,6 @@ fn inline_parse(src: &str, ctx: &InlineCtx<'_>) -> Inlined {
                 continue;
             }
         }
-        // Plain character: copy the full UTF-8 sequence.
         let ch_len = utf8_len_at(bytes, i);
         let end = (i + ch_len).min(bytes.len());
         out.push_str(&src[i..end]);
@@ -469,17 +351,14 @@ fn inline_parse(src: &str, ctx: &InlineCtx<'_>) -> Inlined {
     }
 }
 
-/// Whether `b` is a marker character the backslash escape applies to.
 fn is_inline_marker(b: u8) -> bool {
     matches!(b, b'*' | b'_' | b'`' | b'~' | b'[' | b']' | b'\\')
 }
 
-/// `bytes[i..]` starts with `needle`.
 fn starts_with_at(bytes: &[u8], i: usize, needle: &[u8]) -> bool {
     bytes[i..].starts_with(needle)
 }
 
-/// The next occurrence of `marker` at or after `from`, as a byte index.
 fn find_marker(bytes: &[u8], from: usize, marker: &str) -> Option<usize> {
     let m = marker.as_bytes();
     let mut k = from;
@@ -492,8 +371,6 @@ fn find_marker(bytes: &[u8], from: usize, marker: &str) -> Option<usize> {
     None
 }
 
-/// The UTF-8 sequence length starting at `i` (1 for a continuation byte,
-/// defensive; input is valid UTF-8).
 fn utf8_len_at(bytes: &[u8], i: usize) -> usize {
     let b = bytes[i];
     if b < 0x80 {
@@ -507,8 +384,6 @@ fn utf8_len_at(bytes: &[u8], i: usize) -> usize {
     }
 }
 
-/// `[M<digits>]` at `i`: the citation reference (`M1`), when it is closed
-/// before any other `[`.
 fn citation_at(src: &str, i: usize) -> Option<String> {
     let bytes = src.as_bytes();
     let mut j = i + 1;
@@ -526,8 +401,6 @@ fn citation_at(src: &str, i: usize) -> Option<String> {
     Some(src[i + 1..j].to_owned())
 }
 
-/// `[label](url)` at `i`: the label and url, when the url is non-empty
-/// and whitespace-free (React's `sanitizeHtml` keeps such hrefs only).
 fn markdown_link_at(src: &str, i: usize) -> Option<(String, String)> {
     let close = find_marker(src.as_bytes(), i + 1, "]")?;
     if close <= i + 1 {
@@ -557,22 +430,11 @@ fn markdown_link_at(src: &str, i: usize) -> Option<(String, String)> {
     Some((label.to_owned(), url.to_owned()))
 }
 
-/// The per-message `AiCodeBlock` event wiring: the caller's closures
-/// route an interaction on the `idx`-th code segment of this message
-/// into the caller's own `S`. Rendering reads a slot snapshot the caller
-/// passes to [`AiMessageContent::build`] (one slot per rendered block —
-/// a shared slot would share fullscreen, dialect and copy feedback; see
-/// the `AiCodeBlock` docs).
 pub struct AiMessageCodeWiring<S: 'static> {
-    /// Flips the `idx`-th block's fullscreen.
     pub toggle_fullscreen: Rc<dyn Fn(usize, &mut S)>,
-    /// Picks the `idx`-th block's dialect.
     pub set_dialect: Rc<dyn Fn(usize, &mut S, SqlDialect)>,
-    /// Opens / closes the `idx`-th block's dialect listbox.
     pub toggle_dialect_open: Rc<dyn Fn(usize, &mut S)>,
-    /// Closes the `idx`-th block's dialect listbox.
     pub close_dialect: Rc<dyn Fn(usize, &mut S)>,
-    /// The `idx`-th block's optimistic copy mark; returns the request id.
     pub copy_pressed: Rc<dyn Fn(usize, &mut S) -> u64>,
 }
 
@@ -588,10 +450,6 @@ impl<S: 'static> Clone for AiMessageCodeWiring<S> {
     }
 }
 
-/// React `AiMessageContentProps`. The SQL callbacks and `sqlDialect` are
-/// forwarded to every `AiCodeBlock`; `on_cite_memory` and `on_open_link`
-/// are this port's dispatch for the citation / link `Link`s (React's
-/// browser handles `href` navigation; here the host decides).
 pub struct AiMessageContent<S: 'static> {
     content: String,
     wiring: AiMessageCodeWiring<S>,
@@ -604,27 +462,16 @@ pub struct AiMessageContent<S: 'static> {
 
 crate::ui::callback_group! {
     Callbacks<S> for AiMessageContent<S> {
-        /// React `onInsertSql?: (sql) => void`.
         on_insert_sql(&mut S, String);
-        /// React `onRunCode?: (code, language) => void`.
         on_run_code(&mut S, String, String);
-        /// React `onNewQuery?: (code) => void`.
         on_new_query(&mut S, String);
-        /// The host's clipboard write starter for a code segment's copy
-        /// button (`AiCodeBlock`'s `on_copy`).
         on_copy_code(&mut S, String, u64);
-        /// A `[M1]` citation press: React's `<a href="#memory-M1">` click,
-        /// which the bubble routes to `ChatBubbleState::open_memory_citation`.
         on_cite_memory(&mut S, String);
-        /// A markdown link press: React's browser navigates the `href`; the
-        /// host opens it.
         on_open_link(&mut S, String);
     }
 }
 
 impl<S: 'static> AiMessageContent<S> {
-    /// React `<AiMessageContent content={...} />` with the code-block
-    /// state wiring the caller owns.
     pub fn new(content: impl Into<String>, wiring: AiMessageCodeWiring<S>) -> Self {
         Self {
             content: content.into(),
@@ -637,29 +484,17 @@ impl<S: 'static> AiMessageContent<S> {
         }
     }
 
-    /// React `sqlDialect?: string` (one of the seven values; an unknown
-    /// value falls back to PostgreSQL, as `AiCodeBlockState::new` does).
     pub fn sql_dialect(mut self, sql_dialect: impl AsRef<str>) -> Self {
         self.sql_dialect = SqlDialect::from_value(sql_dialect.as_ref());
         self
     }
 
     crate::ui::setters! {
-        /// React `isStreaming?: boolean`.
         pub is_streaming: bool;
-        /// React `memoryReferences?: string[]`.
         pub memory_references: Vec<String> => Some;
-        /// Override the root key prefix.
         pub key: impl Into<String> => Into::into;
     }
 
-    /// Builds the content: the text segments' blocks, the code segments'
-    /// `AiCodeBlock`s, and the streaming pulse on the root (React's
-    /// `animate-pulse` on the single wrapper `div`). `slots` is the
-    /// caller-owned snapshot of this message's code-block state slots
-    /// (one per code segment, seeded to the segment count); a missing
-    /// slot renders with the default state, which only a lagging seed
-    /// can produce.
     pub fn build(self, slots: &[AiCodeBlockState], dark: bool, layer: &mut Vec<El>) -> El {
         let k = kit(dark);
         let segments = parse_message_segments(&self.content);
@@ -678,8 +513,6 @@ impl<S: 'static> AiMessageContent<S> {
                     if trimmed.is_empty() {
                         continue;
                     }
-                    // React's per-segment wrapper `div.ai-markdown`; the
-                    // segment index keeps sibling containers unique.
                     let key = format!("{}-text-{}", self.key, seg_n);
                     let mut text_col = col().key(key).fit_width().gap(4.0);
                     for (block_n, block) in parse_blocks(trimmed).into_iter().enumerate() {
@@ -741,9 +574,6 @@ impl<S: 'static> AiMessageContent<S> {
         root
     }
 
-    /// One block element: paragraph, heading, list, quote or rule.
-    /// `n` is the block's ordinal within its text segment — every key in
-    /// the tree carries it, so siblings never collide.
     fn block_el(&self, k: &Kit, block: Block, n: usize) -> El {
         let ctx = InlineCtx {
             k,
@@ -761,8 +591,6 @@ impl<S: 'static> AiMessageContent<S> {
                     2 => k.ty.text_small_medium,
                     _ => k.ty.text_xsmall,
                 };
-                // React `prose` headings are bold (see the module docs for
-                // the size divergence).
                 let start = 0usize;
                 let end = inlined.content.len();
                 let mut spans = inlined.spans;
@@ -790,8 +618,6 @@ impl<S: 'static> AiMessageContent<S> {
                 let mut list =
                     crate::ui::layout::flexible_stack(format!("{}-ordered-{n}", self.key), 2.0);
                 for (item_n, item) in items.into_iter().enumerate() {
-                    // GFM: the numbers after the first increment, as the
-                    // browser's <ol start> rendering does.
                     let number = first + item_n as u64;
                     list =
                         list.child(self.list_row(k, format!("{number}."), item, &ctx, n, item_n));
@@ -799,8 +625,6 @@ impl<S: 'static> AiMessageContent<S> {
                 list
             }
             Block::Quote(src) => {
-                // No single-side border in Rune; the block indents and the
-                // text mutes, as `ChatBubble`'s reasoning section does.
                 let inlined = inline_parse(&src, &ctx);
                 let quoted = self
                     .text_el(k, inlined)
@@ -816,7 +640,6 @@ impl<S: 'static> AiMessageContent<S> {
         }
     }
 
-    /// One list row: the muted marker plus the inline-parsed item text.
     fn list_row(
         &self,
         k: &Kit,
@@ -836,8 +659,6 @@ impl<S: 'static> AiMessageContent<S> {
             .child(label.key(format!("{}-li-label-{block_n}-{item_n}", self.key)))
     }
 
-    /// One inline-parsed text element with its spans, links and the
-    /// citation / link dispatch.
     fn text_el(&self, k: &Kit, inlined: Inlined) -> El {
         let mut el = typography::compact(k, inlined.content).wrap();
         if !inlined.spans.is_empty() {

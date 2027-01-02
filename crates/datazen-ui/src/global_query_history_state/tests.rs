@@ -206,7 +206,6 @@ fn home_mixed_or_failed_deliveries_publish_no_rows() {
 
 #[test]
 fn painted_global_clear_dispatch_rejects_reopened_and_replaced_reviews() {
-    // Same gate invoked by real painted Confirm and Cancel closures.
     let mut h = GlobalQueryHistoryState::default();
     h.vm.open = true;
     h.vm.open_epoch = 10;

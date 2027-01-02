@@ -19,7 +19,6 @@ pub(super) struct Smart {
     expanded: bool,
     focus: Option<&'static str>,
     waiting: Option<(u32, Receiver<Reply>)>,
-    // Only the visible count survives; the actual grid owns the conditions.
     parsed_count: Option<usize>,
     error: Option<String>,
 }

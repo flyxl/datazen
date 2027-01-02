@@ -9,9 +9,6 @@ const RECOVERY: &str = "restore the original encryption key or re-enter the affe
 
 impl StoredConnection {
     fn may_be_encrypted(&self) -> bool {
-        // The old writer encoded a 12-byte nonce, 16-byte GCM tag and at
-        // least one password byte into a single ASCII base64 token. Also
-        // protect damaged tokens (bad padding, line breaks, or punctuation).
         self.format().is_some()
             || self
                 .config()
@@ -47,9 +44,6 @@ impl FileConnectionRepository {
         Ok(key)
     }
 
-    /// Before sealing with an existing key, authenticate it against at least
-    /// one surviving ciphertext. An explicit replacement can recover the last
-    /// unreadable password without a key for the discarded value.
     pub(super) fn sealing_key(
         &self,
         state: &StoreFile,
@@ -76,8 +70,6 @@ impl FileConnectionRepository {
         Ok(key)
     }
 
-    /// Explicit recovery for profiles whose original key or legacy format is
-    /// unavailable. Change only the selected password fields in one store write.
     pub fn replace_saved_passwords(
         &self,
         replacements: &BTreeMap<String, String>,
@@ -204,7 +196,6 @@ impl FileConnectionRepository {
         })
     }
 
-    /// Return the password for the caller and any ciphertext to publish atomically.
     fn read_password(
         &self,
         row: &StoredConnection,
@@ -243,8 +234,6 @@ impl FileConnectionRepository {
         Ok(())
     }
 
-    /// Reveal from an already verified snapshot without sealing, tagging,
-    /// creating a master key, or migrating the saved row.
     pub(super) fn reveal_snapshot(
         &self,
         row: &StoredConnection,
@@ -270,7 +259,6 @@ impl FileConnectionRepository {
         id: Option<&str>,
     ) -> Result<Vec<ConnectionConfig>, ConnectionRepositoryError> {
         let mut snapshot = StoreFile::read(&self.path)?;
-        // Tagged and passwordless records are read-only, including on a read-only volume.
         let has_legacy = snapshot.connections.iter().any(|row| {
             id.is_none_or(|id| id == row.config().id)
                 && row.format().is_none()

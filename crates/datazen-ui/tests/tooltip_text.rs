@@ -1,10 +1,3 @@
-//! T0-11 patch: a compact tooltip's long single-line hint stays inside the window.
-//!
-//! The kit's Compact appearance leaves the text width uncapped, so a hint long enough to
-//! outgrow the page laid out unwrapped and left the window. The wrapper now hands the kit a
-//! style whose measure matches the Standard tooltip's 320pt; these tests pin that on the
-//! runtime's own geometry: the long hint wraps, a short hint stays one line, and the five-line
-//! child scene still flips above its trigger.
 
 use rune::{col, row, text, Cx, El, Env, Runtime};
 use rune_kit::Placement;
@@ -18,7 +11,6 @@ fn env() -> Env {
     }
 }
 
-/// About 250 characters of ordinary prose, one line in the source.
 const LONG: &str = "A long hint that keeps talking well past the edge of a narrow window and \
 must therefore wrap instead of running out of the page: it names the command, the scope it \
 applies to, the shortcut that opens it elsewhere, and the one caveat worth remembering before \

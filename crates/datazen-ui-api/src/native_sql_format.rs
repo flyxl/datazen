@@ -1,4 +1,3 @@
-//! Owned job boundary for the optional, local Native Query formatter.
 use std::collections::BTreeMap;
 
 use serde_json::Value;
@@ -22,8 +21,6 @@ pub enum NativeSqlFormatLanguage {
 }
 
 impl NativeSqlFormatLanguage {
-    /// Match React's exact registered driver/name-first lookup. MariaDB's
-    /// direct language wins over a registered MySQL family fallback.
     pub fn for_driver(driver: &str, registered_dialect: Option<&str>) -> Self {
         fn lookup(key: &str) -> Option<NativeSqlFormatLanguage> {
             let (_, name) = crate::sql_format::LANGUAGE_MAP
@@ -36,7 +33,6 @@ impl NativeSqlFormatLanguage {
             .unwrap_or(Self::Sql)
     }
 
-    /// The wire contract accepts canonical names only, never driver aliases.
     pub fn from_wire(name: &str) -> Option<Self> {
         use NativeSqlFormatLanguage::*;
         [Sql, PostgreSql, MySql, MariaDb, Sqlite, TransactSql]
@@ -62,7 +58,6 @@ pub struct NativeSqlFormatContext {
     pub default_target: NativeQueryDatabase,
     pub language: NativeSqlFormatLanguage,
     pub options: SqlFormatOptions,
-    /// Effective persisted CodeMirror-format chord; None is toolbar-only.
     pub shortcut: Option<String>,
 }
 
@@ -72,7 +67,6 @@ impl NativeSqlFormatContext {
     }
 }
 
-/// Construct the native engine request independently of a Query session.
 pub fn engine_options_for(
     language: NativeSqlFormatLanguage,
     options: &SqlFormatOptions,
@@ -93,14 +87,10 @@ pub fn engine_options_for(
     }
 }
 
-/// Contains private draft text: deliberately not Debug. The host validates
-/// the accepted session/target and rechecks budgets before enqueue/delivery.
-/// Never hand this job to a database driver, external process or network.
 pub struct NativeSqlFormatRequest {
     pub generation: u64,
     pub session_generation: u32,
     pub target: NativeQueryDatabase,
-    /// LF-projected, trimmed UTF-8, already checked nonblank by the editor.
     pub sql: String,
     pub options: SqlFormatRequest,
 }
@@ -122,8 +112,6 @@ pub enum NativeSqlFormatError {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct WorkflowFormatGeneration(pub u64);
 
-/// No Query session, database handle, credentials, or caller-supplied dialect.
-/// The caller must supply the explicit step profile or the saved workflow default.
 pub struct WorkflowFormatRequest {
     pub generation: WorkflowFormatGeneration,
     pub saved_profile_id: String,
@@ -135,9 +123,6 @@ pub struct WorkflowFormatDelivery {
     pub result: Result<String, NativeSqlFormatError>,
 }
 
-/// Read the same persisted root object as React without changing it. Merge
-/// missing options individually. An invalid present type is not an excuse
-/// to silently apply a different formatter configuration.
 pub fn options_from_settings(document: &Value) -> Option<SqlFormatOptions> {
     let defaults = serde_json::json!({
         "keywordCase": crate::DEFAULT_KEYWORD_CASE,
@@ -189,8 +174,6 @@ pub fn shortcut_from_settings(document: &Value) -> String {
     ))
 }
 
-/// ECMAScript String.trim: differs from Rust trim on BOM, NEL and a few
-/// controls. The original formatter receives trimmed CodeMirror Text.
 pub fn trim_like_react(sql: &str) -> &str {
     sql.trim_matches(|c: char| {
         matches!(c as u32,

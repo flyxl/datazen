@@ -1,4 +1,3 @@
-//! Query panel journeys through the mounted workspace.
 
 #[path = "query_panel/workspace.rs"]
 mod workspace;

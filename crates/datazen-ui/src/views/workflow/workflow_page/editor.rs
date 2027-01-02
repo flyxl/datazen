@@ -8,9 +8,6 @@ use crate::views::workflow::page_model::{
 use crate::views::workflow::workflow_form::{compact_save_disabled, WorkflowForm};
 use rune::{Color, ScrollSpec};
 
-/// The edit pane — React's mode tabs, the visual form or the yaml document,
-/// and the shared bottom action bar (its `saveTestId` slot carries React's
-/// page key `workflow-yaml-save`).
 pub(super) fn edit_pane(
     state: &AppState,
     edit: &WorkflowEditPanel,
@@ -53,8 +50,6 @@ pub(super) fn edit_pane(
     if visual {
         pane = pane.child(
             layout::vertical_pane("workflow-edit-visual")
-                // The bounded edit pane lends its remaining height to
-                // this scroll body, not to a fixed-height form or footer.
                 .scroll(ScrollSpec::default())
                 .child(
                     WorkflowForm::new(
@@ -100,10 +95,6 @@ pub(super) fn edit_pane(
                 ),
         );
     } else {
-        // The yaml mode's real editor: the document surface T200 mounts
-        // over the same editing model (the highlighting, the line-number
-        // and lint gutters) — the lite panel's stand-in years are over;
-        // the document model itself stays.
         pane = pane.child(
             layout::vertical_pane("workflow-edit-yaml")
                 .padding(12.0)
@@ -113,9 +104,6 @@ pub(super) fn edit_pane(
                 )),
         );
     }
-    // React's Save-disabled rule: the visual mode's draft validity (id, name,
-    // steps, the multi-db database need); the yaml mode's parse is the
-    // command's own.
     let save_disabled = readonly
         || visual
             && (compact_save_disabled(draft)
@@ -134,8 +122,6 @@ pub(super) fn edit_pane(
     ))
 }
 
-/// One editor-mode tab (React's `rounded px-2 py-1 text-xs` buttons; the
-/// active one accent-tinted).
 fn mode_tab(
     key: &'static str,
     label: &str,
@@ -180,8 +166,6 @@ fn mode_tab(
     }
     button.on_press(move |state: &mut AppState| state.set_workflow_editor_mode(mode))
         .on_key(move |state: &mut AppState, event, tx| {
-            // Rune already presses focused buttons with Space; React's
-            // mode buttons also activate with an unmodified Return.
             if event.key != rune::Key::Enter || event.mods != rune::Mods::default()
                 || !tx.by_keys() || tx.focused() != Some(key)
                 || state.active != crate::Section::Workflows

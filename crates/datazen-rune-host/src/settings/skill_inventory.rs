@@ -1,5 +1,3 @@
-//! Bounded, summary-only inventory for the Native AI Skills settings panel.
-//! Skill body reads remain behind the Agent's explicit use-skill tool.
 
 use datazen_ui_api::{AiSkillSource, AiSkillSummary, AiSkillsSettings};
 use std::path::PathBuf;

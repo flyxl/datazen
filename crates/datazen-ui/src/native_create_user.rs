@@ -1,4 +1,3 @@
-//! Native host for the transferred two-step Create User dialog.
 
 use crate::worker_reply;
 use std::rc::Rc;
@@ -119,7 +118,6 @@ pub(crate) fn open(
 fn close(state: &mut AppState) {
     let flow = &mut state.native_create_user;
     flow.active = false;
-    // A late definition is no longer useful. Keep issued writes until their replies arrive.
     flow.definition = None;
     flow.dialog.reset();
 }

@@ -1,4 +1,3 @@
-//! A connection move and its insertion order share one store write.
 
 use super::*;
 use datazen_ui_api::native_connection_folders::{NativeFolderOutcome, NativeNavigatorEdit};
@@ -19,8 +18,6 @@ impl FileConnectionRepository {
                 return Ok((Stale, false));
             };
             let order = &snapshot.navigator;
-            // Timestamp changes and unrelated profile edits do not invalidate
-            // a gesture. Persist the very latest raw rows without decrypting.
             if snapshot.names() != expected.names
                 || !entries.iter().map(ordering).eq(order.iter().map(ordering))
                 || order
@@ -77,8 +74,6 @@ impl FileConnectionRepository {
                     if order[position].group == *group && position == new_position {
                         return Ok((Unchanged, false));
                     }
-                    // Old connections-only documents infer their folder list.
-                    // Materialize it before moving out the last member.
                     if store.groups.is_none() && order[position].group != *group {
                         store.groups = Some(expected.names.clone());
                     }

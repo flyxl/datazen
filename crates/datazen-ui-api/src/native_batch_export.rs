@@ -1,11 +1,9 @@
-//! Batch export request, progress and cancellation exposed to Rune.
 
 use std::path::PathBuf;
 use std::sync::{atomic::AtomicBool, mpsc::Receiver, Arc};
 
 use crate::native_navigator_objects::Attachment;
 
-/// React's `BatchExportMode` union.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum BatchExportMode {
     StructureOnly,
@@ -15,7 +13,6 @@ pub enum BatchExportMode {
 }
 
 impl BatchExportMode {
-    /// The i18n key React uses for this mode's radio label.
     pub fn label_key(self) -> &'static str {
         match self {
             Self::StructureOnly => "common.structureOnly",
@@ -25,8 +22,6 @@ impl BatchExportMode {
     }
 }
 
-// The dialog supplies its own mode default. Format and output container
-// have the same defaults and persisted values as the job contract.
 pub use crate::{BatchExportDataFormat as DataFormat, BatchExportOutputMode as OutputMode};
 
 impl DataFormat {
@@ -38,7 +33,6 @@ impl DataFormat {
         self.as_str()
     }
 
-    /// The visible label behind the option (React's `option.label`).
     pub fn label(self) -> &'static str {
         match self {
             Self::Csv => "CSV",
@@ -76,7 +70,6 @@ pub struct Spec {
     pub owner: Attachment,
     pub database: String,
     pub tables: Vec<Relation>,
-    /// Optional explicit projection for one table's data export.
     pub columns: Option<Vec<String>>,
     pub mode: BatchExportMode,
     pub format: DataFormat,

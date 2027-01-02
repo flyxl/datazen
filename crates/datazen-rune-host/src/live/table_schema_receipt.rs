@@ -1,4 +1,3 @@
-//! Warm the ordinary structure cache without reopening the typed page target.
 
 use super::{live_table_targets::TableTarget, LiveSession, QueuedSqlAdmission};
 use datazen_driver_api::TableSchema;
@@ -7,9 +6,6 @@ use std::{collections::HashMap, sync::Mutex};
 
 const STALE: &str = "The SQL connection or relation changed during the read. Reopen the table.";
 
-/// The page's original Core schema already passed the typed projection
-/// check. The cache is bare-name keyed, so publish only under the uniquely
-/// resolved relation and the still-current attachment, while holding it.
 pub(super) fn warm(
     session: &Mutex<LiveSession>,
     schemas: &Mutex<HashMap<String, TableSchema>>,

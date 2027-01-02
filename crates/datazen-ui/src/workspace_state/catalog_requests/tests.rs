@@ -31,7 +31,6 @@ fn native_structure_queue_failure_does_not_turn_demo_metadata_into_live_data() {
         }],
     });
 
-    // The default adapter declines the job, as a stopped Native worker does.
     state.begin_structure_read("customers");
     let waiting = &state.structures["customers"];
     assert!(waiting.generation > old_generation);

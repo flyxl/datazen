@@ -1,24 +1,3 @@
-//! T009-S4 independent audit: AiChatPanel message list
-//! (`AiChatPanel.tsx:642–790`, `hooks/useAutoScroll.ts`).
-//!
-//! Fresh vectors, written against the React source and the React zh-CN
-//! locale packs — not against the coder's test file. Where a value can be
-//! pinned without going through the component's own `t()` helper it is
-//! pinned against the literal zh-CN string from
-//! `packages/frontend/src/locales/zh-CN/ai.ts`, so a wrong table entry
-//! cannot hide behind a self-referential comparison.
-//!
-//! Geometry is asserted on `rt.elements()` rects, which come from the
-//! layout engine, not from the code under test. Vertical overflow is
-//! expected inside the scroll viewport and is not asserted there; the
-//! horizontal span is asserted on every element.
-//!
-//! Divergences pinned here on purpose (non-blocking; see the audit
-//! report): D1 — an empty remember notice (`Some("")`) renders an empty
-//! toast row, where React's `{rememberNotice && ...}` hides it; D2 — a
-//! stream memory of `[]` falls back to the session memory, where React's
-//! `??` would keep the empty list (same `[]`-vs-absent class as the
-//! documented `msg.memoryUsed` divergence).
 
 use rune::{col, Cx, El, Env, Key, KeyEvent, Mods, Runtime, Tx};
 
@@ -57,8 +36,6 @@ fn focused_key<S>(rt: &Runtime<S>) -> Option<String> {
         .and_then(|e| e.key)
 }
 
-/// Tab through the focus order until `key` is focused (at most 60 stops),
-/// so keyboard tests do not depend on the exact tab order.
 fn focus_by_tab<S>(rt: &mut Runtime<S>, key: &str) {
     for _ in 0..60 {
         if focused_key(rt).as_deref() == Some(key) {
@@ -112,9 +89,6 @@ fn a11y_label<S>(rt: &Runtime<S>, key: &str) -> Option<String> {
     node.get("name").and_then(|v| v.as_str()).map(str::to_owned)
 }
 
-/// Every laid-out element stays inside the window horizontally; the
-/// scroll viewport's content may extend below the window vertically, so
-/// only the horizontal span is checked here.
 fn assert_no_horizontal_overflow<S>(rt: &Runtime<S>, w: f32, label: &str) {
     let mut outside = Vec::new();
     for e in rt.elements() {
@@ -159,8 +133,6 @@ fn contains(outer: [f32; 4], inner: [f32; 4]) -> bool {
     ix >= ox - 0.5 && iy >= oy - 0.5 && ix + iw <= ox + ow + 0.5 && iy + ih <= oy + oh + 0.5
 }
 
-/// Sibling elements (same parent, neither containing the other) must not
-/// overlap — the layout engine's rects, not the component's own report.
 fn assert_no_sibling_overlap<S>(rt: &Runtime<S>, label: &str) {
     let elements = rt.elements();
     let nodes: Vec<&rune::ElementInfo> = elements
@@ -201,7 +173,6 @@ fn assert_no_sibling_overlap<S>(rt: &Runtime<S>, label: &str) {
     );
 }
 
-// ---- fixtures ---------------------------------------------------------------
 
 fn user_msg(content: &str) -> AiChatMessage {
     AiChatMessage::new(AiChatRole::User, content)
@@ -297,9 +268,6 @@ fn list_view(state: &AuditProbe, _cx: &mut Cx<AuditProbe>) -> El {
             s.list.jump_to_bottom();
             tx.scroll_to_bottom("ai-chat-message-list-viewport");
         });
-    // The viewport's at-bottom report clears the unread count when it
-    // fires, so it stays unwired unless a test asks for it — otherwise
-    // the jump pill would vanish under the test's own feet.
     if state.wire_at_bottom {
         list = list.on_at_bottom(|s: &mut AuditProbe, at: bool| {
             s.at_bottom_reports.push(at);
@@ -324,7 +292,6 @@ fn runtime(probe: AuditProbe, w: f32, h: f32) -> Runtime<AuditProbe> {
     rt
 }
 
-// ---- AiChatMessageListState: pure logic, fresh vectors ----------------------
 
 #[test]
 fn audit_scroll_threshold_boundaries_and_set_at_bottom() {
@@ -345,16 +312,12 @@ fn audit_scroll_threshold_boundaries_and_set_at_bottom() {
     );
     state.on_scroll(120.01);
     assert!(!state.at_bottom(), "just past the threshold is away");
-    // A negative distance (scrolled past the end) is still at the bottom.
     state.on_scroll(-5.0);
     assert!(state.at_bottom());
-    // Zero new messages while away add nothing and show no pill.
     state.on_scroll(500.0);
     state.note_new_messages(0);
     assert_eq!(state.unread_count(), 0);
     assert!(!state.show_jump_to_bottom());
-    // set_at_bottom(false) keeps the unread count; only reaching the
-    // bottom clears it, as the hook's second effect does.
     state.note_new_messages(4);
     state.set_at_bottom(false);
     assert_eq!(state.unread_count(), 4);
@@ -362,7 +325,6 @@ fn audit_scroll_threshold_boundaries_and_set_at_bottom() {
     state.set_at_bottom(true);
     assert_eq!(state.unread_count(), 0);
     assert!(!state.show_jump_to_bottom());
-    // Jump resets even from the pinned state, and is idempotent.
     state.jump_to_bottom();
     state.jump_to_bottom();
     assert!(state.at_bottom() && state.unread_count() == 0);
@@ -371,15 +333,12 @@ fn audit_scroll_threshold_boundaries_and_set_at_bottom() {
 #[test]
 fn audit_streaming_gates_are_off_without_streaming() {
     let mut state = AiChatMessageListState::default();
-    // Seeded content alone never opens the bubble or the thinking row:
-    // React gates both on `chatSession?.isStreaming`.
     state.set_stream_content("draft".to_string());
     state.set_stream_reasoning("why".to_string());
     assert!(!state.show_streaming_bubble());
     assert!(!state.show_thinking_row());
     state.set_streaming(true);
     assert!(state.show_streaming_bubble() && !state.show_thinking_row());
-    // Whitespace-only reasoning is truthy in JS, like whitespace content.
     state.set_stream_content(String::new());
     state.set_stream_reasoning(" ".to_string());
     assert!(
@@ -392,8 +351,6 @@ fn audit_streaming_gates_are_off_without_streaming() {
 fn audit_effective_message_inheritance_is_last_message_only() {
     let mut state = AiChatMessageListState::default();
     state.set_session_memory_used(vec![memory("M1")]);
-    // The last message is a user message: the earlier assistant message
-    // never inherits, even though it is the last assistant.
     state.set_messages(vec![
         assistant_msg("answer").id("m1"),
         user_msg("thanks").id("m2"),
@@ -410,13 +367,11 @@ fn audit_effective_message_inheritance_is_last_message_only() {
             .is_some_and(|m| m.memory_used.is_empty()),
         "a user message never inherits"
     );
-    // A lone assistant message is the last message, so it inherits.
     state.set_messages(vec![assistant_msg("solo").id("m1")]);
     assert_eq!(
         state.effective_message(0).map(|m| m.memory_used),
         Some(vec![memory("M1")]),
     );
-    // An empty session memory inherits nothing (stays visibly empty).
     state.set_session_memory_used(Vec::new());
     assert!(
         state
@@ -439,10 +394,6 @@ fn audit_streaming_message_reasoning_empty_means_absent() {
     );
     assert_eq!(message.content, "draft");
     assert_eq!(message.role, AiChatRole::Assistant);
-    // D2 (pinned, non-blocking): an empty stream memory list falls back
-    // to the session memory here, while React's `??` would keep the
-    // empty list — the same []-vs-absent class as the documented
-    // msg.memoryUsed divergence.
     state.set_session_memory_used(vec![memory("M1")]);
     state.set_stream_memory_used(Vec::new());
     assert_eq!(
@@ -485,8 +436,6 @@ fn audit_reseed_drops_per_message_answers() {
         state.question_state(1).answer("q1"),
         Some(&Answer::Single("b".to_string()))
     );
-    // Re-seeding recreates the per-message states: answers do not survive,
-    // as the set_messages docs say — the panel slice seeds once per session.
     let question = AiQuestion::new("q1", "Pick one")
         .option("a", "Alpha")
         .option("b", "Beta");
@@ -505,8 +454,6 @@ fn audit_reseed_drops_per_message_answers() {
 fn audit_out_of_range_state_accessors_do_not_panic() {
     let mut state = AiChatMessageListState::default();
     state.set_messages(vec![user_msg("hi").id("m1")]);
-    // Writing through an out-of-range index lands on the shared fallback
-    // and leaves the real message 0 state alone.
     state.bubble_state_mut(7).toggle_reasoning();
     assert!(
         state.bubble_state(7).reasoning_open(),
@@ -518,7 +465,6 @@ fn audit_out_of_range_state_accessors_do_not_panic() {
     );
     assert!(!state.question_state(9).submitted());
     assert_eq!(state.question_state(9).custom_text("q1"), "");
-    // Dismissing with nothing to dismiss is a no-op, twice over.
     state.dismiss_memory_candidate();
     state.dismiss_memory_candidate();
     state.dismiss_remember_notice();
@@ -527,7 +473,6 @@ fn audit_out_of_range_state_accessors_do_not_panic() {
     assert_eq!(state.remember_notice(), None);
 }
 
-// ---- i18n: literal zh-CN strings from the React packs -----------------------
 
 #[test]
 fn audit_slice_strings_match_the_react_zh_cn_pack_literally() {
@@ -558,12 +503,9 @@ fn audit_slice_strings_match_the_react_zh_cn_pack_literally() {
     assert_eq!(t("chat.dismiss"), "关闭");
 }
 
-// ---- rendering: toasts, fresh vectors ---------------------------------------
 
 #[test]
 fn audit_candidate_count_zero_still_renders_its_toast() {
-    // React gates on the notice object, not the count: a notice with
-    // count 0 still renders its toast.
     let mut p = audit_probe();
     p.list.set_memory_candidate_count(Some(0));
     let rt = runtime(p, 960.0, 640.0);
@@ -572,7 +514,6 @@ fn audit_candidate_count_zero_still_renders_its_toast() {
         element_text(&rt, "ai-memory-candidate-toast-text"),
         "发现 0 条可记住的内容，请到“设置 → AI → 记忆”确认。"
     );
-    // The dismiss button carries React's aria-label, chat.dismiss.
     assert_eq!(
         a11y_label(&rt, "ai-memory-candidate-dismiss").as_deref(),
         Some("关闭"),
@@ -582,11 +523,6 @@ fn audit_candidate_count_zero_still_renders_its_toast() {
 
 #[test]
 fn audit_empty_remember_notice_renders_and_is_a_divergence() {
-    // D1 (pinned, non-blocking): React's `{rememberNotice && ...}`
-    // hides an empty string, but the VM renders `Some("")` as an empty
-    // toast row. Unreachable from handleRemember — it only ever sets a
-    // non-empty i18n string or null — so this pins today's behaviour
-    // rather than failing the slice.
     let mut p = audit_probe();
     p.list.set_remember_notice(Some(String::new()));
     let rt = runtime(p, 960.0, 640.0);
@@ -603,23 +539,19 @@ fn audit_remember_dismiss_fires_on_enter_and_candidate_on_space() {
     p.list.set_memory_candidate_count(Some(1));
     p.list.set_remember_notice(Some("已记住。".to_string()));
     let mut rt = runtime(p, 960.0, 640.0);
-    // Space (kit on_press) dismisses the candidate toast.
     focus_by_tab(&mut rt, "ai-memory-candidate-dismiss");
     press(&mut rt, Key::Text(" ".into()));
     assert_eq!(rt.state.candidate_dismisses, 1);
     assert!(!has_key(&rt, "ai-memory-candidate-toast"));
-    // Enter dismisses the remember toast.
     focus_by_tab(&mut rt, "ai-memory-remember-dismiss");
     press(&mut rt, Key::Enter);
     assert_eq!(rt.state.remember_dismisses, 1);
     assert!(!has_key(&rt, "ai-memory-remember-toast"));
 }
 
-// ---- rendering: remember button gating --------------------------------------
 
 #[test]
 fn audit_remember_button_only_on_the_last_assistant() {
-    // Last message is a user message: no remember button anywhere.
     let mut p = audit_probe();
     p.list.set_messages(vec![
         assistant_msg("answer").id("m1"),
@@ -630,7 +562,6 @@ fn audit_remember_button_only_on_the_last_assistant() {
         !has_key(&rt, "ai-memory-remember"),
         "the remember button belongs to the last assistant only"
     );
-    // Two assistants: exactly one remember button, on the last.
     let mut p = audit_probe();
     p.list.set_messages(vec![
         assistant_msg("first").id("m1"),
@@ -640,8 +571,6 @@ fn audit_remember_button_only_on_the_last_assistant() {
     assert_eq!(count_key(&rt, "ai-memory-remember"), 1);
     click(&mut rt, "ai-memory-remember");
     assert_eq!(rt.state.remembers, vec!["second".to_string()]);
-    // While streaming, the last assistant is not "last" any more:
-    // React's isLastAssistant includes !isStreaming.
     let mut p = audit_probe();
     p.list.set_messages(vec![
         user_msg("q").id("m1"),
@@ -656,7 +585,6 @@ fn audit_remember_button_only_on_the_last_assistant() {
     );
 }
 
-// ---- rendering: memory inheritance end to end -------------------------------
 
 #[test]
 fn audit_inherited_session_memory_renders_the_chip() {
@@ -685,8 +613,6 @@ fn audit_streaming_bubble_shows_the_session_memory_chip() {
         has_key(&rt, "ai-memory-chip"),
         "the streaming bubble falls back to the session memory"
     );
-    // React passes no handlers to the streaming ChatBubble, so the chip
-    // renders unwired: pressing it expands nothing.
     click(&mut rt, "ai-memory-chip");
     assert!(
         !has_key(&rt, "ai-memory-item-M7"),
@@ -694,7 +620,6 @@ fn audit_streaming_bubble_shows_the_session_memory_chip() {
     );
 }
 
-// ---- rendering: streaming exclusivity ---------------------------------------
 
 #[test]
 fn audit_thinking_row_and_streaming_bubble_are_exclusive_in_render() {
@@ -713,7 +638,6 @@ fn audit_thinking_row_and_streaming_bubble_are_exclusive_in_render() {
     let rt = runtime(p, 960.0, 640.0);
     assert!(has_key(&rt, "ai-chat-streaming-bubble"));
     assert!(!has_key(&rt, "ai-chat-streaming-thinking"));
-    // The streaming bubble shows the streamed content as its bubble text.
     let bubbles: Vec<_> = rt
         .elements()
         .into_iter()
@@ -723,12 +647,9 @@ fn audit_thinking_row_and_streaming_bubble_are_exclusive_in_render() {
     assert_eq!(bubbles[0].text.as_deref(), Some("partial"));
 }
 
-// ---- rendering: questions gating --------------------------------------------
 
 #[test]
 fn audit_questions_hidden_when_not_the_last_assistant() {
-    // Questions ride on the first assistant; the last message is a user
-    // message, so no questions block renders.
     let question = AiQuestion::new("q1", "Pick one")
         .option("a", "Alpha")
         .option("b", "Beta");
@@ -741,8 +662,6 @@ fn audit_questions_hidden_when_not_the_last_assistant() {
         !has_key(&rt, "question-block"),
         "questions render only under the last assistant"
     );
-    // Questions on the last assistant while streaming: isLastAssistant is
-    // false, so the block stays hidden.
     let question = AiQuestion::new("q1", "Pick one")
         .option("a", "Alpha")
         .option("b", "Beta");
@@ -758,7 +677,6 @@ fn audit_questions_hidden_when_not_the_last_assistant() {
     );
 }
 
-// ---- rendering: index routing beyond message 0 ------------------------------
 
 #[test]
 fn audit_bubble_toggle_reports_the_second_message_index() {
@@ -782,7 +700,6 @@ fn audit_bubble_toggle_reports_the_second_message_index() {
     );
 }
 
-// ---- rendering: empty state + anchor in light mode --------------------------
 
 #[test]
 fn audit_empty_list_in_light_mode_shows_the_literal_welcome() {
@@ -796,7 +713,6 @@ fn audit_empty_list_in_light_mode_shows_the_literal_welcome() {
     assert!(!has_key(&rt, "jump-to-bottom"));
 }
 
-// ---- rendering: jump pill literals ------------------------------------------
 
 #[test]
 fn audit_jump_pill_shows_the_literal_label_and_two_digit_count() {
@@ -815,7 +731,6 @@ fn audit_jump_pill_shows_the_literal_label_and_two_digit_count() {
     );
 }
 
-// ---- geometry: light mode, both sizes, full content -------------------------
 
 #[test]
 fn audit_light_mode_full_list_geometry() {
@@ -837,8 +752,6 @@ fn audit_light_mode_full_list_geometry() {
         assert_rect_inside(&rt, "ai-memory-remember-toast", w, h, &label);
         assert_rect_inside(&rt, "jump-to-bottom", w, h, &label);
         assert_no_sibling_overlap(&rt, &label);
-        // Toasts stack candidate-first, above the viewport; the pill is
-        // stacked directly under the viewport (not absolutely positioned).
         let candidate = element(&rt, "ai-memory-candidate-toast").rect;
         let remember = element(&rt, "ai-memory-remember-toast").rect;
         let viewport = element(&rt, "ai-chat-message-list-viewport").rect;
@@ -868,11 +781,6 @@ fn audit_light_mode_full_list_geometry() {
 fn audit_dark_mode_long_messages_do_not_overflow() {
     let long_zh =
         "这是一段很长的中文回答，用于验证长文本在消息气泡内换行而不会横向溢出窗口。".repeat(6);
-    // Realistic long tokens: a URL (break opportunities at '/') and a
-    // hyphenated UUID. A single 160-character unbroken run still overflows
-    // the bubble — see finding D3 in the audit report; React's
-    // `<pre class="whitespace-pre-wrap">` breaks no unbroken word either,
-    // so that case is left out of the passing geometry here.
     let long_url = "https://example.com/api/v1/databases/production/tables/users/columns/created_at/indexes/primary/statistics";
     let uuid = "550e8400-e29b-41d4-a716-446655440000-550e8400-e29b-41d4-a716-446655440000";
     let mut p = audit_probe();

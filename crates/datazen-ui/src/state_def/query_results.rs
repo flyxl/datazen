@@ -1,4 +1,3 @@
-//! SQL result state owned by its editor, independently of the mounted view.
 
 use rune::TextEdit;
 
@@ -34,13 +33,10 @@ impl QueryDetail {
     }
 }
 
-/// The same state is mounted for the active editor or retained for a parked
-/// editor; the grid/edits and overlays are never mirrored in AppState.
 #[derive(Default)]
 pub struct QueryResultSession {
     pub tabs: Vec<QueryResultTab>,
     pub selected: Option<u32>,
-    /// The selected statement's grid; other grids are on their result tabs.
     pub grid: Option<DataGrid>,
     pub view: ResultView,
     pub focused: bool,

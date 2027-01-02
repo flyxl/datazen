@@ -26,12 +26,9 @@ use rune::TextEdit;
 pub const ROW_H: f32 = 28.0;
 pub const COL_W: f32 = 120.0;
 const MIN_COL_W: u32 = 40;
-/// Default width of the row-number gutter (A4).
 pub const GUTTER_W: f32 = 40.0;
-/// Retained dimensions of the explicit synthetic model-test workload.
 pub const ROW_COUNT: u32 = 20_000;
 pub const COL_COUNT: u32 = 200;
-/// Minimum window built for one mounted row, besides the pinned prefix.
 pub const COL_WINDOW: u32 = 12;
 
 #[derive(Clone, Copy)]
@@ -63,8 +60,6 @@ struct CellDraft {
     requires_typed_page: bool,
 }
 
-/// Display-only summary of the same staged rows a batch would contain.
-/// Never a writable receipt or an authorization for commit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct PendingDisplayCounts {
     pub(crate) update_rows: usize,
@@ -81,15 +76,12 @@ pub struct DataGrid {
     edits: HashMap<(u32, u32), CellDraft>,
     binary_edits: std::collections::BTreeMap<(u32, u32), datazen_ui_api::BinaryCellEdit>,
     source: Option<Vec<Vec<String>>>,
-    /// All cells in the loaded snapshot have an actual source value. A
-    /// malformed row must never turn a missing cell/PK into a writable value.
     source_complete: bool,
     primitive_identity_proven: bool,
     result_rows: Option<Vec<usize>>,
     result_nulls: Vec<Vec<bool>>,
     cell_copy_kinds: Vec<Vec<NativeCellCopyKind>>,
     pub(crate) time_display_accepted: Option<super::temporal_paint::AcceptedPaint>,
-    // The private renderer harness has no production receipt or preference producer.
     #[cfg(test)]
     pub(super) temporal_paint_fixture: Option<super::temporal_paint::Fixture>,
     pub(super) applied_plan: Option<(
@@ -122,7 +114,6 @@ pub struct DataGrid {
     numeric_columns: Vec<bool>,
     displayed: Option<Vec<u32>>,
     display_revision: u64,
-    /// Per-column widths in points (A4), persisted per table.
     col_widths: Vec<u32>,
     pub anchor: (u32, u32),
     pub focus: (u32, u32),
@@ -136,25 +127,15 @@ pub struct DataGrid {
     page_size: u32,
     row_count: NativeTableRowCount,
     bounded_offset: bool,
-    /// The sort the loaded page was opened with, as a column index.
     sort: Option<(u32, bool)>,
-    /// The loaded page's primary-key column names (N6): the commit batch
-    /// addresses rows by them.
     pk: Vec<String>,
-    /// Why the loaded page is read-only; None means writable.
     read_only: Option<String>,
-    /// The loaded page's table name, for panel titles.
     table: Option<String>,
     pub editor: TextEdit,
-    /// Horizontal scroll, in points. `on_scroll_offset` writes it; it cannot touch this struct.
     scroll_x: rune::Live<f32>,
-    // Only the table sheet observes Y: a virtualized source row can disappear
-    // before Rune can send its captured cell a final pointer event.
     table_scroll_y: rune::Live<f32>,
     table_viewport_width: rune::Live<f32>,
     origin_col: u32,
-    /// Result/find state (A5): the active needle, every matching cell in
-    /// row-major order, and the current hit's index in that list.
     find_needle: String,
     find_hits: Vec<(u32, u32)>,
     find_index: Option<usize>,
@@ -255,8 +236,6 @@ impl DataGrid {
         }
     }
 
-    /// Virtual grid workload for layout/edit model tests only. Product grids
-    /// start empty and obtain every row from an actual loaded TablePage.
     #[cfg(test)]
     pub(crate) fn synthetic_fixture() -> Self {
         Self {

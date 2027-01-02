@@ -1,4 +1,3 @@
-//! Workspace overview on the same connection attachment as the Navigator.
 use super::{begin, receive, SchemaKind};
 use crate::state_def::AppState;
 use crate::ui::prelude::*;

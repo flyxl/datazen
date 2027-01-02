@@ -1,5 +1,3 @@
-//! T530: `StructureColumnTable` — headers/cells, capability gates, selection,
-//! sort, remove/drag intents and rect geometry at both sizes in both palettes.
 
 use rune_kit::SortDir;
 use std::cell::RefCell;
@@ -112,7 +110,6 @@ fn view(s: &Scene, _cx: &mut Cx<Scene>) -> El {
                 };
             }
             StructureColumnAction::Select(index) => {
-                // Selection is observable through the emitted action; no VM field needed.
                 let _ = index;
             }
             _ => {}
@@ -291,7 +288,6 @@ fn capability_denied_controls_are_disabled() {
     caps.drop_column = false;
     caps.alter_nullability = false;
     let rt = runtime(scene_with_caps(state, Some(caps), true), (1440.0, 816.0));
-    // c1 is an original row, so denied caps disable its remove/nullable controls.
     let remove = rt
         .elements()
         .into_iter()
@@ -401,11 +397,6 @@ fn sort_reverses_and_orders_by_name() {
     assert_eq!(state.row_order(), vec![0, 1]);
 }
 
-// Reverse verification (mutation -> observed failure text -> restored):
-// 1. Removing the `common.confirm` apply label made `dialog_names_column_and_shows_picker_intent`
-//    fail on `set-value-date-apply`.
-// 2. Dropping the PK→nullable patch made `toggles_emit_patches_and_primary_key_clears_nullability`
-//    fail on `a primary key is never nullable`.
 
 #[test]
 fn capability_denied_name_input_does_not_mutate_the_draft() {
@@ -441,7 +432,6 @@ fn capability_denied_name_input_does_not_mutate_the_draft() {
     assert!(!input.focusable, "a capability-denied field is disabled");
 }
 
-// Independent lane-C repro probe (original D2), retained as a regression guard.
 #[test]
 fn probe_capability_denied_text_fields_are_disabled() {
     let state = vm();

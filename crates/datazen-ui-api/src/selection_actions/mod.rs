@@ -1,5 +1,3 @@
-//! Row selection and the anchor for the next Shift interaction.
-//! Cell rectangles and drag state are owned by the data grid.
 use std::collections::BTreeSet;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -30,7 +28,6 @@ impl RowSelection {
             self.rows.clear();
             self.rows.insert(index);
         }
-        // Even a modifier-click that deselects a row moves the range anchor.
         self.anchor = Some(index);
     }
 

@@ -1,5 +1,3 @@
-//! Capture one live SQL session and visible board per opening. No SQL or
-//! network call is dispatched by either step.
 use super::*;
 use datazen_ui_api::native_dashboard_sql_add::{Error, LeaseId, Prepared, Request};
 pub(super) struct Draft {
@@ -274,7 +272,6 @@ impl LiveAdapter {
             chart,
         ))
         .map_err(|_| Error::PersistFailed)?;
-        // Keep the same owner locked through the commit; no reconnect/retry.
         drop(session);
         Ok(result.widget.id)
     }

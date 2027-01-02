@@ -1,4 +1,3 @@
-//! Loopback provider fixture for Native Agent database-tool regression.
 
 use super::{request, until};
 use serde_json::json;

@@ -1,5 +1,3 @@
-//! Create-table draft guards: the discard confirmation and the tab
-//! close guard share one decision at a time.
 
 use super::*;
 use crate::structure_editor::draft_defaults::{
@@ -67,16 +65,13 @@ fn cancel_with_content_asks_before_discarding() {
         "cancel alone no longer closes the tab"
     );
 
-    // Keep editing: the request resolves false and the tab survives.
     let keep = state.create_table.confirm.pending_id;
     resolve_table_draft_confirmation(&mut state, keep, false, &mut Tx::default());
     assert!(state.tabs.get(tab).is_some());
 
-    // A stale answer from the first request can never fire again.
     resolve_table_draft_confirmation(&mut state, keep, true, &mut Tx::default());
     assert!(state.tabs.get(tab).is_some());
 
-    // Discarding resolves true and closes the tab.
     action(&mut state, StructureEditorAction::Cancel);
     let discard = state.create_table.confirm.pending_id;
     resolve_table_draft_confirmation(&mut state, discard, true, &mut Tx::default());
@@ -116,10 +111,8 @@ fn the_tab_strip_close_guards_the_same_draft() {
     assert!(state.create_table.confirm.is_open());
     assert!(state.tabs.get(tab).is_some());
 
-    // A repeat close while the request is pending still defers.
     assert!(state.maybe_confirm_tab_close(tab, None));
 
-    // Resolving to keep leaves the tab open and the next close asks again.
     let id = state.create_table.confirm.pending_id;
     state.create_table.confirm.answer(id, false);
     assert!(state.tabs.get(tab).is_some());

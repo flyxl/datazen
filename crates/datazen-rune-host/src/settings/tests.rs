@@ -65,7 +65,6 @@ fn conditional_locale_edit_serializes_the_read_edit_write_with_an_independent_wr
             "other": true,
         })
     );
-    // Return the checked authoritative document without attempting a write.
     let original = std::fs::read(&path).unwrap();
     std::fs::create_dir(path.with_extension("json.tmp")).unwrap();
     assert!(repo.update_strict_if_changed(|_| Ok(false)).is_ok());
@@ -126,8 +125,6 @@ fn a_missing_file_reads_empty_and_the_first_write_lands() {
     .unwrap();
     assert!(path.exists(), "the write landed on disk");
 
-    // A fresh repository over the same file sees it: persistence, not a
-    // session cache.
     let service = SettingsService::new(Arc::new(FileSettingsRepository::open(&path)));
     let document = futures_executor::block_on(service.read_app_settings()).unwrap();
     assert_eq!(document["ui"]["tablePageSize"], 50);
@@ -167,8 +164,6 @@ fn strict_updates_preserve_bytes_on_invalid_documents_and_write_failure() {
     let repository = FileSettingsRepository::open(&path);
     for input in [" ", "[]", "{ invalid", r#"{"keep":true}"#] {
         std::fs::write(&path, input).unwrap();
-        // The temp destination is a directory so writing a valid edit
-        // fails before replacing the authoritative file.
         let blocker = path.with_extension("json.tmp");
         std::fs::create_dir(&blocker).unwrap();
         assert!(repository
@@ -228,7 +223,7 @@ fn startup_document_preserves_the_former_strict_and_ordinary_read_boundaries() {
 
     let fixture = tempfile::tempdir().unwrap();
     let path = fixture.path().join("settings.json");
-    equivalent(&path); // Absent means default settings for both use cases.
+    equivalent(&path);
     for bytes in [
         &b""[..],
         b"  \r\n\t",
@@ -251,12 +246,12 @@ fn startup_document_preserves_the_former_strict_and_ordinary_read_boundaries() {
         use std::os::unix::fs::PermissionsExt;
         std::fs::write(&path, b"{}").unwrap();
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o000)).unwrap();
-        equivalent(&path); // Actual denial unprivileged, equivalent read as root.
+        equivalent(&path);
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
     }
     std::fs::remove_file(&path).unwrap();
     std::fs::create_dir(&path).unwrap();
-    equivalent(&path); // Deterministic non-NotFound I/O error, even as root.
+    equivalent(&path);
 }
 
 #[test]

@@ -1,8 +1,5 @@
 use super::*;
 
-/// The full preset table as `(type, display_name, streaming, tools,
-/// endpoint, protocol, default_model)` rows in PRD order — every field
-/// literal from `aiProviders.ts`, pinned per provider.
 fn expected_presets() -> Vec<(
     AiProviderType,
     &'static str,
@@ -190,8 +187,6 @@ fn item(
     }
 }
 
-// React `isKnownProviderType`: every PRD preset accepted, legacy
-// anthropic included; unknown/case variants rejected.
 #[test]
 fn is_known_provider_type_accepts_every_prd_preset_and_rejects_others() {
     for &kind in &PROVIDER_ORDER {
@@ -210,7 +205,6 @@ fn is_known_provider_type_accepts_every_prd_preset_and_rejects_others() {
     }
 }
 
-// React `isLocalCliProvider`: only the eight agents.
 #[test]
 fn is_local_cli_provider_matches_only_the_eight_agents() {
     for &kind in &LOCAL_CLI_PROVIDER_TYPES {
@@ -226,9 +220,6 @@ fn is_local_cli_provider_matches_only_the_eight_agents() {
     assert!(!is_local_cli_provider("not_a_provider"));
 }
 
-// React test: "exposes ten API presets plus eight local CLI agents in
-// stable order" — the PRD order is exact, and PROVIDER_ORDER = the 18
-// preset keys, so there is no variant the table leaves out.
 #[test]
 fn provider_order_is_the_exact_prd_order_and_covers_all_18_variants() {
     assert_eq!(PROVIDER_ORDER.len(), 18);
@@ -259,11 +250,9 @@ fn provider_order_is_the_exact_prd_order_and_covers_all_18_variants() {
         assert_eq!(kind.as_str(), literal);
         assert!(is_known_provider_type(literal));
     }
-    // The eight agents ride at the tail, in order.
     assert_eq!(&PROVIDER_ORDER[10..], LOCAL_CLI_PROVIDER_TYPES.as_slice());
 }
 
-// Every field of every preset, literal-for-literal from the React table.
 #[test]
 fn every_preset_pins_its_six_literal_fields() {
     for (kind, name, streaming, tools, endpoint, protocol, model) in expected_presets() {
@@ -278,9 +267,6 @@ fn every_preset_pins_its_six_literal_fields() {
     }
 }
 
-// The three-field contract the React suite pins for local CLI agents:
-// `defaultProtocol === 'local_cli'`, `supportsTools === false`,
-// `defaultEndpoint === ''` — plus streaming true and no model.
 #[test]
 fn local_cli_presets_share_the_three_field_signature() {
     for &kind in &LOCAL_CLI_PROVIDER_TYPES {
@@ -293,9 +279,6 @@ fn local_cli_presets_share_the_three_field_signature() {
     }
 }
 
-// React test: "uses the real compatible endpoints and protocol for each
-// cloud preset" — pinned again against distinct literal values, and the
-// custom preset's empty endpoint.
 #[test]
 fn cloud_presets_keep_their_real_endpoints_and_protocols() {
     let gemini = provider_preset(AiProviderType::Gemini);
@@ -327,7 +310,6 @@ fn cloud_presets_keep_their_real_endpoints_and_protocols() {
     assert_eq!(provider_preset(AiProviderType::Custom).default_endpoint, "");
 }
 
-// The two exported aliases must equal the full preset rows.
 #[test]
 fn deep_seek_and_ollama_aliases_are_their_presets() {
     assert_eq!(
@@ -342,8 +324,6 @@ fn deep_seek_and_ollama_aliases_are_their_presets() {
     assert_eq!(OLLAMA_PROVIDER.default_model.as_deref(), Some("llama3.2"));
 }
 
-// Empty input still emits all 18 presets in PRD order: the fill loop is
-// the "form never silently loses a preset" guarantee.
 #[test]
 fn an_empty_backend_list_fills_every_preset_in_order() {
     let result = normalize_ai_providers(&[]);
@@ -354,9 +334,6 @@ fn an_empty_backend_list_fills_every_preset_in_order() {
     assert_eq!(result, expected);
 }
 
-// React test: "keeps legacy anthropic visible and fills every missing
-// preset". Three backend entries (open_ai, anthropic, custom) -> all 18
-// rows, with the missing gemini row carrying its canonical model.
 #[test]
 fn normalize_keeps_anthropic_and_fills_missing_presets() {
     let open_ai = item(
@@ -409,9 +386,6 @@ fn normalize_keeps_anthropic_and_fills_missing_presets() {
     );
 }
 
-// React test: "applies frontend DeepSeek/Ollama defaults over old
-// backend entries" — the backend's capability flags, endpoint and
-// protocol are all discarded, not just the endpoint.
 #[test]
 fn normalize_discards_stale_deep_seek_and_ollama_backend_defaults() {
     let backend_deep_seek = item(
@@ -449,8 +423,6 @@ fn normalize_discards_stale_deep_seek_and_ollama_backend_defaults() {
     );
 }
 
-// The JS `||` fallback: empty strings (and `None`/`Some("")` models)
-// yield to the preset; backend capability flags ride through verbatim.
 #[test]
 fn merge_falls_back_on_empty_strings_but_keeps_backend_capability_flags() {
     let sparse = item(AiProviderType::OpenAi, "", false, false, "", "", Some(""));
@@ -464,11 +436,9 @@ fn merge_falls_back_on_empty_strings_but_keeps_backend_capability_flags() {
     assert_eq!(open_ai.default_endpoint, "https://api.openai.com/v1");
     assert_eq!(open_ai.default_protocol, "open_ai_compatible");
     assert_eq!(open_ai.default_model.as_deref(), Some("gpt-4o"));
-    // Unlike the four string fields, these come from the backend entry.
     assert!(!open_ai.supports_streaming);
     assert!(!open_ai.supports_tools);
 
-    // Non-empty backend strings win over the preset.
     let custom = item(
         AiProviderType::Custom,
         "My GPT",
@@ -497,11 +467,6 @@ fn merge_falls_back_on_empty_strings_but_keeps_backend_capability_flags() {
     );
 }
 
-// A single backend entry never loses the other 17 presets: each input
-// lands at its PRD index and equals its canonical row. (An unknown id
-// cannot be constructed in Rust — `AiProviderType` is a closed enum and
-// serde rejects unknown strings — so React's runtime guard is exercised
-// through `is_known_provider_type` in the predicate test above.)
 #[test]
 fn a_single_backend_entry_still_emits_all_18_rows() {
     for (kind, name, streaming, tools, endpoint, protocol, model) in expected_presets() {
@@ -521,7 +486,6 @@ fn a_single_backend_entry_still_emits_all_18_rows() {
     }
 }
 
-// Duplicates: JS `Map.set` overwrites, so the last backend entry wins.
 #[test]
 fn normalize_takes_the_last_duplicate_entry() {
     let first = item(
@@ -556,16 +520,11 @@ fn normalize_takes_the_last_duplicate_entry() {
             true,
             "https://last.example",
             "open_ai_compatible",
-            // JS `provider.defaultModel || preset.defaultModel`: the
-            // backend omitted it, so the preset's model wins.
             Some("qwen-plus"),
         ))
     );
 }
 
-// The React surface must stay reachable from the crate root — the
-// `pub use ai_providers::{…}` block in lib.rs is a shipped export, not
-// an internal detail. This pins every re-export against removal.
 #[test]
 fn the_react_surface_is_reexported_at_the_crate_root() {
     use crate::{

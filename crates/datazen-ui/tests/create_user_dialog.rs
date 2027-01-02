@@ -1,5 +1,3 @@
-//! T286: CreateUserDialog port — two-step keys, validation, host actions and
-//! form geometry at both window sizes and both palettes.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -111,7 +109,6 @@ fn assert_inside<S>(rt: &Runtime<S>, size: (f32, f32), label: &str) {
     );
 }
 
-// --- 1. create step ----------------------------------------------------------
 
 #[test]
 fn create_step_pins_username_password_and_footer_keys() {
@@ -229,7 +226,6 @@ fn enter_in_the_username_field_is_the_same_commit_boundary() {
     );
 }
 
-// --- 2. two-step state machine ----------------------------------------------
 
 #[test]
 fn a_successful_create_advances_to_the_grant_step() {
@@ -313,7 +309,6 @@ fn skip_grant_reports_the_created_user() {
     );
 }
 
-// --- 3. grant step rendering -------------------------------------------------
 
 #[test]
 fn grant_step_shows_success_database_privileges_and_grant_option() {
@@ -361,7 +356,6 @@ fn grant_confirm_without_privileges_is_disabled() {
     );
 }
 
-// --- 4. slot mount geometry --------------------------------------------------
 
 #[test]
 fn create_step_and_grant_step_fit_both_sizes_and_both_palettes() {
@@ -448,7 +442,6 @@ fn the_database_select_must_open_its_option_list_like_React() {
     );
     assert!(has_key(&rt, "option2"), "all database options are mounted");
 
-    // Selecting a database writes back and closes the list.
     click(&mut rt, "option1");
     assert_eq!(rt.state.form.target_database, "shop");
     assert!(

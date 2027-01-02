@@ -1,4 +1,3 @@
-//! Mounted error panel interactions.
 
 use std::rc::Rc;
 
@@ -13,7 +12,6 @@ use datazen_ui::ui::kit::kit;
 const MIN: (f32, f32) = (960.0, 640.0);
 const DESIGN: (f32, f32) = (1440.0, 816.0);
 
-// ---- the error panel ---------------------------------------------------------
 
 #[derive(Default)]
 struct ErrorProbe {
@@ -91,10 +89,6 @@ fn the_error_panel_renders_the_react_tree_and_geometry() {
         let rt = error_runtime(ErrorProbe::default(), DESIGN, dark);
         let panel = element(&rt, "query-error-panel");
         let k = kit(dark);
-        // React: `rounded-md border border-danger/20 bg-danger/10 px-4 py-3`.
-        // `ElementInfo` carries no border fields (the filter bar hit the
-        // same wall and documents it); the wash, radius and padding are
-        // the observable halves.
         assert_eq!(panel.radius, k.radius.sm, "rounded-md");
         assert_eq!(panel.fill, k.alpha(k.c.danger.fg, 0.1), "bg-danger/10");
         let header = element(&rt, "query-error-header");
@@ -111,7 +105,6 @@ fn the_error_panel_renders_the_react_tree_and_geometry() {
         let title = element(&rt, "query-error-title");
         assert_eq!(title.text.as_deref(), Some("执行失败"), "the zh-CN header");
         assert_eq!(title.text_color, Some(k.c.danger.fg), "text-danger");
-        // The copy control sits at the header's right edge (flex-1 label).
         let copy = element(&rt, "query-copy-error");
         assert_eq!(
             copy.label.as_deref(),
@@ -129,9 +122,6 @@ fn the_error_panel_renders_the_react_tree_and_geometry() {
             Some(k.c.danger.fg),
             "text-danger on the pre"
         );
-        // `font-mono` is not an ElementInfo field (no test channel for the
-        // font family — the same boundary the code-block port documented);
-        // the wrapping pre's width is the panel's content width.
         assert!(
             (message.rect[0] - (panel.rect[0] + 16.0)).abs() <= 0.5,
             "the pre spans the padded width"
@@ -140,8 +130,6 @@ fn the_error_panel_renders_the_react_tree_and_geometry() {
             (message.rect[1] - (header.rect[1] + header.rect[3] + 10.0)).abs() <= 0.5,
             "native gap after the copy button"
         );
-        // No callbacks armed in the default probe... but the view arms all
-        // of them, so the action row exists with every button.
         assert!(has_element(&rt, "query-error-actions"));
         for key in [
             "query-explain-error",
@@ -172,7 +160,6 @@ fn the_error_panel_renders_the_react_tree_and_geometry() {
 
 #[test]
 fn the_explain_fallback_prefers_explain_and_shows_diagnose_without_it() {
-    // With only onDiagnose armed, the row shows the stethoscope label.
     let view = |state: &ErrorProbe, cx: &mut Cx<ErrorProbe>| -> El {
         let dark = cx.system_dark();
         let panel = QueryErrorPanel::<ErrorProbe>::new("boom")
@@ -204,7 +191,6 @@ fn the_explain_fallback_prefers_explain_and_shows_diagnose_without_it() {
         "the action row mounts"
     );
 
-    // With no actions at all, the row does not mount.
     let bare = |state: &ErrorProbe, cx: &mut Cx<ErrorProbe>| -> El {
         let dark = cx.system_dark();
         let panel = QueryErrorPanel::<ErrorProbe>::new("boom");
@@ -249,8 +235,6 @@ fn pressing_copy_writes_the_clipboard_and_records_the_deadline() {
             + 1.5,
         "the caller recorded copied_until = clock + 1500ms"
     );
-    // The control now shows the copied label (the feedback state the
-    // caller computed on the next frame).
     rt.state.now = rt.state.copied_until - 0.1;
     rt.settle_all();
     rt.frame(0.0);

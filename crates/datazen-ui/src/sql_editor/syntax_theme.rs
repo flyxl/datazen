@@ -1,5 +1,3 @@
-//! Native projection of the shared React syntax preset palette. Resolve the
-//! preset once per surface, not once per lexical token.
 
 use crate::support::color;
 use crate::ui::palette::{self, CodePalette};
@@ -33,8 +31,6 @@ impl SyntaxPalette {
     }
 
     pub(crate) fn code_block(theme: SqlSyntaxTheme, dark: bool) -> Self {
-        // Default CodeMirror tokens from the DataZen appearance stylesheet.
-        // Named presets continue to use the same shared settings table.
         if theme != SqlSyntaxTheme::DEFAULT {
             return Self::named(theme, dark);
         }
@@ -65,7 +61,6 @@ impl SyntaxPalette {
 
     pub fn live(theme: SqlSyntaxTheme, dark: bool) -> Self {
         if theme == SqlSyntaxTheme::DEFAULT {
-            // Preserve the existing Rune SQL paint on missing or Default.
             Self {
                 tokens: palette::code_palette(dark),
                 operator: None,
@@ -80,8 +75,6 @@ impl SyntaxPalette {
     }
 
     pub fn preview(theme: SqlSyntaxTheme, dark: bool) -> Self {
-        // The original preview uses the palette of the Default preset, but
-        // the actual editor's Default follows the current app appearance.
         let mut palette = Self::named(theme, dark);
         palette.background = palette
             .background
@@ -112,8 +105,6 @@ impl SyntaxPalette {
     }
 }
 
-/// Preset data uses hex and a bounded CSS rgba form for selection. Decode
-/// RGB with the Rune sRGB conversion (the renderer uses linear colors).
 fn parse_color(value: &str) -> Option<Color> {
     if let Some(hex) = color::hex(value) {
         return Some(hex);

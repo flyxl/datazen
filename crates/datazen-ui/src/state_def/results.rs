@@ -1,4 +1,3 @@
-//! Per-tab query, structure and widget results retained by the workspace.
 use super::AppState;
 use crate::components::chart::{
     chart_canvas::ChartConfig,
@@ -101,8 +100,6 @@ impl AppState {
 #[path = "results/workflow_step_chart_tests.rs"]
 mod workflow_step_chart_tests;
 
-/// The rendered Workflow step's exact report. A picker is not an additional
-/// report owner, and a replacement cannot reuse the same allocation identity.
 #[derive(Clone)]
 pub(crate) struct WorkflowStepSource {
     panel: String,
@@ -167,8 +164,6 @@ impl NativeQueryExportStatus {
     }
 }
 
-/// A3: one query result tab. Multiple executions produce multiple tabs; pinned
-/// tabs stay across later runs.
 #[derive(Debug, Default)]
 pub struct QueryResultTab {
     pub id: u32,
@@ -194,7 +189,6 @@ pub struct QueryResultTab {
     pub pinned: bool,
 }
 
-/// Query plan work is owned by the editor and cannot publish into a newer run.
 pub(crate) struct NativeExplainState {
     pub(crate) tab_id: u32,
     pub(crate) generation: u32,
@@ -202,10 +196,6 @@ pub(crate) struct NativeExplainState {
     pub(crate) tree_overrides: crate::components::query::explain_plan_tree::ExpandOverrides,
 }
 
-/// One table's structure read state (E1): the generation the entry waits
-/// on, its loading and error marks, and the four-part answer once it
-/// lands. Render functions read the data; the honest states say
-/// themselves instead of drawing a phantom empty table.
 pub struct StructureState {
     pub generation: u32,
     pub loading: bool,
@@ -213,8 +203,6 @@ pub struct StructureState {
     pub data: Option<datazen_ui_api::TableStructure>,
 }
 
-/// One widget's bars read state (E2): the generation the entry waits on,
-/// its loading and error marks, and the chart's answer once it lands.
 pub struct WidgetBarsState {
     pub generation: u32,
     pub loading: bool,
@@ -222,7 +210,6 @@ pub struct WidgetBarsState {
     pub bars: Option<Vec<(String, u32)>>,
 }
 
-/// A4: one step in the FK navigation breadcrumb trail.
 #[derive(Clone, Debug, PartialEq)]
 pub struct FkBreadcrumb {
     pub label: String,

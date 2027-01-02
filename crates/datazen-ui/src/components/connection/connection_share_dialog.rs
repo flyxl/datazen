@@ -1,28 +1,3 @@
-//! Connection share/import dialog — port of
-//! `packages/frontend/src/components/connection/ConnectionShareDialog.tsx`.
-//!
-//! Export paints two password fields with the exact React required/mismatch
-//! keys, builds a UTC-dated `.datazenconnection` filename and stages one host
-//! request; success closes and reports the count, failure maps through
-//! [`ipc_connection_share_error`] with `common.exportFailed` fallback. Import
-//! derives title/action/width from `mode` + `importSource` and paints the shared
-//! import-fields view. All async work is injected: a press emits [`ShareAction`],
-//! the host stages it and later delivers [`ShareEvent`] with an `epoch` (a late
-//! answer for an old epoch is ignored). No fake IPC.
-//!
-//! ## Local stand-ins (removal stages)
-//! - **T346 `useConnectionImport`** → [`ImportFlowState`] and
-//!   [`ShareState::begin_import`] / [`ShareState::apply`]; remove when the hook
-//!   port lands and drive it from the host.
-//!
-//! ## Keys
-//! `connection-share-dialog` (+ Dialog's `-title`/`-body`/`-footer`/`-close`),
-//! `connection-share-password`, `connection-share-confirm-password`,
-//! `connection-share-password-error`, `connection-share-cancel`,
-//! `connection-share-primary`, plus shared import testids
-//! `connection-import-fields`, `import-data-path`, `import-browse-folder`,
-//! `import-browse-file`, `import-selected-file`, `import-password-input`,
-//! `connection-import-error`.
 use super::connection_import_fields::{self, ConnectionImportFields, ImportAction, ImportVm};
 use crate::ui::dialog::Dialog;
 use crate::ui::prelude::*;
@@ -31,18 +6,15 @@ use datazen_ui_api::{import_file_password_policy, ImportPasswordPolicy, ShareErr
 use rune::TextEdit;
 use std::rc::Rc;
 const ROOT_KEY: &str = "connection-share-dialog";
-/// React `max-w-sm` / `max-w-md` / `max-w-lg` in points (1rem = 16pt).
 pub const WIDTH_EXPORT: f32 = 384.0;
 pub const WIDTH_IMPORT_FILE: f32 = 448.0;
 pub const WIDTH_IMPORT_APP: f32 = 512.0;
-/// React `ConnectionShareMode`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum ShareMode {
     #[default]
     Export,
     Import,
 }
-/// React `ConnectionImportSource = 'file' | ConnectionImportApp`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum ImportSource {
     #[default]
@@ -55,12 +27,10 @@ pub enum ImportSource {
 }
 
 impl ImportSource {
-    /// React `isImportApp`: every source except `'file'`.
     pub fn is_app(self) -> bool {
         !matches!(self, Self::File)
     }
 
-    /// React `CONNECTION_IMPORT_APP_LABEL` — brand names, not i18n keys.
     pub fn app_label(self) -> Option<&'static str> {
         match self {
             Self::Dbx => Some("DBX"),
@@ -73,14 +43,12 @@ impl ImportSource {
     }
 }
 
-/// Which React `browsePath('folder' | 'file')` button was pressed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BrowseKind {
     Folder,
     File,
 }
 
-/// React `ConnectionImportResult` (the fields the dialog forwards).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ImportResult {
     pub imported: u64,
@@ -90,13 +58,11 @@ pub struct ImportResult {
     pub source_format: Option<String>,
 }
 
-/// React `new Date().toISOString().slice(0, 10).replace(/-/g, '')`.
 pub fn utc_date_ymd() -> String {
     let now = Utc::now();
     format!("{:04}{:02}{:02}", now.year(), now.month(), now.day())
 }
 
-/// React `datazen-connections-${date}.datazenconnection`.
 pub fn export_filename(date_ymd: &str) -> String {
     format!("datazen-connections-{date_ymd}.datazenconnection")
 }
@@ -135,14 +101,11 @@ fn push_error(slot: &mut String, raw: &str, fallback: &str, out: &mut Vec<ShareO
     out.push(ShareOutput::Error(mapped));
 }
 
-/// Whether the selected connection file format requires a password.
 pub fn import_password_required(path: &str) -> bool {
     import_file_password_policy(path) == ImportPasswordPolicy::Required
 }
 
-// ---- state machine ---------------------------------------------------------
 
-/// React `useConnectionImport`'s values (T346 stand-in, removal stage above).
 #[derive(Clone, Debug, Default)]
 pub struct ImportFlowState {
     pub password: TextEdit,
@@ -155,14 +118,11 @@ pub struct ImportFlowState {
 }
 
 impl ImportFlowState {
-    /// React `busy = submitting || detecting`.
     pub fn busy(&self) -> bool {
         self.submitting || self.detecting
     }
 }
 
-/// A validated export request handed to the host. `epoch` ties the late answer
-/// to this submission.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ExportRequest {
     pub password: String,
@@ -170,7 +130,6 @@ pub struct ExportRequest {
     pub epoch: u64,
 }
 
-/// All React `useState` values of the dialog plus import state and epoch.
 #[derive(Clone, Debug)]
 pub struct ShareState {
     pub open: bool,
@@ -201,8 +160,6 @@ impl ShareState {
         }
     }
 
-    /// React `handleExportSubmit` prologue + validation. On a guard failure the
-    /// exact localised key text is stored and `None` returned (no IPC staged).
     pub fn begin_export(&mut self, date_ymd: &str) -> Option<ExportRequest> {
         self.local_error.clear();
         let password = self.password.text.clone();
@@ -223,7 +180,6 @@ impl ShareState {
         })
     }
 
-    /// The first press of the file flow only picks a file; the second imports.
     pub fn begin_import(&mut self) -> Option<ShareAction> {
         self.import.local_error.clear();
         if self.source.is_app() {
@@ -260,7 +216,6 @@ impl ShareState {
         }
     }
 
-    /// Apply a host answer (stale epochs ignored); returns the callback outputs.
     pub fn apply(&mut self, event: ShareEvent, fallback: &str) -> Vec<ShareOutput> {
         if event.epoch() != self.epoch {
             return Vec::new();
@@ -273,7 +228,6 @@ impl ShareState {
                     Ok(count) => {
                         out.extend([ShareOutput::Close, ShareOutput::ExportSuccess(count)])
                     }
-                    // React's catch calls onError only; localError stays for guards.
                     Err(m) => {
                         out.push(ShareOutput::Error(ipc_connection_share_error(&m, fallback)))
                     }
@@ -315,7 +269,6 @@ impl ShareState {
         out
     }
 
-    /// React `primaryActionLabel`.
     pub fn primary_label(&self) -> String {
         if self.mode == ShareMode::Export {
             return t("connShare.exportAction").to_owned();
@@ -327,7 +280,6 @@ impl ShareState {
         }
     }
 
-    /// React `title`, including the `{app}` substitution for app imports.
     pub fn title(&self) -> String {
         if self.mode == ShareMode::Export {
             return t("common.exportConnections").to_owned();
@@ -338,7 +290,6 @@ impl ShareState {
         }
     }
 
-    /// React `dialogWidthClass` mapped to points.
     pub fn width(&self) -> f32 {
         if self.mode == ShareMode::Export {
             WIDTH_EXPORT
@@ -349,7 +300,6 @@ impl ShareState {
         }
     }
 
-    /// React's cancel / primary `disabled` expressions.
     pub fn footer_disabled(&self) -> (bool, bool) {
         if self.mode == ShareMode::Export {
             (self.submitting, self.submitting)
@@ -362,11 +312,9 @@ impl ShareState {
     }
 }
 
-/// Presses the component asks its owner to perform. No IPC is executed here.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ShareAction {
     Close,
-    /// Host calls `ShareState::begin_export(&date)` and stages the request.
     ExportSubmit {
         date: String,
     },
@@ -392,7 +340,6 @@ pub enum ShareAction {
     },
 }
 
-/// Host answers delivered back to [`ShareState::apply`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ShareEvent {
     Exported {
@@ -430,7 +377,6 @@ impl ShareEvent {
     }
 }
 
-/// Side effects the host forwards to the component's callbacks.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ShareOutput {
     Close,
@@ -442,8 +388,6 @@ pub enum ShareOutput {
 type EditFn<S> = Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut TextEdit + 'static>;
 type ActionFn<S> = Rc<dyn Fn(&mut S, ShareAction, &mut rune::Tx) + 'static>;
 
-/// Builder for the ported dialog. `S` owns the [`ShareState`] and the text edits
-/// the fields bind to; the widget never owns a file or an IPC call.
 pub struct ConnectionShareDialog<'a, S: 'static> {
     state: &'a ShareState,
     date: Option<String>,
@@ -455,9 +399,6 @@ pub struct ConnectionShareDialog<'a, S: 'static> {
 }
 
 impl<'a, S: 'static> ConnectionShareDialog<'a, S> {
-    /// The four text edits are required: a rune text field only takes focus
-    /// when it can reach the `TextEdit` it edits, so a missing accessor would
-    /// make the field a dead control.
     pub fn new(
         state: &'a ShareState,
         password_edit: impl for<'b> Fn(&'b mut S) -> &'b mut TextEdit + 'static,
@@ -477,7 +418,6 @@ impl<'a, S: 'static> ConnectionShareDialog<'a, S> {
     }
 
     crate::ui::setters! {
-        /// Override the UTC date used in the export filename (tests pin this).
         pub date: impl Into<String> => Into::into => Some;
     }
 
@@ -545,8 +485,6 @@ impl<'a, S: 'static> ConnectionShareDialog<'a, S> {
     }
 }
 
-/// A password field built on kit `TextInput` so `disabled(true)` genuinely
-/// removes the edit accessor (a pasted keystroke cannot reach `state`).
 fn secure_field<S: 'static>(
     k: &Kit,
     key: String,
@@ -569,7 +507,6 @@ fn secure_field<S: 'static>(
     input.build(k.dark).fit_width()
 }
 
-/// Export body: password, confirm, local-error banner (React's three children).
 fn build_export_body<S: 'static>(
     k: &Kit,
     state: &ShareState,

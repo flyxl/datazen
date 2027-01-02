@@ -23,7 +23,6 @@ fn temp_dir(tag: &str) -> PathBuf {
     dir
 }
 
-/// A real sqlite database with three known rows, through the driver.
 fn create_sqlite_file(path: &std::path::Path) {
     std::fs::File::create(path).expect("the empty database file is created");
     let driver = crate::live::test_support::sqlite_driver();
@@ -60,10 +59,6 @@ fn context() -> RequestContext {
     crate::host_request_context().clone()
 }
 
-/// The N5 keystone, end to end on one worker-shaped runtime: open a real
-/// session, execute a real query through it, read the results back as
-/// artifacts, and close. Everything between is the shared use cases —
-/// the host parts only answer what the drivers and the store hold.
 #[test]
 fn the_runtime_opens_executes_reads_and_closes_over_a_real_session() {
     let dir = temp_dir("e2e");
@@ -86,8 +81,6 @@ fn the_runtime_opens_executes_reads_and_closes_over_a_real_session() {
         .build()
         .expect("the test runtime starts");
     rt.block_on(async move {
-        // Open: the profile resolves from the file store, the session
-        // opens through the backend over the sqlite resource provider.
         let token = runtime
             .issue_submission_token(&ctx, IdempotentOperation::OpenSession, None)
             .await
@@ -111,8 +104,6 @@ fn the_runtime_opens_executes_reads_and_closes_over_a_real_session() {
             .expect("the session opens");
         let handle = receipt.session.handle.clone();
 
-        // Execute: a real query through the session, in a transaction the
-        // platform commands drive.
         let session = runtime
             .get_session(&ctx, handle.clone())
             .await
@@ -139,7 +130,6 @@ fn the_runtime_opens_executes_reads_and_closes_over_a_real_session() {
             .await
             .expect("the execution is admitted");
 
-        // Poll to the terminal state.
         let view = loop {
             let view = runtime
                 .get_execution(&ctx, execution.execution_id.clone())
@@ -157,8 +147,6 @@ fn the_runtime_opens_executes_reads_and_closes_over_a_real_session() {
             view.error_code
         );
 
-        // Read the results back: the driver's rows, published through the
-        // sink, answered as artifact chunks.
         assert!(
             !view.artifact_ids.is_empty(),
             "the execution published artifacts"
@@ -190,7 +178,6 @@ fn the_runtime_opens_executes_reads_and_closes_over_a_real_session() {
         );
         assert!(rendered.contains("user-2"), "all three rows: {rendered}");
 
-        // Close: the resource closes with the session.
         runtime
             .close_session(
                 &ctx,
@@ -227,8 +214,6 @@ fn a_session_over_a_bad_database_file_fails_with_a_sentence() {
             .issue_submission_token(&ctx, IdempotentOperation::OpenSession, None)
             .await
             .expect("the token issues");
-        // The sqlite resource is lazy: a session opens without touching
-        // the file, and the bad file surfaces at the first statement.
         let receipt = runtime
             .open_session(
                 &ctx,
@@ -263,8 +248,6 @@ fn a_session_over_a_bad_database_file_fails_with_a_sentence() {
                     expected_context_revision: Some(session.context_revision),
                     call: CommandCall {
                         command: "query".into(),
-                        // A catalog read forces the file's header read;
-                        // `SELECT 1` answers without touching the file.
                         input: serde_json::json!({"sql": "SELECT * FROM users"}),
                     },
                     idempotency_key: token.idempotency_key,

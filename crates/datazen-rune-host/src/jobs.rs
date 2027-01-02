@@ -1,5 +1,3 @@
-//! Desktop file-job progress and atomic publication. Backups run on private
-//! workers; Settings exports use the live SQL worker and its open connection.
 
 use datazen::execution::runtime::driver_registry::DriverRegistry;
 use datazen::jobs::CancelToken;
@@ -81,8 +79,6 @@ impl FileJob {
     }
 
     fn publish(&self, staged: StagedOutput, backup_source: Option<&str>) -> Result<(), String> {
-        // Only publication and the terminal state share the lock with Stop.
-        // A stopped job drops its temporary file and leaves the destination intact.
         let mut snapshot = self.snapshot();
         if snapshot.status == "running" {
             let StagedOutput {
@@ -98,9 +94,6 @@ impl FileJob {
                     }
                 })?;
             } else {
-                // Existing-output backup keeps the normal overwrite semantics
-                // for a distinct file. Recheck the actual resolved destination
-                // before publication, after the potentially slow staging.
                 backup::verify_destination(&destination, backup_source)
                     .map_err(|e| e.to_string())?;
                 file.persist(&destination)
@@ -155,8 +148,6 @@ fn backup_destination(
     path: &Path,
     backup_source: Option<&str>,
 ) -> io::Result<(PathBuf, Option<std::fs::Permissions>)> {
-    // A save to an existing link still targets its file. Check write access
-    // before staging: rename alone only requires access to the directory.
     let mut destination = path.to_owned();
     let permissions = match std::fs::symlink_metadata(path) {
         Ok(_) => {
@@ -175,7 +166,6 @@ fn backup_destination(
     Ok((destination, permissions))
 }
 
-/// Preserve the chosen filename including an explicit extension, like the desktop exporter.
 pub(super) fn save_history_sql(path: &Path, body: &str) -> io::Result<()> {
     if path.extension().is_some() {
         save_new_file(path, body)
@@ -202,8 +192,6 @@ fn history_export_appends_an_extension_but_never_replaces_a_file() {
     assert_eq!(std::fs::read_to_string(explicit).unwrap(), "SELECT 2;");
 }
 
-/// Results require a user-picked destination, and cannot replace an existing
-/// file. Atomic no-clobber applies even if the path changes after selection.
 pub(super) fn save_new_file(path: &Path, body: &str) -> io::Result<()> {
     save_new_bytes(path, body.as_bytes())
 }
@@ -300,8 +288,6 @@ impl HostJobs {
         compress: bool,
         options: datazen_driver_api::BackupDumpOptions,
     ) -> u64 {
-        // Both entry points reopen the source. Even a writable profile must
-        // leave the database and its journal mode untouched during a dump.
         config.read_only = true;
         let first_log = format!("backup {}", config.name);
         self.spawn_file_job("backup", first_log, move |job| {

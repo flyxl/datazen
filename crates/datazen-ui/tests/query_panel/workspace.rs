@@ -1,4 +1,3 @@
-//! Shared headless harness for the mounted workspace and its Rune Kit input.
 use datazen_ui::{sql_editor::SqlEditor, AppState};
 use datazen_ui_api::{UnimplementedAdapter, WorkspaceApi};
 use rune::{Env, Runtime};
@@ -10,7 +9,6 @@ pub fn with_query(
     check: impl FnOnce(&mut Runtime<AppState>) + Send + 'static,
 ) {
     let sql = sql.to_owned();
-    // Match the stack used by the other full desktop headless journeys.
     std::thread::Builder::new()
         .stack_size(16 * 1024 * 1024)
         .spawn(move || {

@@ -1,110 +1,4 @@
-//! `AiChatPanel` header — T009-S3, the third slice of T009.
-//!
-//! Ported from `packages/frontend/src/components/ai/AiChatPanel.tsx`
-//! 405–644: the tab header row, the session-migration banners, the
-//! agent-mode row with its prompt-template select, the AI profile row, and
-//! the share-editor row. The panel itself is a later slice: this file has
-//! no `aiStore` wiring and is not mounted in `app.rs`'s `Section`
-//! dispatch.
-//!
-//! | React source | Rune item |
-//! |---|---|
-//! | tab header (405–487) | [`AiChatHeader::header_row`] |
-//! | session-migration banners (496–524) | [`AiChatHeader::migration_banner`] |
-//! | agent-mode row + template select (527–587) | [`AiChatHeader::agent_mode_row`] |
-//! | profile row (589–614) | [`AiChatHeader::profile_row`] |
-//! | share-editor row (616–644) | [`AiChatHeader::share_editor_row`] |
-//! | `detectSafetyPreset` (`lib/aiSafetyPresets.ts`) | [`detect_safety_preset`] |
-//! | `activeProfile` fallback chain (168–171) | [`AiChatHeaderState::active_profile`] |
-//!
-//! # State ownership
-//!
-//! Like S1's `QuestionBlock` and S2's `ChatBubble`, the component is a pure
-//! render + event router: the caller owns an [`AiChatHeaderState`] and
-//! passes it in as `&state` each frame; presses call back into the caller,
-//! which drives the state machine.
-//!
-//! # View-model boundary (aiStore slice T088 not done)
-//!
-//! `aiStore` has no Rune slice yet, so the state is a view-model
-//! placeholder, not a store binding:
-//!
-//! * tabs, history open, agent mode, template id, profiles, sharing, the
-//!   migration notices and `has_messages` are plain fields on
-//!   [`AiChatHeaderState`], seeded through its `set_*` methods; the panel
-//!   slice wires them to the real store once T088 lands;
-//! * `openDocsWindow` and `clearChat` are host / store actions, so the
-//!   help and clear buttons only report through `on_open_ai_help`,
-//!   `on_open_workflow_help` and `on_clear_chat` — nothing here opens a
-//!   window or clears a session;
-//! * React resets `templateId` when `connectionId` / `databaseType`
-//!   change (`AiChatPanel.tsx`, the `useEffect` above the template row);
-//!   that effect lives on the panel's props, so it belongs to the panel
-//!   slice, not to this state machine — [`AiChatHeaderState`] never
-//!   resets the template on its own;
-//! * assistant message content is still S2's plain-text placeholder;
-//!   this slice renders no messages at all.
-//!
-//! # Key convention
-//!
-//! Keys are React's `data-testid` values verbatim where React has one:
-//! `ai-session-history-toggle`, `ai-agent-mode-row`, `ai-agent-mode-ask`,
-//! `ai-agent-mode-agent`, `ai-agent-mode-hint`, `ai-template-select`,
-//! `ai-share-editor-row`, `ai-share-editor-toggle`,
-//! `ai-share-editor-error`, `ai-session-migration-banner`,
-//! `ai-session-migration-banner-text`,
-//! `ai-session-migration-success-banner`,
-//! `ai-session-migration-success-banner-text`. Internal keys (no React testid)
-//! are documented here so the panel slice can find them: `ai-chat-header`,
-//! `ai-chat-header-row`, `ai-chat-tabs`, `ai-tab-chat`, `ai-tab-workflows`,
-//! `ai-chat-header-actions`, `ai-open-ai-help`, `ai-open-workflow-help`,
-//! `ai-clear-chat`, `ai-agent-mode-group`, `ai-profile-row`,
-//! `ai-profile-label-group`, `ai-profile-shield`, `ai-profile-label`,
-//! `ai-profile-select`, `ai-share-editor-unavailable`, and the `*-divider`
-//! rows. The two selects take `ai-template-select-field` /
-//! `ai-profile-select-field` as their kit key, so the kit derives
-//! `{key}-trigger` / `{key}-content` from them; `ai-template-select`
-//! itself is the wrapper row, matching React's testid on the wrapping div.
-//!
-//! # Deliberate boundaries
-//!
-//! * `AiSessionHistory` is a separate component, not this slice: the
-//!   header renders only the history toggle button and owns the
-//!   `sessionHistoryOpen` flag; the history panel itself is a later slice.
-//! * The `!isConfigured` early return (`AiChatPanel.tsx:385–403`) is
-//!   outside the 405–644 range and belongs to the panel slice.
-//! * `aria-pressed` has no Rune hook (see S1's module docs); the tab and
-//!   mode buttons use `El::focus_selected` — the same channel S1/S2 use —
-//!   and the pressed state is observed through `ElementInfo::item_selected`
-//!   plus the accent wash fill. The mode buttons' `title` rides the kit
-//!   button's `help` slot; the history toggle's `aria-expanded` rides
-//!   the kit button's `expanded` slot.
-//! * React's clear button has no title or accessible name; a bare
-//!   icon-only button with no name is unusable to a screen reader, so it
-//!   gets `chat.clear` ("清除对话") as its label and help — an a11y
-//!   addition, not a React behaviour change. It is wired only while
-//!   enabled: React's disabled button never fires, and an unwired
-//!   disabled button is the honest equivalent.
-//! * No single-side borders in Rune (see S2): each React `border-b` row
-//!   ends with a 1pt divider element (`navigation.rs`'s `section_divider`
-//!   precedent), tinted `border-edge/60` — or `danger/30` / `success/30`
-//!   under the migration banners — instead of a bottom border on the row.
-//! * The kit type scale has no 10pt step, so React's 10px texts (mode
-//!   buttons, hint, banners) and 11px texts (profile label, share label)
-//!   render at 12pt `text_xsmall` / `text_xsmall_medium`; the 12px tab
-//!   labels are exact at `text_xsmall`.
-//! * The share row's `title` (the unavailable note as a hover tooltip on
-//!   a disabled label) has no Rune hook, so the note is only rendered as
-//!   the inline `ai-share-editor-unavailable` span React also renders.
-//! * The shield icon is a bare `rune::icon` tinted per safety preset
-//!   (`nav.rs` precedent); the hues are React's exact Tailwind values
-//!   (`text-emerald-400` / `text-amber-400` / `text-blue-400`, kept in
-//!   `ui/palette.rs`), and `custom` maps to blue exactly as React's
-//!   fallback branch does.
 
-// The panel view (a later T009 slice) is the production consumer; until it
-// lands the component tests are the only callers, so the dead-code lint is
-// silenced here rather than in a crate-wide allow.
 
 use super::chat_actions::{activate, wire_button};
 use std::rc::Rc;
@@ -122,7 +16,6 @@ use crate::ui::palette::{
 use crate::ui::select::Select;
 use crate::ui::toggle::Switch;
 
-/// React's panel tab (`useState<'chat' | 'workflows'>`, default `'chat'`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum AiChatTab {
     #[default]
@@ -130,7 +23,6 @@ pub enum AiChatTab {
     Workflows,
 }
 
-/// React's `AiAgentMode` (`types/ai.ts`): `'ask'` (default) or `'agent'`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum AiAgentMode {
     #[default]
@@ -138,9 +30,6 @@ pub enum AiAgentMode {
     Agent,
 }
 
-/// React's `AiSafetyGateConfig` (`types/ai.ts`): the four gate fields
-/// `detectSafetyPreset` reads. Kept as strings so the preset detection
-/// below can mirror the TypeScript comparisons field for field.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AiSafetyGate {
     pub data_egress_level: String,
@@ -164,23 +53,19 @@ impl AiSafetyGate {
         }
     }
 
-    /// `AI_SAFETY_PRESETS.cloud_strict`.
     pub fn cloud_strict() -> Self {
         Self::new("strict", "read_only", "disabled", true)
     }
 
-    /// `AI_SAFETY_PRESETS.enterprise_balanced`.
     pub fn enterprise_balanced() -> Self {
         Self::new("sample_masked", "require_confirm", "require_confirm", true)
     }
 
-    /// `AI_SAFETY_PRESETS.local_trust`.
     pub fn local_trust() -> Self {
         Self::new("unrestricted", "unrestricted", "unrestricted", false)
     }
 }
 
-/// React's `AiSafetyPresetType | 'custom'` (`lib/aiSafetyPresets.ts`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AiSafetyPreset {
     CloudStrict,
@@ -189,9 +74,6 @@ pub enum AiSafetyPreset {
     Custom,
 }
 
-/// React's `detectSafetyPreset` (`lib/aiSafetyPresets.ts`), line for line:
-/// each preset is an exact conjunction of the four gate fields, anything
-/// else is `custom`.
 pub fn detect_safety_preset(gate: &AiSafetyGate) -> AiSafetyPreset {
     if gate.data_egress_level == "strict"
         && gate.db_tool_policy == "read_only"
@@ -216,9 +98,6 @@ pub fn detect_safety_preset(gate: &AiSafetyGate) -> AiSafetyPreset {
     }
 }
 
-/// One prompt template (`AiSettingsConfig.promptTemplates`): React's
-/// template option is `{ value: template.id, label: template.name ||
-/// template.id }` — an empty name falls back to the id, as JS `||` does.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AiPromptTemplate {
     pub id: String,
@@ -242,8 +121,6 @@ impl AiPromptTemplate {
     }
 }
 
-/// One AI profile (`AiSettingsConfig.profiles`): the id, the display name
-/// and model, whether it is the default, and its safety gate.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AiProfile {
     pub id: String,
@@ -269,8 +146,6 @@ impl AiProfile {
         pub safety_gate: AiSafetyGate;
     }
 
-    /// React's profile-option label: `p.name || p.model` (may be empty
-    /// when both are, exactly as in React).
     pub fn display_name(&self) -> String {
         if self.name.is_empty() {
             self.model.clone()
@@ -280,13 +155,6 @@ impl AiProfile {
     }
 }
 
-/// The mutable state behind an [`AiChatHeader`]: the view-model placeholder
-/// for the `aiStore` slice (T088, not done). The caller owns one of these
-/// (in `AppState` once the panel lands; in the probe state in tests) and
-/// hands `&state` to the builder each frame; presses call back into the
-/// caller, which drives the state machine. Defaults mirror React's
-/// `useState` initials: chat tab, history closed, ask mode, no template,
-/// nothing shared, no migration notice, no messages.
 #[derive(Clone, Debug, Default)]
 pub struct AiChatHeaderState {
     tab: AiChatTab,
@@ -325,29 +193,22 @@ impl AiChatHeaderState {
         pub has_messages: bool;
     }
 
-    /// React's `setTab`.
     pub fn set_tab(&mut self, tab: AiChatTab) {
         self.tab = tab;
     }
 
-    /// React's `setSessionHistoryOpen((open) => !open)` on the toggle.
     pub fn toggle_session_history(&mut self) {
         self.session_history_open = !self.session_history_open;
     }
 
-    /// React's `setSessionHistoryOpen(false)` — the history panel's
-    /// `onClose`, kept for the later slice that renders it.
     pub fn set_session_history_open(&mut self, open: bool) {
         self.session_history_open = open;
     }
 
-    /// React's `setAgentMode`.
     pub fn set_agent_mode(&mut self, mode: AiAgentMode) {
         self.agent_mode = mode;
     }
 
-    /// A template choice: React's `setTemplateId` plus closing the
-    /// listbox, which the kit select leaves to the app (see `ui/select.rs`).
     pub fn choose_template(&mut self, template_id: &str) {
         self.template_id = template_id.to_string();
         self.template_open = false;
@@ -361,8 +222,6 @@ impl AiChatHeaderState {
         self.template_open = false;
     }
 
-    /// A profile choice: React's `setActiveProfile` plus closing the
-    /// listbox.
     pub fn choose_profile(&mut self, profile_id: &str) {
         self.active_profile_id = profile_id.to_string();
         self.profile_open = false;
@@ -376,18 +235,12 @@ impl AiChatHeaderState {
         self.profile_open = false;
     }
 
-    /// React's `setSharing` from `useAiEditorGrant`. The checkbox is
-    /// disabled while `!can_share`, so a share change can only arrive
-    /// when sharing is possible; the gate keeps the state machine honest
-    /// if a caller drives it directly.
     pub fn set_sharing(&mut self, sharing: bool) {
         if self.can_share {
             self.sharing = sharing;
         }
     }
 
-    /// React's `activeProfile` (`AiChatPanel.tsx:168–171`): the active id,
-    /// else the default profile, else the first profile.
     pub fn active_profile(&self) -> Option<&AiProfile> {
         self.profiles
             .iter()
@@ -396,7 +249,6 @@ impl AiChatHeaderState {
             .or_else(|| self.profiles.first())
     }
 
-    /// React's profile-row label: `{name || model || 'AI Model'}:`.
     pub fn profile_display_label(&self) -> String {
         let name = self
             .active_profile()
@@ -410,23 +262,16 @@ impl AiChatHeaderState {
         format!("{name}:")
     }
 
-    /// The shield preset for the active profile; with no profile React
-    /// falls back to `'cloud_strict'`.
     pub fn shield_preset(&self) -> AiSafetyPreset {
         self.active_profile()
             .map(|profile| detect_safety_preset(&profile.safety_gate))
             .unwrap_or(AiSafetyPreset::CloudStrict)
     }
 
-    /// React's profile-row gate: chat tab, a settings config, and at least
-    /// one profile. The config itself is the VM's `profiles` list.
     pub fn show_profile_row(&self) -> bool {
         self.tab == AiChatTab::Chat && !self.profiles.is_empty()
     }
 
-    // -- VM seeding: the store writes the panel slice will make once T088
-    // lands. Until then tests (and the panel slice's placeholder) drive
-    // these directly. --
 
     pub fn set_templates(&mut self, templates: Vec<AiPromptTemplate>) {
         self.templates = templates;
@@ -461,12 +306,6 @@ impl AiChatHeaderState {
     }
 }
 
-/// `AiChatPanel`'s header (`AiChatPanel.tsx:405–644`): the tab row, the
-/// migration banners, the agent-mode row, the profile row and the
-/// share-editor row. The caller owns the [`AiChatHeaderState`] and wires
-/// the callbacks; the header itself keeps no state. The two selects push
-/// their listboxes into `layer` (the `ui/select.rs` two-part build), so
-/// `build` takes the layer the panel slice renders alongside the header.
 pub struct AiChatHeader<'a, S: 'static> {
     state: &'a AiChatHeaderState,
     chat_ready: bool,
@@ -475,43 +314,18 @@ pub struct AiChatHeader<'a, S: 'static> {
 
 crate::ui::callback_group! {
     Callbacks<S> for AiChatHeader<'_, S> {
-        /// Called with the tab when a tab button is pressed; the caller drives
-        /// [`AiChatHeaderState::set_tab`].
         on_select_tab(&mut S, AiChatTab);
-        /// Called when the session-history toggle is pressed; the caller drives
-        /// [`AiChatHeaderState::toggle_session_history`].
         on_toggle_session_history(&mut S);
-        /// Called when the AI help button is pressed; the caller owns
-        /// `openDocsWindow('context')`.
         on_open_ai_help(&mut S);
-        /// Called when the workflow help button is pressed; the caller owns
-        /// `openDocsWindow('workflows')`.
         on_open_workflow_help(&mut S);
-        /// Called when the clear button is pressed; the caller owns `clearChat`.
         on_clear_chat(&mut S);
-        /// Called with the mode when an agent-mode button is pressed; the
-        /// caller drives [`AiChatHeaderState::set_agent_mode`].
         on_select_agent_mode(&mut S, AiAgentMode);
-        /// Called when the template select's trigger is pressed; the caller
-        /// drives [`AiChatHeaderState::toggle_template_open`].
         on_toggle_template(&mut S);
-        /// Called when the template listbox closes; the caller drives
-        /// [`AiChatHeaderState::close_template_select`].
         on_close_template(&mut S);
-        /// Called with the chosen template id; the caller drives
-        /// [`AiChatHeaderState::choose_template`].
         on_choose_template(&mut S, &str, &mut Tx);
-        /// Called when the profile select's trigger is pressed; the caller
-        /// drives [`AiChatHeaderState::toggle_profile_open`].
         on_toggle_profile(&mut S);
-        /// Called when the profile listbox closes; the caller drives
-        /// [`AiChatHeaderState::close_profile_select`].
         on_close_profile(&mut S);
-        /// Called with the chosen profile id; the caller drives
-        /// [`AiChatHeaderState::choose_profile`].
         on_choose_profile(&mut S, &str, &mut Tx);
-        /// Called when the share-editor switch is toggled; the caller drives
-        /// [`AiChatHeaderState::set_sharing`].
         on_toggle_sharing(&mut S);
     }
 }
@@ -553,9 +367,6 @@ impl<'a, S: 'static> AiChatHeader<'a, S> {
         header
     }
 
-    /// The tab header row (`AiChatPanel.tsx:405–487`): chat / workflows
-    /// tabs on the left, history + help + clear (chat) or help only
-    /// (workflows) on the right.
     fn header_row(&self, dark: bool) -> El {
         let state = self.state;
         let mut tabs = row().key("ai-chat-tabs").center_y().gap(4.0);
@@ -621,8 +432,6 @@ impl<'a, S: 'static> AiChatHeader<'a, S> {
                     .color(if active { accent } else { muted })
             })
             .build_keyed(k, key.to_string())
-            // No `aria-pressed` hook exists in Rune (see the module docs);
-            // the selected state rides `focus_selected`, as in S1/S2.
             .focus_selected(active)
             .fill(if active {
                 k.alpha(accent, 0.10)
@@ -666,8 +475,6 @@ impl<'a, S: 'static> AiChatHeader<'a, S> {
     fn clear_button(&self, dark: bool) -> El {
         let k = kit(dark);
         let enabled = self.state.has_messages;
-        // React gives this button no title or accessible name; the kit
-        // icon button needs one, so it gets `chat.clear` (see module docs).
         let label = t("chat.clear").to_string();
         let button = IconButton::new(&ICON_TRASH)
             .variant(IconButtonVariant::Ghost)
@@ -683,9 +490,6 @@ impl<'a, S: 'static> AiChatHeader<'a, S> {
         }
     }
 
-    /// The migration banners (`AiChatPanel.tsx:496–524`), with the tint of
-    /// the divider that follows them: the error banner wins over success,
-    /// exactly as React's `!sessionMigrationError` gate does.
     fn migration_banner(&self, dark: bool) -> Option<(El, Color)> {
         let k = kit(dark);
         let state = self.state;
@@ -723,9 +527,6 @@ impl<'a, S: 'static> AiChatHeader<'a, S> {
         }
     }
 
-    /// The agent-mode row (`AiChatPanel.tsx:527–587`): the ask/agent
-    /// segmented group, the mode hint, and the template select at the
-    /// right (only while templates exist).
     fn agent_mode_row(&self, dark: bool, layer: &mut Vec<El>) -> El {
         let k = kit(dark);
         let state = self.state;
@@ -754,8 +555,6 @@ impl<'a, S: 'static> AiChatHeader<'a, S> {
                     .shrink(),
             );
         if !state.templates.is_empty() {
-            // React's `ml-auto`: the spacer pushes the select to the right
-            // edge (`data_table_selection_bar.rs` precedent).
             row_el = row_el.child(el_spacer());
             row_el = row_el.child(self.template_select(dark, layer));
         }
@@ -786,7 +585,6 @@ impl<'a, S: 'static> AiChatHeader<'a, S> {
                     .color(if active { accent } else { muted })
             })
             .build_keyed(k, key.to_string())
-            // No `aria-pressed` hook exists in Rune (see the module docs).
             .focus_selected(active)
             .fill(if active {
                 k.alpha(accent, 0.15)
@@ -796,9 +594,6 @@ impl<'a, S: 'static> AiChatHeader<'a, S> {
         wire_button_value(button, &self.callbacks.on_select_agent_mode, mode)
     }
 
-    /// The template select (`AiChatPanel.tsx:566–584`): React's `w-36`
-    /// field inside the `ai-template-select` wrapper, options `''` →
-    /// `chat.template.auto` plus one per template.
     fn template_select(&self, dark: bool, layer: &mut Vec<El>) -> El {
         let k = kit(dark);
         let state = self.state;
@@ -835,9 +630,6 @@ impl<'a, S: 'static> AiChatHeader<'a, S> {
             .child(field)
     }
 
-    /// The profile row (`AiChatPanel.tsx:589–614`): the shield tinted by
-    /// the active profile's safety preset, the `{name || model || 'AI
-    /// Model'}:` label, and the `w-44` profile select.
     fn profile_row(&self, dark: bool, layer: &mut Vec<El>) -> El {
         let k = kit(dark);
         let state = self.state;
@@ -866,9 +658,6 @@ impl<'a, S: 'static> AiChatHeader<'a, S> {
             .child(self.profile_select(dark, layer))
     }
 
-    /// The profile select: React's `w-44` field with one option per
-    /// profile (`{ value: p.id, label: p.name || p.model }`). React gives
-    /// it no accessible label, so neither does this one.
     fn profile_select(&self, dark: bool, layer: &mut Vec<El>) -> El {
         let k = kit(dark);
         let state = self.state;
@@ -876,9 +665,6 @@ impl<'a, S: 'static> AiChatHeader<'a, S> {
             "ai-profile-select-field",
             state.profiles.iter().map(|p| (&p.id, p.display_name())),
         )
-        // The kit trigger shows `current` verbatim as its label (see
-        // `template_select`), so it takes the active profile's
-        // display name, not its id.
         .current(
             state
                 .active_profile()
@@ -908,9 +694,6 @@ impl<'a, S: 'static> AiChatHeader<'a, S> {
             .child(field)
     }
 
-    /// The share-editor row (`AiChatPanel.tsx:616–644`): the switch with
-    /// its label, the unavailable note while sharing is impossible, and
-    /// the share error as a `role="alert"` span.
     fn share_editor_row(&self, dark: bool) -> El {
         let k = kit(dark);
         let state = self.state;
@@ -946,19 +729,16 @@ impl<'a, S: 'static> AiChatHeader<'a, S> {
     }
 }
 
-/// A 1pt divider standing in for React's `border-b` (see the module docs).
 fn divider(key: &str, fill: Color) -> El {
     crate::ui::layout::full_row(key.to_string())
         .h(1.0)
         .fill(fill)
 }
 
-/// A flexible spacer: React's `ml-auto` on the template select.
 fn el_spacer() -> El {
     rune::el().key("ai-agent-mode-spacer").flex_width()
 }
 
-/// [`wire_button`] for callbacks that take one argument (the tab, the mode).
 fn wire_button_value<S: 'static, A: Clone + 'static>(
     el: El,
     action: &Option<Rc<dyn Fn(&mut S, A)>>,

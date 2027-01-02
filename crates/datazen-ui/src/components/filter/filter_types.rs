@@ -1,9 +1,6 @@
-//! Data shared by the condition editor, chips and table filters.
 
 pub use datazen_ui_api::FilterConnector;
 
-/// The value of a filter condition, shaped like the React operator's value
-/// control: none, one literal, a pair (`between`), or a token list (`in`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FilterValue {
     None,
@@ -12,8 +9,6 @@ pub enum FilterValue {
     Tokens(Vec<String>),
 }
 
-/// A filter condition in the shape the chip renders. `operator` is the React
-/// operator id (`eq`, `between`, …); its label is `filter.<operator>`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FilterCondition {
     pub column: String,
@@ -37,11 +32,9 @@ impl FilterCondition {
     }
 }
 
-/// A column the filter editor can filter on.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FilterColumn {
     pub name: String,
-    /// React's `type` — the driver's type string; `None` = text operators.
     pub data_type: Option<String>,
 }
 

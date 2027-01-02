@@ -1,4 +1,3 @@
-//! Stock history's list and result panes, without a second result model.
 use crate::ui::prelude::*;
 
 use rune::{Color, ScrollSpec};
@@ -16,9 +15,7 @@ use super::{
 };
 
 impl<'a, S: 'static> RunHistoryDrawer<'a, S> {
-    // ---- the body -------------------------------------------------------------
 
-    /// React's `flex min-h-0 flex-1` row: the index list and the content.
     pub(super) fn body_row(&self, k: &Kit, dark: bool) -> El {
         layout::full_row(format!("{ROOT_KEY}-body"))
             .flex_height()
@@ -26,22 +23,18 @@ impl<'a, S: 'static> RunHistoryDrawer<'a, S> {
             .child(self.content_column(k, dark))
     }
 
-    /// The left column: `flex w-56 shrink-0 flex-col border-r border-edge`,
-    /// painting exactly one of its three branches (loading / empty / list).
     fn list_column(&self, k: &Kit, dark: bool) -> El {
         let column = col()
             .key(format!("{ROOT_KEY}-list"))
-            .w(LIST_W) // React w-56 (no shrink: rune children don't)
-            .border_sides([0.0, 1.0, 0.0, 0.0], k.c.border_base); // border-r
+            .w(LIST_W)
+            .border_sides([0.0, 1.0, 0.0, 0.0], k.c.border_base);
         if self.state.loading_index {
-            // React's `flex flex-1 items-center justify-center text-xs
-            // text-fg-muted` with the large spinner.
             return column.child(
                 row()
                     .key(format!("{ROOT_KEY}-list-loading"))
                     .grow(1.0)
                     .center()
-                    .gap(SPINNER_GAP) // React mr-1.5
+                    .gap(SPINNER_GAP)
                     .child(
                         Spinner::new(format!("{ROOT_KEY}-list-loading-spinner"))
                             .size(SpinnerSize::Lg)
@@ -57,14 +50,12 @@ impl<'a, S: 'static> RunHistoryDrawer<'a, S> {
             return column;
         }
         if self.state.index.is_empty() {
-            // React's `flex flex-1 items-center justify-center px-3
-            // text-center text-xs text-fg-muted`.
             return column.child(
                 col()
                     .key(format!("{ROOT_KEY}-list-empty"))
                     .grow(1.0)
                     .center()
-                    .px(ENTRY_PX) // React px-3
+                    .px(ENTRY_PX)
                     .child(
                         k.muted_text(t("dashboard.noHistory"), type_xs())
                             .key(format!("{ROOT_KEY}-list-empty-text"))
@@ -72,7 +63,6 @@ impl<'a, S: 'static> RunHistoryDrawer<'a, S> {
                     ),
             );
         }
-        // React's `<ul className="overflow-auto py-1">`.
         let mut list = layout::vertical_pane(format!("{ROOT_KEY}-list-scroll"))
             .scroll(ScrollSpec::default())
             .py(LIST_PY);
@@ -82,16 +72,11 @@ impl<'a, S: 'static> RunHistoryDrawer<'a, S> {
         column.child(list)
     }
 
-    /// One index entry: React's `<li key={entry.id}>` button — `flex w-full
-    /// items-start gap-1.5 px-3 py-2 text-left text-xs
-    /// hover:bg-surface-raised` (plus `bg-surface-raised` when selected) —
-    /// with the started-at line, the status line and the alert glyph.
     fn entry_button(&self, k: &Kit, dark: bool, entry: &RunIndexEntryVm) -> El {
         let id = entry.id.as_str();
         let selected = self.state.selected_id.as_deref() == Some(id);
         let time = format_last_connected(Some(&entry.started_at));
         let status = status_label(entry.status);
-        // React's accessible name is the button's content.
         let name = format!("{time} {status}");
         let mut button = crate::ui::button::action(format!("{ROOT_KEY}-entry-{id}"), name)
             .w_full()
@@ -101,19 +86,18 @@ impl<'a, S: 'static> RunHistoryDrawer<'a, S> {
             .py(ENTRY_PY)
             .focus_ring(2.0, 2.0, k.c.border_focus);
         if selected {
-            button = button.fill(k.c.surface_raised); // bg-surface-raised
+            button = button.fill(k.c.surface_raised);
         } else {
-            // React `hover:bg-surface-raised` (no transition counterpart).
             button = button.hover(k.c.surface_raised);
         }
         button = button.child(
             col()
                 .key(format!("{ROOT_KEY}-entry-{id}-lines"))
-                .grow(1.0) // React flex-1
-                .min_w(0.0) // React min-w-0
+                .grow(1.0)
+                .min_w(0.0)
                 .child(
                     k.base_text(time, type_xs())
-                        .key(format!("{ROOT_KEY}-entry-{id}-time")) // text-fg
+                        .key(format!("{ROOT_KEY}-entry-{id}-time"))
                         .truncate(),
                 )
                 .child(
@@ -125,15 +109,14 @@ impl<'a, S: 'static> RunHistoryDrawer<'a, S> {
             button = button.child(
                 icon(&ICON_ALERT_TRIANGLE, ALERT_ICON)
                     .key(format!("{ROOT_KEY}-entry-{id}-alert"))
-                    .color(palette::alert_amber(dark)) // text-amber-500
-                    .mt(ALERT_MT), // React mt-0.5
+                    .color(palette::alert_amber(dark))
+                    .mt(ALERT_MT),
             );
         }
         button = button.on_optional_press_with(&self.on_select, &entry.id);
         button
     }
 
-    // ---- the right column ------------------------------------------------------
 
     fn content_column(&self, k: &Kit, dark: bool) -> El {
         let mut column = layout::split_column(format!("{ROOT_KEY}-content")).min_h(0.0);
@@ -144,19 +127,17 @@ impl<'a, S: 'static> RunHistoryDrawer<'a, S> {
         column.child(self.content_body(k, dark))
     }
 
-    /// The view switch row: `flex shrink-0 justify-end border-b border-edge
-    /// px-3 py-1.5` (`data-testid="run-history-view-toggle"`).
     fn view_toggle_row(&self, k: &Kit) -> El {
         layout::full_row(VIEW_TOGGLE_KEY)
             .justify_end()
-            .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base) // border-b
+            .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base)
             .px(TOGGLE_PX)
             .py(TOGGLE_PY)
             .child(
                 row()
                     .key(format!("{VIEW_TOGGLE_KEY}-group"))
                     .items_center()
-                    .radius(k.radius.sm) // React rounded
+                    .radius(k.radius.sm)
                     .border(1.0, k.c.border_base)
                     .child(self.view_button(
                         k,
@@ -173,19 +154,16 @@ impl<'a, S: 'static> RunHistoryDrawer<'a, S> {
             )
     }
 
-    /// One view-switch button (the T069 header switch's twin: `px-1.5 py-0.5
-    /// text-[10px]`, selected `bg-accent/20 text-accent`, else
-    /// `text-fg-muted hover:text-fg`).
     fn view_button(&self, k: &Kit, mode: TileViewMode, key: &str, label: &str) -> El {
         let selected = self.state.view_mode == mode;
         let ink = if selected {
-            k.c.text_accent // React text-accent
+            k.c.text_accent
         } else {
-            k.c.text_muted // React text-fg-muted
+            k.c.text_muted
         };
         let mut label_el = text(label)
             .key(format!("{key}-label"))
-            .font(TextStyle::new(10.0, 400.0)) // React text-[10px]
+            .font(TextStyle::new(10.0, 400.0))
             .color(ink);
         let mut button = crate::ui::button::hinted_action(key, label)
             .items_center()
@@ -193,9 +171,8 @@ impl<'a, S: 'static> RunHistoryDrawer<'a, S> {
             .py(VIEW_PY)
             .focus_ring(2.0, 2.0, k.c.border_focus);
         if selected {
-            button = button.fill(k.alpha(k.c.bg_accent, 0.2)); // bg-accent/20
+            button = button.fill(k.alpha(k.c.bg_accent, 0.2));
         } else {
-            // React `hover:text-fg`: the hover-group tint.
             button = button.hover_group();
             label_el = label_el.group_color(k.c.text_weak);
         }
@@ -203,22 +180,16 @@ impl<'a, S: 'static> RunHistoryDrawer<'a, S> {
         button.child(label_el)
     }
 
-    /// The state body: React's `relative flex min-h-0 flex-1 flex-col` with
-    /// its `absolute inset-0` overlays, painted exclusively (every content
-    /// branch is `!loadingRun`-gated in React too, so the observable tree is
-    /// the same).
     fn content_body(&self, k: &Kit, dark: bool) -> El {
         let body = layout::pane(format!("{ROOT_KEY}-states"));
-        // React's `runError` overlay (red, `px-4 text-center text-xs`).
         if let Some(error) = self.state.run_error.clone() {
             return body.child(centered_note(
                 k,
                 "run-history-load-error",
                 &error,
-                k.c.danger.fg, // React text-red-400
+                k.c.danger.fg,
             ));
         }
-        // React's `!runError && !selectedId && !loadingIndex` hint.
         if self.state.selected_id.is_none() && !self.state.loading_index {
             return body.child(centered_note(
                 k,
@@ -227,15 +198,13 @@ impl<'a, S: 'static> RunHistoryDrawer<'a, S> {
                 k.c.text_muted,
             ));
         }
-        // React's `loadingRun` overlay (the previous run stays loaded in the
-        // state; its content branches are all gated off).
         if self.state.loading_run {
             return body.child(
                 row()
                     .key("run-history-loading")
                     .grow(1.0)
                     .center()
-                    .gap(SPINNER_GAP) // React mr-1.5
+                    .gap(SPINNER_GAP)
                     .child(
                         Spinner::new("run-history-loading-spinner")
                             .size(SpinnerSize::Lg)
@@ -251,10 +220,6 @@ impl<'a, S: 'static> RunHistoryDrawer<'a, S> {
     }
 }
 
-/// React's `absolute inset-0 flex items-center justify-center px-4
-/// text-center text-xs` states (the body paints exactly one, so it fills
-/// instead). The text child carries `{key}-text` so audits can read the
-/// message — the T069 `centered_note` convention.
 fn centered_note(k: &Kit, key: &str, message: &str, color: Color) -> El {
     layout::full_column(key)
         .grow(1.0)

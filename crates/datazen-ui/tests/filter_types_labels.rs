@@ -1,8 +1,3 @@
-//! T216: the real `filterValues` / `FilterColumn` / `filterLabels` contracts.
-//!
-//! Boundary cases are pinned against React's `toTokens` / `toPair` and the
-//! `conditionSummary` cases from `filterOperatorResolution.test.tsx`. Source
-//! guards make sure the T056 local stand-ins are gone, not merely shadowed.
 
 use datazen_ui::components::filter::{
     condition_summary, op_label, to_pair, to_tokens, FilterColumn, FilterCondition, FilterValue,
@@ -94,7 +89,6 @@ fn filter_column_is_the_single_contract_shape() {
     assert_eq!(column, FilterColumn::new("name", Some("varchar(64)")));
     assert_eq!(FilterColumn::new("age", None).data_type, None);
 
-    // The local stand-in was removed, not duplicated under another name.
     let editor = include_str!("../src/components/filter_editor.rs");
     assert!(
         !editor.contains("struct FilterColumn"),
@@ -107,7 +101,6 @@ fn filter_column_is_the_single_contract_shape() {
 fn op_label_uses_the_exact_i18n_key_and_echoes_unknowns() {
     assert_eq!(op_label("eq"), t("filter.eq"));
     assert_eq!(op_label("between"), t("filter.between"));
-    // React's key-style mock returns the key; Rune's `t` falls back to it.
     assert_eq!(op_label("legacyOperator"), "filter.legacyOperator");
 }
 
@@ -119,7 +112,6 @@ fn condition_summary_matches_the_react_operator_kinds() {
         format!("deleted_at {}", t("filter.isNull"))
     );
 
-    // The comma-string legacy draft must read the same as the array form.
     let pair_text =
         FilterCondition::new("score", "between", FilterValue::Single("10,20".to_owned()));
     let pair_array = FilterCondition::new(

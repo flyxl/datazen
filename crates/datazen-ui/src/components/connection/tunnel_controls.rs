@@ -1,4 +1,3 @@
-//! Shared controls for the connection and saved tunnel editors.
 use crate::ui::layout::Flexible;
 use std::rc::Rc;
 
@@ -72,7 +71,6 @@ pub(super) struct Choice<'a, S, T> {
 }
 
 impl<S: 'static, T: 'static> Choice<'_, S, T> {
-    /// A read-only instance has no accessor and cannot dispatch a change.
     pub(super) fn build(self, dark: bool, layer: &mut Vec<El>) -> El {
         let mut select = Select::from_pairs(self.key, self.options)
             .selected(self.current)

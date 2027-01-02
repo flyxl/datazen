@@ -1,6 +1,3 @@
-//! Exact-ID mutation of a known existing native Workflow document. The store's
-//! mutex coordinates current-process callers only. The fresh store-path and revision checks
-//! detect observed external changes; they are not a cross-process CAS.
 use super::{FileWorkflowStore, WorkflowDefinitionRecord, WorkflowVisibility};
 use datazen_ui_api::native_workflow_edit::{CreateInput, Document, Error, Input};
 #[cfg(test)]
@@ -82,7 +79,6 @@ fn ordinary(path: &Path) -> Result<Metadata, Error> {
     #[cfg(windows)]
     {
         use std::os::windows::fs::MetadataExt;
-        // FILE_ATTRIBUTE_REPARSE_POINT: don't follow a replacement.
         if st.file_attributes() & 0x400 != 0 {
             return Err(Error::Unavailable);
         }
@@ -200,8 +196,6 @@ impl FileWorkflowStore {
         let CreateInput::Visual { id, draft } = input else {
             return create_document(input);
         };
-        // Switching to YAML is a draft projection. Saving still validates the
-        // complete document, including the ID, name, and all steps.
         let yaml = serialize_create_draft(&id, &draft)?;
         Ok(Document {
             id,
@@ -233,9 +227,6 @@ impl FileWorkflowStore {
         self.append_new_record(&mut cache, record, false)
     }
 
-    /// Shared persistence operation for a newly created workflow. Keep unrelated
-    /// rows as raw JSON and reject a changed/stale store. The caller holds the
-    /// same in-process mutex as ordinary workflow upserts and deletes.
     pub(super) fn append_new_record(
         &self,
         cache: &mut Vec<WorkflowDefinitionRecord>,
@@ -295,8 +286,6 @@ impl FileWorkflowStore {
         }
         match original {
             Some(blob) => {
-                // Same in-process lock and observed-change check as Edit;
-                // the final replacement is not a cross-process CAS.
                 if read(&path).map_err(|_| Error::Changed)? != blob {
                     return Err(Error::Changed);
                 }
@@ -316,8 +305,6 @@ impl FileWorkflowStore {
         Ok(())
     }
 
-    /// Publish a fresh recipe for one card. The original remains readable until
-    /// the dashboard swaps its reference, including after an interrupted save.
     pub(super) fn publish_report_revision(
         &self,
         expected: &WorkflowDefinitionRecord,
@@ -388,8 +375,6 @@ impl FileWorkflowStore {
         if rows.next().is_some() || selected.visibility != WorkflowVisibility::User {
             return Err(Error::Missing);
         }
-        // Viewing a real selected definition does not require writer
-        // eligibility: unsupported/legacy data can still show its full YAML.
         let mut document = Document {
             id: id.to_owned(),
             title: selected.name.clone(),

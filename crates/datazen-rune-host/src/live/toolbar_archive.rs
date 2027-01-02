@@ -1,8 +1,3 @@
-//! Attachment-scoped reads of the toolbar's query history and favorites.
-//!
-//! These are archive reads, not database queries. Admission and delivery
-//! stay on the existing worker FIFO; the storage calls don't hold the
-//! session guard.
 
 use super::{LiveSession, QueuedSqlAdmission, QueuedSqlOwner};
 use crate::{favorites::FileFavorites, history::FileQueryHistory};
@@ -23,8 +18,6 @@ pub(super) fn search(
     use ToolbarQueryHistorySearchError::{InvalidSearch, SessionChanged};
     let request = request.ok_or(InvalidSearch)?;
     let current = history_database(live, &request.connection_id, owner)?;
-    // A database filters cached records only; recheck the live owner after
-    // releasing the session guard and reading the archive.
     let result = queries.toolbar_history_page(&ToolbarHistorySearch {
         connection_id: &request.connection_id,
         scope: request.scope,
@@ -57,7 +50,6 @@ pub(super) fn favorites(
         Ok(())
     };
     check()?;
-    // The scanner also verifies the anchored node before publishing.
     let read = store.toolbar_snapshot(&owner.connection_id);
     check()?;
     let (root_instance, rows) = read.map_err(|error| match error {

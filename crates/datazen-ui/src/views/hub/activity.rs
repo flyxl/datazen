@@ -1,5 +1,3 @@
-//! Only keep tab identities and safe reopen targets in the current session.
-//! Closing a discarded worksheet must not create a second copy of its SQL.
 use super::*;
 use datazen_ui_api::{NativeStructureTarget, Tab, TabKind};
 
@@ -124,7 +122,6 @@ impl AppState {
         }
         if tab.kind == TabKind::Query && (tab.title == "Query" || tab.title == t("common.newQuery"))
         {
-            // Never put literal values, comments or arbitrary SQL into window chrome.
             let verb = self
                 .query_text(tab.id)
                 .unwrap_or_default()

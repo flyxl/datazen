@@ -3,10 +3,7 @@ use super::*;
 pub trait DashboardQueryPort {
     desktop_fallback! {
         false;
-        /// Whether this receipt names a supported, completed native query result.
         fn can_attach_native_query_dashboard(&self, _source: &NativeQueryArtifact) -> bool;
-        /// Authorize a display-only switch for one already-retained Query result.
-        /// Does not read a result or history record, refresh, or persist a preference.
         fn native_dashboard_query_view_is_current(
             &self,
             _board: &str,
@@ -16,7 +13,6 @@ pub trait DashboardQueryPort {
             _revision: &NativeDashboardQueryChartConfigRevision,
         ) -> bool;
         fn native_dashboard_bar_alert_fired(&self, _id: u64, _generation: u32) -> bool;
-        /// The Basic SQL drawer is available only when its real guarded save is supported.
         fn supports_native_basic_dashboard_sql_draft(&self, _board: &str) -> bool;
         fn supports_selected_native_basic_dashboard_sql_draft(&self, _board: &str) -> bool;
         fn select_native_basic_dashboard_sql_database(
@@ -52,8 +48,6 @@ pub trait DashboardQueryPort {
         ) -> Result<NativeDashboardQueryChartConfigOutcome, NativeDashboardQueryChartConfigUpdateError>;
     }
 
-    /// Read only. Adapters without an exact persisted terminal projection
-    /// return Unknown rather than presenting a cached success as current.
     fn native_dashboard_query_view_state(
         &self,
         _board: &str,
@@ -96,8 +90,6 @@ pub trait DashboardQueryPort {
             _widget_id: &str,
             _workflow_id: &str,
         ) -> Result<std::sync::Arc<NativeDashboardQueryChart>, NativeDashboardCaptureError>;
-        /// Read a retained exact original run for one persisted widget. This
-        /// does not execute or substitute a newer workflow result.
         fn read_native_dashboard_capture(
             &self,
             _board_id: &str,
@@ -107,7 +99,6 @@ pub trait DashboardQueryPort {
         ) -> Result<dashboard_types::NativeWorkflowDashboardTable, NativeDashboardCaptureError>;
     }
 
-    /// Non-mutating preflight for exactly one opening and live SQL session.
     fn save_native_basic_dashboard_sql_draft(
         &mut self,
         _lease: &native_dashboard_widget_edit::LeaseId,

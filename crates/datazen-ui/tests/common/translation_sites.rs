@@ -1,9 +1,6 @@
-//! Keep the translation guards attached to the components that now own the labels.
 pub fn check() {
     migration_sites();
     let cards = include_str!("../../src/views/home/connection_card_list.rs");
-    // The entire card opens the connection. Only the in-progress state has
-    // its own label. Keep the workspace status and the card contract separate.
     for key in [
         "connWin.home.status.connected",
         "connWin.home.status.offline",
@@ -14,7 +11,6 @@ pub fn check() {
             "obsolete card label {key}"
         );
     }
-    // The live status control selects its translation through the query phase.
     let status = include_str!("../../src/components/query/query_execution_status.rs");
     assert!(status
         .lines()
@@ -122,16 +118,7 @@ pub fn check() {
     }
 }
 
-/// The retired MemoryWorkspace tools' buttons are not the migration UI.
-///
-/// Preserve the exact localized live actions that replaced them: reviewed
-/// transfer confirmation/cancel, the real all/none selection in Transfer,
-/// per-pair inclusion (rather than a fake global clear) in Sync, and the
-/// exact real compare/preview steps. Do not require an obsolete copy of
-/// the same labels in tools_ops/tools_sync merely for this test.
 fn migration_sites() {
-    // Match the action id and translated caption together, ignoring only
-    // Rust formatting whitespace, not skipping action semantics.
     fn compact(source: &str) -> String {
         source
             .lines()
@@ -194,8 +181,6 @@ fn migration_sites() {
     assert!(navigation.contains(
         r#"Self::SyncPreview=>wizard!("data-sync","sync","common.dataSyncTitle",DataSync"#
     ));
-    // Endpoints, Setup and Compare use the shared locale-derived next
-    // caption, Objects has the specific real compare action and same label.
     assert!(wizard.contains(r#"letnext_caption_key=format!("{}.next",tool.wizard().domain);"#));
     assert!(wizard.contains(r#"letnext_caption=t(&next_caption_key);"#));
     assert!(wizard.contains(r#"(_,Endpoints|Setup)=>(next_key,next_caption,"#));

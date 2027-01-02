@@ -1,5 +1,3 @@
-//! Serialize the actual graph scene, not a second ER layout or a screenshot of
-//! application chrome. Caller snapshots the current graph world and camera.
 use std::fmt::Write;
 
 use super::export_text_outline::{ExportOutliner, OutlineError, TextPaths};
@@ -46,7 +44,6 @@ pub(crate) enum ExportFormat {
     Png,
 }
 
-/// Only accepts the in-process graph snapshot, not arbitrary SVG or paths.
 pub(crate) fn render_viewport_export(
     view: &GraphView,
     palette: GraphPalette,
@@ -137,7 +134,6 @@ fn text(
     value: &str,
     end: bool,
 ) -> Result<(), SceneError> {
-    // The graph paints a single line, even if an identifier contains a newline.
     let normalized: String = line_text(value);
     draw_paths(
         out,
@@ -264,9 +260,6 @@ fn dot(out: &mut String, x: f32, y: f32, r: f32, ink: Color, outline: Color) {
     out.push_str("/>");
 }
 
-/// No asset references, XML provided by an external source, data access or
-/// platform file operations are part of this primitive. No canvas shell,
-/// minimap or press handlers are exported. Text uses bundled font outlines.
 fn viewport_svg(
     view: &GraphView,
     palette: GraphPalette,
@@ -281,11 +274,8 @@ fn viewport_svg(
     let mut out = String::new();
     let _=write!(out,"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{}\" height=\"{}\" viewBox=\"0 0 {w:.2} {h:.2}\">",
         w.ceil() as u32,h.ceil() as u32);
-    // React exports the viewport over a fixed #1a1a2e backing color in both
-    // themes. The displayed native graph palette is not modified.
     let export_background = rune::color::hex("#1a1a2e").ok_or(SceneError::Invalid)?;
     rect(&mut out, [0.0, 0.0, w, h], 0.0, export_background, None);
-    // A named local clip is generated only by this builder, not by a catalog.
     let _=write!(out,"<defs><clipPath id=\"viewport\"><rect width=\"{w:.2}\" height=\"{h:.2}\"/></clipPath></defs><g clip-path=\"url(#viewport)\"><g transform=\"translate({:.2} {:.2}) scale({:.5})\">",v.pan_x,v.pan_y,v.zoom);
     let card_bounds: Vec<_> = view
         .nodes

@@ -1,6 +1,3 @@
-//! Bridges the shared workflow form to the exact-ID native editor contract.
-//! The form is the same control tree used by the React parity path; this keeps
-//! Native saves on the same Query, Command and AI draft representation.
 
 use super::workflow_form::{WorkflowStepDraft, WorkflowStepKind};
 use datazen_ui_api::native_workflow_edit::{Step, StepKind};

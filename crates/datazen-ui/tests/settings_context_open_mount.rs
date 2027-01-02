@@ -1,4 +1,3 @@
-//! Injected desktop adapter: no real D-Bus, paths or file-manager activation.
 use datazen_ui::{AppState, Section};
 use datazen_ui_api::{
     native_ai_profiles::ContextOpenStatus as Status, ColumnFilter, ColumnSort, ConnectionProfile,

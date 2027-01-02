@@ -1,6 +1,3 @@
-//! T060: `components/ai/AiCodeBlock.tsx` port — SQL detection, dialect
-//! round-trip, labels, the fullscreen / dialect / copy state machine, and
-//! the mounted block (inline + fullscreen, actions, window fit).
 
 use rune::{Cx, El, Env, Runtime};
 
@@ -188,7 +185,6 @@ fn assert_no_horizontal_overflow<S>(rt: &Runtime<S>, w: f32, h: f32, label: &str
     );
 }
 
-// ---- pure helpers: dialect, SQL detection, labels ----
 
 #[test]
 fn every_dialect_round_trips_its_value_and_label() {
@@ -218,7 +214,6 @@ fn every_dialect_round_trips_its_value_and_label() {
 
 #[test]
 fn sql_detection_follows_the_language_tag_then_the_first_line() {
-    // The tag alone decides, case-insensitively — React's `it.each` table.
     for language in [
         "postgresql",
         "mysql",
@@ -233,7 +228,6 @@ fn sql_detection_follows_the_language_tag_then_the_first_line() {
             "{language} is a SQL tag"
         );
     }
-    // No SQL tag: the content decides.
     assert!(is_sql_code_block("", "SELECT 42"));
     assert!(is_sql_code_block("text", "SELECT 42"));
     assert!(is_sql_code_block("python", "SELECT 1"));
@@ -271,16 +265,13 @@ fn looks_like_sql_matches_the_keyword_regex() {
     ] {
         assert!(looks_like_sql(code), "{code:?} starts with a SQL keyword");
     }
-    // Only the first line counts.
     assert!(!looks_like_sql("hello\nSELECT 1"));
     assert!(!looks_like_sql(""));
     assert!(!looks_like_sql("   "));
-    // The word boundary matters: a longer word is not the keyword.
     assert!(!looks_like_sql("SELECTED * FROM t"));
     assert!(!looks_like_sql("SELECT_1"));
     assert!(!looks_like_sql("SETTING = 1"));
     assert!(!looks_like_sql("BEGINNING"));
-    // A comment first is not a statement.
     assert!(!looks_like_sql("-- SELECT 1"));
     assert!(!looks_like_sql("/* SELECT 1 */"));
 }
@@ -304,7 +295,6 @@ fn run_receives_the_tag_or_sql_when_the_tag_is_empty() {
     assert_eq!(run_language(""), "sql");
 }
 
-// ---- state machine: fullscreen, dialect, copy feedback ----
 
 #[test]
 fn state_seeds_the_dialect_and_falls_back_to_postgresql() {
@@ -362,25 +352,20 @@ fn copy_feedback_is_optimistic_and_only_the_current_request_clears_it() {
     assert_eq!(first, 1);
     assert!(state.copied);
 
-    // A second click owns a full new window.
     let second = state.copy_pressed();
     assert_eq!(second, 2);
     assert!(state.copied);
 
-    // The stale first timer / failure cannot clear the second confirmation.
     assert!(!state.expire_copy_feedback(first));
     assert!(state.copied);
     assert!(!state.fail_copy(first));
     assert!(state.copied);
 
-    // The current request clears, by timer or by failure.
     assert!(state.expire_copy_feedback(second));
     assert!(!state.copied);
     let third = state.copy_pressed();
     assert!(state.fail_copy(third));
     assert!(!state.copied);
-    // Expiring twice is harmless: the second expiry matches but has
-    // nothing left to clear.
     assert!(state.expire_copy_feedback(third));
     assert!(!state.copied);
 }
@@ -429,7 +414,6 @@ fn every_ai_code_block_key_resolves() {
     }
 }
 
-// ---- mounted: inline tree ----
 
 #[test]
 fn sql_block_renders_label_code_dialect_and_all_actions() {
@@ -447,7 +431,6 @@ fn sql_block_renders_label_code_dialect_and_all_actions() {
         text_of(&rt, "ai-code-block-insert-label"),
         t("chat.insertSql")
     );
-    // Icon-only buttons carry their title as the a11y label.
     assert_eq!(label_of(&rt, "ai-code-block-run"), t("chat.runCode"));
     assert_eq!(label_of(&rt, "ai-code-block-copy"), t("chat.copyCode"));
     assert_eq!(
@@ -523,7 +506,6 @@ fn sql_only_buttons_are_absent_without_their_callbacks() {
     assert!(!has_key(&rt, "ai-code-block-run"));
     assert!(!has_key(&rt, "ai-code-block-insert"));
     assert!(!has_key(&rt, "ai-code-block-new-query"));
-    // Copy without a host renders but does nothing.
     assert!(has_key(&rt, "ai-code-block-copy"));
     let mut rt = mount_with(Scene::sql(), (960.0, 640.0), view_no_callbacks);
     click(&mut rt, "ai-code-block-copy");
@@ -563,7 +545,6 @@ fn streaming_hides_the_actions_and_show_actions_false_too() {
     assert!(has_key(&rt, "ai-code-block-label"));
 }
 
-// ---- mounted: dialect select ----
 
 #[test]
 fn dialect_select_opens_and_choosing_mysql_updates_the_state() {
@@ -572,7 +553,6 @@ fn dialect_select_opens_and_choosing_mysql_updates_the_state() {
     click(&mut rt, "ai-code-block-dialect-field-trigger");
     assert!(rt.state.state.dialect_open);
     assert!(has_key(&rt, "ai-code-block-dialect-field-content"));
-    // The listbox rows are `option0`… in dialect order; MySQL is second.
     click(&mut rt, "option1");
     assert_eq!(rt.state.state.selected_dialect, SqlDialect::MySql);
     assert!(!rt.state.state.dialect_open);
@@ -587,7 +567,6 @@ fn dialect_seed_comes_from_the_sql_dialect_prop() {
     assert_eq!(rt.state.state.selected_dialect, SqlDialect::Oracle);
 }
 
-// ---- mounted: fullscreen ----
 
 #[test]
 fn fullscreen_toggle_swaps_the_tree_and_back() {
@@ -602,7 +581,6 @@ fn fullscreen_toggle_swaps_the_tree_and_back() {
         label_of(&rt, "ai-code-block-fullscreen-toggle"),
         t("chat.exitFullscreen")
     );
-    // Fullscreen shows the text beside the icons.
     assert!(texts(&rt).iter().any(|text| text == t("chat.runCode")));
     assert!(texts(&rt).iter().any(|text| text == t("chat.copyCode")));
     assert!(texts(&rt).iter().any(|text| text == t("chat.newQuery")));
@@ -656,8 +634,6 @@ fn fullscreen_still_shows_actions_while_streaming() {
     let mut rt = mount(scene, (960.0, 640.0));
     assert!(!has_key(&rt, "ai-code-block-copy"));
     rt.state.state.fullscreen = true;
-    // The toggle happened outside a handler, so the runtime needs an
-    // explicit invalidate before the next frame re-runs the view.
     rt.invalidate();
     rt.frame(1.0 / 60.0);
     assert!(has_key(&rt, "ai-code-block-fullscreen"));
@@ -665,7 +641,6 @@ fn fullscreen_still_shows_actions_while_streaming() {
     assert!(has_key(&rt, "ai-code-block-run"));
 }
 
-// ---- mounted: keys, fit ----
 
 #[test]
 fn custom_key_prefixes_every_part() {
@@ -688,10 +663,6 @@ fn the_block_fits_small_and_large_windows_in_both_themes() {
         assert_no_horizontal_overflow(&rt, w, h, "inline block");
         let _ = element(&rt, PREFIX);
     }
-    // Fullscreen is only fitted at 960: React's fullscreen header is a
-    // no-wrap flex row (label + 128pt select + five actions, ~552pt), so
-    // it overflows a 480pt viewport in React too — the port does not
-    // reflow what React does not reflow.
     for dark in [true, false] {
         let mut scene = Scene::sql();
         scene.dark = dark;
@@ -700,7 +671,6 @@ fn the_block_fits_small_and_large_windows_in_both_themes() {
         assert_no_horizontal_overflow(&rt, 960.0, 640.0, "fullscreen block");
         let _ = element(&rt, "ai-code-block-fullscreen");
     }
-    // The keys a caller needs are all present, none duplicated.
     let rt = mount(Scene::sql(), (960.0, 640.0));
     let keys = own_keys(&rt);
     let mut sorted = keys.clone();

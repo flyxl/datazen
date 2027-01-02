@@ -1,63 +1,7 @@
-//! `AiWriteProposalHost` — T012.
-//!
-//! Ported from `packages/frontend/src/components/AiWriteProposalHost.tsx`
-//! (the global host for T24 confirmed writes): the agent never applies a
-//! write itself — `propose_write` emits `ai:write-proposal-requested`, this
-//! dialog shows the exact SQL, the optional review diff and the static
-//! impact, and only "Allow once" applies the write with the exact proposal
-//! id, connection, database and SQL. Deny removes the proposal; expiry
-//! disables the allow path and auto-denies.
-//!
-//! | React source | Rune item |
-//! |---|---|
-//! | `AiWriteProposal` / `AiWriteImpact` / `AiWriteStatement` / `AiWriteApplyReceipt` (`types/ai.ts:204–256`) | [`AiWriteProposal`] etc. below |
-//! | `queue` / `current` (`AiWriteProposalHost.tsx:20–28`) | [`AiWriteProposalHostState::queue`] / [`AiWriteProposalHostState::current`] |
-//! | `ai:write-proposal-requested` listener (36–48) | [`AiWriteProposalHostState::enqueue`] — the event edge lives outside this module (see below) |
-//! | `ai:write-audit-error` listener (49–51) | [`AiWriteProposalHostState::set_audit_error`] |
-//! | `deny` / `allow` (68–106) | [`AiWriteProposalHostState::deny`] / [`AiWriteProposalHostState::allow`] |
-//! | expiry interval (108–130) | [`AiWriteProposalHostState::tick`] — driven once per frame by `AppState::sync_ai_write_proposals` |
-//! | dialog / receipt / audit-error JSX (132–270) | `ai_write_proposal_host_view::AiWriteProposalHost::build` |
-//!
-//! # Deliberate boundaries (VM placeholder, like the T009 slices)
-//!
-//! * **No `ai_apply_write` / `ai_deny_write` adapter call yet.** The
-//!   `datazen-ui-api` adapter has no such methods (the `aiCommands`
-//!   IPC shell in `commands/ai.ts:281–287` has no Rune counterpart), so
-//!   `allow()` / `deny()` record their exact request in the
-//!   [`AiWriteProposalHostState::apply_requests`] /
-//!   [`AiWriteProposalHostState::deny_requests`] outboxes and hold
-//!   `responding` until the host answers through
-//!   [`AiWriteProposalHostState::apply_succeeded`] /
-//!   [`AiWriteProposalHostState::deny_succeeded`] (or
-//!   `apply_failed` / `deny_failed`, which surfaces the error exactly as
-//!   React's `catch` sets it — the host passes
-//!   `t("ai.write.respondFailed")` for a transport failure). Draining the
-//!   outboxes belongs to the task that wires the write commands; draining
-//!   them early would destroy the history that task reads.
-//! * **No cross-window event subscription.** Rune has no equivalent of
-//!   `events.listenCrossWindow('ai:write-proposal-requested' | 'ai:write-audit-error')`
-//!   yet, and the host only renders on the main window in React
-//!   (`getWindowKind() !== 'main'` returns early). The edge that receives
-//!   those events feeds this state through [`AiWriteProposalHostState::enqueue`]
-//!   and [`AiWriteProposalHostState::set_audit_error`] (passing
-//!   `t("ai.write.auditFailed")` when the payload is not a string, as
-//!   React does); the host's `setWindowKind` gate travels with that edge.
-//! * **Expiry is a poll tick, not an interval.** React's 1s `setInterval`
-//!   becomes [`AiWriteProposalHostState::tick`], called from
-//!   [`crate::app_poll`] on every frame with the wall clock. The
-//!   auto-deny on expiry records a deny request exactly once per proposal
-//!   (the `timed_out` set, mirroring React's `timedOutRef`).
-//!
-//! The view half lives in `ai_write_proposal_host_view` (dialog / receipt /
-//! audit-error render, key convention, panel-height approximation).
 
-// The production consumer is the `modal_layer` mount in `views/modals.rs`
-// plus the `AppState::sync_ai_write_proposals` poll tick; the `aiCommands`
-// outbox drain still has no caller.
 
 use std::collections::HashSet;
 
-/// One statement inside a write proposal (`types/ai.ts:204–212`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AiWriteStatement {
     pub index: u32,
@@ -81,8 +25,6 @@ impl AiWriteStatement {
     }
 }
 
-/// Static impact preview; no statement is executed to build it
-/// (`types/ai.ts:214–223`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AiWriteImpact {
     pub statement_count: u32,
@@ -108,10 +50,6 @@ impl AiWriteImpact {
     }
 }
 
-/// A reviewable exact-text write proposal (`types/ai.ts:228–245`).
-/// `proposal_id` doubles as the one-time apply token; the UI must send it
-/// back with the exact SQL and target. `token` is carried for parity and
-/// never displayed.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AiWriteProposal {
     pub proposal_id: String,
@@ -193,7 +131,6 @@ impl From<datazen_ui_api::AiWriteProposal> for AiWriteProposal {
     }
 }
 
-/// Result of one successful apply (`types/ai.ts:248–255`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct AiWriteApplyReceipt {
     pub proposal_id: String,
@@ -217,9 +154,6 @@ impl AiWriteApplyReceipt {
     }
 }
 
-/// One recorded `allow()` — the exact fields React passes to
-/// `aiCommands.aiApplyWrite` (`AiWriteProposalHost.tsx:88–93`), held for
-/// the host drain (see the module docs).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AiWriteApplyRequest {
     pub proposal_id: String,
@@ -228,17 +162,12 @@ pub struct AiWriteApplyRequest {
     pub sql: String,
 }
 
-/// `expiresAt` is RFC3339 from the backend (`write_proposal.rs` emits
-/// `to_rfc3339_opts(Secs, true)`); anything else parses as expired, exactly
-/// as React's `Date.parse` returning `NaN` yields `remainingMs = 0`.
 fn parse_expires_ms(expires_at: &str) -> Option<i64> {
     chrono::DateTime::parse_from_rfc3339(expires_at)
         .ok()
         .map(|dt| dt.timestamp_millis())
 }
 
-/// The host's state: React's five `useState`s plus the `timedOutRef` set
-/// (`AiWriteProposalHost.tsx:20–27`).
 #[derive(Clone, Debug, Default)]
 pub struct AiWriteProposalHostState {
     queue: Vec<AiWriteProposal>,
@@ -250,8 +179,6 @@ pub struct AiWriteProposalHostState {
     timed_out: HashSet<String>,
     apply_requests: Vec<AiWriteApplyRequest>,
     deny_requests: Vec<String>,
-    /// Bumped when a new proposal becomes current, so a reopened dialog
-    /// scrolls to the top (the `Dialog::open_epoch` pattern).
     open_epoch: u64,
 }
 
@@ -260,7 +187,6 @@ impl AiWriteProposalHostState {
         Self::default()
     }
 
-    /// The proposal on screen (`queue[0]`), if any.
     pub fn current(&self) -> Option<&AiWriteProposal> {
         self.queue.first()
     }
@@ -273,12 +199,10 @@ impl AiWriteProposalHostState {
         self.remaining_ms
     }
 
-    /// `Math.ceil(remainingMs / 1000)` (`AiWriteProposalHost.tsx:132`).
     pub fn remaining_seconds(&self) -> u64 {
         self.remaining_ms.div_ceil(1000)
     }
 
-    /// `remainingMs <= 0` (`AiWriteProposalHost.tsx:133`).
     pub fn expired(&self) -> bool {
         self.remaining_ms == 0
     }
@@ -304,16 +228,10 @@ impl AiWriteProposalHostState {
         self.open_epoch
     }
 
-    /// Whether anything renders at all (`!current && !receipt &&
-    /// !auditError` returns `null` in React, `AiWriteProposalHost.tsx:134`).
     pub fn is_visible(&self) -> bool {
         self.current().is_some() || self.receipt.is_some() || self.audit_error.is_some()
     }
 
-    /// The `ai:write-proposal-requested` handler
-    /// (`AiWriteProposalHost.tsx:38–47`): proposals without an id or
-    /// without SQL are ignored, and a duplicate id never queues twice.
-    /// Returns `true` when the proposal was queued.
     pub fn enqueue(&mut self, proposal: AiWriteProposal) -> bool {
         if proposal.proposal_id.is_empty() || proposal.sql.is_empty() {
             return false;
@@ -333,9 +251,6 @@ impl AiWriteProposalHostState {
         true
     }
 
-    /// The `ai:write-audit-error` handler (`AiWriteProposalHost.tsx:49–51`).
-    /// The caller passes the string payload, or `t("ai.write.auditFailed")`
-    /// when the payload is not a string.
     pub fn set_audit_error(&mut self, message: impl Into<String>) {
         self.audit_error = Some(message.into());
     }
@@ -379,10 +294,6 @@ impl AiWriteProposalHostState {
         }
     }
 
-    /// React's `deny` (`AiWriteProposalHost.tsx:68–81`): records the exact
-    /// deny request and holds `responding` until the host answers (see the
-    /// module docs). A deny with no current proposal, or while a response
-    /// is already in flight (React's button is disabled then), is a no-op.
     pub fn deny(&mut self) {
         let Some(current) = self.queue.first() else {
             return;
@@ -395,10 +306,6 @@ impl AiWriteProposalHostState {
         self.deny_requests.push(current.proposal_id.clone());
     }
 
-    /// React's `allow` (`AiWriteProposalHost.tsx:83–106`): records the exact
-    /// apply request and holds `responding` until the host answers. The
-    /// guards mirror the button's `disabled` (`responding || expired ||
-    /// !applyAllowed`) plus React's early return on `!applyAllowed`.
     pub fn allow(&mut self) {
         let Some(current) = self.queue.first() else {
             return;
@@ -416,43 +323,27 @@ impl AiWriteProposalHostState {
         });
     }
 
-    /// The host's answer to a recorded apply request: shows the receipt
-    /// and drops the proposal, as React does after `aiApplyWrite` resolves
-    /// (`AiWriteProposalHost.tsx:94–96`).
     pub fn apply_succeeded(&mut self, receipt: AiWriteApplyReceipt) {
         self.drop_by_id(&receipt.proposal_id);
         self.receipt = Some(receipt);
         self.responding = false;
     }
 
-    /// The host's answer to a recorded apply request that failed: the
-    /// error stays on the dialog and the proposal stays queued, as React's
-    /// `catch` does (`AiWriteProposalHost.tsx:97–100`).
     pub fn apply_failed(&mut self, message: impl Into<String>) {
         self.error = Some(message.into());
         self.responding = false;
     }
 
-    /// The host's answer to a recorded deny request: drops the proposal,
-    /// as React does after `aiDenyWrite` resolves
-    /// (`AiWriteProposalHost.tsx:74–75`).
     pub fn deny_succeeded(&mut self, proposal_id: &str) {
         self.drop_by_id(proposal_id);
         self.responding = false;
     }
 
-    /// The host's answer to a recorded deny request that failed: the error
-    /// stays on the dialog and the proposal stays queued
-    /// (`AiWriteProposalHost.tsx:76–79`).
     pub fn deny_failed(&mut self, message: impl Into<String>) {
         self.error = Some(message.into());
         self.responding = false;
     }
 
-    /// React's expiry effect (`AiWriteProposalHost.tsx:108–130`): recompute
-    /// the remaining time from `expiresAt`, and auto-deny once when it
-    /// reaches zero. Returns `true` when the remaining time changed or a
-    /// deny was recorded, so the poll loop knows whether to redraw.
     pub fn tick(&mut self, now_ms: u64) -> bool {
         let Some(current) = self.queue.first() else {
             if self.remaining_ms != 0 {

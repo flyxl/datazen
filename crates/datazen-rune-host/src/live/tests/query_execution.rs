@@ -8,7 +8,6 @@ fn run_ask_job_rejects_changed_default_database_and_same_id_successor() {
         .build()
         .unwrap();
     let driver = runtime.block_on(registry.get(&"sqlite".into())).unwrap();
-    // No actual connection or SQL. Only the queued owner identity is modeled.
     let session = |db: &str, pool: &str| LiveSession {
         connection: Some("fixture".into()),
         database: Some(db.into()),
@@ -39,9 +38,6 @@ fn run_ask_job_rejects_changed_default_database_and_same_id_successor() {
 fn scoped_query_worker_drops_retired_or_cancelled_owner_before_dispatch() {
     let root = tempfile::tempdir().unwrap();
     let mut adapter = opened_sqlite_adapter(root.path(), "readonly.sqlite", true);
-    // Stock SQLite does not advertise the PostgreSQL database picker.
-    // This exercise uses the genuine SQLite worker and a test-owned
-    // database choice so it proves dispatch/ownership, not stock UI.
     assert!(adapter.native_query_database_context().is_none());
     let target = adapter.native_from_catalog_target().unwrap();
     let db = root.path().join("readonly.sqlite");
@@ -52,7 +48,7 @@ fn scoped_query_worker_drops_retired_or_cancelled_owner_before_dispatch() {
         generation: 7,
         id: target.connection_id.clone(),
     }));
-    poll_open(&mut adapter).unwrap(); // Same profile and database, newer owner.
+    poll_open(&mut adapter).unwrap();
     assert!(adapter.native_query_database_context().is_none());
     assert!(!adapter.begin_native_query_at(6, "SELECT 1".into(), target.clone(), false));
     {
@@ -197,8 +193,6 @@ fn query_jobs_run_real_sql_and_answer_real_rows() {
     let dir = temp_dir("query");
     let mut adapter = opened_adapter(&dir);
 
-    // A real SELECT through the runtime: the columns and the rows are the
-    // driver's answer.
     assert!(adapter.begin_job(AdapterJob::RunQuery {
         generation: 2,
         sql: "SELECT id, name FROM users WHERE id < 3 ORDER BY id".into(),
@@ -211,9 +205,6 @@ fn query_jobs_run_real_sql_and_answer_real_rows() {
     assert_eq!(page.total_rows, 3);
     assert!(page.read_only.is_some(), "the result page is read-only");
 
-    // A write statement works through the same path: the rows affected
-    // come back as the driver's report (the page is empty, the write
-    // happened - the next query sees it).
     assert!(adapter.begin_job(AdapterJob::RunQuery {
         generation: 3,
         sql: "UPDATE users SET name = 'touched' WHERE id = 1".into(),
@@ -228,7 +219,6 @@ fn query_jobs_run_real_sql_and_answer_real_rows() {
     let page = poll_query(&mut adapter).expect("the read-back answers");
     assert_eq!(page.rows[0][0], "touched", "the write really landed");
 
-    // A broken statement is a failure sentence, not an empty page.
     assert!(adapter.begin_job(AdapterJob::RunQuery {
         generation: 5,
         sql: "SELECT no_such_column FROM users".into(),
@@ -260,7 +250,6 @@ fn executed_statements_land_in_the_history_file() {
     let dir = temp_dir("history");
     let mut adapter = opened_adapter(&dir);
 
-    // One successful query and one failed one — both belong in history.
     assert!(adapter.begin_job(AdapterJob::RunQuery {
         generation: 2,
         sql: "SELECT id FROM users WHERE id = 0".into(),
@@ -272,7 +261,6 @@ fn executed_statements_land_in_the_history_file() {
     }));
     poll_query(&mut adapter).expect_err("the broken statement fails");
 
-    // The history file holds both, with their verdicts and timing.
     let path = dir.join("query-history.json");
     let raw = std::fs::read_to_string(&path).expect("the history file exists");
     let entries: Vec<datazen::history::QueryHistoryEntry> =
@@ -349,8 +337,6 @@ fn shared_catalog_membership_does_not_replace_exact_query_owner() {
     assert!(live.allows_editor_query_database(&active));
     assert!(!live.allows_editor_query_database(&alternate));
 
-    // Simulate the already-admitted PostgreSQL scope without enabling it on
-    // stock SQLite. The shared catalog still requires the exact query owner.
     live.query_database_owner = Some(active.clone());
     assert!(live.allows_query_database(&active));
     assert!(live.allows_query_database(&alternate));

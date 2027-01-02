@@ -1,13 +1,3 @@
-//! T216: the line chart engine — factory dispatch, the log-hint pipeline,
-//! plot geometry, the per-point `dot` layer, the hovered row's `activeDot`
-//! layer, the `LabelList` values overlay, the hidden-series toggle,
-//! hit-bucket routing and the two tooltip mounts.
-//!
-//! Tree observations come from `rt.elements()` (runtime-measured
-//! rects/text/opacity), pressed and hovered through the runtime's own
-//! pointer pipeline; the pure pipeline (`line_chart_plan` and the area
-//! engine's lean `lib/chart` slices) is asserted directly, where the exact
-//! geometry lives.
 
 use std::cell::RefCell;
 use std::collections::BTreeSet;
@@ -73,7 +63,6 @@ fn assert_in_window<S>(rt: &Runtime<S>, w: f32, h: f32, label: &str) {
     );
 }
 
-// ---- Fixtures ----------------------------------------------------------------
 
 fn point(label: &str, a: f64, b: f64) -> ChartDataPoint {
     ChartDataPoint::new()
@@ -82,13 +71,10 @@ fn point(label: &str, a: f64, b: f64) -> ChartDataPoint {
         .with("b", ChartValue::Number(b))
 }
 
-/// Two series spanning magnitudes (10–20 against 1000–2000): the log hint's
-/// `use` arm.
 fn log_spanning_data() -> Vec<ChartDataPoint> {
     vec![point("r0", 10.0, 1000.0), point("r1", 20.0, 2000.0)]
 }
 
-/// Two series inside one magnitude: the hint's `!use` arm.
 fn near_data() -> Vec<ChartDataPoint> {
     vec![point("r0", 10.0, 15.0), point("r1", 20.0, 25.0)]
 }
@@ -100,8 +86,6 @@ fn config(y_axes: &[&str]) -> ChartConfig {
     }
 }
 
-/// A recording `formatCompact` seam: every value it sees is pushed and echoed
-/// back as `c:{value}` — the observer for which numbers reached the formatter.
 fn recording_compact(seen: &Rc<RefCell<Vec<f64>>>) -> Rc<dyn Fn(f64) -> String> {
     let seen = seen.clone();
     Rc::new(move |v: f64| {
@@ -117,7 +101,6 @@ fn recording_seams(compact: Rc<RefCell<Vec<f64>>>) -> FormatSeams {
     }
 }
 
-// ---- Probe view --------------------------------------------------------------
 
 #[derive(Clone)]
 struct Scenario {
@@ -236,7 +219,6 @@ fn hover_key_center(rt: &mut Runtime<ChartState>, key: &str) {
     hover_at(rt, r[0] + r[2] * 0.5, r[1] + r[3] * 0.5);
 }
 
-// ---- Factory dispatch ---------------------------------------------------------
 
 #[test]
 fn the_factory_routes_line_to_the_engine_and_other_types_to_placeholders() {
@@ -256,7 +238,6 @@ fn the_factory_routes_line_to_the_engine_and_other_types_to_placeholders() {
         seen.borrow()
     );
 
-    // The other four types still get their honest placeholders.
     let seen_bar = Rc::new(RefCell::new(Vec::new()));
     let mut bar_config = config(&["a", "b"]);
     bar_config.chart_type = ChartType::Bar;
@@ -270,7 +251,6 @@ fn the_factory_routes_line_to_the_engine_and_other_types_to_placeholders() {
     assert!(!has_key(&rt_bar, ROOT_KEY), "no line frame for Bar");
 }
 
-// ---- The log-hint pipeline ------------------------------------------------------
 
 #[test]
 fn the_log_hint_maps_series_that_span_magnitudes_into_log10_space() {
@@ -280,15 +260,13 @@ fn the_log_hint_maps_series_that_span_magnitudes_into_log10_space() {
     let cfg = config(&["a", "b"]);
     let plan = line_chart_plan(&data, &cfg, &BTreeSet::new(), true, &seams);
 
-    // computeLogScaleHint: 2000/10 = 200 ≥ 10, no negatives → use, domainMin 10.
     assert!(plan.log_hint.use_log);
     assert_eq!(plan.log_hint.domain_min, 10.0);
 
-    // mapToLogScale rewrote the slots and stashed the originals.
     let r0 = &plan.chart_data[0];
-    assert_eq!(r0.get("a"), Some(&ChartValue::Number(1.0))); // log10(10)
+    assert_eq!(r0.get("a"), Some(&ChartValue::Number(1.0)));
     assert_eq!(r0.get("__orig__a"), Some(&ChartValue::Number(10.0)));
-    assert_eq!(r0.get("b"), Some(&ChartValue::Number(3.0))); // log10(1000)
+    assert_eq!(r0.get("b"), Some(&ChartValue::Number(3.0)));
     assert_eq!(r0.get("__orig__b"), Some(&ChartValue::Number(1000.0)));
     let r1 = &plan.chart_data[1];
     match r1.get("a") {
@@ -297,12 +275,9 @@ fn the_log_hint_maps_series_that_span_magnitudes_into_log10_space() {
     }
     assert_eq!(r1.get("__orig__a"), Some(&ChartValue::Number(20.0)));
 
-    // The Y domain is over the mapped values, bottom-clamped at 0.
     assert!((plan.y_domain[0] - 0.0).abs() < 1e-12);
     assert!((plan.y_domain[1] - 2000.0_f64.log10()).abs() < 1e-12);
 
-    // YAxis tickFormatter = logTickFormatter: the compact seam saw 10^v (the
-    // same round trip the engine computed, so the spelling is not the assert).
     let top = &plan.y_ticks[0];
     assert!(
         (top.value - 2000.0_f64.log10()).abs() < 1e-9,
@@ -320,8 +295,6 @@ fn the_log_hint_maps_series_that_span_magnitudes_into_log10_space() {
         "the bottom tick formatted 10^0, saw {seen:?}"
     );
 
-    // The plan's series points follow the mapped values through the domain
-    // (band x, value-scaled y).
     let a = &plan.series[0];
     let span = 2000.0_f64.log10();
     match a.points[0] {
@@ -347,10 +320,8 @@ fn the_log_hint_leaves_one_magnitude_data_untouched() {
     );
     assert!(!plan.log_hint.use_log);
     assert_eq!(plan.log_hint.domain_min, 1.0, "the off arm's default");
-    // The rows are the input, no __orig__ stash.
     assert_eq!(plan.chart_data[0].get("a"), Some(&ChartValue::Number(10.0)));
     assert_eq!(plan.chart_data[0].get("__orig__a"), None);
-    // The adaptive linear scale rounds 25 up to the next covering tick, 28.
     assert_eq!(plan.y_domain, [0.0, 28.0]);
     assert_eq!(plan.y_ticks[0].label, "28");
     assert_eq!(plan.y_ticks[4].label, "0");
@@ -358,8 +329,6 @@ fn the_log_hint_leaves_one_magnitude_data_untouched() {
 
 #[test]
 fn string_series_values_pass_the_ts_number_coercions_into_the_pipeline() {
-    // `toNumber`: strings parse (`Number('10') === 10`), a NaN parse is
-    // `null` (skipped), null is skipped — the three arms the pipeline reads.
     let data = vec![
         ChartDataPoint::new()
             .with("a", ChartValue::Text("10".into()))
@@ -381,16 +350,14 @@ fn string_series_values_pass_the_ts_number_coercions_into_the_pipeline() {
         &series,
         hint.domain_min,
     );
-    assert_eq!(mapped[0].get("a"), Some(&ChartValue::Number(1.0))); // log10(10)
+    assert_eq!(mapped[0].get("a"), Some(&ChartValue::Number(1.0)));
     assert_eq!(mapped[0].get("__orig__a"), Some(&ChartValue::Number(10.0)));
-    // `Number(' 20 ')` trims before it parses, as JS does.
     match mapped[1].get("a") {
         Some(ChartValue::Number(v)) => assert!((v - 20.0_f64.log10()).abs() < 1e-9),
         other => panic!("' 20 ' parsed to log10(20), got {other:?}"),
     }
     assert_eq!(mapped[1].get("__orig__a"), Some(&ChartValue::Number(20.0)));
 
-    // A NaN parse is toNumber's null: the slot is untouched, no __orig__ stash.
     let nan_text = vec![ChartDataPoint::new()
         .with("a", ChartValue::Text("n/a".into()))
         .with("b", ChartValue::Number(1000.0))];
@@ -409,7 +376,6 @@ fn string_series_values_pass_the_ts_number_coercions_into_the_pipeline() {
         Some(&ChartValue::Number(1000.0))
     );
 
-    // Through the line plan: the NaN row is a gap (no point, no dot, no label).
     let mut cfg = config(&["a", "b"]);
     cfg.show_values = true;
     let plan = line_chart_plan(
@@ -429,8 +395,6 @@ fn string_series_values_pass_the_ts_number_coercions_into_the_pipeline() {
 
 #[test]
 fn null_slots_break_the_line_and_skip_their_dots_and_labels() {
-    // React 105-136: recharts breaks `<Line>` at null/NaN (connectNulls stays
-    // false) — no segment, no `dot`, no `LabelList` entry for the row.
     let data = vec![
         ChartDataPoint::new()
             .with("a", ChartValue::Number(10.0))
@@ -442,8 +406,6 @@ fn null_slots_break_the_line_and_skip_their_dots_and_labels() {
             .with("a", ChartValue::Number(30.0))
             .with("b", ChartValue::Number(30.0)),
     ];
-    // (The spread is 30/10 = 3 < 10x — the log hint stays off and the domain
-    // is the adaptive [0, 32].)
     let mut cfg = config(&["a", "b"]);
     cfg.show_values = true;
     let plan = line_chart_plan(&data, &cfg, &BTreeSet::new(), true, &FormatSeams::default());
@@ -470,7 +432,6 @@ fn null_slots_break_the_line_and_skip_their_dots_and_labels() {
     );
 }
 
-// ---- The time domain ---------------------------------------------------------------
 
 #[test]
 fn a_time_domain_positions_points_by_epoch_and_ticks_by_the_configured_values() {
@@ -497,17 +458,15 @@ fn a_time_domain_positions_points_by_epoch_and_ticks_by_the_configured_values() 
             .with("b", ChartValue::Number(4.0)),
     ];
     let mut cfg = config(&["a", "b"]);
-    cfg.x_axis = Some("t".into()); // the time axis reads the epoch column
+    cfg.x_axis = Some("t".into());
     cfg.time_domain = Some((0.0, 100.0));
     cfg.time_ticks = Some(vec![0.0, 50.0]);
     let plan = line_chart_plan(&data, &cfg, &BTreeSet::new(), true, &seams);
 
-    // X positions come from the epoch value scale, not the band index.
     assert_eq!(
         plan.series[0].points,
         vec![Some([0.0, 0.75]), Some([0.75, 0.25])]
     );
-    // Ticks come from config.timeTicks through the epoch seam.
     let labels: Vec<&str> = plan.x_ticks.iter().map(|t| t.label.as_str()).collect();
     assert_eq!(labels, vec!["e:0", "e:50"]);
     assert_eq!(plan.grid_xs, vec![0.0, 0.5]);
@@ -517,9 +476,6 @@ fn a_time_domain_positions_points_by_epoch_and_ticks_by_the_configured_values() 
 
 #[test]
 fn time_domain_rows_outside_the_domain_stay_gaps_and_ticks_clamp_to_the_plot() {
-    // React 62-66 (`domain={config.timeDomain}` + `ticks={config.timeTicks}`):
-    // rows outside the domain are hidden (recharts clips them away), and the
-    // tick fractions clamp to the plot's edges.
     let data = vec![
         ChartDataPoint::new()
             .with("t", ChartValue::Number(0.0))
@@ -540,7 +496,6 @@ fn time_domain_rows_outside_the_domain_stay_gaps_and_ticks_clamp_to_the_plot() {
     cfg.time_ticks = Some(vec![0.0, 50.0, 150.0]);
     let plan = line_chart_plan(&data, &cfg, &BTreeSet::new(), true, &FormatSeams::default());
 
-    // Rows 0/1 draw at their epoch fractions; the t=200 row is a gap.
     assert_eq!(
         plan.series[0].points,
         vec![
@@ -549,7 +504,6 @@ fn time_domain_rows_outside_the_domain_stay_gaps_and_ticks_clamp_to_the_plot() {
             None,
         ]
     );
-    // The 150 tick clamps to the right edge (fraction 1, band 2).
     assert_eq!(plan.grid_xs, vec![0.0, 0.5, 1.0]);
     let rows: Vec<usize> = plan.x_ticks.iter().map(|t| t.row).collect();
     assert_eq!(rows, vec![0, 1, 2]);
@@ -557,9 +511,6 @@ fn time_domain_rows_outside_the_domain_stay_gaps_and_ticks_clamp_to_the_plot() {
 
 #[test]
 fn a_time_domain_chart_mounts_neither_dot_layer_even_while_hovered() {
-    // React 115-118 (`dot={config.timeDomain ? false : ...}` and
-    // `activeDot={config.timeDomain ? false : ...}`): BOTH dot layers stay
-    // off under a time domain, while the tooltip still mounts.
     let engine = LineChartRenderer::new();
     let mut cfg = config(&["a", "b"]);
     cfg.chart_type = ChartType::Line;
@@ -593,7 +544,6 @@ fn a_time_domain_chart_mounts_neither_dot_layer_even_while_hovered() {
     assert_eq!(engine.hovered_row(), Some(0), "the hover is retained");
 }
 
-// ---- The hidden-series toggle ---------------------------------------------------
 
 #[test]
 fn a_legend_press_hides_and_restores_a_series() {
@@ -609,7 +559,6 @@ fn a_legend_press_hides_and_restores_a_series() {
     );
     assert!(has_key(&rt, LEGEND_KEY), "multiSeries mounts the legend");
 
-    // Press the alpha legend entry → its line disappears, beta stays.
     click_key_center(&mut rt, &format!("{LEGEND_ITEM_PREFIX}a"));
     assert!(engine.hidden_series().contains("a"), "engine owns the set");
     assert!(
@@ -620,7 +569,6 @@ fn a_legend_press_hides_and_restores_a_series() {
         has_key(&rt, "line-chart-series-b"),
         "the other series stays"
     );
-    // React's formatter dims the hidden entry's name to 0.35.
     assert!(
         (element(&rt, &format!("{LEGEND_LABEL_PREFIX}a")).opacity - 0.35).abs() < 1e-3,
         "the hidden label dims"
@@ -630,7 +578,6 @@ fn a_legend_press_hides_and_restores_a_series() {
         1.0
     );
 
-    // Press again → restored.
     click_key_center(&mut rt, &format!("{LEGEND_ITEM_PREFIX}a"));
     assert!(has_key(&rt, "line-chart-series-a"));
     assert!(engine.hidden_series().is_empty());
@@ -652,7 +599,6 @@ fn a_single_series_mounts_no_legend() {
     assert!(has_key(&rt, "line-chart-series-a"));
 }
 
-// ---- Geometry --------------------------------------------------------------------
 
 #[test]
 fn the_line_grid_axes_series_and_dot_canvases_fill_the_plot_rect() {
@@ -679,12 +625,10 @@ fn the_line_grid_axes_series_and_dot_canvases_fill_the_plot_rect() {
         }
     }
 
-    // The Y-axis column abuts the plot and matches its height.
     let y_axis = element(&rt, Y_AXIS_KEY).rect;
     assert!((y_axis[0] + y_axis[2] - plot[0]).abs() <= 0.5, "{y_axis:?}");
     assert!((y_axis[3] - plot[3]).abs() <= 0.5, "{y_axis:?}");
 
-    // X tick labels sit centred in their bands (n = 2 → 0.25 / 0.75).
     for (row, frac) in [(0usize, 0.25f32), (1, 0.75)] {
         let t = element(&rt, &format!("{X_AXIS_KEY}-tick-{row}")).rect;
         let want = plot[0] + frac * plot[2];
@@ -694,7 +638,6 @@ fn the_line_grid_axes_series_and_dot_canvases_fill_the_plot_rect() {
         );
     }
 
-    // Y ticks: five, stacked top first (the top one is the domain max).
     let ticks: Vec<rune::ElementInfo> = (0..5)
         .map(|t| element(&rt, &format!("{Y_AXIS_KEY}-tick-{t}")))
         .collect();
@@ -707,15 +650,12 @@ fn the_line_grid_axes_series_and_dot_canvases_fill_the_plot_rect() {
         "the top tick is the domain max"
     );
 
-    // Legend entries: one per series.
     let items = keys_with(&rt, LEGEND_ITEM_PREFIX);
     assert_eq!(items.len(), 2, "{items:?}");
 }
 
 #[test]
 fn the_categorical_x_key_reads_the_configured_column_and_the_index_fallback() {
-    // React 60: `dataKey={config.xAxis ?? '__index'}` — a configured column's
-    // tick labels read that slot, the fallback renders the row index.
     let mut cfg = config(&["a", "b"]);
     cfg.x_axis = Some("label".into());
     let data = vec![
@@ -730,8 +670,6 @@ fn the_categorical_x_key_reads_the_configured_column_and_the_index_fallback() {
         "the truncation arm"
     );
 
-    // The fallback: no xAxis → recharts reads the '__index' column the
-    // transform writes (absent from these rows → the empty tick).
     let indexed = vec![
         ChartDataPoint::new()
             .with("__index", ChartValue::Number(0.0))
@@ -775,7 +713,6 @@ fn wide_row_sets_thin_their_x_ticks_to_the_band_grid() {
     assert_eq!(plan.grid_xs, want);
 }
 
-// ---- Hit routing -----------------------------------------------------------------
 
 #[test]
 fn pressing_inside_a_data_point_rect_routes_its_row_index() {
@@ -786,7 +723,6 @@ fn pressing_inside_a_data_point_rect_routes_its_row_index() {
     click_key_center(&mut rt, &format!("{HIT_CELL_PREFIX}0"));
     assert_eq!(rt.state.clicks, vec![1, 0]);
 
-    // The hit cells are the observable rectangles: they tile the plot.
     let plot = element(&rt, PLOT_KEY).rect;
     let c0 = element(&rt, &format!("{HIT_CELL_PREFIX}0")).rect;
     let c1 = element(&rt, &format!("{HIT_CELL_PREFIX}1")).rect;
@@ -799,7 +735,6 @@ fn pressing_inside_a_data_point_rect_routes_its_row_index() {
     assert!(has_key(&rt, HIT_ZONE_KEY));
 }
 
-// ---- The dot layers (React 115-118) -----------------------------------------------
 
 #[test]
 fn hovering_a_row_mounts_the_active_dots_and_leaving_clears_them() {
@@ -808,18 +743,15 @@ fn hovering_a_row_mounts_the_active_dots_and_leaving_clears_them() {
     sc.engine = engine.clone();
     let mut rt = runtime(sc, (960.0, 640.0));
 
-    // The per-point `dot` layer rides from the first frame (r: 3 discs).
     assert!(
         has_key(&rt, DOTS_KEY),
         "dot mounts with the categorical chart"
     );
-    // The `activeDot` layer only mounts over the hovered row.
     assert!(!has_key(&rt, ACTIVE_DOTS_KEY));
     hover_key_center(&mut rt, &format!("{HIT_CELL_PREFIX}0"));
     assert!(has_key(&rt, ACTIVE_DOTS_KEY), "activeDot mounts over row 0");
     assert_eq!(engine.hovered_row(), Some(0));
 
-    // Both layers share the plot rect (the discs are view-box fractions).
     let plot = element(&rt, PLOT_KEY).rect;
     for key in [DOTS_KEY, ACTIVE_DOTS_KEY] {
         let r = element(&rt, key).rect;
@@ -831,8 +763,6 @@ fn hovering_a_row_mounts_the_active_dots_and_leaving_clears_them() {
         }
     }
 
-    // Leaving the chart clears the active layer (recharts' tooltip
-    // deactivates); the per-point layer stays — it is not hover state.
     rt.pointer_leave();
     rt.frame(1.0 / 60.0);
     assert!(!has_key(&rt, ACTIVE_DOTS_KEY));
@@ -850,7 +780,6 @@ fn hiding_a_series_drops_its_discs_but_keeps_the_layer_mounted() {
     click_key_center(&mut rt, &format!("{LEGEND_ITEM_PREFIX}a"));
     assert!(has_key(&rt, DOTS_KEY), "the layer stays for series b");
     assert!(!has_key(&rt, "line-chart-series-a"));
-    // The plan is the observable channel for which series still paints.
     let plan = line_chart_plan(
         &near_data(),
         &config(&["a", "b"]),
@@ -868,7 +797,6 @@ fn hiding_a_series_drops_its_discs_but_keeps_the_layer_mounted() {
     );
 }
 
-// ---- The tooltip mounts -----------------------------------------------------------
 
 #[test]
 fn hovering_a_row_mounts_the_plain_tooltip_and_the_active_dots() {
@@ -887,7 +815,6 @@ fn hovering_a_row_mounts_the_plain_tooltip_and_the_active_dots() {
         element(&rt, "line-chart-tooltip-item-1").text.as_deref(),
         Some("b : 15")
     );
-    // activeDot (r: 5) at the hovered row, per series.
     assert!(has_key(&rt, ACTIVE_DOTS_KEY));
 
     rt.pointer_leave();
@@ -910,7 +837,6 @@ fn hovering_a_row_mounts_the_log_scale_tooltip_and_leaving_clears_it() {
     hover_key_center(&mut rt, &format!("{HIT_CELL_PREFIX}1"));
     assert!(has_key(&rt, CONTENT_KEY), "T136's box is mounted");
 
-    // The formatter arms: the __orig__ slot read back through the seam.
     assert_eq!(
         element(&rt, "chart-log-scale-tooltip-item-0")
             .text
@@ -924,7 +850,6 @@ fn hovering_a_row_mounts_the_log_scale_tooltip_and_leaving_clears_it() {
         Some("b : c:2000")
     );
 
-    // The tooltip lives inside the hovered bucket.
     let cell = element(&rt, &format!("{HIT_CELL_PREFIX}1")).rect;
     let tip = element(&rt, CONTENT_KEY).rect;
     assert!(
@@ -932,7 +857,6 @@ fn hovering_a_row_mounts_the_log_scale_tooltip_and_leaving_clears_it() {
         "anchored at the bucket: {tip:?} in {cell:?}"
     );
 
-    // Leaving the chart clears it (recharts' tooltip deactivates).
     rt.pointer_leave();
     rt.frame(1.0 / 60.0);
     assert!(!has_key(&rt, CONTENT_KEY));
@@ -940,9 +864,6 @@ fn hovering_a_row_mounts_the_log_scale_tooltip_and_leaving_clears_it() {
 
 #[test]
 fn hiding_a_series_keeps_it_out_of_the_tooltip_and_keeps_the_domain_spanning_it() {
-    // React 113 (`hide={hiddenSeries.has(yKey)}`): recharts drops the hidden
-    // line from the tooltip payload — and nothing recomputes the Y domain, so
-    // the hidden series' max still spans it.
     let mut hidden = BTreeSet::new();
     hidden.insert("b".to_string());
     let plan = line_chart_plan(
@@ -959,7 +880,6 @@ fn hiding_a_series_keeps_it_out_of_the_tooltip_and_keeps_the_domain_spanning_it(
     );
     assert!(!plan.series[0].hidden && plan.series[1].hidden);
 
-    // Through the tree: hide beta, hover — the payload carries alpha alone.
     let engine = LineChartRenderer::new();
     let mut sc = line_scenario(near_data());
     sc.engine = engine.clone();
@@ -977,16 +897,12 @@ fn hiding_a_series_keeps_it_out_of_the_tooltip_and_keeps_the_domain_spanning_it(
     );
 }
 
-// ---- The LabelList (React 120-134) --------------------------------------------------
 
 #[test]
 fn the_label_list_shows_the_value_display_and_the_log_round_trip() {
-    // React 120-134 (`config.showValues` gates the LabelList; the formatter is
-    // `logTickFormatter` under the log hint, `undefined` otherwise).
     let compact = Rc::new(RefCell::new(Vec::new()));
     let seams = recording_seams(compact.clone());
 
-    // The plain arm: recharts' default label display of the slot.
     let mut cfg = config(&["a", "b"]);
     cfg.chart_type = ChartType::Line;
     cfg.show_values = true;
@@ -1007,8 +923,6 @@ fn the_label_list_shows_the_value_display_and_the_log_round_trip() {
         vec![Some("15".into()), Some("25".into())]
     );
 
-    // The log arm: formatCompact(10^mapped v) — the same round trip the YAxis
-    // tick formatter makes. r0's a is 10 → log10(10) = 1 → 10^1 = 10.
     let mut log_cfg = config(&["a", "b"]);
     log_cfg.show_values = true;
     let plan = line_chart_plan(
@@ -1018,8 +932,6 @@ fn the_label_list_shows_the_value_display_and_the_log_round_trip() {
         true,
         &seams,
     );
-    // The mapped value round-trips through 10^v exactly as f64 computes it
-    // (JS `Math.pow(10, log10(20))` is 20.000000000000004 too).
     let want_r1 = format!("c:{}", 10.0_f64.powf(20.0_f64.log10()));
     assert_eq!(
         plan.series[0].labels,
@@ -1032,8 +944,6 @@ fn the_label_list_shows_the_value_display_and_the_log_round_trip() {
         "the label round-tripped 10^log10(10), saw {seen:?}"
     );
 
-    // A numeric-parsing text slot keeps its string (the display arm reads
-    // the slot itself, not the parsed number).
     let text_data = vec![ChartDataPoint::new()
         .with("a", ChartValue::Text("10".into()))
         .with("b", ChartValue::Number(15.0))];
@@ -1045,7 +955,6 @@ fn the_label_list_shows_the_value_display_and_the_log_round_trip() {
         &FormatSeams::default(),
     );
     assert_eq!(plan.series[0].labels, vec![Some("10".into())]);
-    // A non-parsing text is toNumber's null: a gap with no label at all.
     let nan_text = vec![ChartDataPoint::new()
         .with("a", ChartValue::Text("n/a".into()))
         .with("b", ChartValue::Number(15.0))];
@@ -1058,7 +967,6 @@ fn the_label_list_shows_the_value_display_and_the_log_round_trip() {
     );
     assert_eq!(plan.series[0].labels, vec![None]);
 
-    // showValues off → no labels at all.
     let plan = line_chart_plan(
         &near_data(),
         &config(&["a", "b"]),
@@ -1074,8 +982,6 @@ fn the_label_list_shows_the_value_display_and_the_log_round_trip() {
 
 #[test]
 fn the_label_list_overlay_mounts_bands_and_labels_and_hides_with_the_series() {
-    // The tree side: `config.showValues` mounts the overlay, one band column
-    // per row, one label per series stacked at the band's top.
     let mut sc = line_scenario(near_data());
     sc.config.show_values = true;
     let rt = runtime(sc, (960.0, 640.0));
@@ -1095,7 +1001,6 @@ fn the_label_list_overlay_mounts_bands_and_labels_and_hides_with_the_series() {
         Some("25")
     );
 
-    // The labels ride their band's top: same x slot as the band column.
     let plot = element(&rt, PLOT_KEY).rect;
     let band0 = element(&rt, "line-chart-values-band-0").rect;
     assert!(
@@ -1108,11 +1013,9 @@ fn the_label_list_overlay_mounts_bands_and_labels_and_hides_with_the_series() {
         "centred over the point's band: {value0:?} in {band0:?}"
     );
 
-    // showValues off → no overlay.
     let rt_off = runtime(line_scenario(near_data()), (960.0, 640.0));
     assert!(!has_key(&rt_off, VALUES_KEY));
 
-    // A hidden series keeps its band slot but loses its labels.
     let engine = LineChartRenderer::new();
     let mut sc_hidden = line_scenario(near_data());
     sc_hidden.config.show_values = true;
@@ -1135,11 +1038,9 @@ fn the_label_list_overlay_mounts_bands_and_labels_and_hides_with_the_series() {
     );
 }
 
-// ---- The overlap dash map ---------------------------------------------------------
 
 #[test]
 fn the_dash_map_wires_the_pattern_into_the_line_plan() {
-    // The plan is the observable channel: identical series cycle from solid.
     let same = vec![point("r0", 5.0, 5.0), point("r1", 5.0, 5.0)];
     let plan = line_chart_plan(
         &same,
@@ -1155,7 +1056,6 @@ fn the_dash_map_wires_the_pattern_into_the_line_plan() {
         "the second '8 4'"
     );
 
-    // Distant series stay solid.
     let far = vec![point("r0", 10.0, 80.0), point("r1", 20.0, 90.0)];
     let plan = line_chart_plan(
         &far,
@@ -1166,7 +1066,6 @@ fn the_dash_map_wires_the_pattern_into_the_line_plan() {
     );
     assert!(plan.series.iter().all(|s| s.dash.is_none()));
 
-    // A single series never builds the map (React gates it on multiSeries).
     let plan = line_chart_plan(
         &far,
         &config(&["a"]),
@@ -1177,13 +1076,9 @@ fn the_dash_map_wires_the_pattern_into_the_line_plan() {
     assert!(plan.series.iter().all(|s| s.dash.is_none()));
 }
 
-// ---- The empty chart --------------------------------------------------------------
 
 #[test]
 fn an_empty_chart_keeps_an_honest_frame() {
-    // React renders the empty <LineChart> frame: axes and (multiSeries) the
-    // legend, no rows. The lean domain is an honest [0, 1] and nothing gets
-    // dashed by an undefined range.
     let cfg = config(&["a", "b"]);
     let plan = line_chart_plan(&[], &cfg, &BTreeSet::new(), true, &FormatSeams::default());
     assert_eq!(plan.row_count, 0);
@@ -1197,8 +1092,6 @@ fn an_empty_chart_keeps_an_honest_frame() {
     assert_eq!(plan.series[0].points, Vec::<Option<[f32; 2]>>::new());
     assert!(plan.series[0].labels.is_empty());
 
-    // The frame mounts: axes, the legend (multiSeries), no hit cells, and
-    // the dot layer still mounts (an empty canvas — `dot` is not row-gated).
     let rt = runtime(line_scenario(Vec::new()), (960.0, 640.0));
     assert!(has_key(&rt, ROOT_KEY));
     assert!(has_key(&rt, Y_AXIS_KEY) && has_key(&rt, X_AXIS_KEY));
@@ -1211,11 +1104,9 @@ fn an_empty_chart_keeps_an_honest_frame() {
     assert_eq!(keys_with(&rt, LEGEND_ITEM_PREFIX).len(), 2);
 }
 
-// ---- The Y domain's kinds ----------------------------------------------------------
 
 #[test]
 fn negative_mixed_and_flat_data_get_their_own_domain_kinds() {
-    // Reference values are from the pinned React default numeric YAxis.
     let negatives = vec![point("r0", -5.0, -4.0), point("r1", -2.0, -1.0)];
     let plan = line_chart_plan(
         &negatives,
@@ -1290,7 +1181,6 @@ fn categorical_line_ticks_match_default_recharts_3_10_1_oracles() {
     }
 }
 
-// ---- The legend and the recharts defaults -------------------------------------------
 
 #[test]
 fn the_legend_reads_the_series_and_the_axes_take_the_recharts_defaults() {
@@ -1299,7 +1189,6 @@ fn the_legend_reads_the_series_and_the_axes_take_the_recharts_defaults() {
     sc.engine = engine.clone();
     let rt = runtime(sc, (960.0, 640.0));
 
-    // The swatches carry the series colour; the labels carry the name.
     let k = kit(true);
     let palette = datazen_ui::components::chart::renderers::area_chart_renderer::series_palette(k);
     let swatch_a = element(&rt, &format!("{LEGEND_SWATCH_PREFIX}a"));
@@ -1318,14 +1207,11 @@ fn the_legend_reads_the_series_and_the_axes_take_the_recharts_defaults() {
         "the swatch chip is 8x8: {swatch_rect:?}"
     );
 
-    // The engine's toggle is React's insert-or-remove.
     engine.toggle_series("a");
     assert!(engine.hidden_series().contains("a"));
     engine.toggle_series("a");
     assert!(engine.hidden_series().is_empty());
 
-    // recharts' own defaults: the 60pt YAxis column, the 30pt XAxis row,
-    // the 22pt legend row.
     assert!((element(&rt, Y_AXIS_KEY).rect[2] - 60.0).abs() <= 1.0);
     assert!((element(&rt, X_AXIS_KEY).rect[3] - 30.0).abs() <= 1.0);
     assert!((element(&rt, LEGEND_KEY).rect[3] - 22.0).abs() <= 1.0);
@@ -1333,8 +1219,6 @@ fn the_legend_reads_the_series_and_the_axes_take_the_recharts_defaults() {
 
 #[test]
 fn series_colours_come_from_the_kit_palette_in_order_and_wrap_at_five() {
-    // React 19 (`getColorPalette`) + React 110 (`stroke={colors[i % colors.length]}`):
-    // seven series walk the five-colour palette and wrap, in declaration order.
     let mut row = ChartDataPoint::new();
     for (i, c) in "abcdefg".chars().enumerate() {
         row = row.with(c.to_string(), ChartValue::Number(i as f64 + 1.0));
@@ -1358,13 +1242,9 @@ fn series_colours_come_from_the_kit_palette_in_order_and_wrap_at_five() {
     }
 }
 
-// ---- The plain tooltip's content arms -----------------------------------------------
 
 #[test]
 fn the_plain_tooltip_shows_js_string_display_for_every_value_kind() {
-    // The value arms of recharts' default tooltip content: JS `String(n)`
-    // display — integers plain, fractions shortest-round-trip, the edge
-    // spellings verbatim.
     let data = vec![ChartDataPoint::new()
         .with("a", ChartValue::Number(0.5))
         .with("b", ChartValue::Number(-1.25))];
@@ -1385,12 +1265,9 @@ fn the_plain_tooltip_shows_js_string_display_for_every_value_kind() {
     );
 }
 
-// ---- CartesianGrid's invisible arm (React 54-58) -----------------------------------
 
 #[test]
 fn the_grid_canvas_stays_mounted_at_zero_visibility_when_show_grid_is_false() {
-    // React 57 (`opacity={config.showGrid ? 0.3 : 0}`): a hidden grid is an
-    // invisible one, not an unmounted one — the canvas stays in the tree.
     let mut sc = line_scenario(near_data());
     sc.config.show_grid = false;
     let rt = runtime(sc, (960.0, 640.0));
@@ -1400,13 +1277,9 @@ fn the_grid_canvas_stays_mounted_at_zero_visibility_when_show_grid_is_false() {
     );
 }
 
-// ---- The default seams -------------------------------------------------------------
 
 #[test]
 fn the_default_seams_keep_reacts_compact_and_axis_tick_arms() {
-    // The lean slices of format.ts the engine calls (React 4/16/67): the
-    // B/M/K thresholds, the integer arm, the axis tick's null, truncation and
-    // epoch-window arms, and the epoch clock itself.
     let seams = FormatSeams::default();
     let compact = |v: f64| (seams.format_compact)(v);
     assert_eq!(compact(1.5e9), "1.5B", "format.ts 15: abs >= 1e9");
@@ -1424,7 +1297,6 @@ fn the_default_seams_keep_reacts_compact_and_axis_tick_arms() {
         format!("{}…", "x".repeat(18)),
         "format.ts 49: > 20 chars → 18 + ellipsis"
     );
-    // format.ts 27-33: the 2000–2100 epoch-ms window, both ends inclusive.
     assert_eq!(axis(&ChartValue::Number(946_684_800_000.0)), "00:00:00");
     assert_eq!(axis(&ChartValue::Number(4_102_444_800_000.0)), "00:00:00");
     assert_eq!(
@@ -1446,7 +1318,6 @@ fn the_default_seams_keep_reacts_compact_and_axis_tick_arms() {
     assert_eq!(axis(&ChartValue::Number(2.567)), "2.57");
 }
 
-// ---- Window fit --------------------------------------------------------------------
 
 #[test]
 fn every_part_stays_inside_the_window_in_both_themes() {
@@ -1470,14 +1341,9 @@ fn every_part_stays_inside_the_window_in_both_themes() {
     }
 }
 
-// ---- Data shrinking under a hover ----------------------------------------------------
 
 #[test]
 fn data_shrinking_under_a_hover_unmounts_the_tooltip_and_the_active_dots() {
-    // The hovered row index is clamped to the rows that still exist: the
-    // tooltip and the active dots unmount instead of pointing past the data
-    // (recharts clears its activeTooltipIndex when the row count drops) —
-    // while the per-point `dot` layer stays, mounted on the rows that remain.
     let mut rt = runtime(line_scenario(near_data()), (960.0, 640.0));
     hover_key_center(&mut rt, &format!("{HIT_CELL_PREFIX}1"));
     assert!(has_key(&rt, TOOLTIP_KEY) && has_key(&rt, ACTIVE_DOTS_KEY));
@@ -1502,20 +1368,10 @@ fn data_shrinking_under_a_hover_unmounts_the_tooltip_and_the_active_dots() {
     );
 }
 
-// ==== T216 audit round ==========================================================
-//
-// Every test below pins a seam the port's first 31 tests missed; each one was
-// found by a probe mutation that survived the trimmed suite, and every probe
-// now dies on its pin. The React positions cite
-// `packages/frontend/src/components/chart/renderers/LineChartRenderer.tsx`.
 
-// ---- The X-tick stride's cap (React 66's recharts auto-interval) ----------------
 
 #[test]
 fn nine_rows_still_thin_their_x_ticks_to_every_second_band() {
-    // MAX_X_TICKS = 8: nine rows take stride ceil(9/8) = 2, the first band of
-    // every stride — the count where a cap of 9 would stop thinning (the
-    // probe mutation MAX_X_TICKS 8→9 survived the suite red-handed).
     let data: Vec<ChartDataPoint> = (0..9)
         .map(|i| point(&format!("r{i}"), i as f64, 8.0 - i as f64))
         .collect();
@@ -1530,14 +1386,9 @@ fn nine_rows_still_thin_their_x_ticks_to_every_second_band() {
     assert_eq!(rows, vec![0, 2, 4, 6, 8]);
 }
 
-// ---- The tooltip's anchor (the module docs' coarser-anchor deviation) -----------
 
 #[test]
 fn the_plain_tooltip_anchors_at_the_bucket_with_the_declared_inset() {
-    // The floating content anchors at the hovered bucket's top-left with the
-    // engine's declared 2pt/8pt inset (TOOLTIP_DX/TOOLTIP_DY — the probe
-    // mutation DY 8→0 survived the suite: the bucket-containment check alone
-    // could not see the vertical inset).
     let mut rt = runtime(line_scenario(near_data()), (960.0, 640.0));
     hover_key_center(&mut rt, &format!("{HIT_CELL_PREFIX}0"));
     let cell = element(&rt, &format!("{HIT_CELL_PREFIX}0")).rect;
@@ -1552,14 +1403,9 @@ fn the_plain_tooltip_anchors_at_the_bucket_with_the_declared_inset() {
     );
 }
 
-// ---- The LabelList's position="top" anchor (React 121) ---------------------------
 
 #[test]
 fn the_value_labels_ride_the_bands_top_stacked_in_series_order() {
-    // `position="top"` mounts the labels at the top of their band column,
-    // stacked per series in declaration order (the probe mutation
-    // justify_start→justify_end survived the suite: the horizontal-centring
-    // check could not see which end of the band column the stack rode).
     let mut sc = line_scenario(near_data());
     sc.config.show_values = true;
     let rt = runtime(sc, (960.0, 640.0));
@@ -1580,9 +1426,4 @@ fn the_value_labels_ride_the_bands_top_stacked_in_series_order() {
         "the stack is one label tall per series: {value_b:?} vs {value_a:?}"
     );
 
-    // The equivalents documented instead of pinned (the canvas interior is
-    // not tree-observable — T166's class): DOT_R/ACTIVE_DOT_R/STROKE_W and
-    // the grid's 0.3 alpha live in the view-box shape ops; the dot layers'
-    // hidden-series filter and the line's present-run cut read the pinned
-    // plan, and the legend gap literals match the area engine's own pin set.
 }

@@ -1,4 +1,3 @@
-//! Actual Data Sync ApplyResult verdicts, evidence, colors and actions.
 
 use rune::{col, Cx, El, Env, Runtime};
 
@@ -54,7 +53,6 @@ struct Host {
 }
 
 fn view(host: &Host, _cx: &mut Cx<Host>) -> El {
-    // The host's own execution result rides beside the counters.
     col().w_full().h_full().child(
         DataSyncResultStep::<Host>::new(
             host.execution.as_ref(),
@@ -191,12 +189,10 @@ fn the_re_compare_button_fires_and_the_summary_is_embedded() {
         execution: Some(execution(DataSyncExecutionOutcome::Committed, false)),
         ..Host::default()
     });
-    // The compare summary strip is embedded with its own counters.
     assert!(has_key(&rt, "data-sync-summary"));
     assert_eq!(text_of(&rt, "data-sync-summary-inserts"), "+1 插入");
     click(&mut rt, "data-sync-re-compare");
     assert_eq!(rt.state.re_compares, 1);
-    // The summary's own buttons work through the step's wiring.
     click(&mut rt, "data-sync-copy-report");
     assert_eq!(rt.state.copies, 1);
     click(&mut rt, "data-sync-explain-diff");

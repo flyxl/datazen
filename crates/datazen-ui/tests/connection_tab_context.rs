@@ -52,7 +52,6 @@ fn mounted_close_targets_only_pristine_draft_even_when_neighbor_is_selected() {
     assert_eq!(rt.state.sql.doc(), "SELECT 42;");
     assert!(rt.state.sql.undo());
     assert!(rt.state.sql.doc().is_empty());
-    // Empty text with real undo/redo state is not a pristine draft.
     secondary(&mut rt, dirty);
     let (x, y) = rt.find(target).unwrap();
     rt.pointer_down(x, y); rt.pointer_up(x, y); rt.frame(0.0);

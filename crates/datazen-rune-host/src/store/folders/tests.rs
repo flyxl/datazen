@@ -58,7 +58,7 @@ fn stale_snapshot_cannot_replace_another_writers_folder() {
     let b = FileConnectionRepository::open(&path).unwrap();
     let scope = host_connection_scope();
     let s = a.folder_snapshot(&scope).unwrap();
-    assert!(!path.exists()); // cancelled before submit
+    assert!(!path.exists());
     assert_eq!(
         a.edit_folder(&scope, &s, FolderEdit::Create { name: " work " })
             .unwrap(),
@@ -122,7 +122,6 @@ fn navigator_move_and_order_share_one_write_and_preserve_raw_config() {
         group: Some("work".into()),
         ordered_ids: Some(vec!["b".into(), "a".into()]),
     };
-    // A concurrent edit to a different property should survive the move.
     before["connections"][1]["name"] = json!("new target name");
     fs::write(&path, serde_json::to_vec(&before).unwrap()).unwrap();
     assert_eq!(

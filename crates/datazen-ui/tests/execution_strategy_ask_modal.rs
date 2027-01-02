@@ -1,7 +1,3 @@
-//! T501: `ExecutionStrategyAskModal` — the exact description/labels, both
-//! strategy options with truncated previews, the three host actions and rect
-//! geometry at both window sizes in both themes. Every choice is recorded as
-//! an [`ExecutionStrategyAction`]; no fake IPC or script execution.
 
 use std::cell::RefCell;
 use std::rc::Rc;

@@ -1,13 +1,3 @@
-//! T012 independent audit: `AiWriteProposalHost`.
-//!
-//! Fresh vectors against the React source
-//! (`packages/frontend/src/components/AiWriteProposalHost.tsx`) and the
-//! zh-CN pack (`packages/frontend/src/locales/zh-CN/ai.ts`), written without
-//! reusing the coder's clocks, ids, SQL or sizes: a different base clock
-//! (2027-01-16), different proposal ids / connection / SQL, and the
-//! 1440x816 geometry the task names (the coder used 1440x900). Runtime
-//! tests read the laid-out element tree from `rt.elements()` — never the
-//! component's own report of itself.
 
 use chrono::{DateTime, SecondsFormat};
 use rune::{col, Cx, El, Env, Key, KeyEvent, Mods, Runtime};
@@ -20,7 +10,6 @@ use datazen_ui::i18n::t;
 use datazen_ui::icons::{ICON_SHIELD_ALERT, ICON_SHIELD_CHECK};
 use datazen_ui::{view, AppState};
 
-// Literals re-copied from packages/frontend/src/locales/zh-CN/ai.ts.
 const TITLE: &str = "批准数据库写入";
 const REMAINING_TMPL: &str = "{seconds} 秒后过期";
 const EXPIRED: &str = "已过期";
@@ -31,7 +20,6 @@ const TABLES_TMPL: &str = "表：{tables}";
 const RESPOND_FAILED: &str = "无法提交写入决定";
 const AUDIT_FAILED: &str = "AI 写入审计失败";
 
-/// Audit clock: 2027-01-16T08:00:00Z in millis (coder used 2027-01-15).
 const NOW_A: u64 = 1_800_086_400_000;
 const SQL_A: &str = "DELETE FROM sessions WHERE expired = 1";
 const HASH_A: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
@@ -83,7 +71,6 @@ impl Probe {
         }
     }
 
-    /// A live proposal, ticked at the audit clock: 120s remaining.
     fn live() -> Self {
         let mut probe = Self::new();
         assert!(probe.host.enqueue(proposal_a()));
@@ -136,8 +123,6 @@ fn focused_key<S>(rt: &Runtime<S>) -> Option<String> {
         .and_then(|e| e.key)
 }
 
-/// Tab through the focus order until `key` is focused (at most 60 stops),
-/// so keyboard tests do not depend on the exact tab order.
 fn focus_by_tab<S>(rt: &mut Runtime<S>, key: &str) {
     for _ in 0..60 {
         if focused_key(rt).as_deref() == Some(key) {
@@ -209,12 +194,9 @@ fn assert_no_horizontal_overflow<S>(rt: &Runtime<S>, w: f32, label: &str) {
     );
 }
 
-// ---- state machine: fresh vectors -------------------------------------------
 
 #[test]
 fn audit_whitespace_only_id_and_sql_are_accepted_like_react_truthiness() {
-    // React drops only falsy `proposalId` / `sql` (`!proposal.proposalId`);
-    // a whitespace-only string is truthy there, so it must queue here too.
     let mut host = AiWriteProposalHostState::new();
     let mut p = proposal_a();
     p.proposal_id = " ".to_string();
@@ -225,9 +207,6 @@ fn audit_whitespace_only_id_and_sql_are_accepted_like_react_truthiness() {
 
 #[test]
 fn audit_requeue_after_drop_is_allowed_but_expiry_autodeny_is_not_rearmed() {
-    // React's `timedOutRef` is never cleared, so a re-queued id that
-    // expires again is NOT auto-denied a second time; the Rune `timed_out`
-    // set must match. Manual deny still works (allow stays blocked: expired).
     let mut host = AiWriteProposalHostState::new();
     assert!(host.enqueue(proposal_a()));
     assert!(host.tick(NOW_A + 120_000));
@@ -284,8 +263,6 @@ fn audit_remaining_seconds_boundaries() {
 
 #[test]
 fn audit_expiry_with_timezone_offset_parses() {
-    // `2027-01-16T16:00:00+08:00` is 08:00Z, i.e. NOW_A; React's
-    // `Date.parse` and RFC3339 agree here.
     let mut host = AiWriteProposalHostState::new();
     let mut p = proposal_a();
     p.expires_at = "2027-01-16T16:00:00+08:00".to_string();
@@ -310,10 +287,6 @@ fn audit_empty_and_garbage_expiry_expire_immediately() {
 
 #[test]
 fn audit_date_only_expiry_is_treated_as_expired() {
-    // Divergence note (non-blocking: the backend always emits RFC3339
-    // `to_rfc3339_opts(Secs, true)`): React's `Date.parse("2027-01-16")`
-    // yields midnight UTC, while RFC3339 parsing rejects a date-only
-    // string, so Rune reads it as expired at once.
     let mut host = AiWriteProposalHostState::new();
     let mut p = proposal_a();
     p.expires_at = "2027-01-16".to_string();
@@ -364,9 +337,6 @@ fn audit_failed_apply_can_be_retried_and_records_again() {
 
 #[test]
 fn audit_wrong_id_answers_do_not_drop_the_current_proposal() {
-    // Host-misuse contract: an answer naming another proposal clears
-    // `responding` but drops nothing (and an apply answer still shows its
-    // own receipt, as React's `setReceipt(applied)` would).
     let mut host = AiWriteProposalHostState::new();
     assert!(host.enqueue(proposal_a()));
     assert!(host.tick(NOW_A));
@@ -413,10 +383,6 @@ fn audit_queue_advances_and_open_epoch_only_bumps_on_empty_to_current() {
 
 #[test]
 fn audit_production_protected_does_not_block_allow_when_apply_allowed() {
-    // React parity: the allow guard is only `responding || expired ||
-    // !applyAllowed` — `productionProtected` shows a warning but does not
-    // disable the button. (The warning text says "never allow"; that is a
-    // React-level wording quirk, matched here, not a Rune divergence.)
     let mut host = AiWriteProposalHostState::new();
     let mut p = proposal_a();
     p.production_protected = true;
@@ -472,7 +438,6 @@ fn audit_sync_never_drains_the_outboxes_or_the_receipt() {
         ["audit-p1"],
         "sync must not drain or duplicate the deny outbox"
     );
-    // A receipt also survives repeated polls.
     let mut app = AppState::default();
     assert!(app.ai_write_proposal.enqueue(proposal_a()));
     assert!(app.ai_write_proposal.tick(NOW_A));
@@ -488,7 +453,6 @@ fn audit_sync_never_drains_the_outboxes_or_the_receipt() {
     assert_eq!(app.ai_write_proposal.apply_requests().len(), 1);
 }
 
-// ---- runtime render: fresh sizes / vectors ---------------------------------
 
 #[test]
 fn audit_dialog_role_label_and_all_react_testids() {
@@ -559,7 +523,6 @@ fn audit_geometry_1440x816_and_960x640_both_themes_no_overflow_no_overlap() {
                 y >= -0.5 && y + dh <= h + 0.5,
                 "panel inside the window vertically"
             );
-            // Header above body above footer, no overlap; deny left of allow.
             let header = element(&rt, "ai-write-proposal-header");
             let body = element_by_prefix(&rt, "ai-write-proposal-body-");
             let footer = element(&rt, "ai-write-proposal-footer");
@@ -578,7 +541,6 @@ fn audit_geometry_1440x816_and_960x640_both_themes_no_overflow_no_overlap() {
 
 #[test]
 fn audit_receipt_hidden_while_a_proposal_is_current() {
-    // React shows the receipt only when `receipt && !current`.
     let mut probe = Probe::live();
     probe.host.allow();
     probe
@@ -669,7 +631,6 @@ fn audit_long_sql_and_diff_stay_capped_and_the_dialog_fits_960x640() {
 
 #[test]
 fn audit_impact_counts_without_tables_and_with_tables() {
-    // No tables: bare counts, no separator, no warning when safe.
     let mut probe = Probe::live();
     probe.host = {
         let mut host = AiWriteProposalHostState::new();
@@ -685,7 +646,6 @@ fn audit_impact_counts_without_tables_and_with_tables() {
     assert!(!any_text(&rt, "破坏性语句：允许前请核对目标。"));
     assert!(!any_text(&rt, "数据变更没有 WHERE 子句，可能影响所有行。"));
 
-    // Several tables join with ", " exactly as React's `.join(', ')`.
     let mut probe = Probe::live();
     probe.host = {
         let mut host = AiWriteProposalHostState::new();
@@ -706,10 +666,6 @@ fn audit_remaining_line_counts_down_live_and_expires_in_view() {
         element_text(&rt, "ai-write-proposal-remaining"),
         "120 秒后过期"
     );
-    // Direct state mutation does not mark the runtime dirty (the view
-    // re-runs "only if state changed"), so force a rebuild through the
-    // runtime's own `settle_all` — an observation channel outside the
-    // component under test.
     rt.state.host.tick(NOW_A + 119_000);
     rt.settle_all();
     rt.frame(1.0 / 60.0);
@@ -726,9 +682,6 @@ fn audit_remaining_line_counts_down_live_and_expires_in_view() {
 
 #[test]
 fn audit_expired_deny_click_still_records_but_allow_click_records_nothing() {
-    // The expiry tick already auto-denied (responding is held), so release
-    // it with a failed answer first: the proposal stays queued and expired,
-    // and only then is the manual deny click meaningful.
     let mut probe = Probe::new();
     assert!(probe.host.enqueue(proposal_a()));
     assert!(probe.host.tick(NOW_A + 120_000));
@@ -745,7 +698,6 @@ fn audit_expired_deny_click_still_records_but_allow_click_records_nothing() {
 
 #[test]
 fn audit_receipt_zero_rows_is_not_unknown() {
-    // React branches on `rowCount == null`; 0 is a real count.
     let mut probe = Probe::live();
     probe.host.allow();
     let mut receipt = AiWriteApplyReceipt::new("audit-p1");
@@ -773,8 +725,6 @@ fn audit_dismissing_the_receipt_leaves_the_audit_toast() {
 
 #[test]
 fn audit_non_enter_key_on_a_dismiss_button_dismisses_nothing() {
-    // Covers the `else { false }` arm of both toasts' `on_key`: only
-    // Enter dismisses.
     let mut probe = Probe::live();
     probe.host.allow();
     probe
@@ -800,10 +750,6 @@ fn audit_shield_icons_are_the_registered_lucide_glyphs() {
 
 #[test]
 fn audit_all_react_i18n_keys_exist_including_the_error_keys() {
-    // The 22 keys the view asks for, plus the two the state machine's
-    // callers must pass (`respondFailed` on transport failure,
-    // `auditFailed` for a non-string audit payload) — all 24 from
-    // zh-CN/ai.ts.
     for key in [
         "ai.write.title",
         "ai.write.description",

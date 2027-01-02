@@ -1,5 +1,3 @@
-//! The shared connection import/export dialog and native file chooser callbacks.
-//! The view receives counts only. The desktop adapter owns parsing and saving.
 
 use std::{path::PathBuf, time::Duration};
 

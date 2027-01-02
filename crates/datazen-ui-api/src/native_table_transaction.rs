@@ -1,4 +1,3 @@
-//! Runtime jobs and snapshots for the Native table transaction toolbar.
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Operation {

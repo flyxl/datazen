@@ -1,7 +1,3 @@
-//! T546: `TablePendingChangesBar` + `TableTransactionControls` — the React test
-//! cases as view/state tests: staged counts, E2E keys, save/discard actions,
-//! busy/disabled gating, manual-tx lifecycle, lost-session recovery and rect
-//! geometry at both sizes in both palettes.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -110,7 +106,6 @@ fn assert_inside(rt: &Runtime<Scene>, size: (f32, f32), label: &str) {
     assert!(outside.is_empty(), "{label}: outside {outside:?}");
 }
 
-// ── pure rules ────────────────────────────────────────────────────────────────
 
 #[test]
 fn dirty_counts_off_page_is_clamped() {
@@ -137,7 +132,6 @@ fn summary_counts_use_exact_i18n_keys() {
     assert_eq!(bare.offpage_text(), None);
 }
 
-// ── pending bar ───────────────────────────────────────────────────────────────
 
 #[test]
 fn pending_bar_keeps_e2e_keys_and_counts() {
@@ -203,7 +197,6 @@ fn busy_pending_bar_actions_are_inert() {
     assert!(rt.state.actions.borrow().is_empty(), "a busy bar disables every action");
 }
 
-// ── transaction controls ─────────────────────────────────────────────────────
 
 #[test]
 fn read_only_panel_has_no_tx_controls() {
@@ -309,11 +302,7 @@ fn geometry_fits_both_sizes_in_both_themes() {
     }
 }
 
-// ── T546 independent audit (appended; reuses this module's helpers) ──────
 
-/// React pins `aria-busy={busy}` on the pending bar (`TablePendingChangesBar.tsx:243`).
-/// The port exposes the busy state as the bar's label; check that observable
-/// channel flips with the VM (the coder suite only checks that actions are inert).
 #[test]
 fn audit_busy_state_is_observable_on_the_bar() {
     let mut s = scene(true);
@@ -339,9 +328,6 @@ fn audit_busy_state_is_observable_on_the_bar() {
     assert_eq!(label, "false", "idle bar must not mark itself busy");
 }
 
-/// React renders the off-page segment when `counts.cellsOffPage > 0`
-/// (`:267-273`). The coder suite only checks its absence; pin its presence and
-/// exact count in the runtime tree.
 #[test]
 fn audit_offpage_segment_renders_with_the_exact_count() {
     let mut s = scene(true);
@@ -355,8 +341,6 @@ fn audit_offpage_segment_renders_with_the_exact_count() {
     );
 }
 
-/// React shows the manual-transaction hint only while in a transaction
-/// (`TablePendingChangesBar.tsx:196`). Pin that its Rune handle appears in tx.
 #[test]
 fn audit_manual_tx_hint_only_while_in_tx() {
     let mut s = scene(true);
@@ -374,8 +358,6 @@ fn audit_manual_tx_hint_only_while_in_tx() {
     assert!(!has_key(&rt, "table-tx-hint"), "no hint when not in a transaction");
 }
 
-/// React's transaction error banner is outside the `isEditable` guard
-/// (`TablePendingChangesBar.tsx:145-199`), so a read-only panel still shows it.
 #[test]
 fn audit_error_banner_shows_on_read_only_panel() {
     let mut s = scene(true);

@@ -1,4 +1,3 @@
-//! Read-only PHP primitives/arrays JSON preview. No object or reference resolution.
 use serde_json::{Map, Number, Value};
 use std::collections::BTreeSet;
 
@@ -119,8 +118,6 @@ impl<'a> Parser<'a> {
     fn number(&mut self) -> Result<Number, &'static str> {
         self.expect(b':')?;
         let raw = self.until(b';')?;
-        // JSON's decimal grammar is a deliberately strict finite subset of
-        // PHP double literals. Reject whitespace, overflow and special values.
         if raw.is_empty()
             || !raw
                 .iter()
@@ -177,8 +174,6 @@ impl<'a> Parser<'a> {
         self.expect(b':')?;
         let count = self.size()?;
         self.expect(b'{')?;
-        // Each pair consumes at least two nodes and at least six bytes
-        // (e.g. i:0;N;). Never reserve or walk a declared impossible count.
         if count > self.nodes / 2 {
             return Err(LIMIT);
         }

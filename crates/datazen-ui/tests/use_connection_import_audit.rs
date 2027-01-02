@@ -1,8 +1,3 @@
-//! Independent audit for T346: `useConnectionImport` hook port.
-//!
-//! Fill branches the coder does not drive: stale-generation guards on the
-//! other three answers, a no-file pick that must keep an existing selection,
-//! and the full derived widget-VM projection.
 
 use datazen_ui::components::connection::connection_import_fields::PasswordPolicy;
 use datazen_ui::components::connection::connection_share_dialog::{BrowseKind, ImportSource};
@@ -22,8 +17,6 @@ fn app_state() -> ImportState {
     ImportState::new(ImportSource::TablePlus, true)
 }
 
-/// The coder pins a stale `Detected` answer; the other generation-guarded
-/// answers (DetectFailed / BrowsePicked / BrowseFailed) must also be inert.
 #[test]
 fn stale_detect_and_browse_answers_are_all_ignored() {
     let mut state = app_state();
@@ -60,8 +53,6 @@ fn stale_detect_and_browse_answers_are_all_ignored() {
     assert_eq!(state.local_error(), "kept error", "a stale browse error is not reported");
 }
 
-/// React's `if (picked) setSelectedFile(picked)` leaves an existing selection
-/// untouched when the picker is dismissed.
 #[test]
 fn a_dismissed_file_picker_keeps_the_current_selection() {
     let mut state = ImportState::new(ImportSource::File, true);
@@ -75,8 +66,6 @@ fn a_dismissed_file_picker_keeps_the_current_selection() {
     assert!(!state.submitting(), "a dismissed picker ends submitting");
 }
 
-/// The widget VM mirrors every derived flag React returns, including busy,
-/// password-required on an encrypted file, and the caller-supplied inline bit.
 #[test]
 fn view_model_mirrors_all_derived_flags() {
     let mut state = ImportState::new(ImportSource::File, true);

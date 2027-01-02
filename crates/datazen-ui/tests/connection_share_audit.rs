@@ -1,16 +1,3 @@
-//! Independent tester audit for T137 (`ConnectionShareDialog`).
-//!
-//! Precise probes for branches the port's own tests leave open, judged against
-//! `ConnectionShareDialog.tsx` + `lib/connectionShareError.ts` and the T103
-//! `ConnectionImportFields` contract the dialog is supposed to reuse:
-//!
-//! 1. the complete 13-entry exact error table and every format-parameterised
-//!    branch, including branch-order precedence;
-//! 2. stale-epoch inertness for ALL five host event kinds, not just `Exported`;
-//! 3. import footer disable expressions under `submitting`/`detecting`;
-//! 4. React-faithful visibility of the import password field;
-//! 5. React-faithful placement of a backend export error (callback vs inline);
-//! 6. rect-based geometry with adversarial long content at both sizes/themes.
 
 use rune::{col, Cx, El, Env, Runtime};
 
@@ -92,7 +79,6 @@ fn assert_inside<S>(rt: &Runtime<S>, w: f32, h: f32, label: &str) {
 #[test]
 fn error_mapper_covers_the_full_exact_table_and_every_format_pattern() {
     let fallback = t("common.exportFailed");
-    // All 13 exact entries from connectionShareError.ts, in source order.
     let exact = [
         ("Password is required", "connShare.error.passwordRequired"),
         ("Password is required for encrypted connection import", "connShare.error.encryptedImportPasswordRequired"),
@@ -110,12 +96,9 @@ fn error_mapper_covers_the_full_exact_table_and_every_format_pattern() {
     ];
     for (raw, key) in exact {
         assert_eq!(translate_connection_share_error(raw, fallback), t(key), "exact: {raw}");
-        // Trim is applied before lookup, matching React's `const trimmed`.
         assert_eq!(translate_connection_share_error(&format!("  {raw}  "), fallback), t(key), "trimmed exact: {raw}");
     }
 
-    // Every FORMAT_LABEL drives each parameterised branch; a non-default label
-    // (DataGrip) falls through to the raw string, exactly as React does.
     for format in ["DataZen", "TablePlus", "Encrypted connection"] {
         let cases = [
             (format!("Password is required for {format} import"), "connShare.error.formatPasswordRequired"),
@@ -129,10 +112,6 @@ fn error_mapper_covers_the_full_exact_table_and_every_format_pattern() {
         for (raw, key) in cases {
             assert_eq!(translate_connection_share_error(&raw, fallback), t(key).replace("{format}", format), "{format}: {raw}");
         }
-        // Legacy hint wins over the plain decryption-failed branch, but only
-        // for DataZen: FORMAT_LABELS is ordered DataZen-first, so a TablePlus
-        // message containing "(Legacy DataZen)" resolves format=DataZen and
-        // falls through verbatim — exactly as React's `find` does.
         if format == "DataZen" {
             let legacy = format!("{format} decryption failed: wrong password or corrupt file (Legacy DataZen)");
             assert_eq!(translate_connection_share_error(&legacy, fallback), t("connShare.error.decryptionFailedLegacyHint").replace("{format}", format));
@@ -176,7 +155,6 @@ fn import_footer_disable_tracks_busy_and_detecting() {
     let mut scene = AuditScene::new(ShareMode::Import, ImportSource::File);
     scene.state.import.detecting = true;
     let rt = runtime(scene, (960.0, 640.0));
-    // React: cancel disabled = submitting || imp.submitting; primary = submitting || imp.busy.
     assert!(element(&rt, &format!("{ROOT}-cancel")).focusable, "detecting alone leaves cancel enabled");
     assert!(!element(&rt, &format!("{ROOT}-primary")).focusable, "detecting disables the primary (busy)");
 
@@ -187,9 +165,6 @@ fn import_footer_disable_tracks_busy_and_detecting() {
     assert!(!element(&rt, &format!("{ROOT}-primary")).focusable, "submitting disables primary");
 }
 
-/// REPRO D1 — React `ConnectionImportFields` mounts the password block only
-/// when `appImport || selectedFile !== null`. With a bare file source and no
-/// file chosen, the password field must be absent.
 #[test]
 fn import_file_mode_without_a_chosen_file_has_no_password_field() {
     let rt = runtime(AuditScene::new(ShareMode::Import, ImportSource::File), (960.0, 640.0));
@@ -199,9 +174,6 @@ fn import_file_mode_without_a_chosen_file_has_no_password_field() {
     );
 }
 
-/// REPRO D2 — React `handleExportSubmit`'s catch calls `onError(...)` only; it
-/// never writes `localError`, so no inline banner appears after a backend
-/// export failure. The host callback carries the mapped message.
 #[test]
 fn export_backend_failure_does_not_render_an_inline_error_banner() {
     let mut state = ShareState::new(ShareMode::Export, ImportSource::File);
@@ -221,10 +193,6 @@ fn export_backend_failure_does_not_render_an_inline_error_banner() {
 
 #[test]
 fn dialog_widths_are_independently_pinned_to_react_tailwind_points() {
-    // The coder's width test derives `expected_width` from WIDTH_IMPORT_APP /
-    // WIDTH_EXPORT themselves, so it stays green when a constant is mutated.
-    // These are the literal Tailwind values: sm=24rem=384, md=28rem=448,
-    // lg=32rem=512 (1rem = 16pt).
     let cases = [
         (ShareMode::Export, ImportSource::File, 384.0f32),
         (ShareMode::Import, ImportSource::File, 448.0),

@@ -1,4 +1,3 @@
-//! Mounted Settings controls with an isolated profile and synthetic OS theme events.
 use datazen_rune_host::{FileConnectionRepository, LiveAdapter};
 use datazen_ui::{start_shared_app_state, view, AppState};
 use rune::{Env, Runtime};
@@ -205,7 +204,6 @@ fn empty_language_pack_card_keeps_one_install_row_at_both_widths() {
         let title = rect("settings-language-packs-title");
         let row = rect("settings-language-packs-installed");
         let install = rect(INSTALL);
-        // React's empty card is a 19.5pt heading, 16pt gap and a 36pt row.
         assert!(
             (row[1] - title[1] - title[3] - 16.0).abs() <= 1.0,
             "{title:?} {row:?}"

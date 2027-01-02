@@ -1,40 +1,27 @@
-//! Resizable splitters (L2): a drag handle that changes one layout size and
-//! persists it through `Setting::Layout` once the gesture ends.
 
 use crate::AppState;
 use rune::{el, Drag, El, Phase, Tx};
 
 use crate::ui::palette;
 
-/// The direction a split bar divides space.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SplitAxis {
-    /// The bar runs vertically and the drag changes a width (left/right).
     Vertical,
-    /// The bar runs horizontally and the drag changes a height (up/down).
     Horizontal,
 }
 
-/// Clamp a drag to a new size in integer points. `travel` is the pointer
-/// travel along the split axis in window points (positive = right/down,
-/// negative = left/up), `start` is the size held at the press, and the result
-/// stays inside `[min, max]`.
 pub fn size_after_drag(travel: f32, start: u32, min: u32, max: u32) -> u32 {
     let (lo, hi) = if min <= max { (min, max) } else { (max, min) };
     let size = start as f32 + travel;
     size.round().clamp(lo as f32, hi as f32) as u32
 }
 
-/// The step a keyboard nudge moves the split, in points: arrows move one,
-/// Page keys move ten (rune's `on_step` already maps keys to ±1/±10).
 pub fn size_after_step(current: u32, delta: i32, min: u32, max: u32) -> u32 {
     let (lo, hi) = if min <= max { (min, max) } else { (max, min) };
     let size = current as i64 + delta as i64;
     size.clamp(lo as i64, hi as i64) as u32
 }
 
-/// The size in effect for one region: a drag in progress shows its preview,
-/// otherwise the persisted setting, otherwise the built-in default.
 pub fn splitter_size(state: &AppState, key: &str, default: u32) -> u32 {
     if let Some((region, value)) = &state.splitter_preview {
         if region == key {
@@ -44,7 +31,6 @@ pub fn splitter_size(state: &AppState, key: &str, default: u32) -> u32 {
     state.layout_size(key).unwrap_or(default)
 }
 
-/// The key stored in `Drag::data` and the preview slot while a gesture runs.
 fn begin_drag(state: &mut AppState, key: &str, start: u32, drag: &mut Drag) {
     drag.data = start as f32;
     state.splitter_preview = Some((key.to_string(), start));
@@ -57,15 +43,11 @@ fn drag_travel(axis: SplitAxis, drag: &Drag) -> f32 {
     }
 }
 
-/// Apply a move: keep the press-start in `drag.data` and publish the live
-/// preview size.
 fn apply_move(state: &mut AppState, key: &str, value: u32, start: u32, drag: &mut Drag) {
     drag.data = start as f32;
     state.splitter_preview = Some((key.to_string(), value));
 }
 
-/// Finish a gesture: `None` means cancelled (discard the preview), `Some`
-/// commits the size.
 pub fn finish_drag(state: &mut AppState, key: &str, commit: Option<u32>) {
     state.splitter_preview = None;
     if let Some(value) = commit {
@@ -73,7 +55,6 @@ pub fn finish_drag(state: &mut AppState, key: &str, commit: Option<u32>) {
     }
 }
 
-/// The committed size for a finished gesture, or `None` when cancelled.
 pub fn drag_commit(cancelled: bool, travel: f32, start: u32, min: u32, max: u32) -> Option<u32> {
     if cancelled {
         None
@@ -82,8 +63,6 @@ pub fn drag_commit(cancelled: bool, travel: f32, start: u32, min: u32, max: u32)
     }
 }
 
-/// Build the drag handle for one split. `key` names the region in the layout
-/// settings; `default` is the size before the first resize.
 pub fn splitter_handle(
     state: &AppState,
     key: &'static str,
@@ -95,8 +74,6 @@ pub fn splitter_handle(
     splitter_handle_inner(state, key, axis, min, max, default, false, None)
 }
 
-/// A splitter whose stored preference may already be clamped by the current
-/// layout. Start the gesture at the rendered pane size, not the stale request.
 pub(crate) fn splitter_handle_at_layout(
     state: &AppState,
     key: &'static str,
@@ -109,10 +86,6 @@ pub(crate) fn splitter_handle_at_layout(
     splitter_handle_inner(state, key, axis, min, max, default, false, Some(rendered))
 }
 
-/// The drag handle for a panel on the right edge (T009-S7: the AI
-/// aside). Dragging left grows it — React's `useResizable({ reverse:
-/// true })` on the AI sidebar — so the travel sign flips, and the
-/// keyboard step flips with it.
 pub fn splitter_handle_reversed(
     state: &AppState,
     key: &'static str,
@@ -124,8 +97,6 @@ pub fn splitter_handle_reversed(
     splitter_handle_inner(state, key, axis, min, max, default, true, None)
 }
 
-/// Only the Query Library's single-pane handle can change ownership
-/// from an independent toolbar action while a drag is held.
 struct QuerySidebarDragOwner {
     viewport: crate::query_editor_tabs::QueryEditorViewport,
     epoch: u64,
@@ -143,8 +114,6 @@ impl QuerySidebarDragOwner {
         state.query_sidebar_drag_epoch == self.epoch
             && self.viewport.owns_current_query(state)
             && state.query_sidebar_has_splitter()
-            // A re-mounted handle can have the same Rune path. It must not
-            // accept a Move/Up if it never accepted an owned Down.
             && (matches!(phase, Phase::Down)
                 || state.splitter_preview.as_ref().is_some_and(|(key, _)| {
                     key == crate::constants::QUERY_SIDEBAR_WIDTH_KEY || key == crate::constants::QUERY_HISTORY_HEIGHT_KEY
@@ -179,9 +148,6 @@ fn splitter_handle_inner(
         SplitAxis::Horizontal => handle.w_full().h(1.0),
     };
 
-    // Drag resizes: Down seeds the start, Move previews, Up persists (or the
-    // cancel path discards the preview). A reversed handle (right-edge
-    // panel) grows when the pointer travels left, so the travel flips.
     let query_sidebar = key == crate::constants::QUERY_SIDEBAR_WIDTH_KEY
         || key == crate::constants::QUERY_HISTORY_HEIGHT_KEY;
     let query_owner = query_sidebar
@@ -214,19 +180,14 @@ fn splitter_handle_inner(
         }
     });
 
-    // A double press resets the region to its built-in default.
     handle = handle.on_double_press(move |s: &mut AppState| {
         s.splitter_preview = None;
         let _ = s.set_layout_size(key, default);
     });
 
-    // Keyboard micro-adjust (arrows ±1, Page ±10) and ends (Home/End).
     handle = handle
         .on_step(move |s: &mut AppState, delta: i32, _: &mut Tx| {
             let current = rendered.unwrap_or_else(|| splitter_size(s, key, default));
-            // For a horizontal bar, "down" (rune: -1) should grow the pane below,
-            // so flip the sign to keep arrow direction intuitive. A reversed
-            // vertical bar (right-edge panel) flips the same way: Left grows it.
             let flip = matches!(axis, SplitAxis::Horizontal) != reverse;
             let delta = if flip { -delta } else { delta };
             let value = size_after_step(current, delta, min, max);
@@ -342,7 +303,6 @@ mod tests {
             "preview wins while dragging"
         );
 
-        // Cancelled gesture: no commit, preview cleared, persisted value stands.
         assert_eq!(drag_commit(true, 60.0, 280, 200, 500), None);
         finish_drag(&mut state, "navigator-width", None);
         assert_eq!(state.splitter_preview, None);
@@ -364,7 +324,6 @@ mod tests {
     fn reset_restores_the_default() {
         let mut state = AppState::default();
         state.set_layout_size("navigator-width", 340).unwrap();
-        // A double press resets: drop preview and persist the default.
         state.splitter_preview = Some(("navigator-width".into(), 360));
         finish_drag(&mut state, "navigator-width", Some(280));
         assert_eq!(state.layout_size("navigator-width"), Some(280));

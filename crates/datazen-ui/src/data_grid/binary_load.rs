@@ -1,4 +1,3 @@
-//! Native file selection and confirmation for a captured binary cell.
 use std::sync::Arc;
 
 use datazen_ui_api::NATIVE_BINARY_CELL_EXTENSIONS;

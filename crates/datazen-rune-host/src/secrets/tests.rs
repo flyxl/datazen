@@ -24,7 +24,6 @@ fn the_file_backend_round_trips_and_restricts_the_file() {
     let dir = temp_dir("file-backend");
     let key = load_or_create_master_key(&dir, KeyBackend::File).unwrap();
     assert_eq!(key.len(), 32);
-    // The same key comes back on the next load.
     assert!(load_or_create_master_key(&dir, KeyBackend::File).unwrap() == key);
     #[cfg(unix)]
     {
@@ -51,7 +50,6 @@ fn an_empty_keychain_cannot_silently_replace_a_missing_key_or_opt_in_to_a_file()
     assert!(unwritable.is_err());
     assert!(!key_file_path(dir.path()).exists());
 
-    // An actual rescue file survives a failed keychain write or a conflicting key.
     let original = load_from_file(dir.path(), true).unwrap();
     let rescued = resolve_keyring_key(dir.path(), Err(Error::NoEntry), false, |_| {
         Err(Error::NoDefaultStore)
@@ -79,8 +77,6 @@ fn a_keyring_that_cannot_be_reached_fails_closed_without_a_legacy_key() {
     );
     assert!(!key_file_path(&dir).exists(), "no key file appeared");
 
-    // The legacy .key file is the escape hatch: with one, the keyring
-    // backend loads it.
     let key = load_or_create_master_key(&dir, KeyBackend::File).unwrap();
     let rescued = unavailable_keyring(&dir, false).unwrap();
     assert!(

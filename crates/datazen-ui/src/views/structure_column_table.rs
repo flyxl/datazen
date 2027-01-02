@@ -1,12 +1,3 @@
-//! `StructureColumnTable`, ported 1:1 from
-//! `packages/frontend/src/windows/connection/structure/StructureColumnTable.tsx`.
-//!
-//! A form table over column drafts: name / type / nullable / primary key /
-//! unique (create mode) / default / comment (when configured) plus a grip and
-//! a remove button. Driver capability hints decide which controls are enabled;
-//! every edit is emitted as a host action (no fake IPC). Rune has no native
-//! drag payload, so drag intents carry the row index only.
-//!
 
 use crate::ui::prelude::*;
 use rune_kit::SortDir;
@@ -20,7 +11,6 @@ use crate::ui::bind_action as emit;
 use crate::ui::toggle::Checkbox;
 
 const ROOT: &str = "structure-column-table";
-// Keep header and controls on the same column widths at every viewport size.
 const GRIP_WIDTH: f32 = 22.0;
 const NAME_WIDTH: f32 = 140.0;
 const TYPE_WIDTH: f32 = 160.0;
@@ -34,16 +24,13 @@ use crate::structure_editor::control_hints::CONTROL_DISABLED_KEY as DISABLED_KEY
 
 pub use crate::structure_editor::StructureChangeMode as EditorMode;
 
-// The same driver-declared capability and control mapping as the parent.
 pub use crate::structure_editor::control_hints::cap_enabled;
 pub use crate::structure_editor::{StructureCapabilities, StructureCapabilityFlag as Capability};
 
-/// React `controlDisabledKey` (always `structEditor.capDisabled`).
 pub fn control_disabled_key() -> &'static str {
     DISABLED_KEY
 }
 
-/// One editable cell's field, for the host's `TextEdit` accessor.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ColumnField {
     Name,
@@ -52,7 +39,6 @@ pub enum ColumnField {
     Comment,
 }
 
-/// One staged patch, mirroring React's `Partial<StructureColumnDraft>` writes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ColumnPatch {
     Name(String),
@@ -64,7 +50,6 @@ pub enum ColumnPatch {
     Comment(Option<String>),
 }
 
-/// One `StructureColumnDraft` row.
 #[derive(Clone, Debug, Default)]
 pub struct ColumnDraft {
     pub id: String,
@@ -77,7 +62,6 @@ pub struct ColumnDraft {
     pub comment: TextEdit,
 }
 
-/// React `StructureEditorUiConfig` subset this table reads.
 #[derive(Clone, Debug, Default)]
 pub struct UiConfig {
     pub show_comment: bool,
@@ -85,7 +69,6 @@ pub struct UiConfig {
     pub default_column_type: String,
 }
 
-/// Full view snapshot for one table.
 #[derive(Clone, Debug, Default)]
 pub struct StructureColumnTableVm {
     pub mode: EditorMode,
@@ -126,7 +109,6 @@ impl StructureColumnTableVm {
         cap_enabled(caps, control)
     }
 
-    /// React's rendered row order after the host-owned sort.
     pub fn row_order(&self) -> Vec<usize> {
         let mut order: Vec<usize> = (0..self.columns.len()).collect();
         if let Some((column, dir)) = self.sort {
@@ -150,7 +132,6 @@ impl StructureColumnTableVm {
     }
 }
 
-/// Every intent the table emits.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum StructureColumnAction {
     Update { id: String, patch: ColumnPatch },
@@ -165,7 +146,6 @@ pub enum StructureColumnAction {
 pub(super) type ActionFn<S> = Rc<dyn Fn(&mut S, StructureColumnAction) + 'static>;
 pub(super) type EditFn<S> = Rc<dyn for<'b> Fn(&'b mut S, &str, ColumnField) -> &'b mut TextEdit>;
 
-/// Build the table into one column.
 pub fn build<S: 'static>(
     vm: &StructureColumnTableVm,
     caps: Option<&StructureCapabilities>,
@@ -526,8 +506,6 @@ fn text_field<S: 'static>(
             input = input.disabled(true);
         }
     } else {
-        // React sets disabled={!canRename} etc.; a capability-denied input
-        // must not take a caret or mutate the draft.
         input = input.disabled(true);
     }
     let width = match field {

@@ -1,9 +1,3 @@
-//! T360 audit: the MemorySection port, verified against the React
-//! source re-read line by line
-//! (`windows/settings/MemorySection.tsx` — the expectations below are
-//! re-derived from its JSX and handlers). Element evidence comes from
-//! `Runtime::elements()`, presses go through real pointer events (the
-//! `ai_settings_section_audit` harness pattern).
 
 use datazen_ui_api::{
     AiMemoryEntry, AiMemoryKind, AiMemoryListParams, AiMemoryScopeKind, AiMemorySensitivity,
@@ -16,9 +10,6 @@ use datazen_ui::views::memory_section_state::{
     MemoryExportFormat, MemorySectionState, MEMORY_EXTRACTION_TOKEN_ESTIMATE, MEMORY_PAGE_LIMIT,
 };
 
-/// The edit lenses as fn items (the Option-borrow chain cannot be a
-/// closure literal); the fallback arm covers a closed form (the
-/// fields do not render then, so the lens never fires).
 fn edit_subject_lens(s: &mut AuditState) -> &mut TextEdit {
     match s.section.editing.as_mut() {
         Some(edit) => &mut edit.subject,
@@ -76,7 +67,6 @@ struct AuditState {
     section: MemorySectionState,
     dark: bool,
     loads: Vec<AiMemoryListParams>,
-    // the host's records
     toggles: Vec<bool>,
     enables_confirmed: usize,
     enables_cancelled: usize,
@@ -100,8 +90,6 @@ struct AuditState {
     edits_begun: Vec<String>,
     edits_cancelled: usize,
     exports: Vec<MemoryExportFormat>,
-    /// The edit lenses' closed-form arm (never read — the fields do
-    /// not render without an open edit).
     edit_fallback: TextEdit,
 }
 
@@ -233,8 +221,6 @@ fn view(s: &AuditState, _cx: &mut rune::Cx<AuditState>) -> El {
     .on_merge_selected(|s| {
         s.merges += 1;
         if let Some((ids, patch)) = s.section.merge_request() {
-            // Test-only accepted typed update followed by accepted deletes;
-            // the first candidate's subject remains unchanged as in the host.
             let first = s
                 .section
                 .entries
@@ -281,8 +267,6 @@ fn view(s: &AuditState, _cx: &mut rune::Cx<AuditState>) -> El {
 }
 
 fn rt(scene: AuditState) -> Runtime<AuditState> {
-    // The section is tall (settings + org + the entries list); a tall
-    // viewport keeps the lower rows pressable.
     let mut rt = Runtime::new(
         scene,
         view,
@@ -319,9 +303,7 @@ fn press(rt: &mut Runtime<AuditState>, key: &str) {
     settle(rt);
 }
 
-// ---- the pure rules ----------------------------------------------------------
 
-/// The real typed request carries the complete filters in both list and search.
 #[test]
 fn the_load_plan_picks_the_face_and_carries_the_filters() {
     let mut state = MemorySectionState::new(memory());
@@ -352,12 +334,9 @@ fn the_load_plan_picks_the_face_and_carries_the_filters() {
     assert_eq!(params.status, Some(AiMemoryStatus::Candidate));
 }
 
-/// `apply_loaded`: the tombstone guard, the search-mode client
-/// filters, the selection prune.
 #[test]
 fn apply_loaded_guards_tombstones_and_filters_in_search_mode() {
     let mut state = MemorySectionState::new(memory());
-    // A deleted id never flashes back.
     state.deleted_ids.insert("gone".to_owned());
     state.selected.insert("kept".to_owned());
     state.selected.insert("dropped".to_owned());
@@ -366,7 +345,6 @@ fn apply_loaded_guards_tombstones_and_filters_in_search_mode() {
         entry("kept", "Kept", AiMemoryStatus::Active, 0.9),
         entry("dropped", "Not on page", AiMemoryStatus::Active, 0.9),
     ];
-    // Deliver WITHOUT dropped on the page: the selection prunes.
     state.apply_loaded(vec![page[0].clone(), page[1].clone()], false);
     assert_eq!(state.entries.len(), 1);
     assert_eq!(state.entries[0].id, "kept");
@@ -376,7 +354,6 @@ fn apply_loaded_guards_tombstones_and_filters_in_search_mode() {
         "the selection prunes to the visible rows"
     );
 
-    // Search mode: the client-side connection/kind filters compose.
     state.connection_filter = "conn-b".to_owned();
     state.apply_loaded(
         vec![
@@ -396,29 +373,23 @@ fn apply_loaded_guards_tombstones_and_filters_in_search_mode() {
         state.entries.is_empty(),
         "the kind filter applies in search mode too"
     );
-    // List mode does NOT client-filter (the IPC already did).
     state.kind_filter = String::new();
     state.apply_loaded(vec![entry("a", "A", AiMemoryStatus::Active, 0.9)], false);
     assert_eq!(state.entries.len(), 1);
 }
 
-/// The first-use gate, the candidate projections, the merge plan.
 #[test]
 fn the_first_use_gate_and_the_merge_plan() {
     let mut state = MemorySectionState::new(memory());
-    // Enabling without the acknowledgement opens the card instead.
     assert!(!state.toggle_enabled(true));
     assert!(state.pending_enable);
     assert!(!state.memory.enabled, "no write yet");
-    // The confirm writes enabled + acknowledged together.
     let next = state.confirm_enable();
     assert!(next.enabled && next.privacy_acknowledged);
     assert!(!state.pending_enable);
-    // A later enable writes directly.
     state.memory = next;
     assert!(state.toggle_enabled(true));
 
-    // The candidate projections.
     state.entries = vec![
         entry("c1", "C1", AiMemoryStatus::Candidate, 0.7),
         entry("c2", "C2", AiMemoryStatus::Candidate, 0.9),
@@ -439,9 +410,6 @@ fn the_first_use_gate_and_the_merge_plan() {
     state.selected.insert("c3".to_owned());
     assert!(state.all_selected());
 
-    // The merge plan: two chosen candidates merge; the merged content
-    // dedups trimmed contents joined by a blank line, the first keeps
-    // its subject, max confidence, active.
     let mut chosen_two = state.clone();
     chosen_two.entries = vec![
         entry("m1", "M1", AiMemoryStatus::Candidate, 0.7),
@@ -457,18 +425,14 @@ fn the_first_use_gate_and_the_merge_plan() {
     assert_eq!(ids, ["m1", "m2"], "first updates, the rest delete");
     assert_eq!(patch.subject, None, "the host keeps the first subject");
     assert_eq!(chosen_two.entries[0].subject, "M1");
-    // React trims the WHOLE content and dedups exact text; partial paragraphs
-    // do not collapse.
     assert_eq!(patch.content.as_deref(), Some("one\n\ntwo\n\n one"));
     assert_eq!(patch.confidence, Some(0.9), "max confidence");
     assert_eq!(patch.status, Some(AiMemoryStatus::Active));
-    // Below two: nothing.
     let mut one = chosen_two.clone();
     one.selected.remove("m2");
     assert!(one.merge_request().is_none());
 }
 
-/// The delete tombstones and the connection options union.
 #[test]
 fn deletes_tombstone_and_connection_options_union() {
     let mut state = MemorySectionState::new(memory());
@@ -481,8 +445,6 @@ fn deletes_tombstone_and_connection_options_union() {
     assert_eq!(state.entries.len(), 1, "the row drops immediately");
     assert!(!state.selected.contains("d1"));
     assert!(state.deleted_ids.contains("d1"));
-    // A racing refresh delivering the row again keeps it gone (the
-    // page also carries the survivor).
     state.apply_loaded(
         vec![
             entry("d1", "D1", AiMemoryStatus::Active, 0.9),
@@ -493,7 +455,6 @@ fn deletes_tombstone_and_connection_options_union() {
     assert_eq!(state.entries.len(), 1, "the tombstone guards the race");
     assert_eq!(state.entries[0].id, "d2");
 
-    // connectionOptions: known ∪ the entries' unknown ids (id as label).
     state.entries.push({
         let mut e = entry("d3", "D3", AiMemoryStatus::Active, 0.9);
         e.connection_id = Some("unknown-conn".to_owned());
@@ -504,7 +465,6 @@ fn deletes_tombstone_and_connection_options_union() {
     assert!(options.contains(&("unknown-conn".to_owned(), "unknown-conn".to_owned())));
 }
 
-/// The export notice and the constants.
 #[test]
 fn the_export_arms_the_notice() {
     assert_eq!(MEMORY_PAGE_LIMIT, 200);
@@ -547,9 +507,7 @@ fn rejected_memory_settings_and_failed_reads_do_not_report_success() {
     assert!(state.notice.is_none());
 }
 
-// ---- the element evidence ------------------------------------------------------
 
-/// The mount shape with an empty store.
 #[test]
 fn mount_renders_the_settings_card_and_empty_states() {
     let rt = rt(AuditState::empty());
@@ -586,32 +544,23 @@ fn mount_renders_the_settings_card_and_empty_states() {
     assert!(!has(&rt, "ai-memory-list"), "no list without entries");
 }
 
-/// The first-use flow: the enable press opens the card, confirm
-/// writes, the cost line follows auto-learn.
 #[test]
 fn the_first_use_card_flows() {
     let mut rt = rt(AuditState::empty());
-    // The enable press opens the card (no write yet). The toggle
-    // row's pressable is its switch element.
     press(&mut rt, "ai-memory-enabled-switch");
     assert!(has(&rt, "ai-memory-first-use"));
     assert!(!rt.state.section.memory.enabled, "no write yet");
-    // Cancel closes without writing.
     press(&mut rt, "ai-memory-first-use-cancel");
     assert!(!has(&rt, "ai-memory-first-use"));
-    // Again, this time confirm.
     press(&mut rt, "ai-memory-enabled-switch");
     press(&mut rt, "ai-memory-first-use-confirm");
     assert!(rt.state.section.memory.enabled);
     assert!(rt.state.section.memory.privacy_acknowledged);
     assert!(!has(&rt, "ai-memory-disabled-note"));
-    // Auto-learn on shows the cost line.
     press(&mut rt, "ai-memory-auto-learn-switch");
     assert!(has(&rt, "ai-memory-auto-learn-cost"));
 }
 
-/// The rows: badges, the candidate actions, the stale badge, the
-/// conflict badge, the edit flow.
 #[test]
 fn the_rows_render_their_badges_and_actions() {
     let mut scene = AuditState::empty();
@@ -636,13 +585,10 @@ fn the_rows_render_their_badges_and_actions() {
         "a stale row has no candidate actions"
     );
 
-    // The candidate confirm fires.
     press(&mut rt, "ai-memory-confirm-c1");
     assert_eq!(rt.state.entry_confirms, ["c1".to_owned()]);
-    // The stale review fires.
     press(&mut rt, "ai-memory-review-stale-s1");
     assert_eq!(rt.state.reviewed, ["s1".to_owned()]);
-    // The edit flow: pencil → form → save.
     press(&mut rt, "ai-memory-edit-c1");
     assert!(has(&rt, "ai-memory-edit-form-c1"));
     assert!(has(&rt, "ai-memory-edit-subject"));
@@ -650,13 +596,11 @@ fn the_rows_render_their_badges_and_actions() {
     press(&mut rt, "ai-memory-edit-save");
     assert_eq!(rt.state.rows_updated, ["c1".to_owned()]);
     assert!(!has(&rt, "ai-memory-edit-form-c1"), "the form closed");
-    // The delete tombstones.
     press(&mut rt, "ai-memory-delete-s1");
     assert!(!has(&rt, "ai-memory-row-s1"));
     assert!(rt.state.section.deleted_ids.contains("s1"));
 }
 
-/// The select-all bar and delete-selected.
 #[test]
 fn the_select_all_bar_and_delete_selected() {
     let mut scene = AuditState::empty();
@@ -677,8 +621,6 @@ fn the_select_all_bar_and_delete_selected() {
     assert!(has(&rt, "ai-memory-empty"), "the empty state shows");
 }
 
-/// The candidates bar: the count badge, confirm-all disabled without
-/// candidates, show-candidates when the stats know more.
 #[test]
 fn the_candidates_bar_follows_its_rules() {
     let mut scene = AuditState::empty();
@@ -689,13 +631,9 @@ fn the_candidates_bar_follows_its_rules() {
         .by_status
         .insert("candidate".to_owned(), 5);
     let first = rt(scene.clone());
-    // No candidates on the page, but the stats count them: the
-    // show-candidates escape hatch appears.
     assert!(has(&first, "ai-memory-show-candidates"));
-    // Confirm-all is disabled (no candidate rows).
     assert!(has(&first, "ai-memory-confirm-all"));
 
-    // With two candidates both selected, merge-selected fires.
     scene.section.entries = vec![
         entry("c1", "C1", AiMemoryStatus::Candidate, 0.7),
         entry("c2", "C2", AiMemoryStatus::Candidate, 0.8),
@@ -706,8 +644,6 @@ fn the_candidates_bar_follows_its_rules() {
     assert!(has(&rt, "ai-memory-merge-selected"));
     press(&mut rt, "ai-memory-merge-selected");
     assert_eq!(rt.state.merges, 1);
-    // The merged-away row disappears after accepted host deletion, never on
-    // initial click alone. The typed host reload retains the first row.
     assert!(rt.state.section.deleted_ids.contains("c2"));
     assert_eq!(rt.state.section.entries.len(), 1);
     assert_eq!(rt.state.section.entries[0].id, "c1");
@@ -717,7 +653,6 @@ fn the_candidates_bar_follows_its_rules() {
     assert!(rt.state.section.selected.is_empty());
 }
 
-/// The org list rows and the exports.
 #[test]
 fn the_org_list_and_exports() {
     let mut scene = AuditState::empty();

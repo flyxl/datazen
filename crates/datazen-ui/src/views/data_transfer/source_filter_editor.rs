@@ -1,68 +1,4 @@
-//! T202: `windows/data-transfer/SourceFilterEditor.tsx` ported to Rune.
-//!
-//! The structured, parameterized source row filter of a table mapping:
-//! a list of `column / operator / value` conditions with an `and`/`or`
-//! switch, an add button, and a per-row remove. The Data Sync window
-//! reuses the same editor and carries a `recordset` alongside (a sync-only
-//! row range the predicate editor must preserve while the user edits the
-//! filter).
-//!
-//! ## The update chain (verbatim from React)
-//!
-//! * Adding appends `{ column: columns[0], operator: 'eq', value: '' }`;
-//!   with no columns at all nothing is added (React returns early) and the
-//!   button is disabled for the same condition.
-//! * A non-empty condition list rebuilds the filter with the **logic
-//!   preserved, defaulting to `and`** (`filter?.logic ?? 'and'`) and the
-//!   recordset preserved; an emptied list keeps `{ filters: [], recordset
-//!   }` while a recordset is still present, and reports `undefined` (Rust
-//!   `None`) otherwise.
-//! * Switching an operator to `isNull` / `isNotNull` clears the value
-//!   (those operators carry none); switching back restores `''` when the
-//!   condition had no value (`condition.value ?? ''`).
-//! * Every mutation routes through one `apply` chain, whose `disabled`
-//!   gate is **defence in depth, not a fix** — the load-bearing gate is
-//!   the parent's commit (`ColumnMappingEditor.commit` in React, proven
-//!   by mutant N4 there). Removing this one changes no behaviour; the
-//!   React source says so in place and the port repeats it so nobody
-//!   "fixes" it later.
-//!
-//! ## Keys
-//!
-//! | part | key |
-//! |---|---|
-//! | root (React test id) | `data-transfer-source-filter` |
-//! | header (internal) | `…-header` |
-//! | add button (internal) | `…-add` |
-//! | logic row (internal) | `…-logic-row` |
-//! | logic select (React test id) | `data-transfer-source-filter-logic` |
-//! | empty-state paragraph (internal) | `…-empty` |
-//! | rows root (internal) | `…-rows` |
-//! | one condition row (internal) | `…-row-<index>` |
-//! | column select (internal) | `…-row-<index>-column` |
-//! | operator select (internal) | `…-row-<index>-operator` |
-//! | value input (internal) | `…-row-<index>-value` |
-//! | remove button (internal) | `…-row-<index>-remove` |
-//!
-//! ## Documented deviations from React
-//!
-//! * **The value field commits on Enter, not per keystroke.** React's
-//!   controlled `<Input>` fires the whole `onChange` chain on every key;
-//!   Rune's `TextEdit` is the host-held draft itself and an in-place edit
-//!   callback cannot re-enter the state mutably mid-keystroke, so the
-//!   commit point is Enter. The field always shows the host's draft.
-//! * **`FilterCondition.value` is `Option<Value>`** (the shared
-//!   `table_data_connection_state` mirror): React's `string | number |
-//!   boolean | undefined` maps to `Some(Value)` of the matching JSON kind,
-//!   `undefined` (the `isNull` pair) maps to `None`.
-//! * **The operator list is this editor's fixed ten**, not the
-//!   type-driven intersection a query filter computes: the React source
-//!   hard-codes `OPERATORS` the same way.
-//! * **`space-y-2` / `space-y-1`** become `gap(8.0)` / `gap(4.0)`
-//!   columns; `!h-7` selects and inputs are 28pt.
 
-// The live Transfer and Sync scope owners bind the same editor to their
-// selected table's SourceDraft.
 
 use crate::ui::prelude::*;
 use std::rc::Rc;
@@ -73,7 +9,6 @@ use crate::table_data_connection_state::{FilterCondition, FilterLogic};
 use crate::ui::select::Select;
 use crate::views::TransferRecordset;
 
-/// The ten operators the React source hard-codes (`OPERATORS`).
 pub const OPERATORS: [&str; 10] = [
     "eq",
     "ne",
@@ -87,21 +22,13 @@ pub const OPERATORS: [&str; 10] = [
     "isNotNull",
 ];
 
-/// React `StructuredSourceFilter` (`SourceFilterEditor.tsx:22-27`): the
-/// structured filter this editor edits, with the sync-only recordset the
-/// predicate editor must preserve.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct StructuredSourceFilter {
     pub filters: Vec<FilterCondition>,
-    /// `Some` = the React `logic` field (`'and'` | `'or'`); `None` lets the
-    /// update chain default it to `'and'`.
     pub logic: Option<FilterLogic>,
-    /// Sync-only row range; preserved while editing the predicate.
     pub recordset: Option<TransferRecordset>,
 }
 
-/// React's operator-change value rule: `undefined` for the null pair,
-/// otherwise `condition.value ?? ''`.
 fn value_for_operator_change(
     condition: &FilterCondition,
     operator: &str,
@@ -118,17 +45,11 @@ fn value_for_operator_change(
     }
 }
 
-/// The host-held value drafts of the current condition list: the `&[TextEdit]`
-/// slice borrows the drafts for this frame, and `bind` locates the same
-/// draft mutably when the field reports an edit. The host keeps the slice
-/// in step with the condition list (same length, same order).
 pub struct ValueDrafts<S: 'static> {
     pub edits: Vec<TextEdit>,
-    /// Locates one condition's draft in the host state.
     pub bind: Rc<dyn for<'b> Fn(&'b mut S, usize) -> &'b mut TextEdit>,
 }
 
-/// The host tracks one open listbox per source filter editor.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SourceFilterSelect {
     Logic,
@@ -136,8 +57,6 @@ pub enum SourceFilterSelect {
     Operator(usize),
 }
 
-/// The editor builder. `S` is the host state that owns the filter (and,
-/// if value drafts are supplied, the drafts) and the open select slot.
 pub struct SourceFilterEditor<S: 'static> {
     columns: Vec<String>,
     filter: Option<StructuredSourceFilter>,
@@ -164,31 +83,20 @@ impl<S: 'static> SourceFilterEditor<S> {
     }
 
     crate::ui::setters! {
-        /// The open select, from the host's slot (React's listbox is
-        /// DOM-local; the host mirrors it, exactly like the filter panel does).
         pub open: Option<SourceFilterSelect>;
-        /// React `disabled`: held inert while the transfer job prepares.
         pub disabled: bool;
     }
 
     crate::ui::callbacks! {
-        /// The host records which select opened.
         on_toggle(&mut S, SourceFilterSelect);
-        /// The host clears the slot when any select closes.
         on_close(&mut S);
-        /// React `onChange(filter | undefined)`.
         on_change(&mut S, Option<StructuredSourceFilter>);
     }
 
     crate::ui::setters! {
-        /// The value drafts of the current condition list (one per condition,
-        /// in order). Without them the rows still render, minus the value
-        /// inputs — the same shape as a React mount whose draft state has not
-        /// been wired yet.
         pub value_drafts: ValueDrafts<S> => Some;
     }
 
-    /// The editor on its own kit root.
     pub fn build(self, dark: bool) -> El {
         let k = kit(dark);
         let mut layer = Vec::new();
@@ -196,8 +104,6 @@ impl<S: 'static> SourceFilterEditor<S> {
         rune_kit::root(root, layer)
     }
 
-    /// The same editor without its kit root (for a parent that roots the
-    /// overlay once).
     pub fn build_inner(self, dark: bool, k: &Kit, layer: &mut Vec<El>) -> El {
         let conditions = self
             .filter
@@ -226,8 +132,6 @@ impl<S: 'static> SourceFilterEditor<S> {
         root
     }
 
-    /// The header: the title + hint on the left, the add button on the
-    /// right (`flex items-center justify-between gap-2`).
     fn header(&self, k: &Kit) -> El {
         let key = "data-transfer-source-filter-add";
         let add = button::small(t("transfer.mapping.addFilter"), ButtonVariant::Ghost)
@@ -271,8 +175,6 @@ impl<S: 'static> SourceFilterEditor<S> {
             .child(add)
     }
 
-    /// The `and`/`or` switch, mounted only with more than one condition
-    /// (`label flex items-center gap-2 text-xs text-fg-muted`).
     fn logic_row(&self, k: &Kit, layer: &mut Vec<El>, conditions: &[FilterCondition]) -> El {
         let and_label = t("transfer.mapping.filterAll");
         let or_label = t("transfer.mapping.filterAny");
@@ -322,8 +224,6 @@ impl<S: 'static> SourceFilterEditor<S> {
             .child(select.build(k, layer))
     }
 
-    /// One condition row: the column select, the operator select, the
-    /// value input (hidden for the null pair), and the remove button.
     fn condition_row(
         &self,
         dark: bool,
@@ -335,7 +235,6 @@ impl<S: 'static> SourceFilterEditor<S> {
         let base = format!("data-transfer-source-filter-row-{index}");
         let mut row_el = row().key(base.clone()).flex_wrap().items_center().gap(4.0);
 
-        // Column select: the options are the columns themselves.
         let column_refs: Vec<&str> = self.columns.iter().map(String::as_str).collect();
         let mut column_select = Select::new(format!("{base}-column"), &column_refs)
             .width(128.0)
@@ -367,7 +266,6 @@ impl<S: 'static> SourceFilterEditor<S> {
         }
         row_el = row_el.child(column_select.build(k, layer));
 
-        // Operator select: the fixed ten, labelled `filter.<operator>`.
         let operator_labels: Vec<String> = OPERATORS
             .iter()
             .map(|operator| t(&format!("filter.{operator}")).to_owned())
@@ -418,8 +316,6 @@ impl<S: 'static> SourceFilterEditor<S> {
         }
         row_el = row_el.child(operator_select.build(k, layer));
 
-        // Value input: hidden for the null pair; the host's draft is the
-        // field text, Enter commits it through the update chain.
         let needs_value = condition.operator != "isNull" && condition.operator != "isNotNull";
         if needs_value {
             if let Some(drafts) = &self.value_drafts {
@@ -463,7 +359,6 @@ impl<S: 'static> SourceFilterEditor<S> {
             }
         }
 
-        // Remove button: ghost, labelled `filter.remove`.
         let mut remove =
             button::small(t("filter.remove"), ButtonVariant::Ghost).disabled(self.disabled);
         if let Some(on_change) = &self.on_change {
@@ -486,10 +381,6 @@ impl<S: 'static> SourceFilterEditor<S> {
     }
 }
 
-/// React's `update(next)` chain, the part that is pure state logic:
-/// rebuild the filter with the logic and recordset preserved, keep
-/// `{ filters: [], recordset }` while a recordset is present, and report
-/// `None` otherwise. (`apply_change` wraps it with the callback.)
 pub fn rebuild_filter(
     filter: Option<&StructuredSourceFilter>,
     next: Vec<FilterCondition>,
@@ -512,11 +403,6 @@ pub fn rebuild_filter(
     }
 }
 
-/// `update(next)` plus the `apply` leg: report the rebuild to the host.
-/// The React `disabled` gate inside `apply` is defence in depth (the
-/// module doc records why); the parent's commit is the load-bearing gate,
-/// so this port applies the same gate by not wiring handlers on disabled
-/// controls at all.
 fn apply_change<S: 'static>(
     on_change: Option<&Rc<dyn Fn(&mut S, Option<StructuredSourceFilter>)>>,
     s: &mut S,

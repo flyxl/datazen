@@ -1,8 +1,3 @@
-//! Insert the authored built-ins into the active Native Query draft.
-//!
-//! This is the narrow action shared with React: insert resolved defaults and
-//! select the first numbered field. SELECT * also supports an active tabstop
-//! session. Plain saved SQL is never parsed as a snippet.
 
 use std::ops::Range;
 
@@ -46,7 +41,7 @@ fn resolve_authored_template(
         last = last.max(number);
         source = rest;
     }
-    None // The seven authored templates always end at a terminal field.
+    None
 }
 
 fn select_all() -> &'static crate::components::sql_editor::snippets::types::SqlSnippetItem {
@@ -92,8 +87,6 @@ pub(super) fn expand_select_all(draft: &mut SqlEditor) -> bool {
     let Some(prefix) = draft.doc().get(..sel.head) else {
         return false;
     };
-    // Scope this slice to a standalone SELECT snippet trigger on its own line:
-    // no suffix rewrite inside an identifier, SQL string, or page of SQL.
     if !prefix
         .strip_suffix(&item.prefix)
         .is_some_and(|leading| leading.chars().all(|ch| matches!(ch, ' ' | '\t')))

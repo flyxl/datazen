@@ -1,4 +1,3 @@
-//! Confirmed Workspace App lifecycle work, isolated from the Rune frame loop.
 
 use crate::wapp_review::PreparedWapp;
 use datazen_ui_api::{

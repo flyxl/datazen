@@ -1,8 +1,3 @@
-//! T349 independent audit: `ErRelationLegend` vs React.
-//!
-//! Probes branches the coder's suite does not: the dimmed predicted row when
-//! prediction is off, zero/large counts, an absent toggle handler, shared
-//! constant values, and a rect-based geometry stress at both windows/palettes.
 
 use std::rc::Rc;
 
@@ -64,8 +59,6 @@ fn click(rt: &mut Runtime<Probe>, key: &str) {
     rt.frame(1.0);
 }
 
-/// React dims the whole predicted row (`opacity-60`) when prediction is off.
-/// The Rune port must dim the row's elements, not only its count.
 #[test]
 fn predicted_row_is_dimmed_when_prediction_is_off() {
     let rt = runtime(probe(false, 1, 1), (1440.0, 816.0));
@@ -79,7 +72,6 @@ fn predicted_row_is_dimmed_when_prediction_is_off() {
     assert!((count_opacity - 0.6).abs() <= 0.01, "the predicted count is dimmed");
 }
 
-/// React keeps the row fully opaque when prediction is on.
 #[test]
 fn predicted_row_is_opaque_when_prediction_is_on() {
     let rt = runtime(probe(true, 1, 1), (1440.0, 816.0));
@@ -88,7 +80,6 @@ fn predicted_row_is_opaque_when_prediction_is_on() {
     }
 }
 
-/// Zero and large counts are rendered verbatim as separate numbers.
 #[test]
 fn zero_and_large_counts_render_verbatim() {
     let rt = runtime(probe(true, 0, 0), (960.0, 640.0));
@@ -100,7 +91,6 @@ fn zero_and_large_counts_render_verbatim() {
     assert_eq!(element(&rt, PREDICTED_COUNT_KEY).text.as_deref(), Some("98765"));
 }
 
-/// Without a host callback the toggle is inert but never panics.
 #[test]
 fn no_toggle_handler_is_inert() {
     let mut p = probe(false, 1, 0);
@@ -110,7 +100,6 @@ fn no_toggle_handler_is_inert() {
     assert!(rt.state.toggles.is_empty(), "no request without a handler");
 }
 
-/// The shared canvas constants are the exact React values.
 #[test]
 fn shared_constants_match_react_relation_style() {
     assert_eq!(PREDICTED_DASH, (4.0, 3.0));
@@ -119,7 +108,6 @@ fn shared_constants_match_react_relation_style() {
     assert_eq!(TOGGLE_KEY, "er-diagram-toggle-prediction");
 }
 
-/// Large counts still fit both windows in both palettes (rect observation).
 #[test]
 fn legend_with_large_counts_fits_both_windows_both_palettes() {
     for dark in [true, false] {

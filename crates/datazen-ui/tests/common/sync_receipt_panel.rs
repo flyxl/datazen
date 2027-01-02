@@ -1,8 +1,6 @@
 use datazen_ui::views::DataSyncJobStatusPanelVm;
 use datazen_ui_api::native_data_sync::ApplyJobReceipt;
 
-/// The mounted test host owns its fixtures just as the real wizard owns its
-/// receipts. The production panel borrows this state without making a copy.
 #[derive(Clone, Default)]
 pub struct PanelFixture {
     pub pending_verification_count: usize,

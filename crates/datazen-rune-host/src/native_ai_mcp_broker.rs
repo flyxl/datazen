@@ -1,8 +1,3 @@
-//! AI-facing broker for Native's already-connected MCP Client processes.
-//!
-//! The UI manager owns subprocess lifetime. This adapter only exposes tools
-//! whose saved server config still allows AI access and checks that same
-//! setting again before dispatch.
 
 use std::{collections::HashSet, path::PathBuf, sync::Arc};
 

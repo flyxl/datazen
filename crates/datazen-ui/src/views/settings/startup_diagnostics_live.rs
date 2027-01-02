@@ -1,4 +1,3 @@
-//! Optional Linux startup recorder consent. Neither rendering nor a read saves consent.
 #[cfg(test)]
 use crate::types::Section;
 use crate::ui::prelude::*;
@@ -63,8 +62,6 @@ fn choose(state: &mut AppState, revision: u64, token: &str, enabled: bool) {
     if panel.action() != Some((token, enabled)) {
         return;
     }
-    // Consume the mounted action before dispatch. The host independently checks
-    // and consumes the token, and compares its persisted revision before writing.
     panel.replace(None);
     let write = state.desktop.set_native_startup_diagnostics(token, enabled);
     let verified = match write {
@@ -89,8 +86,6 @@ fn check_again(state: &mut AppState, revision: u64) {
         .unwrap_or(Status::Unavailable);
     let panel = &mut state.settings_content.native_startup_diagnostics;
     panel.replace(Some(status));
-    // A read verifies the visible value, not whether an earlier rename was
-    // durable. Preserve that notice until another explicit write or route exit.
     if panel.notice != Some(Write::SavedDurabilityUnknown) {
         panel.notice = None;
     }
@@ -125,8 +120,6 @@ pub(super) fn view(
                 Rc::new(move |state, next| choose(state, revision, &token, next)),
             )
             .on_key(move |state: &mut AppState, event, tx| {
-                // Rune already dispatches Space through the switch's own press
-                // callback. Add unmodified Enter only when this switch is focused.
                 if event.key != Key::Enter
                     || event.mods != Mods::default()
                     || tx.focused() != Some(SWITCH)
@@ -140,8 +133,6 @@ pub(super) fn view(
             }),
         );
     } else {
-        // No switch whose disabled/unchecked visual could pretend a failed
-        // read verified "Off" or that a read-only route can revoke consent.
         body = body.child(
             typography::label(theme, label.to_owned())
                 .key("settings-startup-diagnostics-title")

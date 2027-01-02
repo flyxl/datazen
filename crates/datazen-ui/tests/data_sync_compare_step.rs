@@ -1,4 +1,3 @@
-//! The native sync wizard shares the real migration-profile options.
 
 use datazen_ui::i18n::{has, t};
 use datazen_ui::views::{
@@ -20,7 +19,6 @@ fn the_i18n_keys_the_step_asks_for_resolve() {
 
 #[test]
 fn sync_options_default_is_the_react_default() {
-    // commands/sync.ts:88-96 DEFAULT_SYNC_OPTIONS.
     assert_eq!(
         SyncOptions::default(),
         SyncOptions {
@@ -34,6 +32,3 @@ fn sync_options_default_is_the_react_default() {
         }
     );
 }
-
-// Actual comparison-counter rendering and empty pages are covered by
-// wizard_sync::tests::mounted_compare_filters_borrow_actual_table_summaries_and_search_the_display_pair.

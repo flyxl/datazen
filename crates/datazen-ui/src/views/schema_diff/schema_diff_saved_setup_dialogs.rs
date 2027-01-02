@@ -1,31 +1,3 @@
-//! Port of `packages/frontend/src/windows/schema-diff/
-//! SchemaDiffSavedSetupDialogs.tsx` (T229) — the two saved-setup
-//! dialogs.
-//!
-//! The import-config dialog (paste a shared diff setup's JSON; the
-//! confirm is disabled until the text trims non-empty, and any error
-//! from the apply is a copyable line under the field) and the
-//! profile-save dialog (name the current setup; the confirm is disabled
-//! until the name trims non-empty). Closing either dialog clears its
-//! text and its error (a stale error must not greet the next open).
-//!
-//! ## What maps where
-//!
-//! - `useSchemaDiffSavedSetups` (the state machine both dialogs read
-//!   and drive) is T411's hook; this component takes the projection
-//!   ([`SavedSetupDialogsVm`]) plus callbacks, the component-store
-//!   split every schema-diff port uses.
-//! - `Dialog`/`Button`/`CopyableError` map to the engine's
-//!   `ui/dialog.rs`, kit buttons and `ui/copyable.rs`.
-//! - The textarea/input edits land in host-owned `TextEdit`s (the
-//!   slots), and every edit clears a present error (React's onChange
-//!   half).
-//! - React testids stay verbatim: `schema-diff-import-config-dialog`,
-//!   `schema-diff-import-config-text`, `schema-diff-import-config-
-//!   confirm`, `schema-diff-import-config-error`,
-//!   `schema-diff-profile-dialog`, `schema-diff-profile-name`,
-//!   `schema-diff-profile-save-confirm`.
-//!
 use crate::ui::field::FieldFrame;
 use crate::ui::prelude::*;
 use std::rc::Rc;
@@ -36,23 +8,15 @@ use crate::icons::ICON_RESIZE_GRIP;
 use crate::ui::copyable::CopyableError;
 use crate::ui::dialog::{focused_enter, Dialog};
 
-/// The dialogs' projection of `useSchemaDiffSavedSetups` (T411's hook).
 pub struct SavedSetupDialogsVm<'a> {
-    /// `importConfigOpen`.
     pub import_config_open: bool,
-    /// `importConfigText`'s edit (the pasted JSON).
     pub import_config_text: &'a TextEdit,
-    /// `importConfigError`.
     pub import_config_error: Option<&'a str>,
-    /// `profileDialogOpen`.
     pub profile_dialog_open: bool,
-    /// `profileName`'s edit.
     pub profile_name: &'a TextEdit,
-    /// `profileError`.
     pub profile_error: Option<&'a str>,
 }
 
-/// The two saved-setup dialogs, built per frame over the host's `S`.
 pub struct SchemaDiffSavedSetupDialogs<'a, S: 'static> {
     vm: SavedSetupDialogsVm<'a>,
     viewport_height: f32,
@@ -60,9 +24,7 @@ pub struct SchemaDiffSavedSetupDialogs<'a, S: 'static> {
     import_height: f32,
     on_resize_import: Option<Resize<S>>,
     saving: bool,
-    // The import dialog's callbacks.
     on_close_import: Option<ActTx<S>>,
-    // The profile dialog's callbacks.
     on_close_profile: Option<ActTx<S>>,
     callbacks: Callbacks<S>,
 }
@@ -136,21 +98,14 @@ impl<S: 'static> Actions<'_, S> {
 
 crate::ui::callback_group! {
     Callbacks<S> for SchemaDiffSavedSetupDialogs<'_, S> {
-        /// The pasted-JSON field's edit slot (the host also clears a present
-        /// error on every edit).
         on_import_text_edit<'b>(&'b mut S) -> &'b mut TextEdit;
-        /// The confirm press (disabled until the text trims non-empty): the
-        /// host applies the pasted config.
         on_apply_import(&mut S);
-        /// The name field's edit slot.
         on_profile_name_edit<'b>(&'b mut S) -> &'b mut TextEdit;
-        /// The save press (disabled until the name trims non-empty).
         on_save_profile(&mut S);
     }
 }
 
 impl<'a, S: 'static> SchemaDiffSavedSetupDialogs<'a, S> {
-    /// Build over the projection (one frame's borrow).
     pub fn over(vm: SavedSetupDialogsVm<'a>) -> Self {
         Self {
             vm,
@@ -186,17 +141,13 @@ impl<'a, S: 'static> SchemaDiffSavedSetupDialogs<'a, S> {
     }
 
     crate::ui::tx_callbacks! {
-        /// The import dialog's close (cancel / Escape / X): close, clear the
-        /// text and the error.
         on_close_import()
         pub on_close_import_tx;
 
-        /// The profile dialog's close: close and clear the error.
         on_close_profile()
         pub on_close_profile_tx;
     }
 
-    /// Paint both dialogs into `layer` (each only while open).
     pub fn build(self, dark: bool, layer: &mut Vec<El>) {
         if !self.vm.import_config_open && !self.vm.profile_dialog_open {
             return;

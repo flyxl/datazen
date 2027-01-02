@@ -1,6 +1,3 @@
-//! Persistent lifecycle for a detached, read-only comparison.
-//! The preview stays in the originating window session and is regenerated
-//! after restart rather than replaying a comparison from a stale endpoint.
 use std::{
     collections::BTreeMap,
     sync::{

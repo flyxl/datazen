@@ -1,11 +1,3 @@
-//! T059: the `ChartToolbar` and `ChartEmptyState` ports.
-//!
-//! Observations come from `rt.elements()` — runtime-measured rects, labels and
-//! the paint channel (`fill`, `text_color`) — never from what the components
-//! report about themselves. The toolbar probe owns exactly the state slice the
-//! chart-view track (T104) will own: the config, `split_view`, `export_open`
-//! and the five callbacks; pressing drives that state, and the next frame
-//! rebuilds the toolbar from it, as a real view would.
 
 use rune::{col, Cx, El, Env, Key, KeyEvent, Mods, Runtime};
 
@@ -20,7 +12,6 @@ use datazen_ui::components::chart::chart_toolbar::{
 use datazen_ui::i18n::{has, t};
 use datazen_ui::ui::kit::kit;
 
-// ---- Harness ----------------------------------------------------------------
 
 fn env(dark: bool) -> Env {
     Env {
@@ -37,8 +28,6 @@ fn element<S>(rt: &Runtime<S>, key: &str) -> rune::ElementInfo {
 }
 
 fn has_key<S>(rt: &Runtime<S>, key: &str) -> bool {
-    // An element playing its exit transition is still listed for tools to
-    // watch, but it is not mounted (the repo-wide `!e.exiting` convention).
     rt.elements()
         .iter()
         .any(|e| e.key.as_deref() == Some(key) && !e.exiting)
@@ -56,8 +45,6 @@ fn press_key<S>(rt: &mut Runtime<S>, key: Key) {
         key,
         mods: Mods::default(),
     });
-    // Two frames, as the dialog tests do: the dismissal handler runs, then
-    // the rebuild lands (an exit transition's element is not mounted).
     rt.frame(0.0);
     rt.frame(0.0);
 }
@@ -84,7 +71,6 @@ fn assert_in_window<S>(rt: &Runtime<S>, w: f32, h: f32, label: &str) {
     );
 }
 
-// ---- ChartEmptyState probe ----------------------------------------------------
 
 struct EmptyProbe {
     reason: ChartEmptyReason,
@@ -92,8 +78,6 @@ struct EmptyProbe {
 }
 
 fn empty_view(s: &EmptyProbe, _cx: &mut Cx<EmptyProbe>) -> El {
-    // The runtime sizes the view's root at the window, so the bounded host is
-    // an inner element — the analogue of the chart area ChartView leaves.
     col()
         .key("empty-frame")
         .w_full()
@@ -119,7 +103,6 @@ fn empty_runtime(reason: ChartEmptyReason, dark: bool, size: (f32, f32)) -> Runt
     rt
 }
 
-// ---- ChartToolbar probe ------------------------------------------------------
 
 #[derive(Clone)]
 struct ToolbarState {
@@ -202,7 +185,6 @@ fn toolbar_runtime(state: ToolbarState, size: (f32, f32)) -> Runtime<ToolbarStat
     rt
 }
 
-// ---- ChartEmptyState ---------------------------------------------------------
 
 #[test]
 fn each_empty_reason_renders_its_own_translated_message() {
@@ -289,8 +271,6 @@ fn the_empty_state_centers_its_glyph_and_message_with_the_react_metrics() {
             ((pair_top + pair_bottom) / 2.0 - 120.0).abs() <= 0.5,
             "justify-center: the pair's centre is the host's 120pt midline: {pair_top}..{pair_bottom}"
         );
-        // React's `opacity-30` rides on the glyph's tint, not the element's
-        // opacity (which would read `gone` in the a11y tree at 0.01 or below).
         let k = kit(dark);
         assert_eq!(
             element(&rt, EMPTY_ICON_KEY).text_color,
@@ -319,7 +299,6 @@ fn empty_reason_strings_round_trip_the_ts_union() {
     assert_eq!(ChartEmptyReason::from_str("nope"), None);
 }
 
-// ---- ChartToolbar: the type switch -------------------------------------------
 
 #[test]
 fn the_type_switch_mounts_five_types_in_react_order_with_labels() {
@@ -368,8 +347,6 @@ fn the_type_switch_mounts_five_types_in_react_order_with_labels() {
 fn pressing_a_type_button_replaces_the_whole_config() {
     let mut rt = toolbar_runtime(toolbar_state(two_axis_config(), true), (960.0, 640.0));
     click(&mut rt, "chart-type-line");
-    // The press changed external state (the probe's config); land the
-    // rebuild and let the fill's presence motion finish before reading paint.
     rt.settle_all();
     rt.frame(0.0);
     rt.frame(1.0);
@@ -379,15 +356,12 @@ fn pressing_a_type_button_replaces_the_whole_config() {
         None => panic!("the press produced a replacement config"),
     };
     assert_eq!(new.chart_type, ChartType::Line);
-    // The replacement carries everything else verbatim, as React's
-    // `onChange({ ...config, chartType: type })` does.
     assert_eq!(new.y_axes, vec!["count".to_string(), "sum".to_string()]);
     assert!(new.show_legend);
     assert!(new.show_grid);
     assert!(!new.show_values);
     assert_eq!(rt.state.config.chart_type, ChartType::Line, "the live config followed");
 
-    // The paint followed too: line is the selected chip, bar is the plain one.
     let k = kit(true);
     assert_eq!(
         element(&rt, "chart-type-line").fill,
@@ -416,7 +390,6 @@ fn selection_is_observed_through_the_paint_channel_in_both_themes() {
     for dark in [true, false] {
         let rt = toolbar_runtime(toolbar_state(two_axis_config(), dark), (960.0, 640.0));
         let k = kit(dark);
-        // Default config selects bar (React `DEFAULT_CHART_CONFIG.chartType`).
         assert_eq!(
             element(&rt, "chart-type-bar").fill,
             k.alpha(k.c.bg_accent, 0.2),
@@ -440,7 +413,6 @@ fn selection_is_observed_through_the_paint_channel_in_both_themes() {
     }
 }
 
-// ---- ChartToolbar: display toggles -------------------------------------------
 
 #[test]
 fn each_display_toggle_flips_exactly_one_flag_and_passes_the_full_config() {
@@ -475,17 +447,14 @@ fn each_display_toggle_flips_exactly_one_flag_and_passes_the_full_config() {
     };
     assert!(values.show_values, "default false flips to true");
     assert!(!values.show_legend && !values.show_grid, "the earlier flips ride along");
-    // The live config is the last replacement.
     assert!(!rt.state.config.show_legend);
     assert!(!rt.state.config.show_grid);
     assert!(rt.state.config.show_values);
 }
 
-// ---- ChartToolbar: split view ------------------------------------------------
 
 #[test]
 fn the_split_toggle_needs_a_handler_and_two_y_axes() {
-    // No handler: absent even with two y axes (React gates on onToggleSplit).
     let rt = toolbar_runtime(
         ToolbarState {
             wire_split: false,
@@ -496,7 +465,6 @@ fn the_split_toggle_needs_a_handler_and_two_y_axes() {
     assert!(!has_key(&rt, SPLIT_KEY), "no handler, no split button");
     assert!(!has_key(&rt, SEP_SPLIT_KEY), "no handler, no separator");
 
-    // Handler but one y axis: still absent (React gates on yAxes.length > 1).
     let one_axis = ChartConfig {
         y_axes: vec!["count".to_string()],
         ..ChartConfig::default()
@@ -505,7 +473,6 @@ fn the_split_toggle_needs_a_handler_and_two_y_axes() {
     assert!(!has_key(&rt, SPLIT_KEY), "one y axis, no split button");
     assert!(!has_key(&rt, SEP_SPLIT_KEY), "one y axis, no separator");
 
-    // Handler and two y axes: present, labelled, and the press flips the state.
     let mut rt = toolbar_runtime(toolbar_state(two_axis_config(), true), (960.0, 640.0));
     assert!(has_key(&rt, SPLIT_KEY), "two y axes and a handler mount the split button");
     assert!(has_key(&rt, SEP_SPLIT_KEY), "the split separator mounts");
@@ -540,7 +507,6 @@ fn the_split_button_paints_the_selected_chip_when_split_view_is_on() {
     }
 }
 
-// ---- ChartToolbar: expand ----------------------------------------------------
 
 #[test]
 fn the_expand_button_is_optional_and_fires_once() {
@@ -566,7 +532,6 @@ fn the_expand_button_is_optional_and_fires_once() {
     assert_eq!(rt.state.expands, 1, "the press fired the expand seam");
 }
 
-// ---- ChartToolbar: the export dropdown ---------------------------------------
 
 #[test]
 fn the_export_dropdown_opens_lists_and_reports_the_format() {
@@ -598,15 +563,12 @@ fn the_export_dropdown_opens_lists_and_reports_the_format() {
     );
     assert_eq!(rt.state.exports, Vec::<ExportFormat>::new(), "nothing exported yet");
 
-    // Selecting PNG: the request fires and the dropdown closes, exactly as
-    // React's `handleExport` sets exportOpen(false) then exports.
     click(&mut rt, "chart-export-item0");
     assert_eq!(rt.state.exports, vec![ExportFormat::Png]);
     assert_eq!(rt.state.export_closes, 1, "selection closes the dropdown");
     assert!(!rt.state.export_open, "the probe state closed");
     assert!(!has_key(&rt, "chart-export-menu"), "the panel unmounted");
 
-    // Reopen and take SVG.
     click(&mut rt, EXPORT_BUTTON_KEY);
     assert!(rt.state.export_open, "the trigger reopens the dropdown");
     click(&mut rt, "chart-export-item1");
@@ -620,7 +582,6 @@ fn the_export_dropdown_opens_lists_and_reports_the_format() {
 
 #[test]
 fn the_export_dropdown_closes_from_escape_and_a_press_outside() {
-    // Escape.
     let mut rt = toolbar_runtime(toolbar_state(two_axis_config(), true), (960.0, 640.0));
     click(&mut rt, EXPORT_BUTTON_KEY);
     assert!(has_key(&rt, "chart-export-menu"));
@@ -630,7 +591,6 @@ fn the_export_dropdown_closes_from_escape_and_a_press_outside() {
     assert!(!has_key(&rt, "chart-export-menu"), "the panel unmounted");
     assert_eq!(rt.state.exports, Vec::<ExportFormat>::new(), "no export fired");
 
-    // A press outside (React's `fixed inset-0` click-away layer).
     let mut rt = toolbar_runtime(toolbar_state(two_axis_config(), true), (960.0, 640.0));
     click(&mut rt, EXPORT_BUTTON_KEY);
     assert!(has_key(&rt, "chart-export-menu"));
@@ -641,15 +601,11 @@ fn the_export_dropdown_closes_from_escape_and_a_press_outside() {
     assert_eq!(rt.state.exports, Vec::<ExportFormat>::new(), "no export fired");
 }
 
-// ---- ChartToolbar: geometry --------------------------------------------------
 
 #[test]
 fn the_toolbar_fits_both_window_sizes_in_both_themes_with_everything_mounted() {
     for (w, h) in [(960.0, 640.0), (1440.0, 816.0)] {
         for dark in [true, false] {
-            // The worst case: two y axes (split mounts), the expand button,
-            // and the export dropdown open — every part the React file can
-            // render at once.
             let state = ToolbarState {
                 split_view: true,
                 export_open: true,
@@ -682,8 +638,6 @@ fn the_toolbar_fits_both_window_sizes_in_both_themes_with_everything_mounted() {
 fn the_strip_height_is_the_react_padding_around_the_tallest_child() {
     let rt = toolbar_runtime(toolbar_state(two_axis_config(), true), (960.0, 640.0));
     let root = element(&rt, ROOT_KEY);
-    // py-1 (4pt) above and below; the type group (p-0.5 x 2 + 22pt button)
-    // is the tallest child at 26pt.
     assert!(
         (root.rect[3] - 34.0).abs() <= 0.5,
         "4 + 26 + 4 = a 34pt strip: {:?}",
@@ -697,12 +651,9 @@ fn the_strip_height_is_the_react_padding_around_the_tallest_child() {
     );
 }
 
-// ---- Source guards -----------------------------------------------------------
 
 #[test]
 fn product_sources_stay_on_the_registry_i18n_and_kit_tokens() {
-    // The needles are assembled from parts so this guard's own source never
-    // contains the literal patterns the commit discipline greps the diff for.
     let raw_oklch: String = ["okl", "ch("].concat();
     let bare_unwrap: String = [".unwrap", "()"].concat();
     let bare_expect: String = [".exp", "ect("].concat();
@@ -710,7 +661,6 @@ fn product_sources_stay_on_the_registry_i18n_and_kit_tokens() {
         include_str!("../src/components/chart/chart_toolbar.rs"),
         include_str!("../src/components/chart/chart_empty_state.rs"),
     ] {
-        // Doc comments may name React/lib details; only code matters here.
         let code: String = src
             .lines()
             .filter(|l| !l.trim_start().starts_with("//"))
@@ -719,8 +669,6 @@ fn product_sources_stay_on_the_registry_i18n_and_kit_tokens() {
         assert!(!code.contains(&raw_oklch), "no raw oklch in product code");
         assert!(!code.contains(&bare_unwrap), "no bare unwrap in product code");
         assert!(!code.contains(&bare_expect), "no bare expect in product code");
-        // Every Chinese literal would be a hardcoded copy; the ports read
-        // every user-facing word through `t()`.
         let hardcoded: Vec<&str> = code
             .lines()
             .filter(|l| l.chars().any(|ch| ('\u{4e00}'..='\u{9fff}').contains(&ch)))
@@ -731,7 +679,6 @@ fn product_sources_stay_on_the_registry_i18n_and_kit_tokens() {
         );
     }
 
-    // The keys the two files ask for all exist in the generated zh-CN table.
     for key in [
         "chart.empty.noNumericField",
         "chart.empty.noData",
@@ -751,8 +698,6 @@ fn product_sources_stay_on_the_registry_i18n_and_kit_tokens() {
         assert!(has(key), "{key} exists in the zh-CN pack");
     }
 
-    // The five type glyphs and the two icon-only buttons reference registry
-    // constants (the icon-registry guard keeps `Icon {` out of components).
     let toolbar = include_str!("../src/components/chart/chart_toolbar.rs");
     for name in [
         "ICON_CHART_COLUMN",
@@ -770,13 +715,11 @@ fn product_sources_stay_on_the_registry_i18n_and_kit_tokens() {
 
 #[test]
 fn the_export_menu_pins_the_react_geometry() {
-    // T059-tester D1 pin: w-32 = 128pt wide, mt-1 = 4pt below the trigger.
     let mut rt = toolbar_runtime(toolbar_state(two_axis_config(), true), (960.0, 640.0));
     click(&mut rt, EXPORT_BUTTON_KEY);
     assert!(has_key(&rt, "chart-export-menu"), "the panel mounted for the pin");
     let trigger = element(&rt, EXPORT_BUTTON_KEY);
     let menu = element(&rt, "chart-export-menu");
-    // rect = [x, y, w, h].
     assert_eq!(menu.rect[2], 128.0, "React's w-32 dropdown is 128pt wide");
     assert!(
         (menu.rect[1] - (trigger.rect[1] + trigger.rect[3]) - 4.0).abs() < 0.5,

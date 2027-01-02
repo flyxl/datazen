@@ -1,5 +1,3 @@
-//! Relational navigation. Both catalog sources share row identity, ordering
-//! and schema expansion. Session catalogs have their own loading/error state.
 use super::deps::categories::get_categories_for_driver;
 use super::deps::object_filter::{
     filter_table_items, matches_table_name_filter, should_show_database, should_show_schema,
@@ -56,7 +54,6 @@ impl Catalog<'_> {
                     let schemas = match self.params.db_schema_names.get(&key) {
                         Some(explicit) => explicit,
                         None => {
-                            // An unnamed item can still advertise an empty schema.
                             names = tables
                                 .iter()
                                 .filter(|t| t.name.is_empty())
@@ -92,8 +89,6 @@ impl Catalog<'_> {
         }
     }
 
-    /// Only search across multiple databases forces a database row open.
-    /// This never changes the open-resource indicator.
     fn database(
         &self,
         rows: &mut Vec<NavigatorRow>,
@@ -146,7 +141,6 @@ impl Catalog<'_> {
         error: Option<&String>,
     ) {
         let id = &self.connection.id;
-        // A cached result survives a failed refresh. A failed empty read is visible.
         if let Some(message) = error.filter(|_| items.is_empty()) {
             rows.push(NavigatorRow::DbError {
                 depth_pair: self.levels(DATABASE_CHILD_DEPTH),
@@ -221,7 +215,6 @@ impl Catalog<'_> {
                     {
                         continue;
                     }
-                    // Some drivers omit object schemas. Explicit owners must match.
                     objects = self
                         .params
                         .db_objects_map
@@ -236,7 +229,6 @@ impl Catalog<'_> {
                     &[]
                 }
             };
-            // The object badge counts matching objects before the leaf name filter.
             let count = entries.len() + objects.len();
             if !self.query.is_empty() && count == 0 {
                 continue;

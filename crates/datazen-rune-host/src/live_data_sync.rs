@@ -1,4 +1,3 @@
-//! Detached Data Sync comparison, review and durable application.
 #[path = "live_data_sync/apply.rs"]
 mod apply;
 pub(super) use apply::recent_apply_jobs;
@@ -271,10 +270,6 @@ impl Session {
             }
             let plan = state.active()?;
             let reviewed = plan.reviewed_apply(review, confirm_delete)?;
-            // Match React's post-apply compare: keep only matched table pairs
-            // represented by the reviewed changes. `ComparedTable.selection`
-            // is a source-filter scope, so the reviewed blocks are the source
-            // of truth for which tables the user actually selected.
             let selected_tables: HashSet<_> =
                 apply::selected_blocks(&reviewed.artifact, &reviewed.selected_indices)
                     .ok_or(EXPIRED)?
@@ -331,10 +326,6 @@ impl Session {
                 | datazen_ui_api::DataSyncExecutionOutcome::RolledBack
                 | datazen_ui_api::DataSyncExecutionOutcome::PartiallyApplied
         ) {
-            // The React flow performs a read-only compare after every
-            // definitive apply outcome, including a cancelled apply. The
-            // apply token has served its purpose here; use a fresh token so
-            // cancellation does not suppress the result summary.
             let recompare_cancelled = AtomicBool::new(false);
             result.remaining = prepare::run(
                 jobs,
@@ -650,8 +641,6 @@ impl Plan {
                 .sql_scope
                 .as_ref()
                 .ok_or(datazen_driver_bundle::file::SYNC_READ_ONLY)?;
-            // The persisted job body does not include these process-local
-            // endpoint bindings. The runtime supplies freshly verified sessions.
             Ok::<_, String>(Endpoint::new(
                 String::new(),
                 &scope.database,

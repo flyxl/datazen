@@ -1,4 +1,3 @@
-//! Settings wiring for the shared WebSocket relay fields.
 use super::*;
 use crate::components::connection::websocket_tunnel_fields::{WebSocketTunnelFields, WebSocketValue};
 use crate::ui::button::KeyedButton;

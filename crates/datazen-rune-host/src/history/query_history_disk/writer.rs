@@ -1,4 +1,3 @@
-//! Hold the history sidecar for exactly the lifetime of one transaction.
 use super::{err, Result, BUSY, DISK, IO, STALE};
 use rustix::fs::{openat, Mode, OFlags};
 use std::{
@@ -11,8 +10,6 @@ pub(super) struct Writer(File);
 
 impl Drop for Writer {
     fn drop(&mut self) {
-        // Closing one descriptor need not release a lock while a duplicate
-        // still exists, e.g. between a concurrent fork and exec.
         if self.0.unlock().is_err() {
             tracing::warn!("Could not explicitly release the query history lock");
         }

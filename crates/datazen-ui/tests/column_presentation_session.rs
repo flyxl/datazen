@@ -1,13 +1,3 @@
-//! Independent audit for T123 (the columnPresentationSession port).
-//!
-//! Every assertion comes from re-reading
-//! `packages/frontend/src/lib/valuePresentation/columnPresentationSession.ts`
-//! and its React test `__tests__/columnPresentationSession.test.ts` —
-//! keyed storage by the full column source, inherit deletes (no-op
-//! without an entry: no bump, no notify), clear notifies, the empty
-//! session passes the snapshot through with its revision untouched, the
-//! merge lets session values win and sums the revisions, and the input
-//! snapshot is never mutated.
 
 use std::cell::Cell;
 
@@ -76,7 +66,6 @@ fn stores_raw_and_custom_keyed_by_the_full_source() {
         state.overrides.get(&override_key_for("epoch_ms")),
         Some(&ColumnPresentationOverride::Raw)
     );
-    // The same table name under another connection is a different key.
     session.set_column_override(
         ColumnSourceBase { connection_id: "conn-2", ..source_base() },
         "epoch_ms",
@@ -142,8 +131,6 @@ fn empty_session_passes_the_snapshot_through() {
     let session = ColumnPresentationSession::new();
     let snapshot = base_snapshot(Vec::new());
     let merged = session.apply_session_column_overrides(snapshot.clone());
-    // A caller holding a separate snapshot can move its own copy; the
-    // merge returns it with the exact same contents and revision.
     assert_eq!(merged.revision, snapshot.revision);
     assert_eq!(merged.overrides, snapshot.overrides);
 }
@@ -169,7 +156,6 @@ fn merge_lets_session_values_win_and_sums_revisions() {
         merged.overrides.get(&override_key_for("other")),
         Some(&ColumnPresentationOverride::Raw)
     );
-    // The base snapshot is not mutated.
     assert_eq!(
         snapshot.overrides.get(&override_key_for("epoch_ms")),
         Some(&ColumnPresentationOverride::Raw)

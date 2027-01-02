@@ -275,8 +275,6 @@ pub(super) fn plan(state: &AppState, dark: bool, height: f32, layer: &mut Vec<El
                 ),
         );
     }
-    // The wizard owns the step, so only the reviewed plan is rendered here.
-    // Preserve the hidden-tab border line and exact scrolling inset.
     let review = plan.as_ref().map_or_else(
         || {
             layout::full_column("schema-diff-right-panel-empty")
@@ -356,8 +354,6 @@ fn reviewed_plan_vm(
         .map(|pick| pick.name)
         .collect();
     let mut warnings = review.warnings.clone();
-    // The native deploy adapter exposes requirements as messages. Preserve
-    // them as warnings until it exposes the structured React requirement DTO.
     warnings.extend(review.requirements.iter().cloned());
     let missing_rollbacks: Vec<_> = review
         .statements

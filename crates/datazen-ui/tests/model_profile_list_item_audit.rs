@@ -1,20 +1,3 @@
-//! T141 audit: the ModelProfileListItem Rune port.
-//!
-//! Tester-written: every assertion below comes from re-reading
-//! `packages/frontend/src/windows/settings/ai/ModelProfileListItem.tsx` —
-//! the mounted tree (the name, the provider chip · model · endpoint ·
-//! egress meta line, the safety-preset shield + label badge, the default
-//! star badge, the active badge), React's gating rules (the file has no
-//! disabled buttons: its rules are structural — the set-default action
-//! only on a non-default profile, the active badge only when
-//! `isActive && !isDefault`, the endpoint span on `profile.endpoint`
-//! truthiness, and the `name || model || 'Unnamed Model'` fallback), the
-//! four action slots each firing their own callback and nothing else, and
-//! the geometry/fill contracts (the 200/220pt truncation caps, the h-7
-//! 28pt buttons, the preset badges' 10% tints, the active row's 60%
-//! surface-raised wash). Element evidence comes from `Runtime::elements()`
-//! (runtime layout), never from a value the component reports about
-//! itself; presses go through real pointer events.
 
 use datazen_ui_api::{AiModelProfile, AiProviderType};
 use rune::{col, Cx, El, Env, Runtime};
@@ -29,8 +12,6 @@ use datazen_ui::views::ai::use_model_profile_draft::{
     default_safety_gate, provider_preset, SafetyPresetKey,
 };
 
-/// The row root key (React's double `tid` spread collapses to the
-/// `model-profile-item-{id}` contract documented in the port).
 const ROW: &str = "model-profile-item-p1";
 
 #[derive(Clone)]
@@ -45,7 +26,6 @@ struct Probe {
     deletes: usize,
 }
 
-/// React's `profile` prop: an Anthropic row over the given preset's gate.
 fn profile(kind: SafetyPresetKey) -> AiModelProfile {
     AiModelProfile {
         id: "p1".to_owned(),
@@ -118,15 +98,11 @@ fn text_of(rt: &Runtime<Probe>, key: &str) -> String {
     maybe(rt, key).and_then(|e| e.text).unwrap_or_default()
 }
 
-/// `path` names a child of `prefix` (a whole segment, not a longer key).
 fn within(path: &str, prefix: &str) -> bool {
     path.strip_prefix(prefix)
         .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
 }
 
-/// The first text element inside the keyed container — the badge labels
-/// and the provider chip ride unkeyed text children (the dialog audit's
-/// `button_label` fallback technique).
 fn text_under(rt: &Runtime<Probe>, key: &str) -> String {
     let Some(container) = maybe(rt, key) else {
         return String::new();
@@ -140,7 +116,6 @@ fn text_under(rt: &Runtime<Probe>, key: &str) -> String {
         .unwrap_or_default()
 }
 
-/// The icon elements inside the keyed container (the shield, the stars).
 fn icons_under(rt: &Runtime<Probe>, key: &str) -> Vec<rune::ElementInfo> {
     let Some(container) = maybe(rt, key) else {
         return Vec::new();
@@ -151,9 +126,6 @@ fn icons_under(rt: &Runtime<Probe>, key: &str) -> Vec<rune::ElementInfo> {
         .collect()
 }
 
-/// Advance the clock past the kit's enter/hover motion (~0.4s) so freshly
-/// mounted controls are pressable and fills finish cross-fading (the
-/// sibling audits' helper).
 fn settle(rt: &mut Runtime<Probe>) {
     for _ in 0..24 {
         rt.frame(1.0 / 60.0);
@@ -169,7 +141,6 @@ fn press(rt: &mut Runtime<Probe>, key: &str) {
     settle(rt);
 }
 
-// ---- the mounted tree ---------------------------------------------------------
 
 #[test]
 fn mounts_the_identity_and_meta_lines() {
@@ -194,7 +165,6 @@ fn mounts_the_identity_and_meta_lines() {
     ] {
         assert!(has(&rt, key), "{key} is mounted");
     }
-    // React's name span, meta spans and their verbatim content.
     assert_eq!(text_of(&rt, "model-profile-item-p1-name"), "Work profile");
     assert_eq!(
         text_under(&rt, "model-profile-item-p1-provider"),
@@ -210,7 +180,6 @@ fn mounts_the_identity_and_meta_lines() {
         "https://api.anthropic.com"
     );
     assert_eq!(text_of(&rt, "model-profile-item-p1-egress"), "Strict Egress");
-    // The preset badge: the shield glyph plus its label.
     assert_eq!(
         text_under(&rt, "model-profile-item-p1-preset"),
         t("settings.ai.presetCloudStrict")
@@ -218,14 +187,12 @@ fn mounts_the_identity_and_meta_lines() {
     let shields = icons_under(&rt, "model-profile-item-p1-preset");
     assert_eq!(shields.len(), 1, "one shield in the preset badge");
     assert!(shields[0].rect[2] > 0.0, "the shield is laid out");
-    // React's plain row (no flags): neither badge, all four actions.
     assert!(!has(&rt, "model-profile-item-p1-default"));
     assert!(!has(&rt, "model-profile-item-p1-active"));
 }
 
 #[test]
 fn each_safety_preset_gets_its_own_label_tint_and_egress_line() {
-    // (gate, i18n key, egress summary, the 500-hue behind the 10% tint)
     let cases: [(SafetyPresetKey, &str, &str, fn(bool) -> rune::Color); 3] = [
         (
             SafetyPresetKey::CloudStrict,
@@ -263,7 +230,6 @@ fn each_safety_preset_gets_its_own_label_tint_and_egress_line() {
         );
     }
 
-    // A gate matching no preset conjunction is `custom`: the purple pair.
     let mut custom = profile(SafetyPresetKey::CloudStrict);
     custom.safety_gate.require_sql_confirm = false;
     let mut rt = new_rt(probe(custom));
@@ -298,7 +264,6 @@ fn the_name_falls_back_to_the_model_then_the_react_literal() {
 
 #[test]
 fn the_endpoint_span_follows_react_truthiness() {
-    // An empty string is falsy in React: no span, no separator pair.
     let mut blank = profile(SafetyPresetKey::CloudStrict);
     blank.endpoint = Some(String::new());
     let rt = new_rt(probe(blank));
@@ -308,16 +273,12 @@ fn the_endpoint_span_follows_react_truthiness() {
     none.endpoint = None;
     let rt = new_rt(probe(none));
     assert!(!has(&rt, "model-profile-item-p1-endpoint"));
-    // The rest of the meta line still mounts (the egress span always does).
     assert_eq!(text_of(&rt, "model-profile-item-p1-egress"), "Strict Egress");
 }
 
-// ---- React's gating rules (no disabled buttons; structural mounts) -------------
 
 #[test]
 fn the_default_flag_swaps_the_star_badge_for_the_set_default_action() {
-    // A default profile: the amber star badge, no set-default action, and
-    // no active badge even when isActive (React `isActive && !isDefault`).
     for is_active in [false, true] {
         let mut scene = probe(profile(SafetyPresetKey::CloudStrict));
         scene.is_default = true;
@@ -343,8 +304,6 @@ fn the_default_flag_swaps_the_star_badge_for_the_set_default_action() {
         );
     }
 
-    // An active non-default profile: the accent badge with React's raw
-    // 'Active' literal, no star badge, the set-default action present.
     let mut scene = probe(profile(SafetyPresetKey::CloudStrict));
     scene.is_active = true;
     let rt = new_rt(scene);
@@ -363,7 +322,6 @@ fn the_default_flag_swaps_the_star_badge_for_the_set_default_action() {
 fn the_action_buttons_carry_react_titles_as_their_accessible_names() {
     let rt = new_rt(probe(profile(SafetyPresetKey::CloudStrict)));
 
-    // React's `title` attributes (the port's `label`/`help`).
     assert_eq!(
         element(&rt, "model-profile-item-p1-set-default").label.as_deref(),
         Some(t("settings.ai.setDefault"))
@@ -380,8 +338,6 @@ fn the_action_buttons_carry_react_titles_as_their_accessible_names() {
         element(&rt, "model-profile-item-p1-delete").label.as_deref(),
         Some(t("common.delete"))
     );
-    // The set-default button shows its label next to the star (React's
-    // icon + span); the icon-only actions carry no text child.
     assert_eq!(
         text_under(&rt, "model-profile-item-p1-set-default"),
         t("settings.ai.setDefault")
@@ -393,8 +349,6 @@ fn the_action_buttons_carry_react_titles_as_their_accessible_names() {
 
 #[test]
 fn making_a_row_default_drops_the_action_and_mounts_the_badge() {
-    // The host flow React's list owns: press set-default, the host flips
-    // isDefault, the re-rendered row trades the action for the badge.
     let mut rt = new_rt(probe(profile(SafetyPresetKey::CloudStrict)));
     settle(&mut rt);
     press(&mut rt, "model-profile-item-p1-set-default");
@@ -409,7 +363,6 @@ fn making_a_row_default_drops_the_action_and_mounts_the_badge() {
     );
 }
 
-// ---- the four action slots ------------------------------------------------------
 
 #[test]
 fn each_action_fires_its_own_slot_and_nothing_else() {
@@ -441,7 +394,6 @@ fn each_action_fires_its_own_slot_and_nothing_else() {
     assert_eq!(rt.state.edits, 1);
 }
 
-// ---- geometry and fills ---------------------------------------------------------
 
 #[test]
 fn the_truncation_caps_and_button_sizes_hold() {
@@ -455,13 +407,11 @@ fn the_truncation_caps_and_button_sizes_hold() {
     let mut rt = new_rt(probe(long));
     settle(&mut rt);
 
-    // React `max-w-[200px]` / `max-w-[220px]` on the truncated spans.
     let model = element(&rt, "model-profile-item-p1-model").rect;
     assert!(model[2] <= 200.5, "model span width {}", model[2]);
     let endpoint = element(&rt, "model-profile-item-p1-endpoint").rect;
     assert!(endpoint[2] <= 220.5, "endpoint span width {}", endpoint[2]);
 
-    // React's `h-7 w-7 p-0` icon actions are the kit's Large square.
     for key in [
         "model-profile-item-p1-duplicate",
         "model-profile-item-p1-edit",
@@ -471,7 +421,6 @@ fn the_truncation_caps_and_button_sizes_hold() {
         assert_eq!(rect[2], 28.0, "{key} width");
         assert_eq!(rect[3], 28.0, "{key} height");
     }
-    // The set-default button is `h-7` tall (its width hugs the label).
     assert_eq!(element(&rt, "model-profile-item-p1-set-default").rect[3], 28.0);
 }
 
@@ -483,15 +432,13 @@ fn the_row_paints_the_active_wash_and_the_resting_base() {
     scene.is_active = true;
     let mut rt = new_rt(scene);
     settle(&mut rt);
-    settle(&mut rt); // fills finish their cross-fade
+    settle(&mut rt);
     assert_eq!(
         element(&rt, ROW).fill,
         k.alpha(k.c.surface_raised, 0.60),
         "isActive paints bg-surface-raised/60"
     );
 
-    // The resting row paints React's `bg-surface` (move the pointer off
-    // the row first so the hover tint cannot interfere).
     let mut rt = new_rt(probe(profile(SafetyPresetKey::CloudStrict)));
     rt.pointer_move(480.0, 620.0);
     settle(&mut rt);
@@ -501,9 +448,6 @@ fn the_row_paints_the_active_wash_and_the_resting_base() {
 
 #[test]
 fn every_key_is_unique_among_siblings() {
-    // The kit reuses "icon"/"label" keys in different subtrees, so the
-    // contract is uniqueness among siblings (the column-mapping row
-    // audit's technique); React's per-row testids are unique per row.
     use std::collections::HashMap;
     let rt = new_rt(probe(profile(SafetyPresetKey::CloudStrict)));
     let mut by_parent: HashMap<String, Vec<String>> = HashMap::new();

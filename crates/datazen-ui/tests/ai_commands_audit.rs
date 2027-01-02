@@ -1,4 +1,3 @@
-//! AI, MCP, prompt and stream payloads compared with the React client.
 use serde_json::json;
 
 use datazen_ui::commands::ai as aic;
@@ -60,7 +59,6 @@ fn mcp_shapers_match_the_react_literal() {
         .value,
         json!({ "serverId": "srv", "toolName": "query", "arguments": { "sql": "SELECT 1" } })
     );
-    // Every mcp command is native-only (no e2e stubbing).
     assert_eq!(mcp_get_status_request().stub, E2eStubPolicy::NativeOnly);
 }
 
@@ -94,7 +92,6 @@ fn the_stream_edges_carry_the_channel_names_and_payloads() {
     assert_eq!(aic::AI_STREAM_CHUNK_CHANNEL, "ai:stream-chunk");
     assert_eq!(aic::AI_STREAM_ERROR_CHANNEL, "ai:stream-error");
     assert_eq!(aic::AI_CONFIG_CHANGED_CHANNEL, "ai:config-changed");
-    // StreamChunkPayload round-trips with the exact wire keys.
     let payload = aic::StreamChunkPayload {
         request_id: "r-1".into(),
         content: "SELECT".into(),
@@ -119,7 +116,6 @@ fn the_stream_edges_carry_the_channel_names_and_payloads() {
             "usage": { "promptTokens": 10, "completionTokens": 5, "totalTokens": 15 },
         })
     );
-    // The legacy stream mixes requestId with a snake_case egress summary.
     let with_summary = aic::StreamChunkPayload {
         egress_summary: Some("summary".into()),
         ..payload

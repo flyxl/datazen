@@ -1,4 +1,3 @@
-//! Behavioral checks of the in-memory workspace, organized by caller domain.
 
 mod connections;
 mod jobs;

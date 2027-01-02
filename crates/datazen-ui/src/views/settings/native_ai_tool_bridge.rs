@@ -1,4 +1,3 @@
-//! Native host wiring for the shared AI workflow-tool settings section.
 
 use datazen_ui_api::native_ai_profiles::NativeAiToolBridgeSettings;
 

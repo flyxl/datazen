@@ -142,8 +142,6 @@ fn named_sqlite_catalog_rejects_same_id_replacement_before_connecting() {
         assert_eq!(unchanged.identity, expected);
         assert_eq!(unchanged.columns, vec!["original_only".to_owned()]);
         service.save(&scope, cfg(&different)).await.unwrap();
-        // Even with no registered driver, the expected identity error
-        // must win; no driver lookup/connect can precede this rejection.
         let empty = DriverRegistry::with_factories(std::iter::empty()).unwrap();
         let rejected = named_file_catalog(&service, &empty, choice, &expected)
             .await

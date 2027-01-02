@@ -1,5 +1,3 @@
-//! The genuine Query canvas uses the same SQL actions as its toolbar and shortcuts.
-//! Right-click preserves the selected text; late callbacks may not retarget another draft.
 use crate::{
     i18n::t,
     query_editor_tabs::QueryEditorViewport,
@@ -97,8 +95,6 @@ fn activate(
             );
         }
         Command::Sql(SqlAction::RunSelection) if state.sql.selected_text().trim().is_empty() => {}
-        // Use the same strategy/owner gate as the toolbar and editor shortcut.
-        // A nonblank selection takes precedence there; ordinary Run may need Ask.
         Command::Sql(SqlAction::Run | SqlAction::RunSelection) => {
             state.request_query_run_ask(tx, crate::query_editor_tabs::execution_ask::Opener::Editor)
         }
@@ -125,7 +121,6 @@ pub(super) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
     let Some(point) = state.query_editor_tabs.context_point else {
         return;
     };
-    // Point-anchored overlay only: the existing scroll canvas keeps its layout and focus key.
     let mut menu = menu::context_menu("query-document-context", rune::el(), Some(point));
     let item = |label, cmd, disabled| {
         let owner = owner.clone();
@@ -135,7 +130,6 @@ pub(super) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
     };
     let has_selection = !state.sql.selected_text().is_empty();
     let has_sql = !state.sql.doc().trim().is_empty();
-    // These are the four actual editor actions, in the existing order.
     for (label, c, disabled) in [
         ("menu.cut", 'x', !has_selection),
         ("menu.copy", 'c', !has_selection),

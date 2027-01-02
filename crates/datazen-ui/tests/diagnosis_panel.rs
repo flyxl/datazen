@@ -1,10 +1,3 @@
-//! T239: the diagnosis panel's coder tests — the two pure derivations
-//! (the mount-effect gate, the `handleDiagnose` request spread with its
-//! redaction guarantee) and the runtime probes of both branches (the
-//! unconfigured notice's configure and close wires, the idle header with
-//! the manual button and the prompt, the diagnosing spinner swap, the
-//! error card with the retry button, the result's three sections, the
-//! apply compound, and the inert invalid-context button).
 
 use datazen_ui_api::DiagnosisResult;
 use datazen_ui_api::{
@@ -15,12 +8,7 @@ use rune::{Cx, El, Env, Runtime};
 use datazen_ui::components::ai::diagnosis_panel::{DiagnosisPanel, DiagnosisPanelState};
 use datazen_ui::i18n::t;
 
-// ---------------------------------------------------------------------------
-// The probe
-// ---------------------------------------------------------------------------
 
-/// The host: the panel's `aiStore` slice, the built context it renders
-/// against, and the five callback logs.
 struct Probe {
     panel: DiagnosisPanelState,
     dark: bool,
@@ -116,9 +104,6 @@ fn click<S>(rt: &mut Runtime<S>, key: &str) {
     rt.frame(1.0 / 60.0);
 }
 
-// ---------------------------------------------------------------------------
-// The mount-effect gate (React's useEffect condition)
-// ---------------------------------------------------------------------------
 
 #[test]
 fn the_mount_gate_holds_only_when_the_panel_is_completely_idle() {
@@ -153,9 +138,6 @@ fn the_mount_gate_holds_only_when_the_panel_is_completely_idle() {
     );
 }
 
-// ---------------------------------------------------------------------------
-// The request derivation (handleDiagnose)
-// ---------------------------------------------------------------------------
 
 #[test]
 fn a_failed_context_yields_no_request() {
@@ -175,9 +157,6 @@ fn a_failed_context_yields_no_request() {
 
 #[test]
 fn the_request_spreads_the_params_and_overrides_with_the_safe_copies() {
-    // React's "auto-diagnoses with only redacted SQL and error payloads":
-    // secrets in the SQL text and the error message must not reach the
-    // host action.
     let request = request(
         "SELECT '{\"token\":\"sql-json-secret\"}', password = 'sql-password-secret'",
         "query failed: {\"token\":\"error-json-secret\"}",
@@ -204,17 +183,11 @@ fn the_request_spreads_the_params_and_overrides_with_the_safe_copies() {
 
 #[test]
 fn the_request_copies_the_safe_fields_not_the_originals() {
-    // The spread's overrides are the point: `sql` / `errorMessage` come
-    // from `safeSql` / `safeErrorMessage`, never from the byte-for-byte
-    // `sql` the Fix SQL track relies on.
     let request = valid_input().expect("the valid failed-query owner yields a host request");
     assert_eq!(request.sql, "SELECT bad");
     assert_eq!(request.error_message, "syntax error");
 }
 
-// ---------------------------------------------------------------------------
-// The unconfigured branch (React's "shows not configured state with close")
-// ---------------------------------------------------------------------------
 
 #[test]
 fn the_unconfigured_notice_mounts_the_configure_button_and_the_close() {
@@ -229,20 +202,14 @@ fn the_unconfigured_notice_mounts_the_configure_button_and_the_close() {
         t("common.aiNotConfigured")
     );
 
-    // The configure button opens the AI settings window.
     click(&mut rt, "diagnosis-panel-unconfigured-settings");
     assert_eq!(rt.state.settings_opens, 1);
 
-    // The close control is React's `handleClose`: `clearDiagnosis` then
-    // `onClose`.
     click(&mut rt, "diagnosis-panel-unconfigured-close");
     assert_eq!(rt.state.clears, 1);
     assert_eq!(rt.state.closes, 1);
 }
 
-// ---------------------------------------------------------------------------
-// The configured branch
-// ---------------------------------------------------------------------------
 
 #[test]
 fn the_idle_panel_mounts_the_header_the_manual_button_and_the_prompt() {
@@ -261,7 +228,6 @@ fn the_idle_panel_mounts_the_header_the_manual_button_and_the_prompt() {
         text_of(&rt, "diagnosis-panel-idle"),
         t("diagnosis.diagnose")
     );
-    // Nothing else mounts: no spinner, no error, no result.
     assert!(!has(&rt, "diagnosis-panel-diagnosing"));
     assert!(!has(&rt, "diagnosis-panel-error"));
     assert!(!has(&rt, "diagnosis-panel-result"));
@@ -282,8 +248,6 @@ fn the_manual_press_sends_the_request() {
 
 #[test]
 fn an_invalid_context_keeps_the_manual_button_inert() {
-    // React's "does not diagnose when the context is missing or invalid":
-    // the button mounts, the press refuses at the `ok` gate.
     let mut rt = runtime(probe(request("SELECT 1", "")));
     assert!(
         has(&rt, "diagnosis-panel-diagnose"),
@@ -327,8 +291,6 @@ fn the_error_state_mounts_the_card_and_the_retry_button() {
     );
     assert!(!has(&rt, "diagnosis-panel-idle"));
 
-    // React's "shows diagnosing and error states with manual retry": the
-    // retry press goes through.
     click(&mut rt, "diagnosis-panel-diagnose");
     assert_eq!(rt.state.diagnoses.len(), 1);
 }
@@ -346,7 +308,6 @@ fn the_result_state_mounts_the_three_sections() {
     });
     let rt = runtime(p);
 
-    // The explanation, uppercase label included.
     assert_eq!(
         text_of(&rt, "diagnosis-panel-explanation-text"),
         "Missing column"
@@ -356,7 +317,6 @@ fn the_result_state_mounts_the_three_sections() {
         t("diagnosis.explanation").to_uppercase()
     );
 
-    // The changes list: label plus one row per change.
     assert_eq!(
         text_of(&rt, "diagnosis-panel-changes-label"),
         t("diagnosis.changes").to_uppercase()
@@ -367,14 +327,12 @@ fn the_result_state_mounts_the_three_sections() {
     );
     assert_eq!(text_of(&rt, "diagnosis-panel-change-1"), "Drop the alias");
 
-    // The suggested SQL pre and the apply button.
     assert_eq!(
         text_of(&rt, "diagnosis-panel-suggested-sql"),
         "SELECT id FROM users"
     );
     assert!(has(&rt, "diagnosis-panel-apply"));
 
-    // A result present: no manual button, no idle prompt.
     assert!(!has(&rt, "diagnosis-panel-diagnose"));
     assert!(!has(&rt, "diagnosis-panel-idle"));
 }
@@ -391,8 +349,6 @@ fn the_apply_press_runs_the_compound() {
 
     click(&mut rt, "diagnosis-panel-apply");
     let state = &rt.state;
-    // React's handleApply: onApplySql(suggestedSql), clearDiagnosis(),
-    // onClose().
     assert_eq!(state.applied, vec!["SELECT id FROM users".to_owned()]);
     assert_eq!(state.clears, 1);
     assert_eq!(state.closes, 1);
@@ -444,9 +400,6 @@ fn the_configured_close_control_runs_the_clear_then_close_compound() {
     assert!(state.diagnoses.is_empty(), "closing never diagnoses");
 }
 
-// ---------------------------------------------------------------------------
-// Geometry
-// ---------------------------------------------------------------------------
 
 #[test]
 fn the_body_is_bounded_by_the_react_maximum() {

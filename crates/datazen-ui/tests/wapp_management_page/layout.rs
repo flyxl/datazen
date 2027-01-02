@@ -2,9 +2,6 @@ use super::*;
 
 #[test]
 fn the_install_press_hands_the_t022_dialog_the_page_hosts() {
-    // React (`WappManagementPage.test.tsx:363-386`): the install press
-    // opens the two-step dialog over the page; the flow itself is T022's
-    // own suite (`install_wapp_dialog.rs`).
     let mut rt = page_runtime(vec![wapp()], (1440.0, 900.0), true);
 
     assert!(
@@ -44,8 +41,6 @@ fn the_stock_extensions_install_button_keeps_the_primary_md_geometry_and_real_di
             .set_layout_size(SIDEBAR_RAIL_WIDTH_KEY, 40)
             .unwrap();
         rt.frame(0.0);
-        // Exercise the mounted page and its honest stock-host failure branch.
-        // Do not seed an installed list or pretend package installation works.
         click(&mut rt, "rail-wapps");
         rt.settle_all();
         rt.frame(1.0 / 60.0);
@@ -104,15 +99,9 @@ fn the_stock_extensions_install_button_keeps_the_primary_md_geometry_and_real_di
 
 #[test]
 fn the_page_fits_both_window_sizes_and_both_themes() {
-    // The DoD's geometry contract: at 960×640 and 1440×816, both themes,
-    // every laid card stays inside the window horizontally, and the
-    // centered content column caps at React's max-w-5xl (1024).
     for (w, h) in [(960.0, 640.0), (1440.0, 816.0)] {
         for dark in [true, false] {
             let mut rt = page_runtime(vec![wapp(), theme_wapp()], (w, h), dark);
-            // The geometry contract walks both kinds of card, and the default
-            // Workspace filter hides the theme-only wapp (the filter contract
-            // above pins that), so the "all" view is what lays both out.
             click(&mut rt, "extension-filter-all");
             let content = element(&rt, "extension-page-content");
             assert!(
@@ -223,8 +212,6 @@ fn the_remove_confirm_fits_both_window_sizes_and_both_themes() {
 
 #[test]
 fn no_i18n_key_echoes_into_the_rendered_tree() {
-    // The zh-CN table backs every label; a raw key leaking through means a
-    // missing entry, which the fallback would render as the key itself.
     let rt = page_runtime(vec![wapp(), theme_wapp()], (1440.0, 900.0), true);
     let leak = rt
         .elements()

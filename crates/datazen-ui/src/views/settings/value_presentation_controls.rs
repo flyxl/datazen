@@ -1,4 +1,3 @@
-//! Bind an exclusive set of menus to a single settings draft.
 use super::settings_ui::plain_row;
 use crate::components::presentation_choices::{select, MenuValue};
 use crate::ui::prelude::*;
@@ -44,7 +43,6 @@ impl<S: 'static, T: 'static, Slot: Copy + Eq + 'static> Menus<'_, S, T, Slot> {
     }
 }
 
-/// Scope the popover layer and visual style to a group of settings rows.
 pub(super) struct MenuRows<'a, 'm, S, T, Slot> {
     pub kit: &'a Kit,
     pub layer: &'a mut Vec<El>,
@@ -70,7 +68,6 @@ impl<S: 'static, T: 'static, Slot: Copy + Eq + 'static> MenuRows<'_, '_, S, T, S
     }
 }
 
-/// Validate against the live draft before handing the result to its owner.
 pub(super) fn save_button<S: 'static, T: 'static>(
     k: &Kit,
     key: &str,

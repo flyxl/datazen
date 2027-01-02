@@ -1,8 +1,3 @@
-//! Open and install one authoritative live session for the selected profile.
-//!
-//! The worker admits the request and validates profile tickets; here the
-//! admitted connection owns its driver handle, tunnel, catalog, and leases
-//! until the entire new session is ready to replace the old one.
 
 use std::{
     borrow::Cow,
@@ -27,13 +22,6 @@ use super::{
     LiveSession,
 };
 
-/// Open a connection and read its catalog: resolve the driver through the
-/// registry, connect with the store's plaintext config, read databases and
-/// tables through the driver's catalog contract, and keep the session for
-/// the reads and commits that follow. The schema layer follows the
-/// registry's own rule (metadata's derivation): the driver's schema names
-/// when it has them, else one node named for the database — sqlite has no
-/// schema level, so its tables sit under one.
 pub(super) async fn open_connection(
     table_runtime: Option<&Arc<RuntimeConnectionUseCases>>,
     service: &ConnectionService,
@@ -152,7 +140,6 @@ pub(super) async fn open_connection_config(
             .lock()
             .map_err(|_| "the schema cache is unavailable")?
             .clear();
-        // Key discovery runs lazily outside the SQL catalog.
         return Ok(Catalog {
             databases: Vec::new(),
         });
@@ -176,10 +163,7 @@ pub(super) async fn open_connection_config(
         }
     };
 
-    // A new session invalidates the old one's cached schemas.
     schemas.lock().expect("the schema lock").clear();
-    // The session is the adapter's for the reads and commits that follow:
-    // swap it in whole, replacing any earlier one.
     let database = config
         .database
         .as_ref()
@@ -265,8 +249,6 @@ pub(super) async fn open_connection_config(
     Ok(catalog)
 }
 
-/// The open profile will not be used again. Reuse its typed endpoint for
-/// every catalog database instead of copying the full connection per database.
 fn workspace_sql_file_service_keys(
     mut target: ConnectionConfig,
     databases: &[String],

@@ -1,4 +1,3 @@
-//! The aborted-transaction rollback prompt (React `txAbortedOpen` branch).
 
 use crate::ui::prelude::*;
 
@@ -12,8 +11,6 @@ pub const DETAIL_KEY: &str = "query-tx-aborted-detail";
 pub const SKIP_KEY: &str = "query-tx-aborted-skip";
 pub const ROLLBACK_KEY: &str = "query-tx-aborted-rollback";
 
-/// React: a `<pre>` with the abort detail (danger-coloured, capped height), a
-/// ghost Skip and a danger Roll back — both disabled while `txBusy`.
 pub fn build<S: 'static>(
     detail: &str,
     busy: bool,

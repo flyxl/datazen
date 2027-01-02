@@ -1,4 +1,3 @@
-//! Explicit create-only review for one initial Redis value.
 use super::{control, AppState, DatabaseToolRoute, KvTool, KvWorkbench, TextEdit, TextField};
 use crate::ui::dialog::Dialog;
 use crate::ui::layout::Flexible;
@@ -120,8 +119,6 @@ impl State {
         self.draft = None;
         self.notice = None;
         self.pending_overview = None;
-        // Keep a pending String ticket so a late, now stale modal reply is
-        // swallowed rather than falling through to legacy tool output.
     }
 
     pub(super) fn finish(&mut self, result: &Result<KvReply, String>) -> bool {
@@ -154,8 +151,6 @@ impl State {
 }
 
 impl KvWorkbench {
-    /// Consume only the shared-dialog String acknowledgement. The legacy
-    /// String buttons, console, and their original status path remain separate.
     pub(super) fn finish_dialog_string(
         &mut self,
         id: u64,
@@ -309,7 +304,6 @@ pub(super) fn launcher(vm: &KvWorkbench, theme: Theme) -> Option<El> {
         .then(|| trigger(vm, LAUNCHER, "New key", Kind::String, theme))
 }
 
-/// Keep the existing per-kind tools shortcuts; both entry points open the same modal.
 pub(super) fn tools_entry(vm: &KvWorkbench, theme: Theme) -> Option<El> {
     route(vm)?;
     let mut root = crate::ui::layout::flexible_stack("native-kv-typed-create", 5.0);
@@ -406,8 +400,6 @@ pub(super) fn dialog(s: &AppState, theme: Theme, dark: bool) -> Option<Dialog> {
                     .color(kit.c.text_base)
                     .wrap_anywhere(),
             )
-            // No default action; only an explicit press or Enter on this
-            // specifically focused control can confirm.
             .footer(action(
                 "native-kv-typed-create-confirm",
                 "Confirm create",
@@ -430,8 +422,6 @@ pub(super) fn dialog(s: &AppState, theme: Theme, dark: bool) -> Option<Dialog> {
                     vm.typed_create.retire();
                     match initial {
                         Initial::String(value) => {
-                            // Reserve the exact modal ack before dispatch, including
-                            // the case where the adapter rejects synchronously.
                             let request =
                                 vm.request(KvReadKind::Tool(KvTool::CreateString { key, value }));
                             vm.tools.request = Some(request.request_id);
@@ -621,9 +611,9 @@ mod tests {
         vm.databases = vec![0, 2];
         vm.pane.started = true;
         vm.pane.create_typed_keys = true;
-        assert!(overview_target(&vm).is_none()); // bootstrap only
+        assert!(overview_target(&vm).is_none());
         vm.pane.scoped_scan_accepted = true;
-        assert!(overview_target(&vm).is_none()); // no real tab
+        assert!(overview_target(&vm).is_none());
         vm.database_tabs.push(super::super::DatabaseTab {
             database: 0,
             id: "wrong".into(),

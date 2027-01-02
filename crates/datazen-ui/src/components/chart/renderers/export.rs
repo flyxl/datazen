@@ -1,4 +1,3 @@
-//! Serialize the same plot geometry the native chart renderers consume.
 use std::{fmt::Write, rc::Rc};
 
 use rune::Color;
@@ -329,8 +328,6 @@ impl ChartSvg {
         }
     }
 
-    // Outline the original label using the app's font. This keeps SVG and PNG
-    // independent of fonts installed on the receiving machine.
     fn label(&mut self, x: f32, y: f32, caption: &str, anchor: f32) {
         let Some(primary) =
             FontRef::from_index(include_bytes!("../../../../assets/Inter-Regular.ttf"), 0)

@@ -1,4 +1,3 @@
-//! Explicit bounded ZIP preview, with no dependency on the delete marks.
 use super::{
     control, tools, AppState, DatabasePickerKind, DatabaseToolRoute, KvWorkbench, TextField,
 };
@@ -353,7 +352,6 @@ pub(super) fn view(vm: &KvWorkbench, width: f32, theme: tok::Theme, dark: bool) 
     );
     if let Some(scan) = scan {
         for (i, key) in scan.pages.keys.iter().enumerate() {
-            // Escape control characters only for display; export uses the exact name.
             let label = key.chars().fold(String::new(), |mut label, ch| {
                 if ch.is_control() {
                     label.extend(ch.escape_default());

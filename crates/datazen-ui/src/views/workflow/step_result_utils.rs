@@ -1,6 +1,3 @@
-//! Present the canonical workflow report without rebuilding a UI-only DTO.
-//! Rows remain borrowed from the original engine payload; order, precision
-//! and the distinction between missing and explicit NULL are preserved.
 
 use rune::Color;
 use serde_json::Value;
@@ -12,13 +9,10 @@ pub use datazen_ui_api::{
     StepExecutionResult, StepStatus as WorkflowStepStatus, WorkflowExecutionResult,
 };
 
-/// The admitted legacy summary never had a step type. A blank string carries
-/// that absence in the canonical DTO without a second report shape.
 pub(super) fn reported_step_type(step: &StepExecutionResult) -> Option<&str> {
     (!step.step_type.is_empty()).then_some(step.step_type.as_str())
 }
 
-/// Text ✓/✗ are in the font pool; skipped and timed out use the real icons.
 pub(super) fn step_status_mark(status: WorkflowStepStatus, key: impl Into<String>, k: &Kit) -> El {
     let mark = match status {
         WorkflowStepStatus::Success => text("✓").font(k.ty.text_xsmall),
@@ -37,21 +31,14 @@ fn step_status_ink(status: WorkflowStepStatus, k: &Kit) -> Color {
     }
 }
 
-/// React's default column typing (`c.dataType || 'text'`), the type every
-/// column `stepToStatementResult` assembles carries when the step's result
-/// declared none — or declared as an empty string, which React's falsy `||`
-/// defaults exactly like an absent one.
 const DEFAULT_COLUMN_TYPE: &str = "text";
 
-/// One preview column: React's `{ name, dataType? }` from
-/// `extractStepColumnNames`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct StepColumn<'a> {
     pub name: &'a str,
     pub data_type: Option<&'a str>,
 }
 
-/// The original host cells and the normalized column mapping for this result.
 pub struct StepRows<'a> {
     view: &'a Value,
     raw: &'a [Value],
@@ -88,8 +75,6 @@ impl<'a> StepRows<'a> {
     }
 
     pub(super) fn is_projectable(&self) -> bool {
-        // Non-objects in name-based rows render as blanks. Positional tails
-        // must all be arrays, even beyond first-frame samples.
         !self.columns.is_empty() && (self.named || self.raw.iter().all(Value::is_array))
     }
 
@@ -127,16 +112,6 @@ impl<'a> StepRows<'a> {
     }
 }
 
-/// React's `extractStepColumnNames`: the `columns` array wins when it has
-/// entries, otherwise the first row object's keys; nothing extractable is
-/// `[]`. React's `undefined` result is the caller's `Option<&Value>` (the
-/// same stance the `StepExecutionResult::result` field takes).
-///
-/// A `columns` entry without a string `name` is dropped rather than kept as
-/// a nameless column: React would hand `{ name: undefined }` on to the row
-/// mapping (`obj[undefined]` → null cells), the port refuses to invent a
-/// column nobody can read — and if that empties the set, the row-key
-/// fallback takes over exactly like React's `cols.length > 0` check.
 pub fn extract_step_column_names(result: &Value) -> Vec<StepColumn<'_>> {
     if let Some(cols) = result.get("columns").and_then(Value::as_array) {
         let named: Vec<_> = cols
@@ -165,8 +140,6 @@ pub fn extract_step_column_names(result: &Value) -> Vec<StepColumn<'_>> {
     Vec::new()
 }
 
-/// Borrow the layout even for a malformed positional tail, so export can
-/// still enforce its size guard before it decides whether to display rows.
 pub(super) fn step_row_layout(step: &StepExecutionResult) -> Option<StepRows<'_>> {
     let result = step.result.as_ref()?;
     let slot = result.get("rows")?;
@@ -186,8 +159,6 @@ pub fn step_rows(step: &StepExecutionResult) -> Option<StepRows<'_>> {
     step_row_layout(step).filter(StepRows::is_projectable)
 }
 
-// The chart's mode check uses the same numeric declaration and the first
-// 50 actual cells regardless of which workflow surface is rendering.
 fn chartable<'a, 'b>(
     len: usize,
     types: impl Iterator<Item = &'a str>,
@@ -205,7 +176,7 @@ fn chartable<'a, 'b>(
 fn infers_numeric<'a>(declared: &str, sample: impl Iterator<Item = &'a Value>) -> bool {
     let declared = declared.to_lowercase();
     if declared.contains("bool") {
-        return false; // React: 'boolean'
+        return false;
     }
     if [
         "int", "serial", "double", "numeric", "decimal", "real", "float", "money", "bigint",
@@ -214,27 +185,20 @@ fn infers_numeric<'a>(declared: &str, sample: impl Iterator<Item = &'a Value>) -
     .iter()
     .any(|word| declared.contains(word))
     {
-        return true; // React: 'numeric' by declaration
+        return true;
     }
     if ["timestamp", "date", "time"]
         .iter()
         .any(|word| declared.contains(word))
     {
-        return false; // React: 'datetime' by declaration
+        return false;
     }
-    // Null values don't supply evidence for or against a numeric field.
     let mut non_null = sample.filter(|value| !value.is_null());
     non_null
         .next()
         .is_some_and(|first| numeric_like(first) && non_null.all(numeric_like))
 }
 
-/// React's `isNumericLike`: a JSON number, or a non-empty string that parses
-/// to a number that is not `NaN` (React's `Number('NaN')` is `NaN`, so a
-/// NaN sentinel string is not numeric-like; Rust's parser would otherwise
-/// accept it). The other JS-number-string edges — hex literals, the exact
-/// `Infinity` spellings — stay the port's honesty: decimal and scientific
-/// notation are the shapes a result set actually carries.
 fn numeric_like(value: &Value) -> bool {
     match value {
         Value::Number(_) => true,
@@ -246,9 +210,6 @@ fn numeric_like(value: &Value) -> bool {
     }
 }
 
-/// React's `String(value)` projection for preview cells and AI results:
-/// arrays join their elements with commas, objects become
-/// `[object Object]`; `null`/`undefined` are the caller's null branch.
 pub fn js_string(value: &Value) -> String {
     match value {
         Value::Null => "null".to_owned(),

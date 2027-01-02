@@ -78,8 +78,6 @@ fn the_create_branch_focuses_the_name_and_escape_does_not_confirm() {
         .text
         .contains("synthetic-name"));
 
-    // No retained run is installed in this fixture. A mistaken confirmation
-    // reports a stale-run error and stays open; actual Escape closes cleanly.
     rt.key(KeyEvent {
         key: Key::Escape,
         mods: Mods::default(),

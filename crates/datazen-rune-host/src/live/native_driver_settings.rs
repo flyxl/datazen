@@ -1,8 +1,3 @@
-//! Persist and apply the small set of driver settings admitted by Native.
-//!
-//! Each field is exposed only when the live registry supplied a matching
-//! contribution. Updates merge into the latest settings document so an
-//! unrelated driver preference is preserved.
 
 use std::path::Path;
 use std::sync::{Arc, Mutex};
@@ -10,8 +5,6 @@ use std::sync::{Arc, Mutex};
 use datazen_ui_api::{NativeDriverSettingsChoice, NativeDriverSettingsContribution};
 use serde_json::Value;
 
-/// Project registered metadata once. The view contract borrows immutable
-/// slices, so the option lists must live as long as the fields referring to them.
 pub(super) fn admitted_contribution(engine: &str) -> Option<NativeDriverSettingsContribution> {
     use datazen_driver_bundle::settings::{Kind, SECTIONS};
     use datazen_ui_api::{NativeDriverSettingsCapability, NativeDriverSettingsOption};
