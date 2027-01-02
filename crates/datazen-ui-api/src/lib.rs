@@ -258,10 +258,7 @@ pub use connection_types::{
     SshTunnelConfig, SslMode, TableInfo, TableSchema, TableType, TunnelKind, Value, WebSocketMode,
     WebSocketTunnelConfig, PINNED_GROUP_KEY, RECENT_CONNECTION_LIMIT, RECENT_GROUP_KEY,
 };
-pub use connection_views::{
-    ConnectionOpenTarget, ConnectionViewActions, ConnectionViewProps, NewQueryContext,
-    NodeContextMenuPayload, ObjectKind, TableContextInput, TableSqlActionKind,
-};
+pub use connection_views::{ObjectKind, TableSqlActionKind};
 pub use context_items::{split_context_items, ContextItem, ContextKind, SplitContextItems};
 pub use native_data_sync::{
     format_cell, operation_allowed, DataSyncExecutionOutcome, DataSyncOperation, DataSyncRowChange,
@@ -455,17 +452,8 @@ pub use sql_generator::{
 pub use sql_transaction_guard::{
     analyze_transaction_sql, is_aborted_transaction_error, strip_sql_noise, TransactionSqlAnalysis,
 };
-pub use table_schema_for_sql::{
-    build_pseudo_table_schema, fetch_table_schema_for_sql_generation,
-    generate_table_sql_with_fallbacks, FetchTableSchemaInput, GenerateFallbackOptions,
-    ReadCachedSchema, ReadColumnsValue, ReadRelationColumns,
-};
-pub use table_sql_actions::{
-    build_no_primary_key_edit_template, build_query_open_context, build_safe_table_sql_template,
-    build_table_context, build_table_sql_action, build_table_sql_actions, no_primary_key_edit_spec,
-    quote_table_identifier, QueryOpenContext, QueryOpenFocus, QueryOpenSource, SqlActionExecution,
-    TableActionInput, TableContext, TableSqlAction, TableSqlActionSpec, TABLE_SQL_ACTION_KINDS,
-};
+pub use table_schema_for_sql::{generate_table_sql_with_fallbacks, GenerateFallbackOptions};
+pub use table_sql_actions::{build_safe_table_sql_template, quote_table_identifier, TableContext};
 pub use table_structure::{
     ColumnDraft, ColumnSpec, ForeignKeySpec, InboundRef, IndexSpec, NativeForeignKeyActions,
     NativeForeignKeyActionsRequest, NativeIndexChange, NativeIndexReview, NativeIndexReviewReply,
