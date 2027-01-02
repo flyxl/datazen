@@ -4,10 +4,10 @@ use super::deps::object_filter::{
     ObjectFilterPrefs,
 };
 use super::helpers::{collapse_single_database_schema, is_database_open};
-use super::inputs::TableType;
+use super::inputs::{ConnectionSnapshot, TableType};
 use super::{
     effective_expanded, group_by_schema, searched_row_levels, BuildFlatRowsParams,
-    ConnectionSnapshot, DepthPair, DriverMeta, NavigatorRow, SchemaStateSnapshot, TableInfo,
+    DepthPair, DriverMeta, NavigatorRow, SchemaStateSnapshot, TableInfo,
     CONNECTION_CHILD_DEPTH, DATABASE_CHILD_DEPTH,
 };
 
