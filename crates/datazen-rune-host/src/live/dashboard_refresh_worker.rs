@@ -9,7 +9,7 @@ pub(super) fn query_delivery(
     worker_service: &ConnectionService,
     worker_workflows: &Arc<WorkflowRegistry>,
     worker_dashboard_store: &Arc<crate::dashboards::FileDashboardStore>,
-    monitor_host: &Option<report_monitor::execution::Host>,
+    monitor_host: &Option<Arc<report_monitor::execution::Host>>,
     request: datazen_ui_api::NativeDashboardQueryRefresh,
 ) -> HostAnswer {
     let previous = worker_dashboard_store
@@ -49,7 +49,7 @@ pub(super) fn bars_delivery(
     worker_service: &ConnectionService,
     worker_workflows: &Arc<WorkflowRegistry>,
     worker_dashboard_store: &Arc<crate::dashboards::FileDashboardStore>,
-    monitor_host: &Option<report_monitor::execution::Host>,
+    monitor_host: &Option<Arc<report_monitor::execution::Host>>,
     generation: u32,
     id: u64,
 ) -> HostAnswer {

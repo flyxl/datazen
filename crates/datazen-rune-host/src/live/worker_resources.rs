@@ -13,7 +13,7 @@ pub(super) struct WorkerResources {
     pub(super) worker_history: datazen::history::HistoryService,
     pub(super) worker_workflow_history: Arc<crate::workflow_run_history::FileWorkflowRunHistory>,
     pub(super) worker_dashboard_store: Arc<crate::dashboards::FileDashboardStore>,
-    pub(super) monitor_host: Option<report_monitor::execution::Host>,
+    pub(super) monitor_host: Option<Arc<report_monitor::execution::Host>>,
     #[cfg(unix)]
     pub(super) worker_snippets: Arc<crate::snippets::FileSnippets>,
     #[cfg(target_os = "linux")]

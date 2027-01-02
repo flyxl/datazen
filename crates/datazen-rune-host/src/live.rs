@@ -31,17 +31,16 @@ use datazen_driver_api::{ConnectionHandle, DatabaseDriver, Value as Cell};
 use datazen_driver_bundle::file as local_db;
 use datazen_ui_api::native_kv::{KvProbeError, KvRead, KvReply};
 use datazen_ui_api::ports::{ConnectionPort, PreferencesPort, TunnelPort};
-use datazen_ui_api::{
-    AdapterDelivery, AdapterJob, Catalog, ColumnFilter, ColumnSort, ConnectionDraft,
-    ConnectionProbeError, ConnectionProfile, DashboardWidget, DesktopAdapter,
-    KeymapAction, KeymapPreset, NativeKeymapSettings, NativeQueryArtifact, NativeQueryPage,
-    NativeQueryScriptPage, ProgressSnapshot,
-    QueryExecutionStats, Snippet, TablePage, TableStructure, ValueSearchHit,
-    DESKTOP_NOT_IMPLEMENTED,
-};
-use datazen_ui_api::{FavoriteSpec, ImportPreview, ImportedConnectionSpec, InboundRef};
 #[cfg(test)]
 use datazen_ui_api::NativeTablePage;
+use datazen_ui_api::{
+    AdapterDelivery, AdapterJob, Catalog, ColumnFilter, ColumnSort, ConnectionDraft,
+    ConnectionProbeError, ConnectionProfile, DashboardWidget, DesktopAdapter, KeymapAction,
+    KeymapPreset, NativeKeymapSettings, NativeQueryArtifact, NativeQueryPage,
+    NativeQueryScriptPage, ProgressSnapshot, QueryExecutionStats, Snippet, TablePage,
+    TableStructure, ValueSearchHit, DESKTOP_NOT_IMPLEMENTED,
+};
+use datazen_ui_api::{FavoriteSpec, ImportPreview, ImportedConnectionSpec, InboundRef};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -60,7 +59,6 @@ pub(crate) use workflow_run::share_native_workflow_report;
 use workflow_run::{run_workflow_engine, WorkflowRunTarget};
 #[path = "live/grid_export.rs"]
 mod grid_export;
-mod table_page_receipt;
 #[path = "live_table_targets.rs"]
 mod live_table_targets;
 #[path = "live_table_transaction.rs"]
@@ -78,10 +76,6 @@ mod native_kv_string_search;
 mod native_mcp_admin;
 #[path = "live/navigator_batch_export.rs"]
 mod navigator_batch_export;
-#[path = "live/settings_export.rs"]
-mod settings_export;
-#[path = "live/table_export.rs"]
-mod table_export;
 #[path = "live/preferences.rs"]
 mod preferences;
 #[path = "live/query_catalog_refresh.rs"]
@@ -89,6 +83,11 @@ mod query_catalog_refresh;
 #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
 #[path = "live/retained_table_time_display.rs"]
 mod retained_table_time_display;
+#[path = "live/settings_export.rs"]
+mod settings_export;
+#[path = "live/table_export.rs"]
+mod table_export;
+mod table_page_receipt;
 #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
 use retained_table_time_display::{
     port as retained_time_display, Refusal as TimeDisplayReadRefusal,
@@ -218,14 +217,14 @@ use datazen_ui_api::native_transfer::{
 #[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
 use datazen_ui_api::native_dashboard_workflow_widget as workflow_widget_ui;
 
+mod assembly;
+mod worker;
 mod worker_protocol;
 mod worker_resources;
-mod worker;
-mod assembly;
+use self::HostAnswer::Deliver;
 #[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
 use worker_protocol::NativeWorkflowWidgetJob;
 use worker_protocol::{HostAnswer, HostJob, StructureFkSidecar};
-use self::HostAnswer::Deliver;
 
 mod session_state;
 use session_state::{query_block_owner_matches, LiveSession, ScopedQuery};
@@ -263,12 +262,15 @@ mod startup_diagnostics_port_tests;
 #[allow(dead_code)]
 mod native_locale_refresh;
 
-mod session_lifecycle;
-mod profile_mutation_worker;
 mod kv_worker;
+mod profile_mutation_worker;
+mod session_lifecycle;
 #[cfg(unix)]
 use session_lifecycle::object_filter_session;
-use session_lifecycle::{close_owned_sql, csv_opened_identity, file_close_owner, retire_edited_connection, saved_sql_close_owner};
+use session_lifecycle::{
+    close_owned_sql, csv_opened_identity, file_close_owner, retire_edited_connection,
+    saved_sql_close_owner,
+};
 
 mod structure_read;
 use structure_read::{inbound_references, read_structure};
@@ -290,9 +292,13 @@ use settings_values::*;
 
 mod dashboard_drafts;
 mod dashboard_refresh_worker;
-use dashboard_drafts::{BasicDashboardSqlPreflight, DashboardTitleLease, same_basic_dashboard_sql_source};
+use dashboard_drafts::{
+    same_basic_dashboard_sql_source, BasicDashboardSqlPreflight, DashboardTitleLease,
+};
 #[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
-use dashboard_drafts::{NativeManualReportDraft, NativeCapturedReportDraft, NativePendingQueryDraft};
+use dashboard_drafts::{
+    NativeCapturedReportDraft, NativeManualReportDraft, NativePendingQueryDraft,
+};
 
 mod workflow_widget_port;
 
@@ -303,10 +309,10 @@ mod connection_form_port;
 mod migration_window_port;
 
 mod archive_transport;
-#[cfg(unix)]
-use archive_transport::enqueue_query_retention;
 #[cfg(target_os = "linux")]
 use archive_transport::enqueue_combined_retention;
+#[cfg(unix)]
+use archive_transport::enqueue_query_retention;
 
 mod delivery;
 

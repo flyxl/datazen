@@ -1,6 +1,6 @@
 //! Single live FIFO, runtime startup, owner pruning, and delivery order.
-use super::*;
 use super::worker_resources::WorkerResources;
+use super::*;
 
 pub(super) fn spawn(resources: WorkerResources) -> thread::JoinHandle<()> {
     let WorkerResources {
