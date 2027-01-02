@@ -1,4 +1,5 @@
 use super::*;
+use datazen_driver_api::resource::ResultChunk;
 use datazen_driver_api::Value as Cell;
 
 fn header(statement: usize, columns: &[(&str, Option<&str>)]) -> Value {
