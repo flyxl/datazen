@@ -422,3 +422,28 @@ async fn the_count_is_read_from_the_drivers_answer() {
     assert_eq!(result.matches, 42);
     assert_eq!(result.searched_columns, columns(&["name"]));
 }
+
+#[test]
+fn search_mode_keeps_the_wire_and_absent_request_default() {
+    for (mode, spelling) in [
+        (SearchMode::Contains, "contains"),
+        (SearchMode::Exact, "exact"),
+        (SearchMode::Prefix, "prefix"),
+        (SearchMode::Suffix, "suffix"),
+        (SearchMode::NotContains, "notContains"),
+    ] {
+        assert_eq!(serde_json::to_value(mode).unwrap(), spelling);
+        assert_eq!(
+            serde_json::from_value::<SearchMode>(serde_json::json!(spelling)).unwrap(),
+            mode
+        );
+    }
+    let request = serde_json::from_value::<SearchTableValuesRequest>(serde_json::json!({
+        "dbSessionId":"fixture", "table":"sample", "columns":["label"], "value":"needle"
+    }))
+    .unwrap();
+    assert_eq!(request.mode, SearchMode::Contains);
+    for bad in ["notcontains", "Contains", "", "unknown"] {
+        assert!(serde_json::from_value::<SearchMode>(serde_json::json!(bad)).is_err());
+    }
+}

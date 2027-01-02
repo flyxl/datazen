@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 
-use datazen::services::value_search::{search_table_values, SearchMode, SearchTableValuesRequest};
+use datazen::services::value_search::{search_table_values, SearchTableValuesRequest};
 use datazen_driver_api::{
     filters::{FilterCondition, FilterConnector, FilterOperator},
     ConnectionHandle, DatabaseDriver, Value,
@@ -34,13 +34,6 @@ pub(super) async fn search(
     if columns.is_empty() {
         return Ok(Reply::ValueMatches { count: 0, columns });
     }
-    let mode = match mode {
-        ValueMatch::Contains => SearchMode::Contains,
-        ValueMatch::NotContains => SearchMode::NotContains,
-        ValueMatch::Exact => SearchMode::Exact,
-        ValueMatch::Prefix => SearchMode::Prefix,
-        ValueMatch::Suffix => SearchMode::Suffix,
-    };
     let result = search_table_values(
         driver,
         handle,

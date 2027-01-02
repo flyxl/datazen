@@ -19,6 +19,33 @@ impl FilterConnector {
     }
 }
 
+/// How the search value must match a column's value.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SearchMode {
+    /// The value appears anywhere in the column (`%value%`).
+    #[default]
+    Contains,
+    /// The column equals the value.
+    Exact,
+    /// The column starts with the value (`value%`).
+    Prefix,
+    /// The column ends with the value (`%value`).
+    Suffix,
+    /// The value appears nowhere in the column (`NOT LIKE %value%`, DBR-03).
+    ///
+    /// The negation is **per column** (`NOT LIKE`), and it distributes over
+    /// the columns the way negation distributes over a disjunction: a row
+    /// matches only when **every** searched column lacks the value, so the
+    /// conditions join with `AND` — `NOT (a LIKE p OR b LIKE p)` is
+    /// `a NOT LIKE p AND b NOT LIKE p`, never an `OR` of negations (that
+    /// would count a row whose `a` holds the value because its `b` does not).
+    /// A NULL cell is not an answer (three-valued logic): such a row does not
+    /// count as "lacking" the value either.
+    #[serde(rename = "notContains")]
+    NotContains,
+}
+
 /// Expected number of operands for a SQL filter.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LiteralArity {

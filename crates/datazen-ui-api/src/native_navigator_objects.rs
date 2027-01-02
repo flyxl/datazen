@@ -71,14 +71,7 @@ pub struct ObjectTarget {
     pub object: SchemaObject,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ValueMatch {
-    Contains,
-    NotContains,
-    Exact,
-    Prefix,
-    Suffix,
-}
+pub use datazen_sql::filters::SearchMode as ValueMatch;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ValuePredicate {
