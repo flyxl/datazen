@@ -173,7 +173,8 @@ impl HostSessionBackend {
     }
 
     pub(crate) async fn retry_committed_export_close(&self) {
-        if !close_slot(&mut self.committed_export.0.lock().await).await {
+        let mut slot = self.committed_export.0.lock().await;
+        if !close_slot(&mut slot).await {
             tracing::warn!(
                 "Committed export closure remains unconfirmed; original resource is retained"
             );
