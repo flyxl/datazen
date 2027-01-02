@@ -101,9 +101,14 @@ async fn acquiring_charges_one_connection_and_registers_exactly_one_resource() {
         .await
         .expect("connect builds a client and registers it without a round trip");
 
-    // The key is derived from the connection config, so two acquires of the same
-    // connection are the same resource and one acquires is one charge.
-    assert_eq!(handle.resource_key(), "hbase_resource:hbase-cfg");
+    let descriptor = provider
+        .describe_resource(&describe_request(&config))
+        .await
+        .expect("the descriptor remains the stable grouping key");
+    assert_eq!(descriptor.resource_key, "hbase_resource:hbase-cfg");
+    let physical = provider.connection_handle(&handle).unwrap();
+    assert_eq!(handle.resource_key(), physical.id);
+    assert_ne!(handle.resource_key(), descriptor.resource_key);
     assert_eq!(budget.requested(), vec![1]);
     assert_eq!(budget.granted(), vec![1]);
     assert!(

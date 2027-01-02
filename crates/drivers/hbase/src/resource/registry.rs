@@ -14,7 +14,7 @@
 //!   cannot open one — see
 //!   [`hbase_capability_set`](super::capabilities::hbase_capability_set).
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use datazen_driver_api::resource::{BudgetPermit, BudgetPort};
@@ -58,7 +58,4 @@ pub(super) struct ResourceRegistry {
     /// Resources that are open. A key that is absent here is not a resource of
     /// this provider, whatever a caller holds.
     pub(super) live: BTreeMap<String, LiveResource>,
-    /// Resources whose close was confirmed. A second close of one of these is
-    /// idempotent and does not release the budget again.
-    pub(super) closed: BTreeSet<String>,
 }

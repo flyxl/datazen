@@ -285,27 +285,20 @@ impl VectorResourceProvider {
             budget: budget.clone(),
             revision: 0,
         };
-        let handle = self
-            .register_resource(&request.connection_config.id, live.clone())
-            .await;
+        let handle = self.register_resource(live.clone()).await;
         Ok((handle, live))
     }
 
     /// Add a freshly opened resource to the registry and mint its handle.
-    async fn register_resource(&self, connection_id: &str, live: LiveResource) -> ResourceHandle {
-        let resource_key = Self::resource_key_for(connection_id);
+    async fn register_resource(&self, live: LiveResource) -> ResourceHandle {
+        let resource_key = live.connection.id.clone();
         let handle = ResourceHandle::issue(VECTOR_PROVIDER_ID, &resource_key, self.runtime_epoch);
         self.lock().live.insert(resource_key, live);
         handle
     }
 
-    /// The key one resource is stored under.
-    ///
-    /// Derived from the connection id, never from credentials: two
-    /// resources for the same connection share a key only if the same provider
-    /// opened them, and the epoch — not the key — is what keeps two providers
-    /// apart.
-    fn resource_key_for(connection_id: &str) -> String {
+    /// Stable descriptor grouping key, not an acquired resource identity.
+    fn descriptor_key_for(connection_id: &str) -> String {
         format!("vector_resource:{connection_id}")
     }
 
@@ -320,6 +313,9 @@ impl VectorResourceProvider {
         handle: &ResourceHandle,
     ) -> Result<CloseDisposition, ResourceError> {
         handle.check(VECTOR_PROVIDER_ID, self.runtime_epoch)?;
+        if handle.is_closed() {
+            return Ok(CloseDisposition::Closed);
+        }
         let resource_key = handle.resource_key().to_string();
 
         let live = {
@@ -327,10 +323,6 @@ impl VectorResourceProvider {
             match registry.live.remove(&resource_key) {
                 Some(live) => live,
                 None => {
-                    // A confirmed close is idempotent; anything else is not.
-                    if registry.closed.contains(&resource_key) {
-                        return Ok(CloseDisposition::Closed);
-                    }
                     return Err(ResourceError::InvalidResourceState {
                         resource_key,
                         operation: "close_resource".to_string(),
@@ -358,16 +350,7 @@ impl VectorResourceProvider {
         live.budget
             .release_physical_connections(&live.permit)
             .await?;
-        // Recorded only on a confirmed close, the way `postgres` and `redis`
-        // do. The `closed` key set above is *this instance's* memory; the flag
-        // rides on the handle, so it answers for any clone the caller kept and
-        // survives this provider going away. Without it `is_closed()` is
-        // permanently false here and `close_handle`'s idempotent-success branch
-        // is unreachable in production: the host would be fail-closed (the
-        // lease stays parked, un-pooled) over a close that already happened.
-        // The `CloseUnconfirmed` arm above deliberately leaves it false.
         handle.mark_closed();
-        self.lock().closed.insert(resource_key);
         Ok(CloseDisposition::Closed)
     }
 
@@ -384,7 +367,7 @@ impl VectorResourceProvider {
         vector_namespace_shape().canonicalize(&request.target)?;
         Ok(ResourceDescriptor {
             provider_id: VECTOR_PROVIDER_ID.to_string(),
-            resource_key: Self::resource_key_for(&request.connection_config.id),
+            resource_key: Self::descriptor_key_for(&request.connection_config.id),
             session_continuity: VECTOR_SESSION_CONTINUITY,
             reuse_policy: ReusePolicy::SingleUse,
             initialization_requirements: Vec::new(),
