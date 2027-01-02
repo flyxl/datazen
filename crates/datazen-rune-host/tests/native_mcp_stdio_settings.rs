@@ -161,7 +161,18 @@ fn mounted_mcp_server_has_no_launch_mutation_in_isolated_profile() {
         })
         .and_then(|element| element.text)
         .expect("mounted permission status");
-    assert_eq!(status, datazen_ui::i18n::t("settings.nativeMcpProfileUnavailable"));
+    assert_eq!(
+        rt.state.builtin_language(),
+        datazen_ui_api::BuiltinLanguage::English,
+    );
+    assert_eq!(
+        status,
+        datazen_ui::i18n::translate_for_view(
+            None,
+            rt.state.builtin_language(),
+            "settings.nativeMcpProfileUnavailable",
+        ),
+    );
     assert!(rt.find("native-mcp-enable").is_none());
     assert!(rt.find("native-mcp-disable").is_none());
     assert!(rt.find("native-mcp-permission-outcome").is_none());
