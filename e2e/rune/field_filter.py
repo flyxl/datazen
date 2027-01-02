@@ -122,8 +122,19 @@ class TableFieldFilterJourney:
         # filter bar still owns the count.
         self.expect_rendered(located, key="grid-filter-count", text="1 rows")
         self.expect_rendered(located, text="needle", within="cell-0-1")
-        self.expect_rendered(located, key="data-grid-status",
-                             text="1×2 · window at column 0 · selection none · 0 dirty")
+        # The bound table status includes a selection/edit/dirty suffix only when present.
+        self.expect_rendered(located, key="data-grid-status", text="1 rows · 2 columns")
+        self.expect_rendered(located, key="status-context",
+                             text="SQLite · Rune SQLite E2E · main · orders · 2 Columns · 1 rows")
+        grid = accessible(located, "data-grid-scroll")
+        self.assertEqual([(node.get("name"), node.get("value"), node.get("scroll")) for node in grid],
+                         [("orders", "1 rows × 2 columns", [0.0, 0.0, 0.0])])
+        selected = accessible(located, "table-data-select-all")
+        self.assertEqual([(node.get("role"), node.get("states")) for node in selected],
+                         [("check-box", ["unchecked"])])
+        self.expect_rendered(located, text="1", within="cell-0-0")
+        self.assertFalse(visible(located, key="grid-row-1"))
+        self.assertFalse(visible(located, key="pending-changes-bar"))
         cleared = self.replay([*dialog, *fill(3.4, "value-search-input", "needle"),
                                tap(4.6, "value-search-start"),
                                tap(7.6, "value-search-locate-main.orders"),
