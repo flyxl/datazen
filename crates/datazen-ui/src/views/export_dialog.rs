@@ -1,4 +1,3 @@
-
 use crate::ui::prelude::*;
 use std::rc::Rc;
 
@@ -68,6 +67,7 @@ pub struct ExportVm {
     pub capability: DataExportCapability,
     pub is_desktop: bool,
     pub navigator: bool,
+    pub verified_sql_update_available: bool,
 
     pub format: DataFormat,
     pub scope: ExportScope,
@@ -98,9 +98,13 @@ impl ExportVm {
     }
 
     fn has_key_column(&self) -> bool {
-        self.columns.iter().any(|column| {
-            column.is_primary_key && (!self.navigator || self.selected_cols.contains(&column.name))
-        })
+        self.verified_sql_update_available
+            && self.columns.iter().any(|column| column.is_primary_key)
+            && self
+                .columns
+                .iter()
+                .filter(|column| column.is_primary_key)
+                .all(|column| !self.navigator || self.selected_cols.contains(&column.name))
     }
 
     pub fn format_options(&self) -> Vec<FormatOption> {
@@ -177,13 +181,19 @@ impl ExportVm {
             || self.export_locked()
             || (self.navigator && self.columns.is_empty())
             || (!self.columns.is_empty() && self.selected_cols.is_empty())
+            || (self.format == DataFormat::SqlUpdate
+                && (!self.has_key_column()
+                    || !self.columns.iter().any(|column| {
+                        !column.is_primary_key && self.selected_cols.contains(&column.name)
+                    })))
     }
 
     pub fn picker_columns(&self) -> Vec<ExportColumnPickerColumn> {
         self.columns
             .iter()
             .map(|column| {
-                let choice = ExportColumnPickerColumn::new(&column.name).with_type(&column.data_type);
+                let choice =
+                    ExportColumnPickerColumn::new(&column.name).with_type(&column.data_type);
                 if column.is_primary_key {
                     choice.primary_key()
                 } else {

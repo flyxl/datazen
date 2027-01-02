@@ -82,17 +82,159 @@ const AGGREGATE_FUNCTIONS: &[&str] = &[
 /// A statement that cannot be read at all yields
 /// [`ResultOrigin::Undeterminable`]; the reader never guesses.
 pub fn analyze_select_origin(sql: &str, result_columns: &[String]) -> ResultOrigin {
-    let statements = match Parser::parse_sql(&GenericDialect {}, sql) {
-        Ok(statements) => statements,
-        Err(_) => return undeterminable(UndeterminableReason::UnsupportedDialect),
+    let Some(query) = parse_one_query(sql) else {
+        return undeterminable(UndeterminableReason::UnsupportedDialect);
     };
-    if statements.len() != 1 {
+    result_for_query(&query, result_columns)
+}
+
+pub fn analyze_direct_table_select_origin(sql: &str, result_columns: &[String]) -> ResultOrigin {
+    let Some(query) = parse_one_query(sql) else {
+        return undeterminable(UndeterminableReason::UnsupportedDialect);
+    };
+    if !is_literal_direct_select(&query) {
         return undeterminable(UndeterminableReason::UnsupportedDialect);
     }
-    let query = match &statements[0] {
-        Statement::Query(query) => query,
-        _ => return undeterminable(UndeterminableReason::UnsupportedDialect),
+    result_for_query(&query, result_columns)
+}
+
+pub fn same_quoted_direct_projection(expected: &str, supplied: &str) -> bool {
+    fn signature(sql: &str) -> Option<(Vec<(String, char)>, Vec<(String, char)>)> {
+        let query = parse_one_query(sql)?;
+        if !is_literal_direct_select(&query) {
+            return None;
+        }
+        let SetExpr::Select(select) = query.body.as_ref() else {
+            return None;
+        };
+        let TableFactor::Table { name, .. } = &select.from.first()?.relation else {
+            return None;
+        };
+        let relation = name
+            .0
+            .iter()
+            .map(|part| {
+                let ObjectNamePart::Identifier(ident) = part else {
+                    return None;
+                };
+                Some((ident.value.clone(), ident.quote_style?))
+            })
+            .collect::<Option<Vec<_>>>()?;
+        let projection = select
+            .projection
+            .iter()
+            .map(|item| {
+                let SelectItem::UnnamedExpr(Expr::Identifier(ident)) = item else {
+                    return None;
+                };
+                Some((ident.value.clone(), ident.quote_style?))
+            })
+            .collect::<Option<Vec<_>>>()?;
+        Some((relation, projection))
+    }
+    signature(expected).is_some_and(|expected| signature(supplied).as_ref() == Some(&expected))
+}
+
+fn parse_one_query(sql: &str) -> Option<Box<Query>> {
+    let mut statements = Parser::parse_sql(&GenericDialect {}, sql).ok()?;
+    if statements.len() != 1 {
+        return None;
+    }
+    match statements.pop()? {
+        Statement::Query(query) => Some(query),
+        _ => None,
+    }
+}
+
+fn is_literal_direct_select(query: &Query) -> bool {
+    let SetExpr::Select(select) = query.body.as_ref() else {
+        return false;
     };
+    if query.with.is_some()
+        || !query.locks.is_empty()
+        || query.for_clause.is_some()
+        || query.settings.is_some()
+        || query.format_clause.is_some()
+        || !query.pipe_operators.is_empty()
+        || select.into.is_some()
+        || select.distinct.is_some()
+        || select.top.is_some()
+        || select.exclude.is_some()
+        || !select.lateral_views.is_empty()
+        || select.prewhere.is_some()
+        || !select.cluster_by.is_empty()
+        || !select.distribute_by.is_empty()
+        || !select.sort_by.is_empty()
+        || !select.named_window.is_empty()
+        || select.qualify.is_some()
+        || select.value_table_mode.is_some()
+        || select.connect_by.is_some()
+        || select.flavor != sqlparser::ast::SelectFlavor::Standard
+    {
+        return false;
+    }
+    let [source] = select.from.as_slice() else {
+        return false;
+    };
+    if !source.joins.is_empty() {
+        return false;
+    }
+    let TableFactor::Table {
+        name,
+        alias: None,
+        args: None,
+        with_hints,
+        version: None,
+        with_ordinality: false,
+        partitions,
+        json_path: None,
+        sample: None,
+        index_hints,
+    } = &source.relation
+    else {
+        return false;
+    };
+    if !with_hints.is_empty()
+        || !partitions.is_empty()
+        || !index_hints.is_empty()
+        || name.0.is_empty()
+        || !name
+            .0
+            .iter()
+            .all(|part| matches!(part, ObjectNamePart::Identifier(_)))
+    {
+        return false;
+    }
+    query
+        .visit(&mut DirectReadScan { saw_query: false })
+        .is_continue()
+}
+
+struct DirectReadScan {
+    saw_query: bool,
+}
+
+impl Visitor for DirectReadScan {
+    type Break = ();
+
+    fn pre_visit_query(&mut self, _: &Query) -> ControlFlow<Self::Break> {
+        if std::mem::replace(&mut self.saw_query, true) {
+            ControlFlow::Break(())
+        } else {
+            ControlFlow::Continue(())
+        }
+    }
+
+    fn pre_visit_expr(&mut self, expr: &Expr) -> ControlFlow<Self::Break> {
+        if matches!(expr, Expr::Function(_)) {
+            ControlFlow::Break(())
+        } else {
+            ControlFlow::Continue(())
+        }
+    }
+}
+
+fn result_for_query(query: &Query, result_columns: &[String]) -> ResultOrigin {
     let facts = analyze_query(query);
     let table = facts.table.clone();
     let columns = build_column_origins(&facts, result_columns);

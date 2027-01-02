@@ -48,3 +48,31 @@ fn picker_actions_preserve_unique_raw_slots_for_duplicate_aliases() {
     assert_eq!(form.selected_column_indices(), [0, 1, 2]);
     assert_eq!(form.selected_cols, ["query-slot-0", "query-slot-1", ""]);
 }
+
+#[test]
+fn verified_update_requires_all_selected_key_columns_and_a_set_column() {
+    let mut form = DataExportVm {
+        open: true,
+        verified_sql_update_available: true,
+        primary_key_columns: vec!["tenant".into(), "seq".into()],
+        columns: vec![
+            DataExportColumn::new("tenant"),
+            DataExportColumn::new("seq"),
+            DataExportColumn::new("payload"),
+        ],
+        rows_len: 1,
+        format: DataFormat::SqlUpdate,
+        ..Default::default()
+    };
+    form.select_all_columns();
+    assert!(!form.export_disabled());
+    form.toggle_column("seq".into());
+    assert!(form.export_disabled());
+    form.toggle_column("seq".into());
+    assert!(!form.export_disabled());
+    form.toggle_column("payload".into());
+    assert!(form.export_disabled());
+    form.toggle_column("payload".into());
+    form.verified_sql_update_available = false;
+    assert!(form.export_disabled());
+}

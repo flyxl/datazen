@@ -1,0 +1,31 @@
+# SQL UPDATE export: strict source and full primary key
+
+## Known previous failures (reproduced on disposable fixtures)
+
+- Streaming and loaded export used the first key column or first selected column. Composite keys could generate predicates that identify more than one row, and another key column could enter SET.
+- SQLite bare names resolve to same-name TEMP tables. A same-shaped TEMP table is not the selected main relation. Nullable compound keys can allow duplicate tuples with NULL.
+- PostgreSQL included index columns are not primary-key members. Unquoted mixed-case identifiers can resolve to another physical table with the same headers. Table functions and CTEs are not direct base reads. Deferrable keys and inherited rows do not prove immediate uniqueness.
+- PostgreSQL ACCESS SHARE did not block a concurrent INHERIT change (actual duplicate key observed in a repeatable-read snapshot). The strict path uses SHARE UPDATE EXCLUSIVE, which was independently verified to block the inheritance change and preserve ordinary concurrent DML. A role with only SELECT permission may lack the stronger lock privilege; the strict path refuses rather than weakening the proof.
+- MySQL's qualified table name can still read a same-session TEMP shadow. Its current performance_schema observation can falsely report Idle if instrumentation is re-enabled after an active transaction began. Do not issue START TRANSACTION in an unknown user session. MySQL strict SQL UPDATE remains explicitly unsupported until the driver can prove a safe physical read and actual transaction state. Other export formats remain available.
+- SQLite declared BOOLEAN can coerce distinct runtime integer keys (1, 2, and 9007199254740993) to the same value. Distinct BLOB-affinity INTEGER/TEXT/BLOB keys require actual storage classes. A column COLLATE NOCASE with primary-key index COLLATE BINARY can have distinct a/A but match both under bare WHERE equality. The strict SQLite driver validates the actual declared/index key comparator, rejecting nonmatching or unknown collations. Integral REAL literals retain their decimal form.
+- PostgreSQL generic JSONB conversion through serde_json can round distinct high-precision JSONB keys onto the same predicate. Verified export uses exact raw JSON/JSONB text, refuses unavailable/unknown codec values and fabricated placeholders; ordinary UI decoding is unchanged.
+
+## Contract
+
+Only verified ordinary physical table reads may produce UPDATE scripts. Use every ordered physical primary-key member in WHERE, excluding every key from SET. Require at least one non-key SET column and an unambiguous full selected projection. Every projected value must be a genuine value, including explicit SQL NULL; missing decode values refuse. NULL key refuses. The generated script deliberately retains a portable bare target table name; it is not execution authorization or proof of a destination database. Combined scripts with duplicate case-insensitive bare targets refuse; separate ZIP entries can retain independent names.
+
+The strict stream owns one physical executor for schema, data, and post-read checks. It never starts a transaction over unknown user work. All operation-owned transactions are rolled back before return. Strict cancellation is cooperative at row delivery and waits for safe rollback; a blocked first row or metadata query may delay cancellation. Output is private and atomically published only on successful proof. Native keeps no-clobber destination policy.
+
+Loaded UPDATE is explicit bounded revalidation, not a general historical snapshot export: retain the already-computed original complete-key order, regenerate the same actual bounded page, and require the complete raw typed page to equal the retained one at the same ordinals. Generate only from freshly verified physical values. Changed, missing, incompatible legacy typed representations, incomplete or unknown order, bad keys, and wrong owner refuse with refresh-and-retry. No normal browsing transaction or extra round trip is added for this feature. First page without a seek boundary and offset pages can be revalidated. Unconfirmed artifact/retained-special paths are not silently promoted.
+
+Host does not identify concrete driver types; drivers advertise the in-process capability and provide actual proof. UI disables unavailable SQL UPDATE and partial key/SET submissions. Actual authorization remains in Core/Driver and owner recheck at publication.
+
+## Verification plan (source candidate, not yet an actual passing product)
+
+- Core `export::fetcher::tests::sql_update_tests` and existing exports; driver-api exact projection/literal tests; actual SQLite driver stream empty-header and strict SQL-target tests; PG driver strict schema/target tests.
+- Host `live::table_export::sql_update_tests::sqlite_generated_update_reads_main_not_same_header_temp_and_refuses_null_tuple` and `live::grid_export::tests::sqlite_loaded_update_revalidates_filtered_page_and_refuses_stale_or_partial_output`.
+- Explicit ignored Host `postgres_generated_update_uses_exact_schema_not_same_header_decoy` with fresh loopback marker fixture (compound loaded path, INCLUDE, exact mixed-case, high-precision JSONB, inherited/deferrable guards); `mysql_generated_update_refuses_unproven_session_and_preserves_other_exports` with fresh marked Oracle MySQL (CSV preserved, same-shape TEMP rejected, pre-existing transaction unchanged).
+- Native same sealed binary generated-only scope journey, no generated UPDATE execution. Compare scripts, independent fixture rows and bytes, no publish on stale or invalid data, existing target unchanged, cancellation. UI complete key and non-key gates including provider refusal; WASM compile and unaffected ordinary CSV export.
+- Remaining unsupported: MySQL strict physical transaction proof; PostgreSQL insufficient lock privileges and unsupported/deferred/inherited shapes; old loaded page with no exact typed/order proof. Do not mark this task fully closed until actual results and explicit treatment of these gaps.
+
+All diagnostic fixture data is synthetic and isolated; generated scripts have never been executed. This note records prior actual database diagnostics and source intent, not a new build/test result.

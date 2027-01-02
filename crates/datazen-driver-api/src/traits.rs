@@ -773,6 +773,36 @@ pub trait DatabaseDriver: Send + Sync {
 
     async fn execute(&self, handle: &ConnectionHandle, sql: &str) -> Result<u64, DriverError>;
 
+    /// Render one *literal*, fully resolved table reference for a strict
+    /// catalog-backed read. Unlike the best-effort F7 rewrite below, an
+    /// unqualified/ambiguous target must fail closed: a session's search path
+    /// or temporary relation can shadow a bare table name. This is a read
+    /// SQL construction capability, never permission or session switching.
+    fn exact_table_read_relation(
+        &self,
+        _table: &str,
+        _target: SqlTarget<'_>,
+    ) -> Result<String, DriverError> {
+        Err(DriverError::Unsupported(
+            "Exact table reads are not supported by this driver.".into(),
+        ))
+    }
+
+    fn supports_verified_table_reads(&self) -> bool {
+        false
+    }
+
+    async fn stream_verified_table_read(
+        &self,
+        _handle: &ConnectionHandle,
+        _read: crate::verified_table_read::VerifiedTableRead<'_>,
+        _callback: QueryStreamCallback,
+    ) -> Result<(), DriverError> {
+        Err(DriverError::Unsupported(
+            "Verified physical table streaming is not supported.".into(),
+        ))
+    }
+
     /// Apply this driver's own target rewrite to `sql`.
     ///
     /// Drivers that inline the target into relation names (MySQL family:

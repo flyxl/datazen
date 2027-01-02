@@ -33,6 +33,7 @@ impl Default for Scene {
     fn default() -> Self {
         let mut vm = DataExportVm {
             open: true,
+            verified_sql_update_available: true,
             table_name: "users".to_owned(),
             db_session_id: Some("sess-1".to_owned()),
             database_type: Some("postgresql".to_owned()),

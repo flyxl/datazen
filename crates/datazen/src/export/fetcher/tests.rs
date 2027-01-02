@@ -3,6 +3,7 @@ mod job_and_dispatch_tests;
 mod parquet_tests;
 mod planning_and_sources_tests;
 mod text_formats_tests;
+mod sql_update_tests;
 mod xlsx_tests;
 
 use super::*;

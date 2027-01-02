@@ -1,4 +1,3 @@
-
 use crate::ui::prelude::*;
 use std::rc::Rc;
 
@@ -67,6 +66,7 @@ pub struct BatchExportVm {
     pub error: Option<String>,
     pub capability: DataExportCapability,
     pub is_desktop: bool,
+    pub verified_sql_update_available: bool,
     pub has_export_override: bool,
     pub format_open: bool,
 }
@@ -93,6 +93,7 @@ impl Default for BatchExportVm {
             error: None,
             capability: DataExportCapability::default(),
             is_desktop: true,
+            verified_sql_update_available: false,
             has_export_override: false,
             format_open: false,
         }
@@ -247,7 +248,6 @@ impl<'a, S: 'static> BatchExportDialog<'a, S> {
         layer.extend(popovers);
     }
 
-
     fn footer(&self, k: &Kit, settled: bool, exporting: bool) -> Vec<El> {
         use crate::ui::dialog::focused_enter;
 
@@ -338,7 +338,6 @@ impl<'a, S: 'static> BatchExportDialog<'a, S> {
         );
         buttons
     }
-
 
     fn body(
         &self,
@@ -452,7 +451,6 @@ impl<'a, S: 'static> BatchExportDialog<'a, S> {
             BatchExportStatus::Form => Vec::new(),
         }
     }
-
 
     fn form(&self, k: &Kit, layer: &mut Vec<El>) -> Vec<El> {
         let key = self.key;

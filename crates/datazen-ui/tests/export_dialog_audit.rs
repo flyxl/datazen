@@ -29,6 +29,7 @@ impl AuditScene {
     fn base() -> ExportVm {
         ExportVm {
             table_name: "users".to_owned(),
+            verified_sql_update_available: true,
             columns: vec![ExportColumn {
                 name: "id".to_owned(),
                 data_type: "int".to_owned(),

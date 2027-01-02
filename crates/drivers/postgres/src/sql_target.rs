@@ -23,6 +23,35 @@ pub(crate) fn qualify_sql(sql: &str, database: Option<&str>, schema: Option<&str
 mod tests {
     use super::*;
 
+    #[test]
+    fn exact_table_read_requires_literal_qualified_relation() {
+        use datazen_driver_api::{DatabaseDriver, SqlTarget};
+        let driver = crate::PostgresDriver::new();
+        for temporary in ["pg_temp", "pg_temp_3", "pg_toast_temp_3"] {
+            assert!(driver
+                .exact_table_read_relation("users", SqlTarget::new(Some("db"), Some(temporary)))
+                .is_err());
+        }
+        assert_eq!(
+            driver
+                .exact_table_read_relation(
+                    "literal.dot\"name",
+                    SqlTarget::new(Some("db"), Some("schema\"exact"))
+                )
+                .unwrap(),
+            "\"schema\"\"exact\".\"literal.dot\"\"name\""
+        );
+        assert!(driver
+            .exact_table_read_relation("users", SqlTarget::new(Some("db"), None))
+            .is_err());
+        assert!(driver
+            .exact_table_read_relation("users", SqlTarget::new(None, Some("schema")))
+            .is_err());
+        assert!(driver
+            .exact_table_read_relation("users", SqlTarget::new(Some("db"), Some(" schema ")))
+            .is_err());
+    }
+
     fn qualify(sql: &str, schema: Option<&str>) -> String {
         qualify_sql(sql, None, schema)
     }

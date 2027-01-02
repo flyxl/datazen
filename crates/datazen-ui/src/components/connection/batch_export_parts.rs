@@ -1,4 +1,3 @@
-
 use crate::ui::prelude::*;
 use rune::ScrollSpec;
 use rune_kit::Placement;
@@ -139,7 +138,7 @@ impl<S: 'static> FormatSelector<'_, S> {
         let key = self.key;
         let vm = self.vm;
 
-        let formats = if vm.is_desktop {
+        let mut formats = if vm.is_desktop {
             vec![
                 DataFormat::Csv,
                 DataFormat::Tsv,
@@ -153,6 +152,9 @@ impl<S: 'static> FormatSelector<'_, S> {
         } else {
             vec![DataFormat::Csv]
         };
+        if !vm.verified_sql_update_available {
+            formats.retain(|format| *format != DataFormat::SqlUpdate);
+        }
         let field_key = format!("{key}-format-field");
         let mut select =
             Select::from_pairs(&field_key, formats.iter().map(|f| (f.value(), f.label())))

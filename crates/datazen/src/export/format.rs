@@ -1,4 +1,4 @@
-use super::{DataFormat, SQL_INSERT_BATCH_SIZE};
+use super::{sql_update::SqlUpdateProjection, DataFormat, SQL_INSERT_BATCH_SIZE};
 use datazen_driver_api::{DatabaseDriver, LegacySqlDialect, SqlDialect, Value};
 use serde::{Serialize, Serializer};
 use std::sync::Arc;
@@ -22,15 +22,22 @@ const CSV_TEXT_PREFIX: &str = "datazen:text:";
 
 /// Turn a relation name into one safe path component inside an export ZIP.
 pub(super) fn export_file_stem(name: &str) -> String {
-    let stem: String = name.chars().map(|c| {
-        if c.is_control() || matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') {
-            '_'
-        } else {
-            c
-        }
-    }).collect();
+    let stem: String = name
+        .chars()
+        .map(|c| {
+            if c.is_control() || matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') {
+                '_'
+            } else {
+                c
+            }
+        })
+        .collect();
     let stem = stem.trim_matches(['.', ' ']);
-    if stem.is_empty() { "table".to_owned() } else { stem.to_owned() }
+    if stem.is_empty() {
+        "table".to_owned()
+    } else {
+        stem.to_owned()
+    }
 }
 
 pub fn bytes_to_hex(bytes: &[u8]) -> String {
@@ -240,9 +247,7 @@ pub struct StreamFormatter {
     table: String,
     database_type: Option<String>,
     driver: Arc<dyn DatabaseDriver>,
-    /// UPDATE key column (item 3a): the caller's primary key, else the first
-    /// column — the same fallback the frontend `sql_update` branch uses.
-    primary_key: Option<String>,
+    update_projection: Option<Arc<SqlUpdateProjection>>,
     state: FormatterState,
 }
 
@@ -275,15 +280,16 @@ impl StreamFormatter {
             table,
             database_type,
             driver,
-            primary_key: None,
+            update_projection: None,
             state,
         }
     }
 
-    /// Key column for `SqlUpdate` output (`UPDATE … SET … WHERE <pk> = …`).
-    /// Defaults to the first column when unset or not among the columns.
-    pub fn with_primary_key(mut self, primary_key: Option<String>) -> Self {
-        self.primary_key = primary_key;
+    pub(super) fn with_update_projection(
+        mut self,
+        projection: Option<Arc<SqlUpdateProjection>>,
+    ) -> Self {
+        self.update_projection = projection;
         self
     }
 
@@ -388,43 +394,13 @@ impl StreamFormatter {
                 Ok(out)
             }
             FormatterState::SqlUpdate => {
-                let Some(pk) = self.update_key(columns) else {
-                    return Err(datazen_driver_api::DriverError::QueryFailed(
-                        "sql_update export needs at least one column".into(),
-                    ));
-                };
-                let pk_index = columns.iter().position(|c| c == &pk).unwrap_or(0);
-                let set_cols: Vec<usize> = (0..columns.len()).filter(|i| *i != pk_index).collect();
-                if set_cols.is_empty() {
-                    return Err(datazen_driver_api::DriverError::QueryFailed(
-                        "sql_update export needs at least one non-key column to SET".into(),
-                    ));
-                }
-                let driver: &dyn DatabaseDriver = self.driver.as_ref();
-                let dialect = LegacySqlDialect::new(driver);
-                let mut out = String::new();
-                for row in rows {
-                    let set = set_cols
-                        .iter()
-                        .map(|i| {
-                            let literal =
-                                dialect.try_format_sql_literal(row.get(*i).unwrap_or(&None))?;
-                            Ok(format!(
-                                "{} = {literal}",
-                                fmt_ident(&columns[*i], self.database_type.as_deref())
-                            ))
-                        })
-                        .collect::<Result<Vec<_>, _>>()?
-                        .join(", ");
-                    let key_literal =
-                        dialect.try_format_sql_literal(row.get(pk_index).unwrap_or(&None))?;
-                    out.push_str(&format!(
-                        "UPDATE {} SET {set} WHERE {} = {key_literal};\n",
-                        fmt_ident(&self.table, self.database_type.as_deref()),
-                        fmt_ident(&pk, self.database_type.as_deref()),
-                    ));
-                }
-                Ok(out)
+                let projection = self.update_projection.as_ref().ok_or_else(|| {
+                    datazen_driver_api::DriverError::QueryFailed(
+                        "SQL UPDATE requires verified primary-key metadata.".into(),
+                    )
+                })?;
+                let dialect = LegacySqlDialect::new(self.driver.as_ref());
+                projection.render_rows(rows, columns, &dialect)
             }
             FormatterState::Json { started } => {
                 let mut out = String::new();
@@ -451,16 +427,6 @@ impl StreamFormatter {
                 pending.extend(rows.iter().cloned());
                 self.flush_sql(columns)
             }
-        }
-    }
-
-    /// Key column for `SqlUpdate`: the caller-supplied primary key when it
-    /// is among the exported columns, else the first column (the frontend
-    /// `sql_update` fallback). `None` when there are no columns at all.
-    fn update_key(&self, columns: &[String]) -> Option<String> {
-        match &self.primary_key {
-            Some(pk) if columns.iter().any(|c| c == pk) => Some(pk.clone()),
-            _ => columns.first().cloned(),
         }
     }
 

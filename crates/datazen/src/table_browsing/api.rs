@@ -24,7 +24,9 @@
 //! （[`preview_table_read`]）。写链路（commit/preview changes）在
 //! `table_editing`；查询历史在 `history`；均不在本模块。
 
-use datazen_driver_api::keyset::{CursorValue, KeysetUnavailableReason, PagePagingInfo};
+use datazen_driver_api::keyset::{
+    CursorValue, KeysetUnavailableReason, PagePagingInfo, PagingMode,
+};
 use datazen_driver_api::sql_target::SqlTarget;
 use datazen_driver_api::{
     ColumnSchema, ConnectionHandle, CountStrategy, DatabaseDriver, DriverError, LegacySqlDialect,
@@ -45,7 +47,10 @@ use crate::table_editing::TableEditingError;
 use super::browsing;
 use super::executor::filter_sql::{validate_filters, FilterRejection};
 use super::executor::raw_where::validate_raw_where;
-use super::executor::table_read_sql::{build_unbounded_select_sql, count_sql, paged_select_sql};
+use super::executor::table_read_sql::{
+    build_unbounded_select_sql, build_unbounded_select_sql_for_relation, count_sql,
+    paged_select_sql,
+};
 use super::executor::{
     keyset_refusal, paging_info, resolve_paging, FilterCondition, PagingPlan, SortCondition,
 };
@@ -58,6 +63,9 @@ pub use sqlite_retained_main::{
     can_read_retained_page, read_retained_page, RetainedTablePage, RetainedTablePlan,
     RetainedTableReader, RetainedTableRows,
 };
+
+mod loaded_export;
+pub use loaded_export::verified_loaded_page_sql;
 
 /// Optional default order for the native host's interactive table reads.
 /// A caller's explicit sort always wins. This is not part of the IPC DTO.
@@ -92,6 +100,7 @@ pub struct NativeTableRead {
     /// The typed page ran on the very same path and observed the planned
     /// relation's column names and order. This isn't a DDL lock or a grant.
     pub schema_matches_page: bool,
+    pub loaded_export_order: Option<super::paging::OrderSpec>,
 }
 
 impl NativeTableRead {
@@ -570,9 +579,9 @@ impl<'a> TableReadPath<'a> {
         binding: &'a TargetBinding,
     ) -> Self {
         let inline = if binding.manual_handle.is_none() {
-            runner.inline_table_session().and_then(|(driver, handle)| {
-                Some((driver, driver.inline_table_query()?, handle))
-            })
+            runner
+                .inline_table_session()
+                .and_then(|(driver, handle)| Some((driver, driver.inline_table_query()?, handle)))
         } else {
             None
         };
@@ -593,7 +602,12 @@ impl<'a> TableReadPath<'a> {
     ) -> Result<TableSchema, TableReadError> {
         if let Some((driver, _, handle)) = self.inline {
             return driver
-                .get_table_schema(handle, table, database, SqlTarget::new(None, schema).schema())
+                .get_table_schema(
+                    handle,
+                    table,
+                    database,
+                    SqlTarget::new(None, schema).schema(),
+                )
                 .await
                 .map_err(inline_table_error);
         }
@@ -647,13 +661,19 @@ impl<'a> TableReadPath<'a> {
         }
         let mut input = json!({ "sql": sql });
         inject_sql_target_fields(&mut input, target.database(), target.schema());
-        let outputs = self.runner.run(self.context, self.binding, "query", input).await?;
+        let outputs = self
+            .runner
+            .run(self.context, self.binding, "query", input)
+            .await?;
         let rows = statement_row_sets(outputs)?;
         Ok((rows, NativeRowProvenance::Unconfirmed, false))
     }
 }
 
-fn page_matches_schema(page: &datazen_driver_api::StatementResult, columns: &[ColumnSchema]) -> bool {
+fn page_matches_schema(
+    page: &datazen_driver_api::StatementResult,
+    columns: &[ColumnSchema],
+) -> bool {
     !columns.is_empty()
         && page
             .columns
@@ -900,7 +920,11 @@ pub async fn read_native_table_page_with_plan(
         .ok_or_else(|| TableReadError::Validation("Table database required".into()))?;
     let path = TableReadPath::new(&context, runner, &binding);
     let schema = path
-        .schema(&request.context.table, database, request.context.schema.as_deref())
+        .schema(
+            &request.context.table,
+            database,
+            request.context.schema.as_deref(),
+        )
         .await?;
     // SQL construction depends on the dialect contract only; execution below
     // still goes through the driver's explicit target path.
@@ -919,8 +943,7 @@ pub async fn read_native_table_page_with_plan(
     )?;
     // Every statement qualifies its bare relation against the same target (F7).
     let target = SqlTarget::new(Some(database), request.context.schema.as_deref());
-    let applied_plan =
-        retain_plan.then(|| assembled.preview(driver, target, &assembled.select));
+    let applied_plan = retain_plan.then(|| assembled.preview(driver, target, &assembled.select));
     let select = assembled.select;
     let mut count_plan = assembled.count_plan;
     // The count travels in the same statement batch as the rows, so a read
@@ -945,7 +968,10 @@ pub async fn read_native_table_page_with_plan(
         }
     };
     let mut estimate_failed = false;
-    let initial_row_index = usize::from(matches!(count_plan, CountPlan::Exact | CountPlan::Estimated));
+    let initial_row_index = usize::from(matches!(
+        count_plan,
+        CountPlan::Exact | CountPlan::Estimated
+    ));
     let executed = path
         .rows(&sql, target, Some((initial_row_index, &schema.columns)))
         .await;
@@ -962,7 +988,8 @@ pub async fn read_native_table_page_with_plan(
                 "table read: the row count estimate failed; reading the rows on their own"
             );
             estimate_failed = true;
-            path.rows(&select, target, Some((0, &schema.columns))).await?
+            path.rows(&select, target, Some((0, &schema.columns)))
+                .await?
         }
         Err(error) => return Err(error),
     };
@@ -1010,7 +1037,9 @@ pub async fn read_native_table_page_with_plan(
     // already in hand, the table is small by construction, and the same read
     // already counts exactly whenever the driver cannot estimate at all.
     if count_plan == CountPlan::Estimated && total_rows.is_none() {
-        let counted = path.rows(&assembled.exact_count_statement, target, None).await;
+        let counted = path
+            .rows(&assembled.exact_count_statement, target, None)
+            .await;
         if let Some(count) = counted.ok().and_then(|(rows, _, _)| {
             browsing::target_count_cell(rows.get(&0)?.first()?.first()?.as_ref()?)
         }) {
@@ -1026,6 +1055,16 @@ pub async fn read_native_table_page_with_plan(
         request.page_size,
         total_rows,
     );
+    let loaded_export_order = (schema_matches_page
+        && provenance == NativeRowProvenance::DriverTyped
+        && request.manual_handle.is_none()
+        && request.raw_where.is_none()
+        && (assembled.plan.mode == PagingMode::Offset
+            || (request.page == 0
+                && request.after_key.is_none()
+                && assembled.plan.predicate.is_none()))
+        && loaded_export::complete_key_order(&schema, &assembled.plan.order))
+    .then_some(assembled.plan.order);
     Ok(NativeTableRead {
         schema_matches_page: schema_matches_page && schema.table_name == request.context.table,
         schema,
@@ -1037,6 +1076,7 @@ pub async fn read_native_table_page_with_plan(
         page_size: request.page_size,
         applied_plan,
         provenance,
+        loaded_export_order,
     })
 }
 
@@ -1146,6 +1186,60 @@ pub async fn preview_table_read_with_projection(
     native_default_order: NativeTableDefaultOrder,
     projection: Option<&[String]>,
 ) -> Result<TableReadPreviewSql, TableReadError> {
+    preview_table_read_projection_impl(
+        driver,
+        request,
+        revision,
+        context,
+        runner,
+        native_default_order,
+        projection,
+        false,
+    )
+    .await
+}
+
+/// The verified SQL UPDATE export path needs a physical relation reference,
+/// not a best-effort F7 target rewrite. Both policies share the same query
+/// planner and preserve the actual filters/sorts.
+pub async fn preview_table_read_for_export(
+    driver: &dyn DatabaseDriver,
+    request: TableReadPreviewRequest,
+    revision: Counter,
+    context: RequestContext,
+    runner: &dyn TargetCommandRunner,
+    native_default_order: NativeTableDefaultOrder,
+    projection: &[String],
+    require_exact_relation: bool,
+) -> Result<TableReadPreviewSql, TableReadError> {
+    preview_table_read_projection_impl(
+        driver,
+        request,
+        revision,
+        context,
+        runner,
+        native_default_order,
+        Some(projection),
+        require_exact_relation,
+    )
+    .await
+}
+
+async fn preview_table_read_projection_impl(
+    driver: &dyn DatabaseDriver,
+    request: TableReadPreviewRequest,
+    revision: Counter,
+    context: RequestContext,
+    runner: &dyn TargetCommandRunner,
+    native_default_order: NativeTableDefaultOrder,
+    projection: Option<&[String]>,
+    require_exact_relation: bool,
+) -> Result<TableReadPreviewSql, TableReadError> {
+    if require_exact_relation && !request.unbounded.unwrap_or(false) {
+        return Err(TableReadError::Validation(
+            "Exact export requires an unbounded selected table read.".into(),
+        ));
+    }
     validate_read_context(&request.context)?;
     if request.page_size == 0 || request.page_size > 10000 {
         return Err(TableReadError::Validation("Invalid table page size".into()));
@@ -1167,8 +1261,17 @@ pub async fn preview_table_read_with_projection(
         .ok_or_else(|| TableReadError::Validation("Table database required".into()))?;
     let path = TableReadPath::new(&context, runner, &binding);
     let schema = path
-        .schema(&request.context.table, database, request.context.schema.as_deref())
+        .schema(
+            &request.context.table,
+            database,
+            request.context.schema.as_deref(),
+        )
         .await?;
+    if require_exact_relation && schema.table_name != request.context.table {
+        return Err(TableReadError::Validation(
+            "Exact SQL UPDATE table read no longer matches the selected table.".into(),
+        ));
+    }
     // SQLite's table-info PRAGMA returns an empty schema, not an error,
     // when a previously loaded table was renamed or removed.
     if driver.driver_type() == "sqlite" && schema.columns.is_empty() {
@@ -1233,15 +1336,37 @@ pub async fn preview_table_read_with_projection(
             }
             None => schema.columns.as_slice(),
         };
-        unbounded_sql = build_unbounded_select_sql(
-            &schema.table_name,
-            columns,
-            request.filters,
-            &assembled.plan.order,
-            &dialect,
-            request.filter_logic.as_deref(),
-            raw_where,
-        )?;
+        unbounded_sql = if require_exact_relation {
+            let relation = driver
+                .exact_table_read_relation(
+                    &schema.table_name,
+                    SqlTarget::new(Some(database), request.context.schema.as_deref()),
+                )
+                .map_err(|_| {
+                    TableReadError::Validation(
+                        "Could not establish an exact selected table for SQL UPDATE export.".into(),
+                    )
+                })?;
+            build_unbounded_select_sql_for_relation(
+                &relation,
+                columns,
+                request.filters,
+                &assembled.plan.order,
+                &dialect,
+                request.filter_logic.as_deref(),
+                raw_where,
+            )?
+        } else {
+            build_unbounded_select_sql(
+                &schema.table_name,
+                columns,
+                request.filters,
+                &assembled.plan.order,
+                &dialect,
+                request.filter_logic.as_deref(),
+                raw_where,
+            )?
+        };
         unbounded_sql.as_str()
     } else {
         assembled.select.as_str()

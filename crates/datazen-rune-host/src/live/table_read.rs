@@ -334,6 +334,7 @@ pub(super) async fn read_table(
         primary_keys: primary_key.clone(),
         provenance: read.provenance,
         schema_matches_page: read.schema_matches_page,
+        loaded_export_order: read.loaded_export_order,
         page: read.page,
         page_size: read.page_size,
         rows: read.rows,

@@ -1,4 +1,3 @@
-
 use crate::ui::prelude::*;
 use std::rc::Rc;
 
@@ -6,7 +5,8 @@ use rune::el;
 
 use crate::components::connection::batch_export_dialog::{DataExportCapability, DataFormat};
 use crate::components::data_table::data_export_dialog_options::{
-    build_format_options, build_scope_options, disabled_reason_keys, format_availability, format_option, ExportScope,
+    build_format_options, build_scope_options, disabled_reason_keys, format_availability,
+    format_option, ExportScope,
 };
 use crate::components::export::export_column_picker::{
     ExportColumnPicker, ExportColumnPickerColumn, IsSelectedFn, PickerActionFn, ToggleColumnFn,
@@ -60,6 +60,7 @@ pub struct DataExportVm {
     pub db_session_id: Option<String>,
     pub total_rows: Option<u64>,
     pub primary_key_columns: Vec<String>,
+    pub verified_sql_update_available: bool,
     pub columns: Vec<DataExportColumn>,
     pub rows_len: usize,
     pub selected_rows_len: usize,
@@ -88,6 +89,7 @@ impl Default for DataExportVm {
             db_session_id: None,
             total_rows: None,
             primary_key_columns: Vec::new(),
+            verified_sql_update_available: false,
             columns: Vec::new(),
             rows_len: 0,
             selected_rows_len: 0,
@@ -184,12 +186,20 @@ impl DataExportVm {
     }
 
     pub fn settled_format(&self) -> DataFormat {
+        if self.format == DataFormat::SqlUpdate
+            && self.verified_sql_update_available
+            && !self.primary_key_columns.is_empty()
+        {
+            return self.format;
+        }
         if format_availability(
             self.format,
             self.settled_scope().is_streaming(),
             self.is_desktop,
             self.has_key_column(),
-        ).disabled {
+        )
+        .disabled
+        {
             DataFormat::Csv
         } else {
             self.format
@@ -197,7 +207,21 @@ impl DataExportVm {
     }
 
     pub fn has_key_column(&self) -> bool {
-        !self.primary_key_columns.is_empty()
+        self.verified_sql_update_available
+            && !self.primary_key_columns.is_empty()
+            && self.primary_key_columns.iter().all(|key| {
+                self.columns.iter().any(|column| {
+                    &column.name == key && self.is_column_selected(column.selection_key())
+                })
+            })
+    }
+
+    fn valid_update_projection(&self) -> bool {
+        self.has_key_column()
+            && self.columns.iter().any(|column| {
+                self.is_column_selected(column.selection_key())
+                    && !self.primary_key_columns.contains(&column.name)
+            })
     }
 
     pub fn selected_column_names(&self) -> Vec<String> {
@@ -212,7 +236,8 @@ impl DataExportVm {
             .iter()
             .enumerate()
             .filter_map(|(index, column)| {
-                self.is_column_selected(column.selection_key()).then_some(index)
+                self.is_column_selected(column.selection_key())
+                    .then_some(index)
             })
             .collect()
     }
@@ -235,6 +260,7 @@ impl DataExportVm {
             || (!scope.is_streaming() && self.rows_len == 0)
             || (scope == ExportScope::Selected && self.selected_rows_len == 0)
             || self.selected_column_indices().is_empty()
+            || (self.format == DataFormat::SqlUpdate && !self.valid_update_projection())
     }
 }
 
@@ -372,7 +398,6 @@ impl<'a, S: 'static> DataExportDialog<'a, S> {
         dialog.build(&appearance, layer);
     }
 
-
     fn footer(&self, k: &Kit, settled: bool, exporting: bool) -> Vec<El> {
         let key = self.key;
         let vm = self.vm;
@@ -447,7 +472,6 @@ impl<'a, S: 'static> DataExportDialog<'a, S> {
         ));
         buttons
     }
-
 
     fn body(&self, s: &S, k: &Kit, dark: bool, settled: bool, layer: &mut Vec<El>) -> Vec<El> {
         let key = self.key;

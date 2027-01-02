@@ -1,5 +1,7 @@
 //! Query execution registration, streaming, and backend PID cancellation.
 
+mod verified_table_read;
+
 use crate::postgres::PostgresDriver;
 use crate::sql::{apply_select_limit, is_pg_result_query};
 use datazen_driver_api::*;
@@ -326,6 +328,21 @@ impl PostgresDriver {
         index: usize,
         on_event: &QueryStreamCallback,
     ) -> Result<(), DriverError> {
+        Self::stream_statement_with_null_provenance(
+            connection, stmt, limit, index, on_event, false, None,
+        )
+        .await
+    }
+
+    async fn stream_statement_with_null_provenance(
+        connection: &mut sqlx::PgConnection,
+        stmt: &str,
+        limit: Option<u32>,
+        index: usize,
+        on_event: &QueryStreamCallback,
+        track_null: bool,
+        cancelled: Option<&std::sync::atomic::AtomicBool>,
+    ) -> Result<(), DriverError> {
         use futures_util::TryStreamExt;
         let (effective_sql, applied_limit) = apply_select_limit(stmt, limit);
         let stmt_start = Instant::now();
@@ -339,10 +356,18 @@ impl PostgresDriver {
                     .await
                     .map_err(|e| DriverError::QueryFailed(format!("[{stmt}] {e}")))?
                 {
+                    if cancelled.is_some_and(|flag| flag.load(std::sync::atomic::Ordering::Relaxed))
+                    {
+                        return Err(DriverError::QueryCancelled);
+                    }
                     if !batcher.started() {
                         batcher.start(Self::columns_of_row(&row));
                     }
-                    let (_, mut decoded) = Self::decode_rows(std::slice::from_ref(&row));
+                    let (_, mut decoded) = Self::decode_rows_for_mode(
+                        std::slice::from_ref(&row),
+                        track_null,
+                        track_null,
+                    );
                     if !batcher.push(decoded.pop().unwrap_or_default()) {
                         break;
                     }

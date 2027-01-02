@@ -74,7 +74,8 @@ impl browsing::InlineTableQuery for PostgresDriver {
         sql: &str,
         target: SqlTarget<'_>,
     ) -> Result<MultiQueryResult, DriverError> {
-        self.query_multi_at_impl(handle, sql, None, target, true).await
+        self.query_multi_at_impl(handle, sql, None, target, true)
+            .await
     }
 }
 
@@ -248,6 +249,45 @@ impl DatabaseDriver for PostgresDriver {
         )
     }
 
+    fn exact_table_read_relation(
+        &self,
+        table: &str,
+        target: datazen_driver_api::SqlTarget<'_>,
+    ) -> Result<String, DriverError> {
+        let schema = target
+            .schema()
+            .filter(|schema| Some(*schema) == target.schema)
+            .ok_or_else(|| {
+                DriverError::InvalidConfig(
+                    "Exact PostgreSQL table read requires a literal selected schema.".into(),
+                )
+            })?;
+        // pg_temp is a per-session alias, and physical temporary schemas
+        // are likewise connection-local. A pooled legacy handle has no
+        // stable held-session authority over them.
+        if schema == "pg_temp"
+            || schema.starts_with("pg_temp_")
+            || schema.starts_with("pg_toast_temp_")
+        {
+            return Err(DriverError::Unsupported(
+                "Exact reads of session-local PostgreSQL temporary tables are not supported."
+                    .into(),
+            ));
+        }
+        if target
+            .database()
+            .is_none_or(|database| Some(database) != target.database)
+            || table.is_empty()
+        {
+            return Err(DriverError::InvalidConfig(
+                "Exact PostgreSQL table read requires a selected database and table.".into(),
+            ));
+        }
+        // Database is routed by query_stream_at; schema and table are literal
+        // identifiers, escaping embedded dots rather than splitting names.
+        Ok(crate::structure::qualified_table(Some(schema), table))
+    }
+
     /// F7: qualify unqualified table references with the target schema
     /// (`"schema"."t"`). The database dimension is **not** inlined — PG cannot
     /// reference another database in one statement — so the `*_at` methods
@@ -298,6 +338,20 @@ impl DatabaseDriver for PostgresDriver {
         target: SqlTarget<'_>,
     ) -> Result<QueryResult, DriverError> {
         Self::query_with_params_at_impl(self, handle, sql, params, target).await
+    }
+
+    fn supports_verified_table_reads(&self) -> bool {
+        true
+    }
+
+    async fn stream_verified_table_read(
+        &self,
+        handle: &ConnectionHandle,
+        read: datazen_driver_api::verified_table_read::VerifiedTableRead<'_>,
+        callback: QueryStreamCallback,
+    ) -> Result<(), DriverError> {
+        self.stream_verified_table_read_impl(handle, read, callback)
+            .await
     }
 
     async fn query_stream_at(

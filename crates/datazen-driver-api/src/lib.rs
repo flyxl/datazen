@@ -34,6 +34,7 @@ pub mod resource_adapter;
 pub mod restore_sql;
 mod restore_sql_target;
 pub mod result_origin;
+pub mod verified_table_read;
 pub mod retained_report;
 mod reuse;
 pub mod schema_catalog_commands;

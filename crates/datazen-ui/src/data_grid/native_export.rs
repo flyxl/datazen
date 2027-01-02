@@ -166,7 +166,9 @@ pub(super) fn open(
         .map(|profile| profile.engine.clone());
     let primary_key_columns = state.grid.primary_key_columns().to_vec();
     let detail = row.filter(|&row| row < state.grid.rows);
+    let verified_sql_update_available = state.desktop.supports_verified_sql_update_export();
     let form = &mut state.native_grid_export.form;
+    form.verified_sql_update_available = verified_sql_update_available;
     form.open = true;
     form.open_epoch = form.open_epoch.wrapping_add(1);
     form.table_name.clone_from(&page.table);

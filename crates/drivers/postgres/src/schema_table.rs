@@ -84,7 +84,8 @@ impl PostgresDriver {
             r#"
             SELECT a.attname
             FROM pg_index i
-            JOIN LATERAL unnest(i.indkey) WITH ORDINALITY AS k(attnum, n) ON true
+            JOIN LATERAL unnest(i.indkey) WITH ORDINALITY AS k(attnum, n)
+                ON k.n <= COALESCE((to_jsonb(i)->>'indnkeyatts')::integer, i.indnatts)
             JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = k.attnum
             WHERE i.indrelid = $1::regclass AND i.indisprimary
             ORDER BY k.n

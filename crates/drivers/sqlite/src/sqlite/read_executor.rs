@@ -2,17 +2,15 @@
 //! statement; only a caller already holding a connection may select retained
 //! mode. This module never starts transactions or performs extra probes.
 
+use sqlx::SqliteConnection;
 use sqlx::{
     query::{Query, QueryScalar},
     sqlite::{SqliteArguments, SqliteRow, SqliteStatement},
     Executor, FromRow, Sqlite, SqlitePool,
 };
-#[cfg(any(test, feature = "test-retained-read", feature = "test-retained-main-plan"))]
-use sqlx::SqliteConnection;
 
 pub(super) enum ReadExecutor<'a> {
     Pool(&'a SqlitePool),
-    #[cfg(any(test, feature = "test-retained-read", feature = "test-retained-main-plan"))]
     Retained(&'a mut SqliteConnection),
 }
 
@@ -23,7 +21,6 @@ impl ReadExecutor<'_> {
     ) -> Result<SqliteStatement<'q>, sqlx::Error> {
         match self {
             Self::Pool(pool) => pool.prepare(sql).await,
-            #[cfg(any(test, feature = "test-retained-read", feature = "test-retained-main-plan"))]
             Self::Retained(connection) => connection.prepare(sql).await,
         }
     }
@@ -34,7 +31,6 @@ impl ReadExecutor<'_> {
     ) -> Result<Vec<SqliteRow>, sqlx::Error> {
         match self {
             Self::Pool(pool) => query.fetch_all(*pool).await,
-            #[cfg(any(test, feature = "test-retained-read", feature = "test-retained-main-plan"))]
             Self::Retained(connection) => query.fetch_all(&mut **connection).await,
         }
     }
@@ -49,7 +45,6 @@ impl ReadExecutor<'_> {
     {
         match self {
             Self::Pool(pool) => query.fetch_optional(*pool).await,
-            #[cfg(any(test, feature = "test-retained-read", feature = "test-retained-main-plan"))]
             Self::Retained(connection) => query.fetch_optional(&mut **connection).await,
         }
     }

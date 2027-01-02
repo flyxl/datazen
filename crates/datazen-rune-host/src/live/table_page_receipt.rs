@@ -29,6 +29,7 @@ pub(super) struct Receipt {
     pub primary_keys: Vec<String>,
     pub provenance: NativeRowProvenance,
     pub schema_matches_page: bool,
+    pub loaded_export_order: Option<datazen::table_browsing::paging::OrderSpec>,
     pub page: u32,
     pub page_size: u32,
     pub rows: Vec<Vec<Option<Cell>>>,

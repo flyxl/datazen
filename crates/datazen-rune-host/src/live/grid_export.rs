@@ -15,12 +15,15 @@ use datazen_ui_api::{
 };
 
 use super::{
-    table_command_runner::SessionRunner,
-    table_page_receipt::{Receipt, STALE},
     live_table_targets::TableTarget,
+    table_command_runner::SessionRunner,
     table_export::{core_format, Source},
+    table_page_receipt::{Receipt, STALE},
     Cell, Counter, FilterCondition, LiveSession, NativeTableDefaultOrder, RowChangeTableContext,
 };
+
+#[path = "grid_export/verified_loaded.rs"]
+mod verified_loaded;
 
 pub(super) const UNAVAILABLE: &str = "The table data export worker is unavailable.";
 
@@ -94,22 +97,41 @@ impl Work {
         let path = &request.path;
         validate_path(path, request.format)?;
         let key = receipt.primary_keys.first();
-        if request.format == DataFormat::SqlUpdate
-            && key.is_none_or(|pk| !request.columns.contains(pk))
-        {
-            return Err(invalid(
-                "Select the primary-key column for SQL UPDATE export.",
-            ));
+        if request.format == DataFormat::SqlUpdate {
+            if receipt.primary_keys.is_empty()
+                || !receipt
+                    .primary_keys
+                    .iter()
+                    .all(|pk| request.columns.contains(pk))
+            {
+                return Err(invalid(
+                    "Select every primary-key column for SQL UPDATE export.",
+                ));
+            }
         }
         match &request.scope {
             Scope::Loaded(rows) => {
-                let body = format_loaded(receipt, rows, &selected, request.format)?;
+                let body = if request.format == DataFormat::SqlUpdate {
+                    let source = Source::new(driver, handle, self.cancel.clone());
+                    verified_loaded::format(
+                        &source,
+                        receipt,
+                        &target,
+                        &request.columns,
+                        rows,
+                        &self.cancel,
+                    )
+                    .await?
+                } else {
+                    format_loaded(receipt, rows, &selected, request.format)?
+                };
+                let (_attachment, _) = receipt.current(live).map_err(invalid)?;
                 self.check_cancel()?;
                 crate::jobs::save_new_bytes(path, &body).map_err(ExportError::Io)
             }
             Scope::Entire | Scope::Filtered => {
                 use datazen::table_browsing::api::{
-                    preview_table_read_with_projection, TableReadPreviewRequest,
+                    preview_table_read_for_export, TableReadPreviewRequest,
                 };
                 let source = if matches!(&request.scope, Scope::Filtered) {
                     let runner = SessionRunner {
@@ -117,7 +139,7 @@ impl Work {
                         session: live.clone(),
                         inline: None,
                     };
-                    let preview = preview_table_read_with_projection(
+                    let preview = preview_table_read_for_export(
                         driver.as_ref(),
                         TableReadPreviewRequest {
                             manual_handle: None,
@@ -139,7 +161,8 @@ impl Work {
                         crate::host_request_context().clone(),
                         &runner,
                         receipt.order,
-                        Some(&request.columns),
+                        &request.columns,
+                        request.format == DataFormat::SqlUpdate,
                     )
                     .await
                     .map_err(|_| invalid("Could not prepare the current filtered table export."))?;
@@ -170,7 +193,8 @@ impl Work {
                     .await?;
                 let (_attachment, _) = receipt.current(live).map_err(invalid)?;
                 self.check_cancel()?;
-                staged.file
+                staged
+                    .file
                     .persist_noclobber(path)
                     .map_err(|error| ExportError::Io(error.error))?;
                 Ok(())
@@ -229,12 +253,21 @@ fn format_loaded(
     columns: &[usize],
     format: DataFormat,
 ) -> Result<Vec<u8>, ExportError> {
+    if format == DataFormat::SqlUpdate {
+        return Err(invalid(
+            "SQL UPDATE requires a verified physical table read.",
+        ));
+    }
     if rows.is_empty() || rows.windows(2).any(|pair| pair[0] >= pair[1]) {
         return Err(invalid("Select at least one loaded row."));
     }
     let find_row = |index| receipt.rows.get(index).ok_or_else(|| invalid(STALE));
     if format == DataFormat::Json && receipt.provenance == NativeRowProvenance::DriverTyped {
-        let max_column = columns.iter().max().copied().ok_or_else(|| invalid(STALE))?;
+        let max_column = columns
+            .iter()
+            .max()
+            .copied()
+            .ok_or_else(|| invalid(STALE))?;
         let selected = rows
             .iter()
             .map(|&index| {

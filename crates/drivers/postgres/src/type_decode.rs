@@ -75,6 +75,14 @@ impl PostgresDriver {
         rows: &[sqlx::postgres::PgRow],
         inline_table: bool,
     ) -> (Vec<ColumnInfo>, Vec<Vec<Option<Value>>>) {
+        Self::decode_rows_for_mode(rows, inline_table, false)
+    }
+
+    pub(crate) fn decode_rows_for_mode(
+        rows: &[sqlx::postgres::PgRow],
+        inline_table: bool,
+        verified_export: bool,
+    ) -> (Vec<ColumnInfo>, Vec<Vec<Option<Value>>>) {
         let columns: Vec<ColumnInfo> = rows.first().map(Self::columns_of_row).unwrap_or_default();
 
         let result_rows: Vec<Vec<Option<Value>>> = rows
@@ -88,6 +96,72 @@ impl PostgresDriver {
                             return Some(Value::Null);
                         }
                         let type_name = col.type_info().to_string().to_uppercase();
+                        if verified_export {
+                            match type_name.as_str() {
+                                "JSON" | "JSONB" => {
+                                    let raw = row.try_get_raw(i).ok()?;
+                                    let bytes = raw.as_bytes().ok()?;
+                                    let bytes = if type_name == "JSONB"
+                                        && raw.format() == sqlx::postgres::PgValueFormat::Binary
+                                    {
+                                        let (version, payload) = bytes.split_first()?;
+                                        if *version != 1 {
+                                            return None;
+                                        }
+                                        payload
+                                    } else {
+                                        bytes
+                                    };
+                                    return std::str::from_utf8(bytes)
+                                        .ok()
+                                        .map(|text| Value::String(text.to_owned()));
+                                }
+                                name @ ("INET" | "CIDR" | "MACADDR" | "MACADDR8") => {
+                                    return Self::decode_custom_cell(row, i, |bytes| {
+                                        decode_network_binary(bytes, name)
+                                    })
+                                    .map(Value::String);
+                                }
+                                "INT8"
+                                | "BIGINT"
+                                | "BIGSERIAL"
+                                | "INT4"
+                                | "INT"
+                                | "INTEGER"
+                                | "SERIAL"
+                                | "INT2"
+                                | "SMALLINT"
+                                | "SMALLSERIAL"
+                                | "FLOAT4"
+                                | "REAL"
+                                | "FLOAT8"
+                                | "DOUBLE PRECISION"
+                                | "NUMERIC"
+                                | "DECIMAL"
+                                | "BOOL"
+                                | "BOOLEAN"
+                                | "DATE"
+                                | "TIME"
+                                | "TIME WITHOUT TIME ZONE"
+                                | "TIMETZ"
+                                | "TIME WITH TIME ZONE"
+                                | "TIMESTAMP"
+                                | "TIMESTAMP WITHOUT TIME ZONE"
+                                | "TIMESTAMPTZ"
+                                | "TIMESTAMP WITH TIME ZONE"
+                                | "UUID"
+                                | "INTERVAL"
+                                | "BYTEA"
+                                | "TEXT"
+                                | "VARCHAR"
+                                | "CHARACTER VARYING"
+                                | "BPCHAR"
+                                | "CHAR"
+                                | "CHARACTER"
+                                | "NAME" => {}
+                                _ => return None,
+                            }
+                        }
                         let value = match type_name.as_str() {
                             "INT8" | "BIGINT" | "BIGSERIAL" => {
                                 row.try_get::<i64, _>(i).ok().map(Self::safe_integer)
@@ -209,8 +283,9 @@ impl PostgresDriver {
                         };
                         // Keep non-finite REALs unavailable in ordinary
                         // table pages, not verified NULLs or seek keys.
-                        value.filter(|value| !inline_table
-                            || !matches!(value, Value::Float(f) if !f.is_finite()))
+                        value.filter(|value| {
+                            !inline_table || !matches!(value, Value::Float(f) if !f.is_finite())
+                        })
                     })
                     .collect()
             })

@@ -67,6 +67,7 @@ impl Default for Scene {
     fn default() -> Self {
         Self {
             vm: BatchExportVm {
+                verified_sql_update_available: true,
                 open: true,
                 tables: vec!["users".into(), "orders".into(), "products".into()],
                 selected: vec!["users".into()],

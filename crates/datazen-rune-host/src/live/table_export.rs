@@ -12,7 +12,7 @@ use std::{
 use datazen::{
     export::{
         self, DataFormat, ExportError, ExportEvents, ExportProgressEvent, ExportSource,
-        ExportTablesRequest, TableExportInput,
+        ExportTablesRequest, TableExportInput, VerifiedSqlUpdateSource,
     },
     jobs::CancelToken,
 };
@@ -86,16 +86,17 @@ impl Source {
             std::fs::create_dir_all(parent)?;
         }
         let directory = tempfile::tempdir_in(parent)?;
-        let file = NamedTempFile::new_in(directory.path())?;
+        let output = NamedTempFile::new_in(directory.path())?.into_temp_path();
         let rows = export::run_single_export(
             &self.events(progress),
             self,
             &request,
             &plans,
-            file.path(),
+            &output,
             &self.cancel,
         )
         .await?;
+        let file = open_private_stage(output)?;
         file.as_file().sync_all()?;
         Ok(StagedTable {
             file,
@@ -103,6 +104,14 @@ impl Source {
             _directory: directory,
         })
     }
+}
+
+pub(super) fn open_private_stage(path: tempfile::TempPath) -> io::Result<NamedTempFile> {
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(&path)?;
+    Ok(NamedTempFile::from_parts(file, path))
 }
 
 struct Events(Option<SyncSender<Progress>>, Arc<AtomicUsize>);
@@ -144,6 +153,70 @@ impl ExportSource for Source {
         Ok((self.driver.clone(), true, true))
     }
 
+    async fn verified_sql_update_source(
+        &self,
+        _: &str,
+        table: &TableExportInput,
+        target: SqlTarget<'_>,
+    ) -> Result<VerifiedSqlUpdateSource, ExportError> {
+        // Source is constructed only from the authorized Native table target
+        // (Navigator attachment or Grid receipt), with the pinned physical
+        // handle. Its callers supply the table or vetted filtered read, not
+        // arbitrary UI SQL. Do not equate attachment token with handle ID.
+        // The streaming target accessors normalize whitespace. Never accept
+        // a different literal catalog/schema than the selected target when
+        // asking the driver to prove key metadata.
+        let database = target
+            .database()
+            .filter(|database| Some(*database) == target.database)
+            .ok_or_else(|| {
+                ExportError::Validation("SQL UPDATE requires an exact selected database.".into())
+            })?;
+        if target.schema() != target.schema {
+            return Err(ExportError::Validation(
+                "SQL UPDATE requires an exact selected schema.".into(),
+            ));
+        }
+        let relation_sql = self
+            .driver
+            .exact_table_read_relation(&table.table_name, target)
+            .map_err(|_| {
+                ExportError::Validation(
+                    "Could not establish an exact selected table for SQL UPDATE export.".into(),
+                )
+            })?;
+        tokio::select! {
+            schema = self.driver.get_table_schema(&self.handle, &table.table_name, database, target.schema()) => {
+                schema.map(|schema| VerifiedSqlUpdateSource { schema, relation_sql }).map_err(|_| ExportError::Validation("Could not verify the selected table's primary key.".into()))
+            }
+            _ = wait_for_cancel(&self.cancel) => Err(ExportError::Cancelled),
+        }
+    }
+
+    async fn stream_verified_table_read(
+        &self,
+        _: &str,
+        read: datazen_driver_api::verified_table_read::VerifiedTableRead<'_>,
+        callback: QueryStreamCallback,
+    ) -> Result<(), ExportError> {
+        self.current.fetch_add(1, Ordering::Relaxed);
+        if self.cancel.is_cancelled() {
+            return Err(ExportError::Cancelled);
+        }
+        let result = self
+            .driver
+            .stream_verified_table_read(&self.handle, read, callback)
+            .await;
+        if self.cancel.is_cancelled() {
+            return Err(ExportError::Cancelled);
+        }
+        result.map_err(|_| {
+            ExportError::Validation(
+                "Could not verify and stream the selected physical table.".into(),
+            )
+        })
+    }
+
     async fn stream_query(
         &self,
         _: &str,
@@ -166,3 +239,7 @@ async fn wait_for_cancel(cancel: &CancelToken) {
         tokio::time::sleep(Duration::from_millis(25)).await;
     }
 }
+
+#[cfg(test)]
+#[path = "table_export/sql_update_tests.rs"]
+mod sql_update_tests;

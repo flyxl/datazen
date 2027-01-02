@@ -122,21 +122,6 @@ impl Work {
                 }
                 table.ddl = Some(ddl);
             }
-            if export_request.mode != export::ExportMode::StructureOnly
-                && export_request.data_format == export::DataFormat::SqlUpdate
-            {
-                let metadata = source
-                    .driver
-                    .get_table_schema(
-                        &source.handle,
-                        &table.table_name,
-                        &spec.database,
-                        relation.physical_schema.as_deref(),
-                    )
-                    .await
-                    .map_err(|_| invalid("Could not read a selected table's primary key."))?;
-                table.primary_key = metadata.primary_keys.first().cloned();
-            }
             if export_request.mode == export::ExportMode::StructureOnly {
                 let _ = self.progress.try_send(Progress {
                     current: index + 1,
@@ -151,7 +136,7 @@ impl Work {
             .filter(|path| !path.as_os_str().is_empty())
             .ok_or_else(|| invalid("The export destination is unavailable."))?;
         let staging = tempfile::tempdir_in(parent)?;
-        let temporary = tempfile::NamedTempFile::new_in(staging.path())?;
+        let output = tempfile::NamedTempFile::new_in(staging.path())?.into_temp_path();
         let events = source.events(Some(self.progress.clone()));
         if zipped {
             export::run_zip_export(
@@ -159,7 +144,7 @@ impl Work {
                 &source,
                 &export_request,
                 &plans,
-                temporary.path(),
+                &output,
                 &self.cancel,
             )
             .await?;
@@ -169,7 +154,7 @@ impl Work {
                 &source,
                 &export_request,
                 &plans,
-                temporary.path(),
+                &output,
                 &self.cancel,
             )
             .await?;
@@ -180,7 +165,7 @@ impl Work {
             return Err(invalid(STALE));
         }
         self.check_cancel()?;
-        publish(temporary, path)
+        publish(super::table_export::open_private_stage(output)?, path)
     }
 
     fn check_cancel(&self) -> Result<(), ExportError> {

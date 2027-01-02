@@ -113,6 +113,7 @@ language_packs = [
 # 归位。zip 承载多文件归档；SQL 只读校验沿用 execution::domain::sql_guard，
 # job 词汇来自 jobs；uuid 铸产物执行 id，chrono 已常驻。
 export = [
+    "dep:tempfile",
     "dep:serde_json",
     "dep:zip",
     "dep:tokio",
