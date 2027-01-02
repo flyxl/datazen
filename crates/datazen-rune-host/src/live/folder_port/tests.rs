@@ -47,4 +47,12 @@ fn production_constructor_exposes_only_one_shot_scoped_folder_drafts() {
         NativeFolderOutcome::Stale
     );
     assert_eq!(port.snapshot().unwrap().names, ["next"]);
+    let before = std::fs::read(&path).unwrap();
+    assert_eq!(
+        port.begin(NativeFolderIntent::Rename {
+            from: String::new()
+        }),
+        Err(NativeFolderError::MissingSource)
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), before);
 }

@@ -8,9 +8,10 @@ struct Calls {
     opens: Cell<u8>,
     cancels: Cell<u8>,
     submits: Cell<u8>,
+    delete_confirms: Cell<u8>,
 }
 
-struct Fixture(Rc<Calls>);
+struct Fixture(Rc<Calls>, NativeFolderIntent);
 datazen_ui_api::default_desktop_ports!(Fixture);
 
 impl datazen_ui_api::ports::ConnectionPort for Fixture {
@@ -43,15 +44,19 @@ impl datazen_ui_api::ports::TablePort for Fixture {
 impl DesktopAdapter for Fixture {}
 impl NativeConnectionFolders for Fixture {
     fn snapshot(&self) -> Result<NativeFolderView, NativeFolderError> {
+        let names = match &self.1 {
+            NativeFolderIntent::Delete { name } => vec![name.clone()],
+            _ => Vec::new(),
+        };
         Ok(NativeFolderView {
-            deletable_names: Vec::new(),
-            names: Vec::new(),
+            deletable_names: names.clone(),
+            names,
             memberships: Vec::new(),
             navigator: None,
         })
     }
     fn begin(&self, intent: NativeFolderIntent) -> Result<NativeFolderDraft, NativeFolderError> {
-        assert_eq!(intent, NativeFolderIntent::Create);
+        assert_eq!(intent, self.1);
         self.0.opens.set(self.0.opens.get() + 1);
         Ok(NativeFolderDraft {
             token: format!("draft-{}", self.0.opens.get()),
@@ -61,6 +66,10 @@ impl NativeConnectionFolders for Fixture {
     fn cancel(&self, token: &str) {
         assert_eq!(token, format!("draft-{}", self.0.opens.get()));
         self.0.cancels.set(self.0.cancels.get() + 1);
+    }
+    fn confirm_delete(&self, _: &str) -> Result<NativeFolderOutcome, NativeFolderError> {
+        self.0.delete_confirms.set(self.0.delete_confirms.get() + 1);
+        Err(NativeFolderError::Unavailable)
     }
     fn submit(&self, _: &str, _: &str) -> Result<NativeFolderOutcome, NativeFolderError> {
         self.0.submits.set(self.0.submits.get() + 1);
@@ -94,7 +103,7 @@ fn real_new_group_toolbar_pointer_enter_space_and_dismiss_restore_focus() {
     let calls = Rc::new(Calls::default());
     let mut state = AppState::default();
     state.active = Section::Connections;
-    state.desktop = Box::new(Fixture(calls.clone()));
+    state.desktop = Box::new(Fixture(calls.clone(), NativeFolderIntent::Create));
     refresh(&mut state);
     let mut rt = Runtime::new(
         state,
@@ -157,4 +166,52 @@ fn real_new_group_toolbar_pointer_enter_space_and_dismiss_restore_focus() {
         assert_eq!(calls.cancels.get(), attempt + 1);
         assert_eq!(calls.submits.get(), 0);
     }
+}
+
+#[test]
+fn actual_owned_delete_review_mounts_and_cancels_without_confirming() {
+    let calls = Rc::new(Calls::default());
+    let intent = NativeFolderIntent::Delete {
+        name: "Reviewed folder".into(),
+    };
+    let mut state = AppState::default();
+    state.active = Section::Connections;
+    state.desktop = Box::new(Fixture(calls.clone(), intent.clone()));
+    refresh(&mut state);
+    begin(&mut state, intent, false);
+    assert_eq!(calls.opens.get(), 1);
+    let mut rt = Runtime::new(
+        state,
+        crate::app::view,
+        (960.0, 640.0),
+        Env {
+            system_dark: false,
+            scale: 1.0,
+        },
+    );
+    settle(&mut rt);
+    assert!(rt
+        .elements()
+        .iter()
+        .any(|node| node.key.as_deref() == Some(DELETE_DIALOG) && !node.exiting));
+    assert!(rt.find("confirm-dialog-ok").is_some());
+    assert!(rt.find("confirm-dialog-cancel").is_some());
+    assert_eq!(calls.delete_confirms.get(), 0);
+    click(&mut rt, "confirm-dialog-cancel");
+    assert!(!rt
+        .elements()
+        .iter()
+        .any(|node| node.key.as_deref() == Some(DELETE_DIALOG) && !node.exiting));
+    assert_eq!(calls.cancels.get(), 1);
+    assert_eq!(calls.delete_confirms.get(), 0);
+    assert_eq!(calls.submits.get(), 0);
+    assert!(rt
+        .state
+        .native_folders
+        .view
+        .as_ref()
+        .unwrap()
+        .names
+        .iter()
+        .any(|name| name == "Reviewed folder"));
 }

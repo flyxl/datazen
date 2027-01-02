@@ -549,26 +549,18 @@ pub(crate) fn mount(s: &AppState, dark: bool, layer: &mut Vec<El>) {
             }) as navigator_dialogs::DismissTx<AppState>
         });
         let rename_token = token.clone();
-        navigator_dialogs::build_report_with_folder_focus(
+        navigator_dialogs::build_folder_dialogs(
             &s.native_folders.vm,
-            Some(Rc::new(|s: &mut AppState| {
-                &mut s.native_folders.vm.new_group_name
-            })),
-            Some(Rc::new(|s: &mut AppState| {
-                &mut s.native_folders.vm.rename_value
-            })),
-            None,
-            Some(Rc::new(move |s, event| action(s, event, &token))),
-            &[],
-            dark,
-            layer,
+            Rc::new(|s: &mut AppState| &mut s.native_folders.vm.new_group_name),
+            Rc::new(|s: &mut AppState| &mut s.native_folders.vm.rename_value),
+            Rc::new(move |s, event| action(s, event, &token)),
+            Rc::new(move |state, tx, event| rename_with_focus(state, event, &rename_token, tx)),
+            dismiss,
             s.native_folders
                 .error
                 .then(|| t("navigator.folder.changed")),
-            dismiss,
-            Some(Rc::new(move |state, tx, event| {
-                rename_with_focus(state, event, &rename_token, tx)
-            })),
+            dark,
+            layer,
         );
     }
 }

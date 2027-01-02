@@ -4,7 +4,7 @@ use std::rc::Rc;
 use rune::{col, Cx, El, Env, Runtime};
 
 use datazen_ui::views::navigator::navigator_dialogs::{
-    build as build_dialogs, NavigatorDialogsAction, NavigatorDialogsVm,
+    build_folder_dialogs, NavigatorDialogsAction, NavigatorDialogsVm,
 };
 
 const DESIGN: (f32, f32) = (1440.0, 816.0);
@@ -17,12 +17,18 @@ struct DialogScene {
 
 fn dialog_view(s: &DialogScene, _cx: &mut Cx<DialogScene>) -> El {
     let mut layer = Vec::new();
-    let actions = s.actions.clone();
-    let cb: Rc<dyn Fn(&mut DialogScene, NavigatorDialogsAction)> =
-        Rc::new(move |_s, a| actions.borrow_mut().push(a));
-    let edit: Rc<dyn for<'b> Fn(&'b mut DialogScene) -> &'b mut rune::TextEdit> =
-        Rc::new(|s| &mut s.vm.rename_value);
-    build_dialogs(&s.vm, None, Some(edit), None, Some(cb), &[], true, &mut layer);
+    let record = |state: &mut DialogScene, action| state.actions.borrow_mut().push(action);
+    build_folder_dialogs(
+        &s.vm,
+        Rc::new(|s: &mut DialogScene| &mut s.vm.new_group_name),
+        Rc::new(|s: &mut DialogScene| &mut s.vm.rename_value),
+        Rc::new(record),
+        Rc::new(move |state: &mut DialogScene, _, action| record(state, action)),
+        None,
+        None,
+        true,
+        &mut layer,
+    );
     col().w_full().h_full().children(layer)
 }
 

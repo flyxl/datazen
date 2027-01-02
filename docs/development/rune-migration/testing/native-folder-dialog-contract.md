@@ -1,0 +1,12 @@
+# Native Navigator folder dialog ownership
+
+The former generic `navigator_dialogs::build` and `build_report` migration-stage aggregation admitted unrelated object-filter and arbitrary confirmation children, optional edit adapters, and a fallback rename dispatcher. The production folder caller supplied both live edit accessors and both owner dispatchers, no filter adapter, and an empty confirmation list. The object-filter draft and both folder/database delete reviews already have independent mounted owners; neither was mounted by this aggregation.
+
+The UI crate's folder rendering entry is now `navigator_dialogs::build_folder_dialogs`, with the same `NavigatorDialogsVm` folder fields, folder action names, live getters and action/rename dispatchers. A caller supplies the actual owner callbacks and, when available, the ungrouped opener dismissal callback. The obsolete `object_filter`, `CloseObjectFilter` and `SaveObjectFilter` members are no longer on the folder model; use the `ObjectFilterDialog` component and the live saved-object-filter owner instead. Real delete reviews remain in `folder_live` and `navigation::object_structure`, not synthetic child injection. No stored profile, driver or network contract changes.
+
+Validation mapping:
+
+- `global_object_search` keeps trim, blank-close, rename, closed state and both size/theme coverage through the actual folder renderer and independently mounted object-filter component. It exercises the same object-filter Save/Close callback contract. Each modal is tested alone, as in production.
+- `global_object_search_audit` retains both rename emission/order cases; the real `live::folder_port` fixture separately refuses a missing/empty old name before a write. An action emission alone never constitutes authority.
+- The former `host_supplied_confirm_children_are_mounted_verbatim` test injected two 4-pixel synthetic rows into an uncalled wrapper. It is replaced with the real owned folder delete review/cancel test. Folder delete actual persistence/confirmation/cancellation and database drop still have their existing real journeys; no synthetic confirmation rows are considered parity.
+- `navigator_folder_focus_tests` and the actual native folder opener/owner tests retain textbox, draft, focus, cancel and stale-owner checks. Stock `connection_landing` verifies actual create/rename/delete/cancel, focus, persistence and independent SQLite byte equality; `object_filter` independently verifies the actual profile filter, saved/reopened value and no database write.

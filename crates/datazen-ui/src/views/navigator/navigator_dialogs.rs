@@ -1,13 +1,8 @@
-
 use crate::ui::prelude::*;
 use std::rc::Rc;
 
 use rune::TextEdit;
 
-use crate::components::connection::object_filter_dialog::{
-    ObjectFilterAction, ObjectFilterDialog, ObjectFilterPrefs, ObjectFilterVm,
-};
-use crate::ui::bind_action as emit;
 use crate::ui::dialog::{focused_enter, Dialog};
 
 const NEW_GROUP: &str = "navigator-new-group-dialog";
@@ -19,7 +14,6 @@ pub struct NavigatorDialogsVm {
     pub new_group_name: TextEdit,
     pub renaming_group: Option<String>,
     pub rename_value: TextEdit,
-    pub object_filter: ObjectFilterVm,
 }
 
 impl NavigatorDialogsVm {
@@ -41,63 +35,13 @@ pub enum NavigatorDialogsAction {
     CloseNewGroup,
     AddGroup(String),
     CloseRename,
-    RenameGroup {
-        old: String,
-        new: String,
-    },
-    CloseObjectFilter,
-    SaveObjectFilter(ObjectFilterPrefs),
+    RenameGroup { old: String, new: String },
 }
 
 type ActionFn<S> = Rc<dyn Fn(&mut S, NavigatorDialogsAction) + 'static>;
 type EditFn<S> = Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut TextEdit>;
-type FilterFn<S> = Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut ObjectFilterVm>;
-pub(super) type DismissTx<S> = Rc<dyn Fn(&mut S, &mut rune::Tx)>;
-pub(super) type RenameActionTx<S> = Rc<dyn Fn(&mut S, &mut Tx, NavigatorDialogsAction)>;
-
-fn emit_many<S: 'static>(
-    on_action: &Option<ActionFn<S>>,
-    actions: Vec<NavigatorDialogsAction>,
-) -> impl Fn(&mut S) + Clone {
-    footer_actions_helper(on_action, actions)
-}
-
-fn footer_actions_helper<S: 'static>(
-    on_action: &Option<ActionFn<S>>,
-    actions: Vec<NavigatorDialogsAction>,
-) -> impl Fn(&mut S) + Clone {
-    let callback = on_action.clone();
-    move |s: &mut S| {
-        if let Some(callback) = &callback {
-            for action in &actions {
-                callback(s, action.clone());
-            }
-        }
-    }
-}
-
-fn footer<S: 'static>(
-    k: &rune_kit::Kit,
-    key: &str,
-    label: &str,
-    on_action: &Option<ActionFn<S>>,
-    action: NavigatorDialogsAction,
-    primary: bool,
-) -> El {
-    footer_actions(k, key, label, on_action, vec![action], primary)
-}
-
-fn footer_actions<S: 'static>(
-    k: &rune_kit::Kit,
-    key: &str,
-    label: &str,
-    on_action: &Option<ActionFn<S>>,
-    actions: Vec<NavigatorDialogsAction>,
-    primary: bool,
-) -> El {
-    let activate = emit_many(on_action, actions);
-    folder_button(k, key, label, primary, move |s, _| activate(s))
-}
+pub type DismissTx<S> = Rc<dyn Fn(&mut S, &mut rune::Tx)>;
+pub type RenameActionTx<S> = Rc<dyn Fn(&mut S, &mut Tx, NavigatorDialogsAction)>;
 
 fn folder_button<S: 'static>(
     k: &rune_kit::Kit,
@@ -149,111 +93,42 @@ fn folder_name_field<'a>(key: &str, edit: &'a TextEdit, k: &rune_kit::Kit) -> Te
         .placeholder(t("main.groupNamePlaceholder"))
 }
 
-pub fn build<S: 'static>(
+pub fn build_folder_dialogs<S: 'static>(
     vm: &NavigatorDialogsVm,
-    new_group_edit: Option<EditFn<S>>,
-    rename_edit: Option<EditFn<S>>,
-    filter_vm: Option<FilterFn<S>>,
-    on_action: Option<ActionFn<S>>,
-    confirm_dialogs: &[El],
-    dark: bool,
-    layer: &mut Vec<El>,
-) {
-    build_report(
-        vm,
-        new_group_edit,
-        rename_edit,
-        filter_vm,
-        on_action,
-        confirm_dialogs,
-        dark,
-        layer,
-        None,
-    )
-}
-
-pub(crate) fn build_report<S: 'static>(
-    vm: &NavigatorDialogsVm,
-    new_group_edit: Option<EditFn<S>>,
-    rename_edit: Option<EditFn<S>>,
-    filter_vm: Option<FilterFn<S>>,
-    on_action: Option<ActionFn<S>>,
-    confirm_dialogs: &[El],
-    dark: bool,
-    layer: &mut Vec<El>,
-    notice: Option<&str>,
-) {
-    build_report_with_folder_focus(
-        vm,
-        new_group_edit,
-        rename_edit,
-        filter_vm,
-        on_action,
-        confirm_dialogs,
-        dark,
-        layer,
-        notice,
-        None,
-        None,
-    )
-}
-
-pub(super) fn build_report_with_folder_focus<S: 'static>(
-    vm: &NavigatorDialogsVm,
-    new_group_edit: Option<EditFn<S>>,
-    rename_edit: Option<EditFn<S>>,
-    filter_vm: Option<FilterFn<S>>,
-    on_action: Option<ActionFn<S>>,
-    confirm_dialogs: &[El],
-    dark: bool,
-    layer: &mut Vec<El>,
-    notice: Option<&str>,
+    new_group_edit: EditFn<S>,
+    rename_edit: EditFn<S>,
+    on_action: ActionFn<S>,
+    rename_action: RenameActionTx<S>,
     new_dismiss: Option<DismissTx<S>>,
-    rename_action: Option<RenameActionTx<S>>,
+    notice: Option<&str>,
+    dark: bool,
+    layer: &mut Vec<El>,
 ) {
     let appearance = crate::ui::kit::dialog_kit(dark);
     let k = &appearance;
 
     if vm.new_group_open {
-        let name = vm.new_group_name.text.trim().to_owned();
-        let mut field = folder_name_field(NEW_GROUP, &vm.new_group_name, k);
-        if let Some(edit) = new_group_edit.clone() {
-            let accessor = edit.clone();
-            field = field.on_edit(move |s: &mut S| accessor(s));
-        } else {
-            field = field.disabled(true);
-        }
-        let submit_actions: Vec<NavigatorDialogsAction> = add_group_action(&name)
-            .into_iter()
-            .chain(std::iter::once(NavigatorDialogsAction::CloseNewGroup))
-            .collect();
-        let submit = emit_many(&on_action, submit_actions.clone());
-        field = field.on_submit(move |s: &mut S, _tx: &mut rune::Tx| submit(s));
-        let no_action = None;
-        let mut cancel = footer(
-            k,
-            &format!("{NEW_GROUP}-cancel"),
-            t("common.cancel"),
-            if new_dismiss.is_some() {
-                &no_action
+        let change = add_group_action(vm.new_group_name.text.trim());
+        let action = on_action.clone();
+        let submit = move |state: &mut S, _tx: &mut Tx| {
+            if let Some(event) = &change {
+                action(state, event.clone());
+            }
+            action(state, NavigatorDialogsAction::CloseNewGroup);
+        };
+        let close = move |state: &mut S, tx: &mut Tx| {
+            if let Some(dismiss) = &new_dismiss {
+                dismiss(state, tx);
             } else {
-                &on_action
-            },
-            NavigatorDialogsAction::CloseNewGroup,
-            false,
-        );
-        if let Some(dismiss) = new_dismiss.clone() {
-            let keyboard_dismiss = dismiss.clone();
-            cancel = focused_enter(
-                cancel.on_press(move |state: &mut S, tx: &mut rune::Tx| dismiss(state, tx)),
-                format!("{NEW_GROUP}-cancel"),
-                move |state, tx| keyboard_dismiss(state, tx),
-            );
-        }
-        let field = field
+                on_action(state, NavigatorDialogsAction::CloseNewGroup);
+            }
+        };
+        let field = folder_name_field(NEW_GROUP, &vm.new_group_name, k)
+            .on_edit(move |state: &mut S| new_group_edit(state))
+            .on_submit(submit.clone())
             .build(dark)
             .focus_within_ring(1.0, -1.0, k.c.border_focus);
-        let dialog = folder_dialog(NEW_GROUP, t("common.newGroup"))
+        folder_dialog(NEW_GROUP, t("common.newGroup"))
             .child(if let Some(msg) = notice {
                 rune::col().w_full().gap(4.0).child(field).child(
                     rune::text(msg.to_owned())
@@ -263,63 +138,39 @@ pub(super) fn build_report_with_folder_focus<S: 'static>(
             } else {
                 field
             })
-            .footer(cancel)
-            .footer(footer_actions(
+            .footer(folder_button(
+                k,
+                &format!("{NEW_GROUP}-cancel"),
+                t("common.cancel"),
+                false,
+                close.clone(),
+            ))
+            .footer(folder_button(
                 k,
                 &format!("{NEW_GROUP}-ok"),
                 t("common.ok"),
-                &on_action,
-                add_group_action(&name)
-                    .into_iter()
-                    .chain(std::iter::once(NavigatorDialogsAction::CloseNewGroup))
-                    .collect(),
                 true,
-            ));
-        if let Some(dismiss) = new_dismiss.as_ref().cloned() {
-            dialog
-                .on_close_tx_with_focused_enter(move |state: &mut S, tx| dismiss(state, tx))
-                .build(k, layer);
-        } else {
-            let close = emit(&on_action, NavigatorDialogsAction::CloseNewGroup);
-            dialog
-                .on_close_tx_with_focused_enter(move |state, _tx| close(state))
-                .build(k, layer);
-        }
+                submit,
+            ))
+            .on_close_tx_with_focused_enter(close)
+            .build(k, layer);
     }
 
     if let Some(old) = vm.renaming_group.as_ref() {
-        let new = vm.rename_value.text.trim().to_owned();
-        let old = old.clone();
-        let mut field = folder_name_field(RENAME_GROUP, &vm.rename_value, k);
-        if let Some(edit) = rename_edit.clone() {
-            let accessor = edit.clone();
-            field = field.on_edit(move |s: &mut S| accessor(s));
-        } else {
-            field = field.disabled(true);
-        }
-        let callback = on_action.clone();
-        let dispatch = move |state: &mut S, tx: &mut Tx, action| {
-            if let Some(handler) = &rename_action {
-                handler(state, tx, action);
-            } else if let Some(handler) = &callback {
-                handler(state, action);
+        let change = rename_group_action(old, vm.rename_value.text.trim());
+        let dispatch = rename_action.clone();
+        let submit = move |state: &mut S, tx: &mut Tx| {
+            if let Some(action) = &change {
+                dispatch(state, tx, action.clone());
             }
-        };
-        let change = rename_group_action(&old, &new);
-        let submit = {
-            let dispatch = dispatch.clone();
-            move |state: &mut S, tx: &mut Tx| {
-                if let Some(action) = &change {
-                    dispatch(state, tx, action.clone());
-                }
-                dispatch(state, tx, NavigatorDialogsAction::CloseRename);
-            }
-        };
-        field = field.on_submit(submit.clone());
-        let close = move |state: &mut S, tx: &mut Tx| {
             dispatch(state, tx, NavigatorDialogsAction::CloseRename);
         };
-        let field = field
+        let close = move |state: &mut S, tx: &mut Tx| {
+            rename_action(state, tx, NavigatorDialogsAction::CloseRename);
+        };
+        let field = folder_name_field(RENAME_GROUP, &vm.rename_value, k)
+            .on_edit(move |state: &mut S| rename_edit(state))
+            .on_submit(submit.clone())
             .build(dark)
             .focus_within_ring(1.0, -1.0, k.c.border_focus);
         folder_dialog(RENAME_GROUP, t("main.ctx.renameGroup"))
@@ -348,27 +199,6 @@ pub(super) fn build_report_with_folder_focus<S: 'static>(
             ))
             .on_close_tx_with_focused_enter(close)
             .build(k, layer);
-    }
-
-    if vm.object_filter.open {
-        let mut dialog = ObjectFilterDialog::new(&vm.object_filter);
-        if let Some(vm_edit) = filter_vm {
-            dialog = dialog.on_vm(move |s: &mut S| vm_edit(s));
-        }
-        if let Some(callback) = on_action.clone() {
-            dialog = dialog.on_action(move |s: &mut S, action| match action {
-                ObjectFilterAction::Close => callback(s, NavigatorDialogsAction::CloseObjectFilter),
-                ObjectFilterAction::Save(prefs) => {
-                    callback(s, NavigatorDialogsAction::SaveObjectFilter(prefs))
-                }
-                ObjectFilterAction::ToggleHide(_) => {}
-            });
-        }
-        dialog.build(dark, layer);
-    }
-
-    for dialog in confirm_dialogs {
-        layer.push(dialog.clone());
     }
 }
 

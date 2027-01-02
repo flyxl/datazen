@@ -1,11 +1,14 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use rune::{col, row, Cx, El, Env, Runtime};
+use rune::{col, Cx, El, Env, Runtime};
 
+use datazen_ui::components::connection::object_filter_dialog::{
+    ObjectFilterAction, ObjectFilterDialog, ObjectFilterVm,
+};
 use datazen_ui::i18n::t;
 use datazen_ui::views::navigator::navigator_dialogs::{
-    build as build_dialogs, NavigatorDialogsAction, NavigatorDialogsVm,
+    build_folder_dialogs, NavigatorDialogsAction, NavigatorDialogsVm,
 };
 
 const MIN: (f32, f32) = (960.0, 640.0);
@@ -58,6 +61,8 @@ fn assert_inside<S>(rt: &Runtime<S>, size: (f32, f32), label: &str) {
 struct DialogScene {
     vm: NavigatorDialogsVm,
     actions: Rc<RefCell<Vec<NavigatorDialogsAction>>>,
+    filter: ObjectFilterVm,
+    filter_actions: Rc<RefCell<Vec<ObjectFilterAction>>>,
     dark: bool,
 }
 
@@ -65,28 +70,32 @@ fn dialog_scene(vm: NavigatorDialogsVm, dark: bool) -> DialogScene {
     DialogScene {
         vm,
         actions: Rc::new(RefCell::new(Vec::new())),
+        filter: ObjectFilterVm::default(),
+        filter_actions: Rc::new(RefCell::new(Vec::new())),
         dark,
     }
 }
 
 fn dialog_view(s: &DialogScene, _cx: &mut Cx<DialogScene>) -> El {
     let mut layer = Vec::new();
-    let actions = s.actions.clone();
-    let callback = Rc::new(move |state: &mut DialogScene, action| {
-        actions.borrow_mut().push(action);
-        let _ = state;
-    });
-    let new_edit: Rc<dyn for<'b> Fn(&'b mut DialogScene) -> &'b mut rune::TextEdit> =
-        Rc::new(|state| &mut state.vm.new_group_name);
-    let rename_edit: Rc<dyn for<'b> Fn(&'b mut DialogScene) -> &'b mut rune::TextEdit> =
-        Rc::new(|state| &mut state.vm.rename_value);
-    let filter: Rc<dyn for<'b> Fn(&'b mut DialogScene) -> &'b mut datazen_ui::components::connection::object_filter_dialog::ObjectFilterVm> =
-        Rc::new(|state| &mut state.vm.object_filter);
-    let confirms = [
-        row().key("confirm-delete-group").h(4.0),
-        row().key("confirm-drop-database").h(4.0),
-    ];
-    build_dialogs(&s.vm, Some(new_edit), Some(rename_edit), Some(filter), Some(callback), &confirms, s.dark, &mut layer);
+    let record = |state: &mut DialogScene, action| state.actions.borrow_mut().push(action);
+    build_folder_dialogs(
+        &s.vm,
+        Rc::new(|state: &mut DialogScene| &mut state.vm.new_group_name),
+        Rc::new(|state: &mut DialogScene| &mut state.vm.rename_value),
+        Rc::new(record),
+        Rc::new(move |state: &mut DialogScene, _, action| record(state, action)),
+        None,
+        None,
+        s.dark,
+        &mut layer,
+    );
+    if s.filter.open {
+        let _ = ObjectFilterDialog::<DialogScene>::new(&s.filter)
+            .on_vm(|state: &mut DialogScene| &mut state.filter)
+            .on_action(|state: &mut DialogScene, action| state.filter_actions.borrow_mut().push(action))
+            .build(s.dark, &mut layer);
+    }
     col().w_full().h_full().children(layer)
 }
 
@@ -143,22 +152,15 @@ fn rename_dialog_routes_old_and_trimmed_new_names() {
 }
 
 #[test]
-fn object_filter_save_and_close_map_to_host_actions() {
-    let mut vm = NavigatorDialogsVm::default();
-    vm.object_filter.open = true;
-    let mut rt = dialog_runtime(dialog_scene(vm, true), DESIGN);
-    assert!(has_key(&rt, "object-filter-dialog"), "the reused filter dialog mounts");
+fn object_filter_save_and_close_use_the_actual_component_actions() {
+    let mut scene = dialog_scene(NavigatorDialogsVm::default(), true);
+    scene.filter.open = true;
+    let mut rt = dialog_runtime(scene, DESIGN);
+    assert!(has_key(&rt, "object-filter-dialog"), "the saved filter component mounts");
     click(&mut rt, "object-filter-save");
-    assert!(rt.state.actions.borrow().iter().any(|a| matches!(a, NavigatorDialogsAction::SaveObjectFilter(_))), "save reaches host");
+    assert!(rt.state.filter_actions.borrow().iter().any(|a| matches!(a, ObjectFilterAction::Save(_))), "save reaches its callback");
     click(&mut rt, "object-filter-cancel");
-    assert!(rt.state.actions.borrow().contains(&NavigatorDialogsAction::CloseObjectFilter), "cancel closes");
-}
-
-#[test]
-fn host_supplied_confirm_children_are_mounted_verbatim() {
-    let rt = dialog_runtime(dialog_scene(NavigatorDialogsVm::default(), true), DESIGN);
-    assert!(has_key(&rt, "confirm-delete-group"), "ReactNode children survive");
-    assert!(has_key(&rt, "confirm-drop-database"), "all confirm children survive");
+    assert!(rt.state.filter_actions.borrow().contains(&ObjectFilterAction::Close), "cancel closes");
 }
 
 #[test]
@@ -174,14 +176,17 @@ fn closed_dialogs_mount_no_navigator_overlays() {
 fn dialog_surfaces_fit_both_sizes_in_both_themes() {
     for size in [MIN, DESIGN] {
         for dark in [true, false] {
-            let mut vm = NavigatorDialogsVm {
-                new_group_open: true,
-                renaming_group: Some("Old".to_owned()),
-                ..Default::default()
-            };
-            vm.object_filter.open = true;
-            let dialogs = dialog_runtime(dialog_scene(vm, dark), size);
-            assert_inside(&dialogs, size, &format!("dialogs {size:?} dark={dark}"));
+            for vm in [
+                NavigatorDialogsVm { new_group_open: true, ..Default::default() },
+                NavigatorDialogsVm { renaming_group: Some("Old".to_owned()), ..Default::default() },
+            ] {
+                let dialogs = dialog_runtime(dialog_scene(vm, dark), size);
+                assert_inside(&dialogs, size, &format!("folder dialog {size:?} dark={dark}"));
+            }
+            let mut scene = dialog_scene(NavigatorDialogsVm::default(), dark);
+            scene.filter.open = true;
+            let filter = dialog_runtime(scene, size);
+            assert_inside(&filter, size, &format!("object filter {size:?} dark={dark}"));
         }
     }
 }

@@ -10,23 +10,24 @@ struct Scene {
 
 fn view(s: &Scene, _: &mut Cx<Scene>) -> El {
     let mut layer = Vec::new();
-    build_report(
+    let record = |s: &mut Scene, action| {
+        match action {
+            NavigatorDialogsAction::CloseNewGroup => s.vm.new_group_open = false,
+            NavigatorDialogsAction::CloseRename => s.vm.renaming_group = None,
+            _ => {}
+        }
+        s.actions.push(action);
+    };
+    build_folder_dialogs(
         &s.vm,
-        Some(Rc::new(|s: &mut Scene| &mut s.vm.new_group_name)),
-        Some(Rc::new(|s: &mut Scene| &mut s.vm.rename_value)),
+        Rc::new(|s: &mut Scene| &mut s.vm.new_group_name),
+        Rc::new(|s: &mut Scene| &mut s.vm.rename_value),
+        Rc::new(record),
+        Rc::new(move |s: &mut Scene, _, action| record(s, action)),
         None,
-        Some(Rc::new(|s: &mut Scene, action| {
-            match action {
-                NavigatorDialogsAction::CloseNewGroup => s.vm.new_group_open = false,
-                NavigatorDialogsAction::CloseRename => s.vm.renaming_group = None,
-                _ => {}
-            }
-            s.actions.push(action);
-        })),
-        &[],
+        None,
         false,
         &mut layer,
-        None,
     );
     col()
         .w_full()
