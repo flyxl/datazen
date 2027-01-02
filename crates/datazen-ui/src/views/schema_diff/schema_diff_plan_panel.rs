@@ -459,4 +459,58 @@ mod tests {
             }
         }
     }
+
+    #[test]
+    fn mounted_reviewed_rollback_status_distinguishes_partial_and_complete() {
+        for (complete, missing, translation) in [
+            (false, true, "schemaDiff.rollback.partial"),
+            (true, false, "schemaDiff.rollback.available"),
+        ] {
+            let reviewed = ReviewedPlan {
+                token: "actual-reviewed-plan".into(),
+                statements: vec![
+                    Statement {
+                        sql: "A".into(),
+                        summary: "first".into(),
+                        risk: Risk::Additive,
+                        rollback_sql: Some("UNDO A".into()),
+                        requires_transaction: false,
+                    },
+                    Statement {
+                        sql: "B".into(),
+                        summary: "second".into(),
+                        risk: Risk::Destructive,
+                        rollback_sql: (!missing).then(|| "UNDO B".into()),
+                        requires_transaction: false,
+                    },
+                ],
+                warnings: Vec::new(),
+                requirements: Vec::new(),
+                rollback_complete: complete,
+                transactional: true,
+            };
+            let mut rt = Runtime::new(
+                reviewed,
+                |plan: &ReviewedPlan, _| {
+                    SchemaDiffPlanPanel::<ReviewedPlan>::from_review(
+                        plan, "postgres", "postgres", false, true,
+                    )
+                    .build(false)
+                },
+                (960.0, 640.0),
+                Env::new(false, 1.0),
+            );
+            rt.frame(0.0);
+            let label = t(translation).replace("{count}", "1");
+            let element = rt
+                .elements()
+                .into_iter()
+                .find(|element| {
+                    !element.exiting
+                        && element.key.as_deref() == Some("schema-diff-rollback-status-text")
+                })
+                .expect("real reviewed plan rollback status");
+            assert_eq!(element.text.as_deref(), Some(label.as_str()));
+        }
+    }
 }

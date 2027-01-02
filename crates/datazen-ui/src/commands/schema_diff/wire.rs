@@ -31,21 +31,6 @@ pub struct RollbackCompletenessVm {
     pub missing: Vec<String>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct RollbackCompletenessCountsVm {
-    pub complete: usize,
-    pub missing: usize,
-}
-
-pub fn rollback_completeness_counts(plan: &SchemaDiffPlanVm) -> RollbackCompletenessCountsVm {
-    let total = plan.statements.len();
-    let missing = plan.rollback_completeness.missing.len();
-    RollbackCompletenessCountsVm {
-        complete: total - missing,
-        missing,
-    }
-}
-
 #[derive(Clone, Debug, PartialEq)]
 pub struct TypeSuggestionVm {
     pub table: String,
@@ -78,35 +63,4 @@ pub struct SchemaDiffPlanVm {
     pub requirements: Vec<PlanRequirementVm>,
     pub rollback_completeness: RollbackCompletenessVm,
     pub type_suggestions: Option<Vec<TypeSuggestionVm>>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct StatementExecResultVm {
-    pub index: usize,
-    pub sql: String,
-    pub ok: bool,
-    pub error: Option<String>,
-}
-
-crate::state_macros::named_enum! {
-    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-    pub enum DeployStatusVm {
-        Committed => "committed",
-        Unknown => "unknown",
-        RolledBack => "rolled_back",
-        Mixed => "mixed",
-        Failed => "failed",
-        Cancelled => "cancelled",
-    }
-    pub fn wire_str;
-    pub fn from_wire_str;
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub struct SchemaDiffDeployResultVm {
-    pub status: DeployStatusVm,
-    pub executed_count: usize,
-    pub statement_count: usize,
-    pub errors: Vec<String>,
-    pub statement_results: Vec<StatementExecResultVm>,
 }

@@ -43,3 +43,32 @@ fn reviewed_transaction_respects_capability_and_required_plan_after_optional_off
         }
     }
 }
+
+#[test]
+fn destructive_flags_follow_the_actual_reviewed_statement_risks() {
+    let mut form = SchemaDeployForm::default();
+    assert!(!form.destructive());
+    form.review = Some(ReviewedPlan {
+        token: "actual-reviewed-plan".into(),
+        statements: Vec::new(),
+        warnings: Vec::new(),
+        requirements: Vec::new(),
+        rollback_complete: true,
+        transactional: true,
+    });
+    assert!(!form.destructive());
+    for (risk, expected) in [
+        (Risk::Additive, false),
+        (Risk::Rewrite, true),
+        (Risk::Destructive, true),
+    ] {
+        form.review.as_mut().unwrap().statements = vec![Statement {
+            sql: "reviewed DDL".into(),
+            summary: "reviewed operation".into(),
+            risk,
+            rollback_sql: None,
+            requires_transaction: false,
+        }];
+        assert_eq!(form.destructive(), expected);
+    }
+}
