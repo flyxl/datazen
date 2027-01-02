@@ -17,3 +17,4 @@ pub mod table_read;
 #[cfg(feature = "schema")]
 pub mod transfer;
 pub mod sql_split;
+pub mod delimited;
