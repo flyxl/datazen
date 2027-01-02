@@ -1,3 +1,4 @@
+use super::super::document_schema::validate_create_variables;
 use super::*;
 
 fn query_with_variables() -> Draft {

@@ -408,7 +408,7 @@ impl FileDashboardStore {
         self.create_native_board_using(request, || uuid::Uuid::new_v4().to_string())
     }
 
-    fn create_native_board_using(
+    pub(super) fn create_native_board_using(
         &self,
         request: datazen_ui_api::native_dashboard_board_create::Request,
         new_id: impl FnOnce() -> String,
@@ -497,7 +497,7 @@ impl FileDashboardStore {
         self.create_first_board_using(name, Self::publish_first_board)
     }
 
-    fn create_first_board_using(
+    pub(super) fn create_first_board_using(
         &self,
         name: &str,
         publish: impl FnOnce(&Self, &DashboardDocument) -> io::Result<()>,
