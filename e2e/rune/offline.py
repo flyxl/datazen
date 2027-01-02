@@ -4406,3 +4406,55 @@ class OfflineJourneys:
                 self.assertFalse(visible(tree, key="result-workspace"))
                 self.assertFalse(visible(tree, text="wrong_column"))
                 unchanged()
+
+    def test_diagnostic_keyless_live_pending_commit_refuses_without_confirmation(self):
+        fixture(self.store, self.db)
+        with closing(sqlite3.connect(self.db)) as connection:
+            connection.executescript("""
+                CREATE TABLE keyless (label TEXT);
+                INSERT INTO keyless VALUES ('first'), ('first');
+            """)
+            connection.commit()
+        (self.root / "settings.json").write_text(
+            json.dumps({"ui": {"language": "en", "themeMode": "light"}}),
+            encoding="utf-8")
+
+        def rows():
+            with closing(sqlite3.connect(f"{self.db.as_uri()}?mode=ro", uri=True)) as db:
+                return db.execute("SELECT label FROM keyless ORDER BY rowid").fetchall()
+
+        expected = [("first",), ("first",)]
+        self.assertEqual(rows(), expected)
+        prefix = [OPEN[0], tap(3, "tree-table-keyless"), tap(5, "cell-0-0"),
+                  key(5.4, "Enter"), *fill(5.75, "grid-editor", "not-persisted"),
+                  key(6.9, "Enter")]
+
+        def staged(tree):
+            self.expect_rendered(tree, text="not-persisted", within="cell-0-0")
+            self.expect_rendered(tree, text="first", within="cell-1-0")
+            self.expect_rendered(tree, key="pending-changes-title", text="1 rows with unsaved changes")
+            self.expect_rendered(tree, key="pending-changes-updates", text="1 updates")
+            self.expect_rendered(tree, key="pending-cells-count", text="1 cells changed")
+            self.expect_rendered(tree, key="pending-commit")
+            self.assertFalse(visible(tree, key="commit-staged"))
+            self.assertEqual(rows(), expected)
+
+        prefix_tree = self.replay(prefix, until=7.5)
+        staged(prefix_tree)
+        prior_bytes = self.db.read_bytes()
+        tree = self.replay([*prefix, tap(7.8, "pending-commit")], until=11)
+        staged(tree)
+        self.assertFalse(visible(tree, key="table-commit-confirm"),
+                         "diagnostic of current direct update path, not confirmation parity")
+        self.assertFalse(visible(tree, key="commit-loading-banner"))
+        self.expect_rendered(tree, key="table-status-error")
+        self.expect_rendered(tree, key="table-status-pending-hint")
+        self.expect_rendered(tree, key="table-status-retry")
+        messages = [el.get("text", "") for el in tree["elements"]
+                    if "/table-status-error/" in el.get("path", "") and el.get("text")]
+        print("actual keyless refusal", messages)
+        self.assertTrue(any("primary key" in msg.lower() or "norowidentity" in msg.lower()
+                            for msg in messages), messages)
+        self.assertEqual(self.db.read_bytes(), prior_bytes,
+                         "no persisted bytes changed during the rejected commit")
+        self.assertEqual(rows(), expected)
