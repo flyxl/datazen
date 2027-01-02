@@ -1,7 +1,7 @@
 //! Typed integer and scalar projections of the bounded terminal report archive.
 use super::{
-    list_exact, list_matching, publish_checked, read_record, valid_names, Key, RunSummary,
-    ScalarPayload, StoredScalar, Terminal, TerminalSeries,
+    list_exact, list_matching, publish_checked, read_bounded, read_record, valid_names, Key,
+    RunSummary, ScalarPayload, StoredScalar, Terminal, TerminalSeries,
 };
 use datazen_driver_api::retained_report::{
     IntegerReportProjection, IntegerReportTable, ReportScalar, ScalarReportProjection,

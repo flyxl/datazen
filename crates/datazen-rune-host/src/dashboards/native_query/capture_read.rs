@@ -1,7 +1,7 @@
 //! Authorized current/captured result, chart and report-monitor reads.
 
 use super::*;
-use datazen::dashboard::domain::types::ChartConfig;
+use datazen::dashboard::domain::types::DashboardWidget;
 
 impl FileDashboardStore {
     fn read_run_capture<T>(

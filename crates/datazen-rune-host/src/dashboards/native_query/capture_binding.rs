@@ -2,7 +2,7 @@
 
 use super::*;
 use datazen::dashboard::application::create::create_widget_from_sql;
-use datazen::dashboard::domain::types::DashboardWidget;
+use datazen::dashboard::domain::types::ChartConfig;
 
 #[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
 #[derive(Clone)]
