@@ -1,26 +1,23 @@
 
 use crate::ui::prelude::*;
 
-use crate::commands::schema_diff::rollback_completeness_counts;
-use crate::commands::schema_diff::wire::SchemaDiffPlanVm;
 use crate::icons::{ICON_ALERT_TRIANGLE, ICON_CHECK, ICON_X};
 
-pub(super) fn plan_rollback_status(plan: &SchemaDiffPlanVm, dark: bool) -> Option<El> {
-    let total = plan.statements.len();
+pub(super) fn plan_rollback_status(total: usize, missing: usize, dark: bool) -> Option<El> {
     if total == 0 {
         return None;
     }
     let k = kit(dark);
-    let counts = rollback_completeness_counts(plan);
+    let complete = total - missing;
 
-    let (icon_el, label, color, alert) = if counts.missing == 0 {
+    let (icon_el, label, color, alert) = if missing == 0 {
         (
             icon(&ICON_CHECK, 10.5).color(k.c.success.fg),
             t("schemaDiff.rollback.available").to_owned(),
             k.c.success.fg,
             false,
         )
-    } else if counts.complete == 0 {
+    } else if complete == 0 {
         (
             icon(&ICON_X, 10.5).color(k.c.danger.fg),
             t("schemaDiff.rollback.none").to_owned(),
@@ -30,7 +27,7 @@ pub(super) fn plan_rollback_status(plan: &SchemaDiffPlanVm, dark: bool) -> Optio
     } else {
         (
             icon(&ICON_ALERT_TRIANGLE, 10.5).color(k.c.warning.fg),
-            t("schemaDiff.rollback.partial").replace("{count}", &counts.missing.to_string()),
+            t("schemaDiff.rollback.partial").replace("{count}", &missing.to_string()),
             k.c.warning.fg,
             false,
         )

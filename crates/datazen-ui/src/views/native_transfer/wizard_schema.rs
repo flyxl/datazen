@@ -1,13 +1,10 @@
 use crate::ui::prelude::*;
 use std::collections::HashMap;
 
-use datazen_ui_api::native_schema_deploy::{DeployStatus, Risk};
+use datazen_ui_api::native_schema_deploy::DeployStatus;
 use rune::{col, row, text, tok::Family, El, ScrollSpec, TextStyle, Tx};
 
 use crate::{
-    commands::schema_diff::wire::{
-        PlanStatementVm, RollbackCompletenessVm, SchemaDiffPlanVm, StatementRiskVm,
-    },
     components::schema::schema_diff_panel::{SchemaDiffPanel, TableSchemaDiffVm},
     i18n::t,
     icons::ICON_COPY,
@@ -249,10 +246,7 @@ pub(super) fn plan(state: &AppState, dark: bool, height: f32, layer: &mut Vec<El
     let native = &state.native_transfer;
     let form = &native.schema_deployment;
     let options = &native.profiles.schema_options;
-    let plan = form
-        .review
-        .as_ref()
-        .map(|review| reviewed_plan_vm(state, review));
+    let plan = form.review.as_ref();
     let actions = plan_actions(state, dark, height, layer);
     let k = kit(dark);
     let mut panels = layout::flexible_column("schema-diff-plan-step")
@@ -275,7 +269,7 @@ pub(super) fn plan(state: &AppState, dark: bool, height: f32, layer: &mut Vec<El
                 ),
         );
     }
-    let review = plan.as_ref().map_or_else(
+    let review = plan.map_or_else(
         || {
             layout::full_column("schema-diff-right-panel-empty")
                 .min_h(96.0)
@@ -290,8 +284,21 @@ pub(super) fn plan(state: &AppState, dark: bool, height: f32, layer: &mut Vec<El
                 )
         },
         |plan| {
-            SchemaDiffPlanPanel::<AppState>::new(
+            let engines = state.desktop.native_migration_engines();
+            let source = native
+                .source
+                .catalog
+                .as_ref()
+                .and_then(|catalog| catalog.sql_scope.as_ref());
+            let target = native
+                .target
+                .catalog
+                .as_ref()
+                .and_then(|catalog| catalog.sql_scope.as_ref());
+            SchemaDiffPlanPanel::<AppState>::from_review(
                 plan,
+                engines.engine(source),
+                engines.engine(target),
                 options.allow_destructive,
                 options.include_indexes,
             )
@@ -334,69 +341,6 @@ pub(super) fn plan(state: &AppState, dark: bool, height: f32, layer: &mut Vec<El
         .min_h(0.0)
         .child(panels)
         .children(error(state, dark))
-}
-
-fn reviewed_plan_vm(
-    state: &AppState,
-    review: &datazen_ui_api::native_schema_deploy::ReviewedPlan,
-) -> SchemaDiffPlanVm {
-    let native = &state.native_transfer;
-    let engines = state.desktop.native_migration_engines();
-    let dialect = |endpoint: &crate::native_transfer_state::EndpointState| {
-        let scope = endpoint.catalog.as_ref().and_then(|c| c.sql_scope.as_ref());
-        engines.engine(scope).to_owned()
-    };
-    let source_dialect = dialect(&native.source);
-    let target_dialect = dialect(&native.target);
-    let tables: Vec<_> = native
-        .selected_schema_tables()
-        .into_iter()
-        .map(|pick| pick.name)
-        .collect();
-    let mut warnings = review.warnings.clone();
-    warnings.extend(review.requirements.iter().cloned());
-    let missing_rollbacks: Vec<_> = review
-        .statements
-        .iter()
-        .filter(|statement| statement.rollback_sql.is_none())
-        .map(|statement| statement.summary.clone())
-        .collect();
-    let rollback_missing = if review.rollback_complete {
-        Vec::new()
-    } else if missing_rollbacks.is_empty() {
-        vec![t("schemaDiff.rollback.none").to_owned()]
-    } else {
-        missing_rollbacks
-    };
-
-    SchemaDiffPlanVm {
-        table: tables.first().cloned().unwrap_or_default(),
-        tables,
-        source_dialect: source_dialect.clone(),
-        target_dialect: target_dialect.clone(),
-        same_dialect: source_dialect == target_dialect,
-        statements: review
-            .statements
-            .iter()
-            .map(|statement| PlanStatementVm {
-                sql: statement.sql.clone(),
-                risk: match statement.risk {
-                    Risk::Additive => StatementRiskVm::Additive,
-                    Risk::Rewrite => StatementRiskVm::Rewrite,
-                    Risk::Destructive => StatementRiskVm::Destructive,
-                },
-                rollback_sql: statement.rollback_sql.clone(),
-                summary: statement.summary.clone(),
-                requires_transaction: Some(statement.requires_transaction),
-            })
-            .collect(),
-        warnings,
-        rollback_completeness: RollbackCompletenessVm {
-            complete: review.rollback_complete,
-            missing: rollback_missing,
-        },
-        ..SchemaDiffPlanVm::default()
-    }
 }
 
 fn plan_actions(state: &AppState, dark: bool, height: f32, layer: &mut Vec<El>) -> El {

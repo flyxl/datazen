@@ -1,4 +1,5 @@
 
+mod plan_source;
 mod requirements;
 mod rollback_status;
 mod type_suggestions;
@@ -9,12 +10,13 @@ use std::rc::Rc;
 use rune::{ScrollSpec, Span, TextEdit};
 
 use crate::commands::schema_diff::wire::{
-    ColumnTypeOverrideVm, SchemaDiffPlanVm, TypeSuggestionVm,
+    ColumnTypeOverrideVm, SchemaDiffPlanVm, StatementRiskVm, TypeSuggestionVm,
 };
 use crate::ui::toggle::Checkbox;
 
 pub use type_suggestions::COMMON_MYSQL_TEXT_TYPES;
 
+use plan_source::DisplayPlan;
 use requirements::plan_requirements;
 use rollback_status::plan_rollback_status;
 use type_suggestions::TypeSuggestionsNotice;
@@ -23,7 +25,7 @@ pub type OverrideEditFn<S> =
     Rc<dyn for<'b, 'c> Fn(&'b mut S, &'c str, &'c str, &'c str) -> &'b mut TextEdit>;
 
 pub struct SchemaDiffPlanPanel<'a, S: 'static> {
-    plan: &'a SchemaDiffPlanVm,
+    plan: DisplayPlan<'a>,
     allow_destructive: bool,
     include_indexes: bool,
     regenerating: bool,
@@ -44,6 +46,24 @@ crate::ui::callback_group! {
 
 impl<'a, S: 'static> SchemaDiffPlanPanel<'a, S> {
     pub fn new(plan: &'a SchemaDiffPlanVm, allow_destructive: bool, include_indexes: bool) -> Self {
+        Self::from_display(DisplayPlan::legacy(plan), allow_destructive, include_indexes)
+    }
+
+    pub(crate) fn from_review(
+        plan: &'a datazen_ui_api::native_schema_deploy::ReviewedPlan,
+        source: &'a str,
+        target: &'a str,
+        allow_destructive: bool,
+        include_indexes: bool,
+    ) -> Self {
+        Self::from_display(
+            DisplayPlan::reviewed(plan, source, target),
+            allow_destructive,
+            include_indexes,
+        )
+    }
+
+    fn from_display(plan: DisplayPlan<'a>, allow_destructive: bool, include_indexes: bool) -> Self {
         Self {
             plan,
             allow_destructive,
@@ -67,21 +87,19 @@ impl<'a, S: 'static> SchemaDiffPlanPanel<'a, S> {
             .font(type_sm());
 
         panel = panel.child(self.options_row(dark));
+        let plan = &self.plan;
+        let warnings_empty = plan.warnings.is_empty() && plan.additional_warnings.is_empty();
 
-        panel.push_if(!self.plan.same_dialect, || {
+        panel.push_if(!plan.same_dialect, || {
             k.warning_text(t("schemaDiff.crossDialectNote").to_owned(), type_sm())
                 .key("schema-diff-cross-dialect-note")
         });
 
-        let suggestions: &[TypeSuggestionVm] = match &self.plan.type_suggestions {
-            Some(suggestions) if !suggestions.is_empty() => suggestions,
-            _ => &[],
-        };
-        if !suggestions.is_empty() {
-            panel.extend_children(self.suggestions_notice(suggestions).build(dark));
+        if !plan.suggestions.is_empty() {
+            panel.extend_children(self.suggestions_notice(plan.suggestions).build(dark));
         }
 
-        if !self.plan.warnings.is_empty() {
+        if !warnings_empty {
             let mut warnings = layout::stack("schema-diff-plan-warnings", 2.0)
                 .padding(6.0)
                 .radius(3.0)
@@ -93,7 +111,7 @@ impl<'a, S: 'static> SchemaDiffPlanPanel<'a, S> {
                         .key("schema-diff-plan-warnings-title")
                         .mb(3.0),
                 );
-            for warning in &self.plan.warnings {
+            for warning in plan.warnings.iter().chain(plan.additional_warnings) {
                 warnings = warnings.child(
                     text(warning.clone())
                         .key(format!("schema-diff-plan-warning-{warning}"))
@@ -107,9 +125,9 @@ impl<'a, S: 'static> SchemaDiffPlanPanel<'a, S> {
             k.muted_text(
                 format!(
                     "{} → {} · {} {}",
-                    self.plan.source_dialect,
-                    self.plan.target_dialect,
-                    self.plan.statements.len(),
+                    plan.source,
+                    plan.target,
+                    plan.statements.len(),
                     t("schemaDiff.statements")
                 ),
                 type_xs(),
@@ -117,13 +135,13 @@ impl<'a, S: 'static> SchemaDiffPlanPanel<'a, S> {
             .key("schema-diff-plan-dialects"),
         );
 
-        panel.extend_children(plan_requirements(&self.plan.requirements, dark));
+        panel.extend_children(plan_requirements(plan.requirements, dark));
 
         let mut statements = layout::stack("schema-diff-plan-statements", 8.0)
             .max_h(192.0)
             .min_h(0.0)
             .scroll(ScrollSpec::default());
-        if self.plan.statements.is_empty() {
+        if plan.statements.len() == 0 {
             statements = statements.child(
                 layout::full_column("schema-diff-empty-plan")
                     .pl(13.0)
@@ -135,7 +153,7 @@ impl<'a, S: 'static> SchemaDiffPlanPanel<'a, S> {
                     .fill(k.c.layer_01)
                     .child(
                         k.muted_text(
-                            if self.plan.warnings.is_empty() {
+                            if warnings_empty {
                                 t("schemaDiff.emptyPlanNoDiff").to_owned()
                             } else {
                                 t("schemaDiff.emptyPlanSkipped").to_owned()
@@ -146,13 +164,18 @@ impl<'a, S: 'static> SchemaDiffPlanPanel<'a, S> {
                     ),
             );
         } else {
-            for (index, stmt) in self.plan.statements.iter().enumerate() {
-                statements = statements.child(statement_card(index, stmt, dark));
+            for index in 0..plan.statements.len() {
+                let (sql, summary, risk) = plan.statements.at(index);
+                statements = statements.child(statement_card(index, sql, summary, risk, dark));
             }
         }
         panel = panel.child(statements);
 
-        panel.extend_children(plan_rollback_status(self.plan, dark));
+        panel.extend_children(plan_rollback_status(
+            plan.statements.len(),
+            plan.missing_rollbacks,
+            dark,
+        ));
         panel
     }
 
@@ -238,12 +261,14 @@ impl<'a, S: 'static> SchemaDiffPlanPanel<'a, S> {
 
 fn statement_card(
     index: usize,
-    stmt: &crate::commands::schema_diff::wire::PlanStatementVm,
+    sql: &str,
+    summary: &str,
+    risk: StatementRiskVm,
     dark: bool,
 ) -> El {
     let k = kit(dark);
     let mut card = col()
-        .key(format!("{index}-{}", stmt.summary))
+        .key(format!("{index}-{}", summary))
         .w_full()
         .padding(9.0)
         .radius(3.0)
@@ -252,29 +277,29 @@ fn statement_card(
         .font(TextStyle::new(11.0, 400.0).mono());
     card = card.child(
         row()
-            .key(format!("{index}-{}-header", stmt.summary))
+            .key(format!("{index}-{}-header", summary))
             .gap(8.0)
             .center_y()
             .mb(4.0)
             .child(
-                text(stmt.risk.wire_str().to_uppercase())
-                    .key(format!("{index}-{}-risk", stmt.summary))
+                text(risk.wire_str().to_uppercase())
+                    .key(format!("{index}-{}-risk", summary))
                     .font(TextStyle::new(10.0, 400.0).lh(16.0))
-                    .color(requirements::risk_color(stmt.risk, dark)),
+                    .color(requirements::risk_color(risk, dark)),
             )
             .child(
-                text(stmt.summary.clone())
-                    .key(format!("{index}-{}-summary", stmt.summary))
+                text(summary.to_owned())
+                    .key(format!("{index}-{}-summary", summary))
                     .font(TextStyle::new(11.0, 400.0).lh(16.0))
                     .color(k.c.text_base),
             ),
     );
     card.child(
         k.muted_text(
-            stmt.sql.clone(),
+            sql.to_owned(),
             TextStyle::new(11.0, 400.0).lh(16.0).mono(),
         )
-        .key(format!("{index}-{}-sql", stmt.summary))
+        .key(format!("{index}-{}-sql", summary))
         .wrap(),
     )
 }
@@ -289,4 +314,149 @@ fn type_xs() -> TextStyle {
 
 fn type_xs_medium() -> TextStyle {
     crate::ui::typography::SMALL_MEDIUM
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::commands::schema_diff::wire::{PlanStatementVm, RollbackCompletenessVm};
+    use datazen_ui_api::native_schema_deploy::{ReviewedPlan, Risk, Statement};
+    use rune::{Env, Runtime};
+
+    #[derive(Clone)]
+    struct Scene {
+        reviewed: ReviewedPlan,
+        legacy: SchemaDiffPlanVm,
+        direct: bool,
+        dark: bool,
+    }
+
+    #[test]
+    fn mounted_reviewed_plan_and_original_render_contract_have_identical_keys_text_and_geometry() {
+        fn render(scene: Scene) -> Vec<(Option<String>, Option<String>, [f32; 4])> {
+            let mut rt = Runtime::new(
+                scene,
+                |s: &Scene, _| {
+                    if s.direct {
+                        SchemaDiffPlanPanel::<Scene>::from_review(
+                            &s.reviewed,
+                            &s.legacy.source_dialect,
+                            &s.legacy.target_dialect,
+                            false,
+                            true,
+                        )
+                        .build(s.dark)
+                    } else {
+                        SchemaDiffPlanPanel::<Scene>::new(&s.legacy, false, true).build(s.dark)
+                    }
+                },
+                (960.0, 640.0),
+                Env::new(false, 1.0),
+            );
+            rt.frame(0.0);
+            rt.elements()
+                .into_iter()
+                .filter(|element| !element.exiting)
+                .map(|element| (element.key, element.text, element.rect))
+                .collect()
+        }
+
+        for dark in [false, true] {
+            for (count, complete, actual_missing, has_warnings, same_dialect) in [
+                (0, true, false, false, true),
+                (0, false, false, true, false),
+                (1, false, false, true, false),
+                (3, false, true, true, false),
+                (3, true, false, false, true),
+            ] {
+                let statements: Vec<_> = (0..count)
+                    .map(|index| Statement {
+                        sql: format!("CREATE TABLE t{index} (id int)"),
+                        summary: format!("Table {index}"),
+                        risk: [Risk::Additive, Risk::Rewrite, Risk::Destructive][index % 3],
+                        rollback_sql: (!actual_missing || index != 1)
+                            .then(|| format!("DROP TABLE t{index}")),
+                        requires_transaction: index % 2 == 0,
+                    })
+                    .collect();
+                let reviewed = ReviewedPlan {
+                    token: "isolated-receipt".into(),
+                    statements,
+                    warnings: if has_warnings {
+                        vec!["warn".into(), "duplicate".into()]
+                    } else {
+                        vec![]
+                    },
+                    requirements: if has_warnings {
+                        vec!["duplicate".into(), "required".into()]
+                    } else {
+                        vec![]
+                    },
+                    rollback_complete: complete,
+                    transactional: true,
+                };
+                let missing = if complete {
+                    Vec::new()
+                } else {
+                    let missing: Vec<_> = reviewed
+                        .statements
+                        .iter()
+                        .filter(|statement| statement.rollback_sql.is_none())
+                        .map(|statement| statement.summary.clone())
+                        .collect();
+                    if missing.is_empty() {
+                        vec![t("schemaDiff.rollback.none").to_owned()]
+                    } else {
+                        missing
+                    }
+                };
+                let legacy = SchemaDiffPlanVm {
+                    source_dialect: "postgres".into(),
+                    target_dialect: if same_dialect {
+                        "postgres".into()
+                    } else {
+                        "mysql".into()
+                    },
+                    same_dialect,
+                    warnings: reviewed
+                        .warnings
+                        .iter()
+                        .chain(&reviewed.requirements)
+                        .cloned()
+                        .collect(),
+                    statements: reviewed
+                        .statements
+                        .iter()
+                        .map(|statement| PlanStatementVm {
+                            sql: statement.sql.clone(),
+                            summary: statement.summary.clone(),
+                            risk: match statement.risk {
+                                Risk::Additive => StatementRiskVm::Additive,
+                                Risk::Rewrite => StatementRiskVm::Rewrite,
+                                Risk::Destructive => StatementRiskVm::Destructive,
+                            },
+                            rollback_sql: statement.rollback_sql.clone(),
+                            requires_transaction: Some(statement.requires_transaction),
+                        })
+                        .collect(),
+                    rollback_completeness: RollbackCompletenessVm { complete, missing },
+                    ..SchemaDiffPlanVm::default()
+                };
+                let mut scene = Scene {
+                    reviewed,
+                    legacy,
+                    direct: false,
+                    dark,
+                };
+                let before = render(scene.clone());
+                assert!(!before.is_empty());
+                scene.direct = true;
+                assert_eq!(
+                    before,
+                    render(scene),
+                    "count={count}, complete={complete}, dark={dark}"
+                );
+            }
+        }
+    }
 }
