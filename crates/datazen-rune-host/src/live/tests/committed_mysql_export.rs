@@ -25,7 +25,7 @@ fn assert_busy_committed_export_retains_original_slot(
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::mpsc;
 
-    let close_message = |error: ExportError| matches!(error, ExportError::Validation(reason) if reason.contains("could not be confirmed closed") && reason.contains("No file was published"));
+    let close_message = |error: &ExportError| matches!(error, ExportError::Validation(reason) if reason.contains("could not be confirmed closed") && reason.contains("No file was published"));
     let (attachment, driver, live_handle) = {
         let live = adapter.session.lock().unwrap();
         (
@@ -157,7 +157,7 @@ fn assert_busy_committed_export_retains_original_slot(
         })
         .expect("busy close returns without waiting for the stream");
     assert!(
-        matches!(close, Err(error) if close_message(error)),
+        matches!(close, Err(error) if close_message(&error)),
         "busy physical close is explicitly unconfirmed"
     );
     assert!(!lease.handle.is_closed());
@@ -172,7 +172,7 @@ fn assert_busy_committed_export_retains_original_slot(
         })
         .expect("occupied slot refusal returns promptly");
     assert!(
-        matches!(second, Err(error) if close_message(error)),
+        matches!(second, Err(error) if close_message(&error)),
         "no replacement while original lease is busy"
     );
     assert_eq!(reader_connections(), busy_reader_count);
