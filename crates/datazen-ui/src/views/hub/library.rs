@@ -36,6 +36,7 @@ impl AppState {
         self.hub.search = TextEdit::default();
         self.hub.source = Source::Recent;
         query_favorite_ui::refresh(self);
+        self.refresh_remote_snippets();
     }
 
     pub(in crate::views) fn insert_in_query(&mut self, sql: &str) -> bool {
@@ -333,7 +334,9 @@ pub(in crate::views) fn search_panel(state: &AppState, dark: bool) -> El {
             dark,
             move |s, _| {
                 s.hub.source = kind;
-                if kind == Source::Snippets {
+                if kind == Source::Snippets
+                    || (kind == Source::Recent && !s.hub.search.text.trim().is_empty())
+                {
                     s.refresh_remote_snippets();
                 }
                 s.hub.error = None;
@@ -373,6 +376,39 @@ pub(in crate::views) fn search_panel(state: &AppState, dark: bool) -> El {
             state,
             kit(dark),
         ));
+        found = true;
+    } else if all && !state.native_snippet_inventory_ready() {
+        let loading = state.native_snippets_busy()
+            && state.desktop.remote_snippets_login_current() == Some(true);
+        body = body
+            .child(hint(t("query.snippets"), dark))
+            .child(
+                hint(
+                    t(if loading {
+                        "common.loading"
+                    } else {
+                        "settings.nativeSnippet.remoteUnavailable"
+                    }),
+                    dark,
+                )
+                .key("hub-snippets-unconfirmed"),
+            );
+        if !state.native_snippets_busy() && state.native_snippet_list_recovery() {
+            body = body.child(button(
+                "hub-snippets-refresh",
+                t("settings.nativeSnippet.refresh"),
+                false,
+                dark,
+                |s, _| {
+                    if s.sql_search_open()
+                        && s.hub.source == Source::Recent
+                        && !s.hub.search.text.trim().is_empty()
+                    {
+                        s.refresh_remote_snippets();
+                    }
+                },
+            ));
+        }
         found = true;
     } else if all {
         let mut result = list(dark);

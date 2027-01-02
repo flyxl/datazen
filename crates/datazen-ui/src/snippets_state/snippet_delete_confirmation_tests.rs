@@ -314,3 +314,92 @@ fn remote_inventory_is_confirmed_by_current_login_never_demo_and_exact_stale_dra
     assert!(!state.native_snippet_inventory_ready());
     assert!(!state.poll_native_legacy_snippets());
 }
+
+#[test]
+fn all_source_search_distinguishes_unconfirmed_snippets_without_hiding_other_hits() {
+    use datazen_ui_api::{native_legacy_snippets::Delivery, BuiltinLanguage};
+    use rune::{Env, Key, KeyEvent, Mods, Runtime};
+
+    let probe = std::rc::Rc::new(std::cell::RefCell::new(Probe {
+        remote: Some(true),
+        ..Default::default()
+    }));
+    let mut state = AppState::default();
+    state.desktop = Box::new(Port(probe.clone()));
+    state.workspace.save_snippet("needle", "SELECT 666").unwrap();
+    let tab = state.open_query_tab("needle").unwrap();
+    state.sql.insert("SELECT 'needle'");
+    state.open_sql_search();
+
+    let mut rt = Runtime::new(
+        state,
+        |s, _| crate::i18n::with_language(BuiltinLanguage::English, || {
+            crate::views::navigator_panel(s, crate::ui::theme::app_theme(false), false)
+        }),
+        (960., 720.),
+        Env { system_dark: false, scale: 1. },
+    );
+    let settle = |rt: &mut Runtime<AppState>| {
+        rt.frame(0.);
+        rt.settle_all();
+        rt.frame(0.);
+    };
+    let click = |rt: &mut Runtime<AppState>, key: &str| {
+        settle(rt);
+        let (x, y) = rt.find(key).unwrap();
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        settle(rt);
+    };
+    let has = |rt: &Runtime<AppState>, key: &str| {
+        rt.elements().iter().any(|e| !e.exiting && e.key.as_deref() == Some(key))
+    };
+    let shows = |rt: &Runtime<AppState>, key: &str| {
+        crate::i18n::with_language(BuiltinLanguage::English, || {
+            rt.elements().iter().any(|e| !e.exiting && e.text.as_deref() == Some(t(key)))
+        })
+    };
+    let respond = |rt: &mut Runtime<AppState>, result| {
+        let owner = probe.borrow().calls.last().unwrap().0;
+        probe.borrow_mut().delivery = Some(Delivery { owner, result });
+        assert!(rt.state.poll_native_legacy_snippets());
+        settle(rt);
+    };
+
+    assert_eq!(probe.borrow().calls.len(), 1);
+    assert_eq!(probe.borrow().calls[0].1, Request::Refresh);
+    click(&mut rt, "hub-search");
+    rt.key(KeyEvent { key: Key::Text("needle".into()), mods: Mods::default() });
+    settle(&mut rt);
+    assert!(shows(&rt, "common.loading"));
+    assert!(has(&rt, "hub-snippets-unconfirmed"));
+    assert!(has(&rt, &format!("hub-tab-{tab}")));
+    assert!(!has(&rt, "hub-snippet-0"));
+    assert!(!shows(&rt, "hub.noMatches"));
+    assert_eq!(probe.borrow().calls.len(), 1, "rendering/typing never starts another read");
+
+    respond(&mut rt, Err(Error::Unavailable));
+    assert!(shows(&rt, "settings.nativeSnippet.remoteUnavailable"));
+    assert!(has(&rt, "hub-snippets-refresh"));
+    assert!(has(&rt, &format!("hub-tab-{tab}")));
+    assert!(rt.state.tabs.close(tab));
+    settle(&mut rt);
+    assert!(!shows(&rt, "hub.noMatches"), "unknown is not an empty result");
+
+    click(&mut rt, "hub-snippets-refresh");
+    assert_eq!(probe.borrow().calls.len(), 2);
+    respond(&mut rt, Ok(Outcome::Refreshed(vec![])));
+    assert!(rt.state.native_snippet_inventory_ready());
+    assert!(shows(&rt, "hub.noMatches"));
+    assert!(!has(&rt, "hub-snippets-unconfirmed"));
+    assert!(!has(&rt, "hub-snippet-0"), "confirmed empty never shows a memory decoy");
+
+    probe.borrow_mut().remote = Some(false);
+    assert!(rt.state.poll_native_legacy_snippets());
+    settle(&mut rt);
+    assert!(shows(&rt, "settings.nativeSnippet.remoteUnavailable"));
+    assert!(!shows(&rt, "hub.noMatches"));
+    assert!(!has(&rt, "hub-snippets-refresh"));
+    assert!(!has(&rt, "hub-snippet-0"));
+    assert_eq!(probe.borrow().calls.len(), 2);
+}
