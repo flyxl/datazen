@@ -1,5 +1,5 @@
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use rune::{col, text, Cx, El, Env, Runtime};
@@ -96,9 +96,11 @@ struct FakePipeline {
     recommendation: Option<ChartRecommendation>,
     series_keys: Vec<String>,
     data: Vec<ChartDataPoint>,
+    recommend_rows: RefCell<Vec<usize>>,
     transform_rows: RefCell<Vec<usize>>,
     transform_configs: RefCell<Vec<ChartConfig>>,
     renders: RefCell<Vec<RenderObs>>,
+    factory_calls: Cell<usize>,
 }
 
 impl FakePipeline {
@@ -108,9 +110,11 @@ impl FakePipeline {
             recommendation: None,
             series_keys: Vec::new(),
             data: Vec::new(),
+            recommend_rows: RefCell::new(Vec::new()),
             transform_rows: RefCell::new(Vec::new()),
             transform_configs: RefCell::new(Vec::new()),
             renders: RefCell::new(Vec::new()),
+            factory_calls: Cell::new(0),
         }
     }
 
@@ -120,12 +124,32 @@ impl FakePipeline {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct CallCounts {
+    recommends: usize,
+    transforms: usize,
+    factories: usize,
+    renders: usize,
+}
+
+impl FakePipeline {
+    fn counts(&self) -> CallCounts {
+        CallCounts {
+            recommends: self.recommend_rows.borrow().len(),
+            transforms: self.transform_rows.borrow().len(),
+            factories: self.factory_calls.get(),
+            renders: self.renders.borrow().len(),
+        }
+    }
+}
+
 impl ChartPipeline for FakePipeline {
     fn infer_fields(&self, _result: &StatementResult) -> Vec<ChartField> {
         self.fields.clone()
     }
 
-    fn recommend(&self, _fields: &[ChartField], _row_count: usize) -> Option<ChartRecommendation> {
+    fn recommend(&self, _fields: &[ChartField], row_count: usize) -> Option<ChartRecommendation> {
+        self.recommend_rows.borrow_mut().push(row_count);
         self.recommendation.clone()
     }
 
@@ -165,6 +189,7 @@ impl<S: 'static> ChartRenderer<S> for RecordingRenderer {
 
 #[derive(Clone)]
 struct ViewProbe {
+    builds: Rc<RefCell<Vec<[CallCounts; 2]>>>,
     renderers: NativeChartRenderers,
     axes_read_only: bool,
     axes_collapsed: bool,
@@ -253,6 +278,7 @@ fn probe(result: StatementResult, fields: Vec<ChartField>) -> ViewProbe {
     let derived = datazen_ui::components::chart::chart_view::default_config(&default_fields());
     let axis_log = Rc::new(RefCell::new(Vec::new()));
     ViewProbe {
+        builds: Rc::new(RefCell::new(Vec::new())),
         result,
         pipeline: Rc::new(FakePipeline::new(fields)),
         config: derived,
@@ -280,11 +306,19 @@ fn probe(result: StatementResult, fields: Vec<ChartField>) -> ViewProbe {
 }
 
 fn chart_probe_view(s: &ViewProbe, _cx: &mut Cx<ViewProbe>) -> El {
+    let build_index = {
+        let mut builds = s.builds.borrow_mut();
+        let index = builds.len();
+        let before = s.pipeline.counts();
+        builds.push([before, before]);
+        index
+    };
     let mut layer = Vec::new();
     let renderers = s.renderers.clone();
     let pipeline = Rc::clone(&s.pipeline);
     let wire_renderer = s.wire_renderer;
     let mut view = ChartView::<ViewProbe>::new(&s.result, &*s.pipeline, &s.config, move |kind| -> Box<dyn ChartRenderer<ViewProbe>> {
+        pipeline.factory_calls.set(pipeline.factory_calls.get() + 1);
         if wire_renderer { Box::new(RecordingRenderer { pipeline: Rc::clone(&pipeline) }) }
         else { renderers.renderer(kind) }
     })
@@ -336,6 +370,7 @@ fn chart_probe_view(s: &ViewProbe, _cx: &mut Cx<ViewProbe>) -> El {
         });
     }
     let page = view.build(s.dark, &mut layer);
+    s.builds.borrow_mut()[build_index][1] = s.pipeline.counts();
     layer.append(&mut axis_layers.borrow_mut());
     rune_kit::root(page, layer)
 }
@@ -617,6 +652,28 @@ fn the_derived_recommendation_drives_the_rendered_toolbar() {
 }
 
 
+fn assert_per_view(rt: &Runtime<ViewProbe>, recorded_canvases: usize, mounted_canvases: usize) {
+    let builds = rt.state.builds.borrow();
+    assert!(!builds.is_empty(), "the root actually builds a chart");
+    let calls_at = |build| CallCounts {
+        recommends: build,
+        transforms: build,
+        factories: build * mounted_canvases,
+        renders: build * recorded_canvases,
+    };
+    for (index, counts) in builds.iter().enumerate() {
+        assert_eq!(*counts, [calls_at(index), calls_at(index + 1)],
+            "each root view invokes one recommendation/transform, and one factory/render per canvas");
+    }
+    assert_eq!(rt.state.pipeline.counts(), calls_at(builds.len()));
+    assert!(rt.state.pipeline.recommend_rows.borrow().iter().all(|rows| *rows == rt.state.result.rows.len()));
+    assert!(rt.state.pipeline.transform_rows.borrow().iter().all(|rows| *rows == rt.state.result.rows.len().min(MAX_CHART_ROWS)));
+    assert_eq!(count_key(rt, ROOT_KEY), 1, "one mounted chart root");
+    assert_eq!(count_key(rt, "chart-canvas"), mounted_canvases, "exact mounted canvas count");
+    assert_eq!(count_key(rt, "chart-axis-configurator"), 1, "the actual axis remains mounted");
+}
+
+
 #[test]
 fn the_row_cap_keeps_1000_rows_and_truncates_1001() {
     for (rows, seen) in [(1000, 1000), (1001, MAX_CHART_ROWS)] {
@@ -632,11 +689,7 @@ fn the_row_cap_keeps_1000_rows_and_truncates_1001() {
             Some(seen),
             "the transform sees the capped row count ({rows} rows → {seen})"
         );
-        assert_eq!(
-            rt.state.pipeline.transform_rows.borrow().len(),
-            1,
-            "one transform per build"
-        );
+        assert_per_view(&rt, 1, 1);
     }
 }
 
@@ -650,34 +703,39 @@ fn a_grouped_config_folds_to_the_pivot_series_for_rendering() {
     pipeline.series_keys = vec!["A·count".to_string(), "B·count".to_string()];
     p.wire_renderer = true;
     let rt = chart_runtime(p, (960.0, 640.0));
+    assert_per_view(&rt, 1, 1);
     let renders = rt.state.pipeline.renders.borrow();
-    assert_eq!(renders.len(), 1, "one canvas render");
-    assert_eq!(
-        renders[0].y_axes,
-        vec!["A·count".to_string(), "B·count".to_string()],
-        "renderConfig folds yAxes to the pivot seriesKeys"
-    );
-    assert_eq!(
-        renders[0].group_by, None,
-        "renderConfig clears the grouping"
-    );
-    assert!(!renders[0].compact, "the main canvas is not compact");
-    assert!(
-        renders[0].has_click,
-        "the main canvas carries the data-point click"
-    );
+    for render in renders.iter() {
+        assert_eq!(
+            render.y_axes,
+            vec!["A·count".to_string(), "B·count".to_string()],
+            "renderConfig folds yAxes to the pivot seriesKeys"
+        );
+        assert_eq!(
+            render.group_by, None,
+            "renderConfig clears the grouping"
+        );
+        assert!(!render.compact, "the main canvas is not compact");
+        assert!(
+            render.has_click,
+            "the main canvas carries the data-point click"
+        );
+    }
     drop(renders);
 
     let mut p = mounted_probe();
     p.wire_renderer = true;
     let rt = chart_runtime(p, (960.0, 640.0));
+    assert_per_view(&rt, 1, 1);
     let renders = rt.state.pipeline.renders.borrow();
-    assert_eq!(
-        renders[0].y_axes,
-        vec!["count".to_string()],
-        "an ungrouped config renders as itself"
-    );
-    assert_eq!(renders[0].group_by, None);
+    for render in renders.iter() {
+        assert_eq!(
+            render.y_axes,
+            vec!["count".to_string()],
+            "an ungrouped config renders as itself"
+        );
+        assert_eq!(render.group_by, None);
+    }
 }
 
 #[test]
@@ -691,13 +749,15 @@ fn split_tiles_fold_groupings_to_their_single_original_axis() {
     p.split_view = true;
     p.wire_renderer = true;
     let rt = chart_runtime(p, (960.0, 640.0));
+    assert_per_view(&rt, 2, 2);
     let renders = rt.state.pipeline.renders.borrow();
-    assert_eq!(renders.len(), 2, "one render per split tile");
-    for (i, axis) in ["count", "sum"].iter().enumerate() {
-        assert_eq!(renders[i].y_axes, vec![axis.to_string()]);
-        assert_eq!(renders[i].group_by, None);
-        assert!(renders[i].compact, "the split tiles are compact");
-        assert!(renders[i].has_click, "the split tiles carry the click");
+    for tile_renders in renders.chunks_exact(2) {
+        for (i, axis) in ["count", "sum"].iter().enumerate() {
+            assert_eq!(tile_renders[i].y_axes, vec![axis.to_string()]);
+            assert_eq!(tile_renders[i].group_by, None);
+            assert!(tile_renders[i].compact, "the split tiles are compact");
+            assert!(tile_renders[i].has_click, "the split tiles carry the click");
+        }
     }
 }
 

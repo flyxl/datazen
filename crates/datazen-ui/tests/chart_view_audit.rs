@@ -1,5 +1,5 @@
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use rune::{col, text, Cx, El, Env, Runtime};
@@ -76,6 +76,26 @@ struct AuditPipeline {
     transform_rows: RefCell<Vec<usize>>,
     transform_columns: RefCell<Vec<usize>>,
     renders: RefCell<Vec<RenderObs>>,
+    factory_calls: Cell<usize>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct CallCounts {
+    recommends: usize,
+    transforms: usize,
+    factories: usize,
+    renders: usize,
+}
+
+impl AuditPipeline {
+    fn counts(&self) -> CallCounts {
+        CallCounts {
+            recommends: self.recommend_rows.borrow().len(),
+            transforms: self.transform_rows.borrow().len(),
+            factories: self.factory_calls.get(),
+            renders: self.renders.borrow().len(),
+        }
+    }
 }
 
 impl ChartPipeline for AuditPipeline {
@@ -127,6 +147,7 @@ impl<S: 'static> ChartRenderer<S> for RecordingRenderer {
 
 #[derive(Clone)]
 struct AuditProbe {
+    builds: Rc<RefCell<Vec<[CallCounts; 2]>>>,
     renderers: NativeChartRenderers,
     axes_read_only: bool,
     axes_collapsed: bool,
@@ -227,6 +248,7 @@ fn probe(result: StatementResult, fields: Vec<ChartField>) -> AuditProbe {
     let derived = datazen_ui::components::chart::chart_view::default_config(&default_fields());
     let axis_log = Rc::new(RefCell::new(Vec::new()));
     AuditProbe {
+        builds: Rc::new(RefCell::new(Vec::new())),
         result,
         pipeline: Rc::new(AuditPipeline {
             fields,
@@ -237,6 +259,7 @@ fn probe(result: StatementResult, fields: Vec<ChartField>) -> AuditProbe {
             transform_rows: RefCell::new(Vec::new()),
             transform_columns: RefCell::new(Vec::new()),
             renders: RefCell::new(Vec::new()),
+            factory_calls: Cell::new(0),
         }),
         config: derived,
         dark: true,
@@ -303,11 +326,19 @@ fn grouped_probe() -> AuditProbe {
 }
 
 fn audit_probe_view(s: &AuditProbe, _cx: &mut Cx<AuditProbe>) -> El {
+    let build_index = {
+        let mut builds = s.builds.borrow_mut();
+        let index = builds.len();
+        let before = s.pipeline.counts();
+        builds.push([before, before]);
+        index
+    };
     let mut layer = Vec::new();
     let renderers = s.renderers.clone();
     let pipeline = Rc::clone(&s.pipeline);
     let wire_renderer = s.wire_renderer;
     let mut view = ChartView::<AuditProbe>::new(&s.result, &*s.pipeline, &s.config, move |kind| -> Box<dyn ChartRenderer<AuditProbe>> {
+        pipeline.factory_calls.set(pipeline.factory_calls.get() + 1);
         if wire_renderer { Box::new(RecordingRenderer { pipeline: Rc::clone(&pipeline) }) }
         else { renderers.renderer(kind) }
     })
@@ -359,6 +390,7 @@ fn audit_probe_view(s: &AuditProbe, _cx: &mut Cx<AuditProbe>) -> El {
         });
     }
     let page = view.build(s.dark, &mut layer);
+    s.builds.borrow_mut()[build_index][1] = s.pipeline.counts();
     layer.append(&mut axis_layers.borrow_mut());
     rune_kit::root(page, layer)
 }
@@ -368,6 +400,32 @@ fn chart_runtime(probe: AuditProbe, size: (f32, f32)) -> Runtime<AuditProbe> {
     rt.frame(0.0);
     rt.frame(0.0);
     rt
+}
+
+
+fn assert_per_view(rt: &Runtime<AuditProbe>, recorded_canvases: usize, mounted_canvases: usize) {
+    let builds = rt.state.builds.borrow();
+    assert!(!builds.is_empty(), "the root actually builds a chart");
+    let calls_at = |build| CallCounts {
+        recommends: build,
+        transforms: build,
+        factories: build * mounted_canvases,
+        renders: build * recorded_canvases,
+    };
+    for (index, counts) in builds.iter().enumerate() {
+        assert_eq!(*counts, [calls_at(index), calls_at(index + 1)],
+            "each root view invokes one recommendation/transform, and one factory/render per canvas");
+    }
+    assert_eq!(rt.state.pipeline.counts(), calls_at(builds.len()));
+    assert!(rt.state.pipeline.recommend_rows.borrow().iter().all(|rows| *rows == rt.state.result.rows.len()));
+    assert!(rt.state.pipeline.transform_rows.borrow().iter().all(|rows| *rows == rt.state.result.rows.len().min(1000)));
+    let columns = rt.state.pipeline.transform_columns.borrow();
+    assert_eq!(columns.len(), builds.len());
+    assert!(columns.iter().all(|count| *count == rt.state.result.columns.len()));
+    let count_key = |key| rt.elements().iter().filter(|e| e.key.as_deref() == Some(key) && !e.exiting).count();
+    assert_eq!(count_key(ROOT_KEY), 1, "one mounted chart root");
+    assert_eq!(count_key("chart-canvas"), mounted_canvases, "exact mounted canvas count");
+    assert_eq!(count_key("chart-axis-configurator"), 1, "the actual axis remains mounted");
 }
 
 
@@ -382,11 +440,7 @@ fn the_row_cap_is_the_literal_1000_and_recommend_sees_the_uncapped_count() {
             Some(rows),
             "recommendChart sees the uncapped row count ({rows} rows)"
         );
-        assert_eq!(
-            recommend_rows.len(),
-            1,
-            "one recommend call per mount, like the transform"
-        );
+        assert_per_view(&rt, 0, 1);
         let transform_rows = rt.state.pipeline.transform_rows.borrow();
         assert_eq!(
             transform_rows.last().copied(),
@@ -467,27 +521,29 @@ fn the_overlay_canvas_renders_the_folded_config_without_a_click_handler() {
     p.expanded = true;
     p.wire_renderer = true;
     let rt = chart_runtime(p, (960.0, 640.0));
+    assert_per_view(&rt, 2, 2);
     let renders = rt.state.pipeline.renders.borrow();
-    assert_eq!(renders.len(), 2, "the main canvas and the overlay canvas");
-    assert_eq!(
-        renders[0].y_axes,
-        vec!["A·count".to_string(), "B·count".to_string()],
-        "the main canvas renders the folded series"
-    );
-    assert_eq!(renders[0].group_by, None);
-    assert!(renders[0].has_click, "the main canvas carries the click");
-    assert_eq!(
-        renders[1].y_axes,
-        vec!["A·count".to_string(), "B·count".to_string()],
-        "the overlay canvas also renders the FOLDED config — the live config's \
-         [\"count\", \"sum\"] with the grouping would be a deviation"
-    );
-    assert_eq!(renders[1].group_by, None);
-    assert!(
-        !renders[1].has_click,
-        "React's overlay canvas wires no onDataPointClick"
-    );
-    assert!(!renders[1].compact, "the overlay canvas is not compact");
+    for canvases in renders.chunks_exact(2) {
+        assert_eq!(
+            canvases[0].y_axes,
+            vec!["A·count".to_string(), "B·count".to_string()],
+            "the main canvas renders the folded series"
+        );
+        assert_eq!(canvases[0].group_by, None);
+        assert!(canvases[0].has_click, "the main canvas carries the click");
+        assert_eq!(
+            canvases[1].y_axes,
+            vec!["A·count".to_string(), "B·count".to_string()],
+            "the overlay canvas also renders the FOLDED config — the live config's \
+             [\"count\", \"sum\"] with the grouping would be a deviation"
+        );
+        assert_eq!(canvases[1].group_by, None);
+        assert!(
+            !canvases[1].has_click,
+            "React's overlay canvas wires no onDataPointClick"
+        );
+        assert!(!canvases[1].compact, "the overlay canvas is not compact");
+    }
 }
 
 #[test]
@@ -497,16 +553,18 @@ fn every_canvas_mounts_the_full_transformed_data() {
     p.expanded = true;
     p.wire_renderer = true;
     let rt = chart_runtime(p, (960.0, 640.0));
+    assert_per_view(&rt, 3, 3);
     let renders = rt.state.pipeline.renders.borrow();
-    assert_eq!(renders.len(), 3, "two tiles plus the overlay canvas");
-    for (i, r) in renders.iter().enumerate() {
-        assert_eq!(r.data_len, 5, "canvas {i} sees the full transformed data");
+    for canvases in renders.chunks_exact(3) {
+        for (i, r) in canvases.iter().enumerate() {
+            assert_eq!(r.data_len, 5, "canvas {i} sees the full transformed data");
+        }
+        assert!(
+            canvases[0].compact && canvases[1].compact,
+            "tiles are compact"
+        );
+        assert!(!canvases[2].compact, "the overlay canvas is not compact");
     }
-    assert!(
-        renders[0].compact && renders[1].compact,
-        "tiles are compact"
-    );
-    assert!(!renders[2].compact, "the overlay canvas is not compact");
 }
 
 
