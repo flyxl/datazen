@@ -9,6 +9,241 @@ fn wait_export(job: Job) -> Outcome {
         .expect("the actual export worker terminates")
 }
 
+fn assert_busy_committed_export_retains_original_slot(
+    adapter: &mut LiveAdapter,
+    config: &datazen_driver_api::ConnectionConfig,
+    busy: Request,
+    retry: Request,
+    previous_script: &Path,
+    reader_connections: impl Fn() -> u64,
+) {
+    use datazen::export::ExportError;
+    use datazen_driver_api::{
+        session::CloseDisposition, verified_table_read::VerifiedTableRead, QueryStreamEvent,
+        SqlTarget, Value,
+    };
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::mpsc;
+
+    let close_message = |error: ExportError| matches!(error, ExportError::Validation(reason) if reason.contains("could not be confirmed closed") && reason.contains("No file was published"));
+    let (attachment, driver, live_handle) = {
+        let live = adapter.session.lock().unwrap();
+        (
+            live.committed_export
+                .clone()
+                .expect("real attachment proof"),
+            live.driver.clone().unwrap(),
+            live.handle.clone().unwrap(),
+        )
+    };
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let live_identity = || {
+        runtime
+            .block_on(driver.query(&live_handle, "SELECT CONNECTION_ID()"))
+            .unwrap()
+            .rows
+    };
+    let id_before = live_identity();
+    let reader_count_before = reader_connections();
+    assert!(reader_count_before > 0, "independent live reader exists");
+    let backend = adapter.backend.clone();
+    assert!(!backend.committed_export_close_pending());
+    let (lease_tx, lease_rx) = mpsc::sync_channel(1);
+    let (rows_tx, rows_rx) = mpsc::sync_channel(1);
+    let (release_tx, release_rx) = mpsc::sync_channel(1);
+    let (finished_tx, finished_rx) = mpsc::sync_channel(1);
+    let busy_path = busy.path.clone();
+    let retry_path = retry.path.clone();
+    let worker_backend = backend.clone();
+    let worker_attachment = attachment.clone();
+    let worker_config = config.clone();
+    let worker_driver = driver.clone();
+    let database = busy.spec.database.clone();
+    let table = busy.spec.tables[0].name.clone();
+    let worker = std::thread::spawn(move || {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        runtime.block_on(async {
+            let lease = worker_backend
+                .acquire_committed_export(&worker_attachment, worker_config, &database)
+                .await
+                .expect("real dedicated export lease");
+            lease_tx.send(lease.clone()).unwrap();
+            let port = lease.provider.committed_snapshot_export_port().unwrap();
+            let target = SqlTarget::new(Some(&database), None);
+            let proof = port
+                .committed_export_schema(&lease.handle, &lease.identity, &table, target)
+                .await
+                .expect("real committed source schema");
+            assert_eq!(proof.schema.primary_keys, ["tenant", "item"]);
+            let columns = ["payload".to_owned(), "tenant".to_owned(), "item".to_owned()];
+            let sql = format!(
+                "SELECT {} FROM {}",
+                columns.iter().map(|column| worker_driver.quote_ident(column)).collect::<Vec<_>>().join(", "),
+                proof.relation_sql
+            );
+            let events = Arc::new(Mutex::new(Vec::new()));
+            let output = events.clone();
+            let first_rows = AtomicBool::new(false);
+            let release_rx = Mutex::new(release_rx);
+            let callback: datazen_driver_api::QueryStreamCallback = Arc::new(move |event| {
+                let first = matches!(&event, QueryStreamEvent::Rows { rows, .. } if !rows.is_empty())
+                    && !first_rows.swap(true, Ordering::SeqCst);
+                output.lock().unwrap().push(event);
+                if first {
+                    rows_tx.send(()).unwrap();
+                    release_rx.lock().unwrap().recv_timeout(Duration::from_secs(60))
+                        .expect("bounded test hold of the genuine active stream");
+                }
+            });
+            let cancelled = AtomicBool::new(false);
+            port.stream_committed_export(
+                &lease.handle,
+                &lease.identity,
+                VerifiedTableRead {
+                    target, sql: &sql, projected_columns: &columns, expected_schema: &proof.schema,
+                    cancelled: &cancelled, require_complete_key_domain: false,
+                },
+                callback,
+            ).await.expect("held physical stream completes and rolls back");
+            worker_backend.close_committed_export(&lease).await
+                .expect("the same retained lease is now confirmed closed");
+            assert!(lease.handle.is_closed());
+            assert!(matches!(lease.provider.close_resource(&lease.handle).await, Ok(CloseDisposition::Closed)));
+            let mut rows = events.lock().unwrap().iter().filter_map(|event| match event {
+                QueryStreamEvent::Rows { rows, .. } => Some(rows), _ => None,
+            }).flatten().cloned().collect::<Vec<_>>();
+            rows.sort_by_key(|row| match row.get(2) {
+                Some(Some(Value::Integer(item))) => *item,
+                _ => panic!("complete typed item key required"),
+            });
+            assert_eq!(rows, vec![
+                vec![Some(Value::String("base-a".into())), Some(Value::String("shared".into())), Some(Value::Integer(7))],
+                vec![Some(Value::String("base-b".into())), Some(Value::String("shared".into())), Some(Value::Integer(8))],
+            ]);
+            assert!(events.lock().unwrap().iter().any(|event| matches!(event, QueryStreamEvent::Done { .. })));
+            finished_tx.send(()).unwrap();
+        });
+    });
+    let lease = lease_rx
+        .recv_timeout(Duration::from_secs(15))
+        .expect("real lease acquired");
+    rows_rx
+        .recv_timeout(Duration::from_secs(15))
+        .expect("actual nonempty typed stream is held");
+    assert!(!lease.handle.is_closed());
+    assert!(backend.committed_export_close_pending());
+    assert!(lease.provider.connection_handle(&lease.handle).is_err());
+    assert!(runtime
+        .block_on(lease.provider.observe_session(&lease.handle))
+        .is_err());
+    let busy_reader_count = reader_connections();
+    assert!(
+        busy_reader_count > reader_count_before,
+        "actual dedicated reader is held"
+    );
+    let close = runtime
+        .block_on(async {
+            tokio::time::timeout(
+                Duration::from_secs(5),
+                backend.close_committed_export(&lease),
+            )
+            .await
+        })
+        .expect("busy close returns without waiting for the stream");
+    assert!(
+        matches!(close, Err(error) if close_message(error)),
+        "busy physical close is explicitly unconfirmed"
+    );
+    assert!(!lease.handle.is_closed());
+    assert!(backend.committed_export_close_pending());
+    let second = runtime
+        .block_on(async {
+            tokio::time::timeout(
+                Duration::from_secs(5),
+                backend.acquire_committed_export(&attachment, config.clone(), &busy.spec.database),
+            )
+            .await
+        })
+        .expect("occupied slot refusal returns promptly");
+    assert!(
+        matches!(second, Err(error) if close_message(error)),
+        "no replacement while original lease is busy"
+    );
+    assert_eq!(reader_connections(), busy_reader_count);
+    assert!(!busy_path.exists());
+    let outcome = wait_export(adapter.begin_committed_native_table_export(busy).unwrap());
+    assert!(
+        matches!(outcome, Outcome::Failed(reason) if reason.contains("could not be confirmed closed") && reason.contains("No file was published"))
+    );
+    assert!(
+        !busy_path.exists(),
+        "real Navigator worker publishes nothing while closure is unconfirmed"
+    );
+    assert!(backend.committed_export_close_pending());
+    assert!(!lease.handle.is_closed());
+    assert_eq!(
+        reader_connections(),
+        busy_reader_count,
+        "no replacement physical reader"
+    );
+    assert_eq!(live_identity(), id_before);
+    eprintln!("actual busy slot retained: reader sessions before={reader_count_before} held={busy_reader_count}; valid Navigator worker refused without output");
+    release_tx.send(()).unwrap();
+    finished_rx
+        .recv_timeout(Duration::from_secs(30))
+        .expect("real stream and confirmed close terminate");
+    worker.join().unwrap();
+    assert!(lease.handle.is_closed());
+    assert!(
+        !backend.committed_export_close_pending(),
+        "same original slot was released after confirmed close"
+    );
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        if reader_connections() == reader_count_before {
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "dedicated physical reader did not close"
+        );
+        std::thread::sleep(Duration::from_millis(25));
+    }
+    assert_eq!(
+        live_identity(),
+        id_before,
+        "original live physical reader was not replaced"
+    );
+    assert!(matches!(
+        wait_export(adapter.begin_committed_native_table_export(retry).unwrap()),
+        Outcome::Saved
+    ));
+    let generated = |path: &Path| {
+        let body = std::fs::read_to_string(path).unwrap();
+        let mut updates = body
+            .lines()
+            .filter(|line| line.starts_with("UPDATE "))
+            .map(str::to_owned)
+            .collect::<Vec<_>>();
+        updates.sort_unstable();
+        updates
+    };
+    assert_eq!(
+        generated(&retry_path),
+        generated(previous_script),
+        "real recovered export is the same complete generated script, never executed"
+    );
+    assert!(!backend.committed_export_close_pending());
+    assert_eq!(live_identity(), id_before);
+    eprintln!("actual original committed lease closed, reader sessions restored={reader_count_before}, recovered exact generated script");
+}
+
 #[test]
 #[ignore = "requires fresh DATAZEN_MYSQL_FIXTURE_CONFIG marker-validated loopback fixture and isolated file keyring"]
 fn mysql_navigator_single_committed_export_preserves_live_scope() {
@@ -198,6 +433,35 @@ fn mysql_navigator_single_committed_export_preserves_live_scope() {
         expected_refs.sort_unstable();
         assert_eq!(updates,expected_refs,"generated SQL is inspected, never executed");
     }
+    assert_busy_committed_export_retains_original_slot(
+        &mut adapter,
+        &config,
+        request(
+            &compound,
+            &["payload", "tenant", "item"],
+            DataFormat::SqlUpdate,
+            "busy-refused.sql",
+        ),
+        request(
+            &compound,
+            &["payload", "tenant", "item"],
+            DataFormat::SqlUpdate,
+            "busy-retry.sql",
+        ),
+        &root.path().join("compound.sql"),
+        || {
+            sql(&format!(
+                "SELECT COUNT(*) FROM information_schema.processlist WHERE USER='{reader}'"
+            ))
+            .parse::<u64>()
+            .unwrap()
+        },
+    );
+    assert_eq!(
+        snapshot(),
+        before,
+        "busy slot refusal and recovery never mutate persistent rows"
+    );
     let collision_path = root.path().join("existing.sql");
     std::fs::write(&collision_path, b"older file").unwrap();
     let collision = request(
