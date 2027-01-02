@@ -1,4 +1,3 @@
-
 use datazen::execution::application::artifact_rows::decode_result_chunk;
 use datazen::execution::domain::sql_guard::{check_sql, sql_main_keyword, tokenize_sql};
 use datazen_driver_api::query_editor::{QueryEditor, ScriptValidation};
@@ -59,59 +58,56 @@ fn exact_bar_value(cell: Option<&Cell>) -> bool {
     }
 }
 
+fn metadata_type(column: &Value) -> Option<&str> {
+    column.get("name")?.as_str()?;
+    match column.get("dataType") {
+        None | Some(Value::Null) => Some(""),
+        Some(Value::String(value)) => Some(value.as_str()),
+        _ => None,
+    }
+}
+
 #[derive(Default)]
 enum ColumnTypes {
     #[default]
     Missing,
-    Aligned(Vec<(String, String)>),
+    Aligned(Vec<String>),
     Rejected,
 }
 
 impl ColumnTypes {
-    fn observe(&mut self, header: &[Value], indexed: bool) {
-        if matches!(self, Self::Rejected) {
-            return;
-        }
-        let columns: Option<Vec<_>> = indexed
-            .then(|| {
-                header
-                    .iter()
-                    .map(|column| {
-                        let name = column.get("name")?.as_str()?;
-                        let data_type = match column.get("dataType") {
-                            None | Some(Value::Null) => "",
-                            Some(Value::String(value)) => value.as_str(),
-                            _ => return None,
-                        };
-                        Some((name.to_owned(), data_type.to_owned()))
-                    })
-                    .collect::<Option<Vec<_>>>()
-            })
-            .flatten();
-        match (columns, &*self) {
-            (Some(columns), Self::Missing) => *self = Self::Aligned(columns),
-            (Some(columns), Self::Aligned(previous)) if previous == &columns => {}
-            _ => *self = Self::Rejected,
-        }
+    fn observe(&mut self, header: &[Value], indexed: bool, same_names: bool) {
+        *self = match &*self {
+            Self::Rejected => return,
+            Self::Missing if indexed => header
+                .iter()
+                .map(|column| metadata_type(column).map(str::to_owned))
+                .collect::<Option<Vec<_>>>()
+                .map_or(Self::Rejected, Self::Aligned),
+            Self::Aligned(previous)
+                if indexed
+                    && same_names
+                    && header
+                        .iter()
+                        .map(metadata_type)
+                        .eq(previous.iter().map(|data_type| Some(data_type.as_str()))) =>
+            {
+                return;
+            }
+            _ => Self::Rejected,
+        };
     }
 
     fn for_page(self, names: &[String], rows: &[Vec<String>]) -> Vec<String> {
-        let Self::Aligned(columns) = self else {
-            return Vec::new();
-        };
-        if columns.len() != names.len()
-            || !columns
-                .iter()
-                .zip(names)
-                .all(|((name, _), shown)| name == shown)
-            || !rows.iter().all(|row| row.len() == names.len())
-        {
-            return Vec::new();
+        match self {
+            Self::Aligned(types)
+                if types.len() == names.len()
+                    && rows.iter().all(|row| row.len() == names.len()) =>
+            {
+                types
+            }
+            _ => Vec::new(),
         }
-        columns
-            .into_iter()
-            .map(|(_, data_type)| data_type)
-            .collect()
     }
 }
 
@@ -228,19 +224,19 @@ impl ResultPages {
                 };
             };
             if let Some(columns) = output["columns"].as_array() {
-                let names: Vec<String> = columns
-                    .iter()
-                    .filter_map(|column| column["name"].as_str())
-                    .map(str::to_owned)
-                    .collect();
-                if self.script && names.len() != columns.len() {
+                let names = columns.iter().filter_map(|column| column["name"].as_str());
+                if self.script && names.clone().count() != columns.len() {
                     return Err("Statement metadata has an invalid column name.".into());
                 }
-                if self.script && page.has_metadata && page.columns != names {
+                let same_names = names.clone().eq(page.columns.iter().map(String::as_str));
+                if self.script && page.has_metadata && !same_names {
                     return Err("Conflicting statement metadata.".into());
                 }
-                page.column_types.observe(columns, index.is_some());
-                page.columns = names;
+                page.column_types
+                    .observe(columns, index.is_some(), same_names);
+                if !same_names {
+                    page.columns = names.map(str::to_owned).collect();
+                }
                 page.has_metadata = true;
             } else if self.script {
                 return Err("Statement metadata has no column list.".into());
@@ -307,18 +303,7 @@ impl ResultPages {
                 };
                 CollectedPage {
                     page: NativeQueryPage {
-                        page: TablePage {
-                            table: "result".into(),
-                            columns: page.columns,
-                            rows: page.rows,
-                            page: 0,
-                            page_size: total.max(1),
-                            total_rows: total,
-                            sort: None,
-                            filter: None,
-                            primary_key: Vec::new(),
-                            read_only: Some("query result".into()),
-                        },
+                        page: TablePage::read_only_query_result(page.columns, page.rows),
                         column_types,
                         null_cells: page.null_cells,
                     },
