@@ -387,16 +387,12 @@ pub(crate) fn capability_evidence() -> Vec<(&'static str, String)> {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
-
     use datazen_driver_api::capabilities::{
         CapabilitySet, NamespaceSwitch, PreciseCancelSupport, SessionContinuity,
     };
     use datazen_driver_api::namespace::NamespaceTarget;
     use datazen_driver_api::require_resource_provider;
-    use datazen_driver_api::resource::{
-        DescribeResourceRequest, IdentityScope, ResourceError, ResourcePurpose,
-    };
+    use datazen_driver_api::resource::{DescribeResourceRequest, IdentityScope, ResourcePurpose};
     use datazen_driver_api::resource_adapter::ADAPTER_EVIDENCE_REVISION;
     use datazen_driver_api::{BackupSupport, ConnectionConfig, DataSupport, DatabaseDriverFactory};
 

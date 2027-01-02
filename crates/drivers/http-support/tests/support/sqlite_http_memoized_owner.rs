@@ -1,10 +1,10 @@
 use datazen_driver_api::namespace::NamespaceTarget;
 use datazen_driver_api::resource::{
     AcquireResourceRequest, Baseline, BudgetPermit, BudgetPort, IdentityScope, ResourceError,
-    ResourceProvider, ResourcePurpose, ResourceScope,
+    ResourceHandle, ResourceProvider, ResourcePurpose, ResourceScope,
 };
 use datazen_driver_api::session::CloseDisposition;
-use datazen_driver_api::{ConnectionConfig, ResourceHandle};
+use datazen_driver_api::ConnectionConfig;
 use std::sync::{Arc, Mutex};
 
 #[derive(Default)]
