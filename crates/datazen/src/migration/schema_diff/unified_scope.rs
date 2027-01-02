@@ -215,7 +215,7 @@ fn map_mysql_view(
     let mapped_dependencies = mapping
         .dependencies
         .iter()
-        .map(from_database_object)
+        .map(SchemaObjectIdentity::from_database_object)
         .collect::<Option<BTreeSet<_>>>()
         .ok_or_else(|| {
             "The MySQL renderer returned an invalid mapped dependency identity".to_string()
@@ -285,17 +285,6 @@ fn to_database_object(identity: &SchemaObjectIdentity) -> DatabaseObject {
         target_schema: identity.target_schema.clone(),
         target_name: identity.target_name.clone(),
     }
-}
-
-fn from_database_object(object: &DatabaseObject) -> Option<SchemaObjectIdentity> {
-    Some(SchemaObjectIdentity {
-        kind: ObjectKind::parse(&object.kind)?,
-        schema: object.schema.clone(),
-        name: object.name.clone(),
-        signature: object.signature.clone(),
-        target_schema: object.target_schema.clone(),
-        target_name: object.target_name.clone(),
-    })
 }
 
 fn unsupported(object: &SchemaObjectSnapshot, reason: impl Into<String>) -> PlanRequirement {

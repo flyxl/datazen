@@ -1,6 +1,6 @@
 //! Exact identities used to prove cross-kind schema migration dependencies.
 
-use datazen_driver_api::ObjectKind;
+use datazen_driver_api::{DatabaseObject, ObjectKind};
 
 /// Structured object identity. Display labels are for diagnostics only and
 /// are never used as proof of dependency identity.
@@ -73,6 +73,22 @@ pub enum TypeDependencyUsageKind {
 }
 
 impl SchemaObjectIdentity {
+    pub(super) fn from_database_object_kind(object: &DatabaseObject, kind: ObjectKind) -> Self {
+        Self {
+            kind,
+            schema: object.schema.clone(),
+            name: object.name.clone(),
+            signature: object.signature.clone(),
+            target_schema: object.target_schema.clone(),
+            target_name: object.target_name.clone(),
+        }
+    }
+
+    pub(super) fn from_database_object(object: &DatabaseObject) -> Option<Self> {
+        let kind = ObjectKind::parse(&object.kind)?;
+        Some(Self::from_database_object_kind(object, kind))
+    }
+
     pub fn table(schema: Option<&str>, name: &str) -> Self {
         Self {
             kind: ObjectKind::Table,

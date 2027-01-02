@@ -537,3 +537,6 @@ fn schema_object_selectors_preserve_overloads_and_trigger_relations() {
     assert_eq!(source[0].target_name.as_deref(), Some("orders"));
     assert!(select_schema_object_pair(&triggers, &triggers, &["audit".into()]).is_err());
 }
+
+#[path = "api_tests/object_identity_catalog.rs"]
+mod object_identity_catalog;

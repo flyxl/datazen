@@ -32,14 +32,10 @@ pub enum ObjectSelectionError {
 
 /// The identity of a selected schema object.
 pub fn object_identity(object: &DatabaseObject) -> SchemaObjectIdentity {
-    SchemaObjectIdentity {
-        kind: ObjectKind::parse(&object.kind).unwrap_or(ObjectKind::Table),
-        schema: object.schema.clone(),
-        name: object.name.clone(),
-        signature: object.signature.clone(),
-        target_schema: object.target_schema.clone(),
-        target_name: object.target_name.clone(),
-    }
+    SchemaObjectIdentity::from_database_object_kind(
+        object,
+        ObjectKind::parse(&object.kind).unwrap_or(ObjectKind::Table),
+    )
 }
 
 /// Validate the selected objects: known kind, non-empty name, no table
@@ -59,7 +55,7 @@ pub fn unique_object_selectors(
         if object.name.trim().is_empty() {
             return Err(ObjectSelectionError::EmptyName);
         }
-        let identity = object_identity(object);
+        let identity = SchemaObjectIdentity::from_database_object_kind(object, kind);
         if kind == ObjectKind::Table {
             return Err(ObjectSelectionError::TableSelectedAsObject {
                 identity: identity.display_key(),
@@ -82,20 +78,38 @@ pub fn resolve_object_selectors(
     catalog: &[DatabaseObject],
     side: &str,
 ) -> Result<Vec<DatabaseObject>, ObjectSelectionError> {
-    let mut selected = Vec::with_capacity(selectors.len());
-    for selector in selectors {
-        let wanted = object_identity(selector);
-        let matches = catalog
-            .iter()
-            .filter(|candidate| object_identity(candidate) == wanted)
-            .collect::<Vec<_>>();
-        if matches.len() != 1 {
-            return Err(ObjectSelectionError::MissingOrAmbiguous {
-                side: side.to_string(),
-                identity: wanted.display_key(),
-            });
+    if selectors.is_empty() {
+        return Ok(Vec::new());
+    }
+    enum CatalogMatch<'a> {
+        Missing,
+        Unique(&'a DatabaseObject),
+        Ambiguous,
+    }
+    let wanted = selectors.iter().map(object_identity).collect::<Vec<_>>();
+    let mut indexed = wanted
+        .iter()
+        .map(|identity| (identity, CatalogMatch::Missing))
+        .collect::<std::collections::BTreeMap<_, _>>();
+    for candidate in catalog {
+        if let Some(slot) = indexed.get_mut(&object_identity(candidate)) {
+            *slot = match slot {
+                CatalogMatch::Missing => CatalogMatch::Unique(candidate),
+                _ => CatalogMatch::Ambiguous,
+            };
         }
-        selected.push(matches[0].clone());
+    }
+    let mut selected = Vec::with_capacity(wanted.len());
+    for identity in &wanted {
+        match indexed.get(identity) {
+            Some(CatalogMatch::Unique(object)) => selected.push((*object).clone()),
+            _ => {
+                return Err(ObjectSelectionError::MissingOrAmbiguous {
+                    side: side.to_string(),
+                    identity: identity.display_key(),
+                });
+            }
+        }
     }
     Ok(selected)
 }

@@ -1,6 +1,7 @@
 //! Object selection, catalog/definition snapshots and scoped dependency evidence.
 use super::super::{
-    object_identity::SchemaObjectDependencySnapshot, object_selection::object_identity,
+    object_identity::{SchemaObjectDependencySnapshot, SchemaObjectIdentity},
+    object_selection::object_identity,
     objects::SchemaObjectSnapshot, types::uses_schema_scope, unified_scope::MySqlViewScopeContext,
 };
 use super::{schema_catalog_database, SchemaDiffApiError};
@@ -206,10 +207,10 @@ pub async fn read_target_object_catalog(
             }
         }
     }
-    let mut dependency_objects = objects.clone();
+    let mut table_objects = Vec::new();
     match catalog.get_tables(handle, metadata_database, None).await {
         Ok(tables) => {
-            dependency_objects.extend(
+            table_objects.extend(
                 tables
                     .into_iter()
                     .filter(|table| {
@@ -237,13 +238,12 @@ pub async fn read_target_object_catalog(
         }
     }
     let mut identities = HashSet::new();
-    let mut snapshots = Vec::with_capacity(dependency_objects.len());
-    for object in &dependency_objects {
-        if ObjectKind::parse(&object.kind).is_none() {
+    let mut snapshots = Vec::with_capacity(objects.len() + table_objects.len());
+    for object in objects.iter().chain(&table_objects) {
+        let Some(identity) = SchemaObjectIdentity::from_database_object(object) else {
             *complete = false;
             continue;
-        }
-        let identity = object_identity(object);
+        };
         if !identities.insert(identity.clone()) {
             *complete = false;
             continue;
@@ -306,7 +306,7 @@ pub async fn fetch_object_dependency_snapshot(
             .ok()?;
     let mut identities = dependencies
         .iter()
-        .map(strict_object_identity)
+        .map(SchemaObjectIdentity::from_database_object)
         .collect::<Option<Vec<_>>>()?;
     identities.sort();
     identities.dedup();
@@ -336,7 +336,7 @@ pub async fn fetch_object_dependency_snapshot(
                     }
                 };
                 parsed.push(super::super::object_identity::TypeDependencyUsage {
-                    dependency: strict_object_identity(&usage.dependency)?,
+                    dependency: SchemaObjectIdentity::from_database_object(&usage.dependency)?,
                     usage: kind,
                     column_name,
                 });
@@ -358,8 +358,8 @@ pub async fn fetch_object_dependency_snapshot(
                 serde_json::from_value::<Vec<SequenceDependencyUsageWire>>(value.clone()).ok()?;
             let mut parsed = Vec::with_capacity(usages.len());
             for usage in usages {
-                let sequence = strict_object_identity(&usage.sequence)?;
-                let owner_table = strict_object_identity(&usage.owner_table)?;
+                let sequence = SchemaObjectIdentity::from_database_object(&usage.sequence)?;
+                let owner_table = SchemaObjectIdentity::from_database_object(&usage.owner_table)?;
                 let column_name = usage.column_name.filter(|name| !name.trim().is_empty())?;
                 if sequence.kind != ObjectKind::Sequence || owner_table.kind != ObjectKind::Table {
                     return None;
@@ -421,19 +421,6 @@ struct SequenceDependencyUsageWire {
     owner_table: DatabaseObject,
     column_name: Option<String>,
     usage: String,
-}
-
-fn strict_object_identity(
-    object: &DatabaseObject,
-) -> Option<super::super::object_identity::SchemaObjectIdentity> {
-    Some(super::super::object_identity::SchemaObjectIdentity {
-        kind: ObjectKind::parse(&object.kind)?,
-        schema: object.schema.clone(),
-        name: object.name.clone(),
-        signature: object.signature.clone(),
-        target_schema: object.target_schema.clone(),
-        target_name: object.target_name.clone(),
-    })
 }
 
 pub(super) async fn read_selected_object_catalog(
