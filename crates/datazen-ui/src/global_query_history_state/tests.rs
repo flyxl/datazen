@@ -1,4 +1,5 @@
 use super::*;
+use datazen_ui_api::native_query_retention::Surface;
 
 fn attachment(connection: &str, generation: u32, token: &str) -> Attachment {
     Attachment {
