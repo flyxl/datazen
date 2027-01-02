@@ -4,26 +4,23 @@ use std::rc::Rc;
 use rune::{col, Env, El, Runtime};
 
 use datazen_ui::views::install_language_pack_dialog::{
-    InstallLanguagePackDialog, InstallLanguagePackDialogState, InstallStep, LanguagePackDomainStat,
-    LanguagePackManifest, LanguagePackPreview,
+    InstallLanguagePackDialog, InstallLanguagePackDialogState,
 };
+use datazen_ui_api::{NativeLanguagePackInstallReview, NativeLanguagePackPreview};
 
-fn preview() -> LanguagePackPreview {
-    LanguagePackPreview {
-        pick_token: "pick-token-1".to_owned(),
-        package_label: "/Downloads/lang-pack.zip".to_owned(),
-        manifest: LanguagePackManifest {
+fn preview() -> (NativeLanguagePackInstallReview, String) {
+    (NativeLanguagePackInstallReview {
+        token: "pick-token-1".to_owned(),
+        preview: NativeLanguagePackPreview {
             code: "ja-JP".to_owned(),
             label: "日本語".to_owned(),
             version: "1.2.0".to_owned(),
             author: Some("Acme".to_owned()),
+            messages: 120,
+            domains: vec![("core".to_owned(), 7), ("settings".to_owned(), 113)],
+            sha256: "ab".repeat(32),
         },
-        message_count: 120,
-        domains: vec![
-            LanguagePackDomainStat { domain: "core".to_owned(), message_count: 7 },
-            LanguagePackDomainStat { domain: "settings".to_owned(), message_count: 113 },
-        ],
-    }
+    }, "lang-pack.zip".to_owned())
 }
 
 #[derive(Clone)]
@@ -31,7 +28,7 @@ struct AuditState {
     dialog: InstallLanguagePackDialogState,
     open: bool,
     dark: bool,
-    pick_answer: Option<Option<LanguagePackPreview>>,
+    pick_answer: Option<Option<(NativeLanguagePackInstallReview, String)>>,
     pick_error: Option<String>,
     install_error: Option<String>,
     closes: usize,
@@ -66,12 +63,12 @@ fn view(s: &AuditState, _cx: &mut rune::Cx<AuditState>) -> El {
             if let Some(error) = s.pick_error.clone() {
                 s.dialog.note_pick_error(error);
             } else {
-                s.dialog.note_pick(s.pick_answer.clone().flatten().as_ref().cloned());
+                s.dialog.note_pick(s.pick_answer.take().flatten());
             }
         })
         .on_back(|s: &mut AuditState| s.dialog.back_to_select())
         .on_install(|s: &mut AuditState| {
-            let token = s.dialog.pick_token.clone().unwrap_or_default();
+            let token = s.dialog.pick_token().unwrap_or_default().to_owned();
             if !s.dialog.begin_install() {
                 return;
             }
@@ -80,7 +77,7 @@ fn view(s: &AuditState, _cx: &mut rune::Cx<AuditState>) -> El {
             match s.install_error.clone() {
                 Some(error) => s.dialog.note_install_error(error),
                 None => {
-                    s.dialog.note_install_ok();
+                    s.dialog = InstallLanguagePackDialogState::default();
                     s.closes += 1;
                 }
             }
@@ -138,8 +135,8 @@ fn a_cancelled_picker_stays_on_select() {
     let mut rt = rt(scene);
     press(&mut rt, "language-pack-install-pick");
     let state = rt.state.clone();
-    assert_eq!(state.dialog.step, InstallStep::Select);
-    assert!(state.dialog.pick_token.is_none());
+    assert!(state.dialog.review.is_none());
+    assert!(state.dialog.pick_token().is_none());
     assert!(state.dialog.error.is_none(), "a cancel is silent");
     assert_eq!(state.closes, 0);
     assert!(has(&rt, "language-pack-install-pick"));
@@ -152,11 +149,29 @@ fn the_review_shows_manifest_domains_and_file() {
     let mut rt = rt(scene);
     press(&mut rt, "language-pack-install-pick");
     let state = rt.state.clone();
-    assert_eq!(state.dialog.step, InstallStep::Review);
+    assert_eq!(state.dialog.review.as_ref(), Some(&preview()));
+    assert_eq!(state.dialog.pick_token(), Some("pick-token-1"));
+    assert_eq!(state.installs, 0);
+    assert!(!rt.state.dialog.clone().begin_pick());
     assert!(has(&rt, "language-pack-review"));
     assert!(has(&rt, "language-pack-review-domains"));
     assert!(text_of(&rt, "language-pack-domain-core").contains('7'));
-    assert!(text_of(&rt, "language-pack-review-file").contains("lang-pack.zip"));
+    assert_eq!(text_of(&rt, "language-pack-review-file"), "lang-pack.zip");
+    assert!(text_of(&rt, "language-pack-review").contains("120"));
+    assert!(text_of(&rt, "language-pack-review").contains("Acme"));
+    assert!(text_of(&rt, "language-pack-domain-settings").contains("113"));
+    assert!(!text_of(&rt, "language-pack-review").contains(preview().0.preview.sha256.as_str()));
+    assert!(!text_of(&rt, "language-pack-review").contains("pick-token-1"));
+    let mut oversized = preview();
+    oversized.0.preview.messages = usize::MAX;
+    oversized.0.preview.domains[0].1 = usize::MAX;
+    let mut scene = AuditState::scene();
+    scene.pick_answer = Some(Some(oversized.clone()));
+    let mut large = self::rt(scene);
+    press(&mut large, "language-pack-install-pick");
+    assert_eq!(large.state.dialog.review.as_ref(), Some(&oversized));
+    assert!(text_of(&large, "language-pack-review").contains(u32::MAX.to_string().as_str()));
+    assert_eq!(text_of(&large, "language-pack-domain-core"), format!("core · {}", u32::MAX));
     assert!(text_of(&rt, "language-pack-review-code").contains("ja-JP"));
     assert!(text_of(&rt, "language-pack-review-version").contains("1.2.0"));
 }
@@ -172,7 +187,7 @@ fn the_confirm_installs_with_the_token_and_closes() {
     assert_eq!(state.installs, 1);
     assert_eq!(state.installs_with, vec!["pick-token-1".to_owned()]);
     assert!(state.closes >= 1, "the host closed on success");
-    assert_eq!(state.dialog.step, InstallStep::Select, "back to select before closing");
+    assert!(state.dialog.review.is_none(), "the owner retires the review on success");
 }
 
 #[test]
@@ -182,7 +197,7 @@ fn a_rejected_inspection_shows_the_error_inline() {
     let mut rt = rt(scene);
     press(&mut rt, "language-pack-install-pick");
     let state = rt.state.clone();
-    assert_eq!(state.dialog.step, InstallStep::Select);
+    assert!(state.dialog.review.is_none());
     assert!(state.dialog.error.as_deref().unwrap_or_default().contains("empty label"));
     assert!(has(&rt, "language-pack-install-pick"), "the pick button remains");
     assert!(rt
@@ -201,7 +216,7 @@ fn a_rejected_install_returns_to_select_with_the_error() {
     press(&mut rt, "language-pack-install-pick");
     press(&mut rt, "language-pack-install-confirm");
     let state = rt.state.clone();
-    assert_eq!(state.dialog.step, InstallStep::Select);
+    assert!(state.dialog.review.is_none());
     assert!(state.dialog.error.as_deref().unwrap_or_default().contains("conflicts with built-in"));
     assert_eq!(state.closes, 0, "the dialog stays open");
     assert!(has(&rt, "language-pack-install-pick"));
@@ -215,10 +230,9 @@ fn the_back_press_resets_everything() {
     press(&mut rt, "language-pack-install-pick");
     press(&mut rt, "language-pack-install-back");
     let state = rt.state.clone();
-    assert_eq!(state.dialog.step, InstallStep::Select);
-    assert!(state.dialog.pick_token.is_none());
-    assert!(state.dialog.preview.is_none());
-    assert!(state.dialog.package_label.is_empty());
+    assert!(state.dialog.review.is_none());
+    assert!(state.dialog.pick_token().is_none());
+    assert!(state.dialog.review.as_ref().map(|(_, label)| label.as_str()).unwrap_or_default().is_empty());
     assert!(state.dialog.error.is_none());
 }
 

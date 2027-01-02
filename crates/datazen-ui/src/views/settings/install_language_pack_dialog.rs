@@ -2,54 +2,18 @@
 use crate::ui::prelude::*;
 use std::rc::Rc;
 
+use datazen_ui_api::NativeLanguagePackInstallReview;
+
 use crate::ui::badge::Badge;
 use crate::ui::copyable::CopyableError;
 use crate::ui::dialog::{focused_enter, Dialog};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum InstallStep {
-    Select,
-    Review,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct LanguagePackManifest {
-    pub code: String,
-    pub label: String,
-    pub version: String,
-    pub author: Option<String>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct LanguagePackDomainStat {
-    pub domain: String,
-    pub message_count: u32,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct LanguagePackPreview {
-    pub pick_token: String,
-    pub package_label: String,
-    pub manifest: LanguagePackManifest,
-    pub message_count: u32,
-    pub domains: Vec<LanguagePackDomainStat>,
-}
-
 #[derive(Clone, Default)]
 pub struct InstallLanguagePackDialogState {
-    pub step: InstallStep,
-    pub pick_token: Option<String>,
-    pub package_label: String,
-    pub preview: Option<LanguagePackPreview>,
+    pub review: Option<(NativeLanguagePackInstallReview, String)>,
     pub inspecting: bool,
     pub installing: bool,
     pub error: Option<String>,
-}
-
-impl Default for InstallStep {
-    fn default() -> Self {
-        Self::Select
-    }
 }
 
 impl InstallLanguagePackDialogState {
@@ -57,16 +21,17 @@ impl InstallLanguagePackDialogState {
         Self::default()
     }
 
+    pub fn pick_token(&self) -> Option<&str> {
+        self.review.as_ref().map(|(review, _)| review.token.as_str())
+    }
+
     pub fn back_to_select(&mut self) {
-        self.step = InstallStep::Select;
-        self.pick_token = None;
-        self.package_label.clear();
-        self.preview = None;
+        self.review = None;
         self.error = None;
     }
 
     pub fn begin_pick(&mut self) -> bool {
-        if self.inspecting || self.installing {
+        if self.review.is_some() || self.inspecting || self.installing {
             return false;
         }
         self.inspecting = true;
@@ -74,35 +39,25 @@ impl InstallLanguagePackDialogState {
         true
     }
 
-    pub fn note_pick(&mut self, picked: Option<LanguagePackPreview>) {
+    pub fn note_pick(&mut self, picked: Option<(NativeLanguagePackInstallReview, String)>) {
         self.inspecting = false;
         let Some(picked) = picked else { return };
-        self.pick_token = Some(picked.pick_token.clone());
-        self.package_label = picked.package_label.clone();
-        self.preview = Some(picked);
-        self.step = InstallStep::Review;
+        self.review = Some(picked);
     }
 
     pub fn note_pick_error(&mut self, message: String) {
         self.inspecting = false;
-        self.pick_token = None;
-        self.package_label.clear();
-        self.preview = None;
+        self.back_to_select();
         self.error = Some(message);
     }
 
     pub fn begin_install(&mut self) -> bool {
-        if self.pick_token.is_none() || self.preview.is_none() || self.installing {
+        if self.review.is_none() || self.installing {
             return false;
         }
         self.installing = true;
         self.error = None;
         true
-    }
-
-    pub fn note_install_ok(&mut self) {
-        self.installing = false;
-        self.back_to_select();
     }
 
     pub fn note_install_error(&mut self, message: String) {
@@ -127,6 +82,10 @@ pub struct InstallLanguagePackDialog<'a, S: 'static> {
 }
 
 type Action<S> = Rc<dyn Fn(&mut S, &mut Tx)>;
+
+fn display_count(count: usize) -> u32 {
+    u32::try_from(count).unwrap_or(u32::MAX)
+}
 
 fn control<S: 'static>(
     k: &Kit,
@@ -220,42 +179,39 @@ impl<'a, S: 'static> InstallLanguagePackDialog<'a, S> {
         .description(t("settings.languagePacks.install.description"));
         let caption = crate::ui::typography::SMALL;
 
-        if let Some(preview) = state
-            .preview
-            .as_ref()
-            .filter(|_| state.step == InstallStep::Review)
-        {
+        if let Some((reviewed, package_label)) = &state.review {
+            let preview = &reviewed.preview;
             let mut review = crate::ui::layout::stack("language-pack-review", 12.0);
             review = review.child(
                 crate::ui::layout::control_group("language-pack-review-head", 8.0)
                     .flex_wrap()
                     .child(
                         k.base_text(
-                            preview.manifest.label.clone(),
+                            preview.label.clone(),
                             crate::ui::typography::BODY_MEDIUM,
                         )
                         .key("language-pack-review-name")
                         .wrap(),
                     )
                     .child(
-                        Badge::new("language-pack-review-code", &preview.manifest.code).build(dark),
+                        Badge::new("language-pack-review-code", &preview.code).build(dark),
                     )
                     .child(
                         Badge::new(
                             "language-pack-review-version",
-                            format!("v{}", preview.manifest.version),
+                            format!("v{}", preview.version),
                         )
                         .build(dark),
                     )
                     .child(
                         k.muted_text(
                             t("settings.languagePacks.install.messages")
-                                .replace("{count}", &preview.message_count.to_string()),
+                                .replace("{count}", &display_count(preview.messages).to_string()),
                             caption,
                         ),
                     ),
             );
-            review.push_some(preview.manifest.author.as_ref(), |author| {
+            review.push_some(preview.author.as_ref(), |author| {
                 k.muted_text(
                     t("settings.languagePacks.install.author").replace("{author}", author),
                     caption,
@@ -271,11 +227,11 @@ impl<'a, S: 'static> InstallLanguagePackDialog<'a, S> {
                 .key("language-pack-review-domain-list")
                 .gap(6.0)
                 .flex_wrap();
-            for stat in &preview.domains {
+            for (domain, count) in &preview.domains {
                 badges = badges.child(
                     Badge::new(
-                        format!("language-pack-domain-{}", stat.domain),
-                        format!("{} · {}", stat.domain, stat.message_count),
+                        format!("language-pack-domain-{domain}"),
+                        format!("{} · {}", domain, display_count(*count)),
                     )
                     .build(dark),
                 );
@@ -283,7 +239,7 @@ impl<'a, S: 'static> InstallLanguagePackDialog<'a, S> {
             domains = domains.child(badges);
             review = review.child(domains);
             review = review.child(
-                k.muted_text(state.package_label.clone(), caption)
+                k.muted_text(package_label.clone(), caption)
                     .wrap()
                     .key("language-pack-review-file"),
             );
@@ -311,7 +267,7 @@ impl<'a, S: 'static> InstallLanguagePackDialog<'a, S> {
             dialog = dialog.child(select);
         }
 
-        if state.step == InstallStep::Review {
+        if state.review.is_some() {
             dialog = dialog.footer(control(
                 k,
                 "language-pack-install-back",
@@ -320,8 +276,7 @@ impl<'a, S: 'static> InstallLanguagePackDialog<'a, S> {
                 state.installing,
                 self.on_back,
             ));
-            let can_install =
-                state.preview.is_some() && state.pick_token.is_some() && !state.installing;
+            let can_install = !state.installing;
             let label = if state.installing {
                 t("settings.languagePacks.install.installing")
             } else {

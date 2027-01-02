@@ -1,14 +1,13 @@
 use crate::ui::prelude::*;
 use std::rc::Rc;
 
-use datazen_ui_api::{NativeLanguagePackInstallError, NativeLanguagePackInstallReview};
+use datazen_ui_api::NativeLanguagePackInstallError;
 use rune::FileDialogOptions;
 
 use super::general_is_active;
 use crate::ui::{dialog::focused_enter, kit::kit};
 use crate::views::settings::install_language_pack_dialog::{
-    InstallLanguagePackDialog, InstallLanguagePackDialogState, LanguagePackDomainStat,
-    LanguagePackManifest, LanguagePackPreview,
+    InstallLanguagePackDialog, InstallLanguagePackDialogState,
 };
 use crate::AppState;
 
@@ -63,8 +62,8 @@ fn open(state: &mut AppState) {
 
 pub(super) fn retire(state: &mut AppState) {
     let slot = std::mem::take(&mut state.settings.language_pack_preview.install);
-    if let Some(token) = slot.form.pick_token {
-        state.desktop.cancel_native_language_pack_install(&token);
+    if let Some(token) = slot.form.pick_token() {
+        state.desktop.cancel_native_language_pack_install(token);
     }
 }
 
@@ -75,35 +74,12 @@ fn close(state: &mut AppState, owner: &Rc<()>, tx: &mut Tx) {
     }
 }
 
-fn preview(review: NativeLanguagePackInstallReview, package_label: String) -> LanguagePackPreview {
-    let data = review.preview;
-    LanguagePackPreview {
-        pick_token: review.token,
-        package_label,
-        manifest: LanguagePackManifest {
-            code: data.code,
-            label: data.label,
-            version: data.version,
-            author: data.author,
-        },
-        message_count: u32::try_from(data.messages).unwrap_or(u32::MAX),
-        domains: data
-            .domains
-            .into_iter()
-            .map(|(domain, count)| LanguagePackDomainStat {
-                domain,
-                message_count: u32::try_from(count).unwrap_or(u32::MAX),
-            })
-            .collect(),
-    }
-}
-
 fn choose(state: &mut AppState, owner: &Rc<()>, tx: &mut Tx) {
     if !owned(state, owner) {
         return;
     }
     let form = &mut state.settings.language_pack_preview.install.form;
-    if form.pick_token.is_some() || !form.begin_pick() {
+    if !form.begin_pick() {
         return;
     }
     let owner = owner.clone();
@@ -128,7 +104,7 @@ fn choose(state: &mut AppState, owner: &Rc<()>, tx: &mut Tx) {
                 state
                     .desktop
                     .review_native_language_pack_install(&path)
-                    .map(|review| Some(preview(review, label)))
+                    .map(|review| Some((review, label)))
             }
             Err(_) => Err(NativeLanguagePackInstallError::Unreadable),
         };
@@ -154,7 +130,7 @@ fn back(state: &mut AppState, owner: &Rc<()>, token: &str, tx: &mut Tx) {
         return;
     }
     let form = &mut state.settings.language_pack_preview.install.form;
-    if !form.installing && form.pick_token.as_deref() == Some(token) {
+    if !form.installing && form.pick_token() == Some(token) {
         form.back_to_select();
         state.desktop.cancel_native_language_pack_install(token);
         tx.focus(PICK, tx.by_keys() || tx.focus_visible());
@@ -166,7 +142,7 @@ fn confirm(state: &mut AppState, owner: &Rc<()>, token: &str, tx: &mut Tx) {
         return;
     }
     let form = &mut state.settings.language_pack_preview.install.form;
-    if form.pick_token.as_deref() != Some(token) || !form.begin_install() {
+    if form.pick_token() != Some(token) || !form.begin_install() {
         return;
     }
     match state.desktop.confirm_native_language_pack_install(token) {
@@ -212,11 +188,11 @@ pub(super) fn mount(
     let mut dialog = InstallLanguagePackDialog::new(&slot.form, true)
         .on_close_tx(move |state, tx| close(state, &for_close, tx))
         .on_pick_tx(move |state, tx| choose(state, &for_pick, tx));
-    if let Some(token) = &slot.form.pick_token {
+    if let Some(token) = slot.form.pick_token() {
         let for_back = owner.clone();
         let for_install = owner.clone();
-        let back_token = token.clone();
-        let install_token = token.clone();
+        let back_token = token.to_owned();
+        let install_token = token.to_owned();
         dialog = dialog
             .on_back_tx(move |state, tx| back(state, &for_back, &back_token, tx))
             .on_install_tx(move |state, tx| confirm(state, &for_install, &install_token, tx));
