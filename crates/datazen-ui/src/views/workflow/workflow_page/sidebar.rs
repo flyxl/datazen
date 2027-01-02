@@ -146,11 +146,10 @@ pub(super) fn workflow_sidebar(
     }
 
     if let Some(error) = state
-        .workflow.workflow_operation_error
-        .as_ref()
-        .or(state.workflow.workflow_step_order_error.as_ref())
+        .workflow.workflow_operation_error()
+        .or(state.workflow.workflow_step_order_error.as_deref())
     {
-        let banner = Banner::new("workflow-operation-error", error.clone())
+        let banner = Banner::new("workflow-operation-error", error)
             .variant(BannerVariant::Strip)
             .icon(
                 icon(&ICON_ALERT_TRIANGLE, 14.0)
@@ -159,8 +158,8 @@ pub(super) fn workflow_sidebar(
                     .shrink(),
             )
             .on_dismiss(t("common.close"), |state: &mut AppState| {
-                if state.workflow.workflow_operation_error.is_some() {
-                    state.dismiss_workflow_operation_error();
+                if state.workflow.workflow_operation_error().is_some() {
+                    state.workflow.dismiss_workflow_operation_error();
                 } else {
                     state.workflow.workflow_step_order_error = None;
                 }

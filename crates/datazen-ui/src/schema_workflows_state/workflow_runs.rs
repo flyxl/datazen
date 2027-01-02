@@ -1,3 +1,4 @@
+use crate::state_def::WorkflowOperationNotice;
 
 use std::{collections::BTreeMap, rc::Rc, sync::Arc};
 
@@ -171,8 +172,8 @@ impl AppState {
         variables: BTreeMap<String, Value>,
     ) {
         let Some(generation) = self.workflow.workflow_runs.generation.checked_add(1) else {
-            self.workflow.workflow_operation_error =
-                Some("No more workflows can run in this session.".into());
+            self.workflow.workflow_operation_notice =
+                Some(WorkflowOperationNotice::Operation("No more workflows can run in this session.".into()));
             return;
         };
         let demo = self.demo_fallback_allowed();
@@ -197,7 +198,7 @@ impl AppState {
                 variables,
             }
         };
-        self.workflow.workflow_operation_error = None;
+        self.workflow.workflow_operation_notice = None;
         self.workflow.workflow_active_step = None;
         self.workflow.workflow_runs.clear_latest();
         self.workflow.workflow_runs.generation = generation;
@@ -269,12 +270,12 @@ impl AppState {
                 Some((answer.report, Vec::new(), answer.history_run_id))
             }
             WorkflowRunReply::Saved(Ok(_)) => {
-                self.workflow.workflow_operation_error =
-                    Some("The workflow result did not match the saved ID.".into());
+                self.workflow.workflow_operation_notice =
+                    Some(WorkflowOperationNotice::Operation("The workflow result did not match the saved ID.".into()));
                 None
             }
             WorkflowRunReply::Saved(Err(error)) => {
-                self.workflow.workflow_operation_error = Some(error);
+                self.workflow.workflow_operation_notice = Some(WorkflowOperationNotice::Operation(error));
                 None
             }
             WorkflowRunReply::Legacy(Ok(summaries)) => Some((
@@ -283,7 +284,7 @@ impl AppState {
                 None,
             )),
             WorkflowRunReply::Legacy(Err(_)) => {
-                self.workflow.workflow_operation_error = legacy_error;
+                self.workflow.workflow_operation_notice = legacy_error.map(WorkflowOperationNotice::Operation);
                 None
             }
         };

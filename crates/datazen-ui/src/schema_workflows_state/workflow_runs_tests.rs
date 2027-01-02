@@ -1,3 +1,4 @@
+use crate::state_def::WorkflowOperationNotice;
 use super::*;
 use crate::types::Section;
 use crate::views::workflow_page::WorkflowRunPanel;
@@ -167,7 +168,7 @@ fn retired_run_keeps_disconnect_busy_until_its_own_worker_settles() {
         if !saved {
             state.workflow.workflow_runs.pending.as_mut().unwrap().saved_id = None;
         }
-        state.workflow.workflow_operation_error = Some("front warning".into());
+        state.workflow.workflow_operation_notice = Some(WorkflowOperationNotice::Operation("front warning".into()));
         assert!(!state.sql_disconnect_idle());
         state.close_workflow_panel("owner");
         assert!(!state.workflow_panel_is_running("owner"));
@@ -200,7 +201,7 @@ fn retired_run_keeps_disconnect_busy_until_its_own_worker_settles() {
         assert!(state.latest_workflow_report().is_none());
         assert_eq!(state.workflow.workflow_active_step, Some(0));
         assert_eq!(
-            state.workflow.workflow_operation_error.as_deref(),
+            state.workflow.workflow_operation_error(),
             Some("front warning")
         );
         assert!(Arc::ptr_eq(

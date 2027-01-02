@@ -274,7 +274,7 @@ fn the_yaml_mode_swaps_the_pane_and_round_trips_the_document() {
         "the mode stayed yaml (the refused parse)"
     );
     assert!(
-        rt.state.workflow.workflow_operation_error.is_some(),
+        rt.state.workflow.workflow_operation_error().is_some(),
         "the parse seam named the error"
     );
 }
@@ -603,7 +603,7 @@ fn the_confirm_dialog_pending_and_resolve_transitions() {
     );
     assert!(rt.state.workflow.workflow_confirm_request.is_none());
     assert!(
-        rt.state.workflow.workflow_operation_error.is_none(),
+        rt.state.workflow.workflow_operation_error().is_none(),
         "cancel ran no command"
     );
 
@@ -614,15 +614,14 @@ fn the_confirm_dialog_pending_and_resolve_transitions() {
     click(&mut rt, "workflow-confirm-dialog-confirm");
     assert!(
         rt.state
-            .workflow.workflow_operation_error
-            .as_deref()
+            .workflow.workflow_operation_error()
             .is_some_and(|error| error.contains("workflow delete needs the live host")),
         "the delete seam's failure landed in the operation error"
     );
     assert!(rt.find("workflow-operation-error").is_some());
     click(&mut rt, "workflow-operation-error-dismiss");
     assert!(
-        rt.state.workflow.workflow_operation_error.is_none(),
+        rt.state.workflow.workflow_operation_error().is_none(),
         "the dismiss cleared it"
     );
 
@@ -642,8 +641,7 @@ fn the_confirm_dialog_pending_and_resolve_transitions() {
     click(&mut rt, "workflow-confirm-dialog-confirm");
     assert!(
         rt.state
-            .workflow.workflow_operation_error
-            .as_deref()
+            .workflow.workflow_operation_error()
             .is_some_and(|error| error.contains("workflow history clear needs the live host")),
         "the clear seam's failure landed"
     );
@@ -834,7 +832,7 @@ fn inline_workflow_delete_refuses_same_title_replacement_after_confirmation_open
         rt.state.workflow.workflow_confirm_request.is_none(),
         "consumed genuine confirmation"
     );
-    assert!(rt.state.workflow.workflow_operation_error.is_some());
+    assert!(rt.state.workflow.workflow_operation_error().is_some());
     assert!(
         delete_attempts.borrow().is_empty(),
         "neither name nor ID deletion may be attempted"
@@ -2628,7 +2626,7 @@ fn the_confirm_dialogs_escape_resolves_the_ask_cancel() {
         "Escape answered the ask"
     );
     assert!(
-        rt.state.workflow.workflow_operation_error.is_none(),
+        rt.state.workflow.workflow_operation_error().is_none(),
         "Escape ran no delete"
     );
     assert!(rt.find("workflow-audit").is_some(), "the workflow stays");
@@ -2845,7 +2843,7 @@ fn retained_workflow_csv_requires_a_current_confirmed_native_save_picker() {
         });
     rt.frame(1.0);
     assert!(!rt.state.workflow_run_is_pending());
-    assert!(rt.state.workflow.workflow_operation_error.is_none());
+    assert!(rt.state.workflow.workflow_operation_error().is_none());
     rt.resolve_file_dialog(Some(target.clone())).unwrap();
     rt.frame(1.0);
     let job = captured

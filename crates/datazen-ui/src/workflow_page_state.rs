@@ -1,3 +1,4 @@
+use crate::state_def::WorkflowOperationNotice;
 
 use std::{rc::Rc, sync::Arc};
 
@@ -69,16 +70,13 @@ impl AppState {
             return;
         }
         let Some(generation) = self.workflow.workflow_list_generation.checked_add(1) else {
-            self.workflow.workflow_store_error = Some("Workflow inventory generation exhausted.".into());
+            self.workflow.inventory_generation_exhausted();
             return;
         };
         self.workflow.workflow_context_menu = None;
         self.workflow.workflow_list_generation = generation;
         self.workflow.workflow_list_loading = true;
-        if self.workflow.workflow_store_error.is_some() && self.workflow.workflow_store_error == self.workflow.workflow_operation_error {
-            self.workflow.workflow_operation_error = None;
-        }
-        self.workflow.workflow_store_error = None;
+        self.workflow.clear_inventory_error_for_reload();
         if self.desktop.begin_workflow_inventory(generation) {
             return;
         }
@@ -132,8 +130,7 @@ impl AppState {
                     self.workflow.workflow_active_step = None;
                     self.workflow.workflow_variable_select = None;
                 }
-                self.workflow.workflow_store_error = Some(error.clone());
-                self.workflow.workflow_operation_error = Some(error);
+                self.workflow.note_inventory_failure(error);
             }
         }
         if rerun {
@@ -214,7 +211,7 @@ impl AppState {
         }
         let id = self.workflow.next_workflow_panel_id("wf");
         if workflow.saved_id.as_ref().is_some_and(String::is_empty) {
-            self.workflow.workflow_operation_error = Some("The selected workflow has no saved ID.".into());
+            self.workflow.workflow_operation_notice = Some(WorkflowOperationNotice::Operation("The selected workflow has no saved ID.".into()));
             return;
         }
         let mut run = WorkflowRunPanel::new(
@@ -328,7 +325,7 @@ impl AppState {
                 )
             }
             Err(error) => {
-                self.workflow.workflow_operation_error = Some(error);
+                self.workflow.workflow_operation_notice = Some(WorkflowOperationNotice::Operation(error));
                 return;
             }
         };
@@ -420,13 +417,13 @@ impl AppState {
             && !matches!(self.desktop.native_workflow_list(),
             Err(error) if error == datazen_ui_api::DESKTOP_NOT_IMPLEMENTED)
         {
-            self.workflow.workflow_operation_error =
-                Some("The selected workflow has no verified saved ID.".into());
+            self.workflow.workflow_operation_notice =
+                Some(WorkflowOperationNotice::Operation("The selected workflow has no verified saved ID.".into()));
             return;
         }
         match crate::schema_workflows_state::workflow_run_variables(&run.variables) {
             Ok(variables) => self.start_workflow_run(slot, variables),
-            Err(error) => self.workflow.workflow_operation_error = Some(error),
+            Err(error) => self.workflow.workflow_operation_notice = Some(WorkflowOperationNotice::Operation(error)),
         }
     }
 
@@ -482,11 +479,11 @@ impl AppState {
     }
 
     fn report_unavailable_workflow_for_delete(&mut self) {
-        self.workflow.workflow_operation_error =
-            Some(crate::i18n::with_language(self.builtin_language(), || {
+        self.workflow.workflow_operation_notice =
+            Some(WorkflowOperationNotice::Operation(crate::i18n::with_language(self.builtin_language(), || {
                 t("workflows.operationFailed")
                     .replace("{error}", t("workflow.deleteTargetUnavailable"))
-            }));
+            })));
     }
 
     pub(crate) fn ask_workflow_delete_kind(&mut self, kind: WorkflowConfirmKind) {
@@ -527,8 +524,8 @@ impl AppState {
         match request.kind {
             WorkflowConfirmKind::DeleteWorkflow(workflow_id) => {
                 if let Err(error) = self.delete_workflow(&workflow_id) {
-                    self.workflow.workflow_operation_error =
-                        Some(t("workflows.operationFailed").replace("{error}", &error));
+                    self.workflow.workflow_operation_notice =
+                        Some(WorkflowOperationNotice::Operation(t("workflows.operationFailed").replace("{error}", &error)));
                 }
             }
             WorkflowConfirmKind::DeleteSavedWorkflow { row_key, saved_id } => {
@@ -544,12 +541,12 @@ impl AppState {
                 }
                 match self.desktop.delete_visible_workflow_by_id(&saved_id) {
                     Ok(()) => {
-                        self.workflow.workflow_operation_error = None;
+                        self.workflow.workflow_operation_notice = None;
                         self.workflow_deleted(&row_key);
                     }
                     Err(error) => {
-                        self.workflow.workflow_operation_error =
-                            Some(t("workflows.operationFailed").replace("{error}", &error))
+                        self.workflow.workflow_operation_notice =
+                            Some(WorkflowOperationNotice::Operation(t("workflows.operationFailed").replace("{error}", &error)))
                     }
                 }
             }
@@ -588,7 +585,7 @@ impl AppState {
 
     pub fn delete_workflow(&mut self, workflow_id: &str) -> Result<(), String> {
         self.desktop.delete_visible_workflow(workflow_id)?;
-        self.workflow.workflow_operation_error = None;
+        self.workflow.workflow_operation_notice = None;
         self.workflow_deleted(workflow_id);
         Ok(())
     }
@@ -624,11 +621,11 @@ impl AppState {
         }
         match self.desktop.list_native_workflow_history() {
             Ok(rows) => {
-                self.workflow.workflow_operation_error = None;
+                self.workflow.workflow_operation_notice = None;
                 self.workflow_history_loaded(rows.into_iter().map(HistoryListItem::from).collect());
             }
             Err(error) if error == datazen_ui_api::DESKTOP_NOT_IMPLEMENTED => {}
-            Err(error) => self.workflow.workflow_operation_error = Some(error),
+            Err(error) => self.workflow.workflow_operation_notice = Some(WorkflowOperationNotice::Operation(error)),
         }
     }
 
@@ -699,10 +696,6 @@ impl AppState {
     pub fn set_workflow_active_step(&mut self, index: usize) {
         self.retire_workflow_csv_picker();
         self.workflow.workflow_active_step = Some(index);
-    }
-
-    pub fn dismiss_workflow_operation_error(&mut self) {
-        self.workflow.workflow_operation_error = None;
     }
 
     pub fn open_workflow_dir(&mut self) {

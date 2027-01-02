@@ -1,14 +1,19 @@
 use super::results::{WorkflowChartExport, WorkflowStepChart};
 use crate::components::chart::renderers::RendererCache;
 use crate::views::workflow_page::{
-    WorkflowConfirmRequest, WorkflowContextMenuRequest, WorkflowPanel, WorkflowSideTab,
-    WorkflowListItem, WorkflowRunPanel, WorkflowStepOrder,
+    WorkflowConfirmRequest, WorkflowContextMenuRequest, WorkflowListItem, WorkflowPanel,
+    WorkflowRunPanel, WorkflowSideTab, WorkflowStepOrder,
 };
 use crate::views::{
     HistoryListItem, WorkflowCommandDefinition, WorkflowConnectionOption, WorkflowDraft,
     WorkflowFormSelect,
 };
 use rune::TextEdit;
+
+pub(crate) enum WorkflowOperationNotice {
+    Inventory,
+    Operation(String),
+}
 
 crate::state_macros::state_with_defaults! {
     pub struct WorkflowStore {
@@ -31,7 +36,7 @@ crate::state_macros::state_with_defaults! {
         pub workflow_active_panel: Option<String>,
         pub(crate) workflow_csv: crate::views::workflow_page::result_csv::WorkflowCsvState,
         pub workflow_active_step: Option<usize>,
-        pub workflow_operation_error: Option<String>,
+        pub(crate) workflow_operation_notice: Option<WorkflowOperationNotice>,
         pub workflow_feedback: String,
         pub(crate) saved_edit_feedback: Option<Result<(), datazen_ui_api::native_workflow_edit::Error>>,
         pub workflow_side_tab: WorkflowSideTab = WorkflowSideTab::Workflows,
@@ -57,6 +62,44 @@ crate::state_macros::state_with_defaults! {
 }
 
 impl WorkflowStore {
+    pub fn workflow_operation_error(&self) -> Option<&str> {
+        match self.workflow_operation_notice.as_ref()? {
+            WorkflowOperationNotice::Inventory => self.workflow_store_error.as_deref(),
+            WorkflowOperationNotice::Operation(error) => Some(error.as_str()),
+        }
+    }
+
+    pub(crate) fn note_inventory_failure(&mut self, error: String) {
+        self.workflow_store_error = Some(error);
+        self.workflow_operation_notice = Some(WorkflowOperationNotice::Inventory);
+    }
+
+    pub(crate) fn clear_inventory_error_for_reload(&mut self) {
+        if self.workflow_store_error.is_some()
+            && self.workflow_store_error.as_deref() == self.workflow_operation_error()
+        {
+            self.workflow_operation_notice = None;
+        }
+        self.workflow_store_error = None;
+    }
+
+    pub(crate) fn inventory_generation_exhausted(&mut self) {
+        if matches!(
+            self.workflow_operation_notice.as_ref(),
+            Some(WorkflowOperationNotice::Inventory)
+        ) {
+            self.workflow_operation_notice = self
+                .workflow_store_error
+                .take()
+                .map(WorkflowOperationNotice::Operation);
+        }
+        self.workflow_store_error = Some("Workflow inventory generation exhausted.".into());
+    }
+
+    pub(crate) fn dismiss_workflow_operation_error(&mut self) {
+        self.workflow_operation_notice = None;
+    }
+
     pub(crate) fn next_workflow_panel_id(&mut self, prefix: &str) -> String {
         self.workflow_panel_counter += 1;
         format!("{prefix}-{}", self.workflow_panel_counter)
@@ -81,3 +124,7 @@ impl WorkflowStore {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "workflow_error_tests.rs"]
+mod workflow_error_tests;

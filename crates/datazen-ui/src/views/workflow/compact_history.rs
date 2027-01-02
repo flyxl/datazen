@@ -1,3 +1,4 @@
+use crate::state_def::WorkflowOperationNotice;
 use crate::ui::prelude::*;
 use std::{collections::BTreeMap, rc::Rc, sync::Arc};
 
@@ -38,7 +39,7 @@ impl HistorySurface {
         }
         match self {
             Self::Standalone
-                if state.workflow.workflow_operation_error.is_none()
+                if state.workflow.workflow_operation_error().is_none()
                     && state.workflow.workflow_history_items.is_empty() =>
             {
                 Some("workflow-side-tab-history")
@@ -55,7 +56,7 @@ impl HistorySurface {
 
     pub(crate) fn set_error(&self, state: &mut AppState, error: Option<String>) {
         match self {
-            Self::Standalone => state.workflow.workflow_operation_error = error,
+            Self::Standalone => state.workflow.workflow_operation_notice = error.map(WorkflowOperationNotice::Operation),
             Self::AiCompact { .. } => state.ai_workflow_history.error = error,
         }
     }

@@ -1,3 +1,4 @@
+use crate::state_def::WorkflowOperationNotice;
 use super::*;
 use crate::types::Section;
 use datazen_ui_api::WorkflowExecutionResult;
@@ -45,7 +46,7 @@ impl AppState {
         };
         self.workflow.workflow_history_read.generation = generation;
         self.workflow.workflow_history_read.failed = false;
-        self.workflow.workflow_operation_error = None;
+        self.workflow.workflow_operation_notice = None;
         let accepted = match &requested {
             Requested::List => {
                 self.workflow.workflow_history_items.clear();
@@ -129,6 +130,6 @@ impl AppState {
         self.workflow.workflow_panels.clear();
         self.activate_workflow_panel(None);
         self.workflow.workflow_active_step = None;
-        self.workflow.workflow_operation_error = Some(error);
+        self.workflow.workflow_operation_notice = Some(WorkflowOperationNotice::Operation(error));
     }
 }

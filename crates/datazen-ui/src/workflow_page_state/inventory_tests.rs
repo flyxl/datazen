@@ -113,6 +113,35 @@ fn asynchronous_inventory_owns_the_exact_rows_and_cannot_run_or_write() {
     assert!(owner.upgrade().is_none());
     runtime.state.select_rendered_workflow_row(&owner, 0);
     assert!(runtime.state.workflow.workflow_panels.is_empty());
+    runtime.invalidate();
+    runtime.settle_all();
+    runtime.frame(1.2);
+    assert!(runtime.find("workflow-store-error-text").is_some());
+    assert!(runtime.find("workflow-operation-error").is_some());
+    let text = runtime.state.workflow.workflow_store_error.as_deref().unwrap();
+    assert_eq!(text, "The signed-in identity changed.");
+    assert_eq!(runtime.state.workflow.workflow_operation_error().unwrap().as_ptr(), text.as_ptr());
+    let (x, y) = runtime.find("workflow-operation-error-dismiss").unwrap();
+    runtime.pointer_down(x, y);
+    runtime.pointer_up(x, y);
+    runtime.settle_all();
+    runtime.frame(1.4);
+    assert!(runtime.state.workflow.workflow_operation_error().is_none());
+    assert!(runtime.find("workflow-operation-error").is_none());
+    assert!(runtime.find("workflow-store-error-text").is_some());
+    runtime.state.reload_workflows();
+    assert_eq!(requests.borrow().as_slice(), &[1, 2, 3, 4]);
+    assert!(runtime.state.workflow.workflow_store_error.is_none());
+    runtime.state.deliver_host_job(AdapterDelivery::WorkflowInventory {
+        generation: 4,
+        result: Ok(vec![row("fresh")]),
+    });
+    runtime.invalidate();
+    runtime.settle_all();
+    runtime.frame(1.6);
+    assert_eq!(runtime.state.workflow.workflow_list.len(), 1);
+    assert!(runtime.find("workflow-store-error-text").is_none());
+    assert!(runtime.find("workflow-operation-error").is_none());
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

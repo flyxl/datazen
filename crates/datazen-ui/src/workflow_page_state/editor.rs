@@ -1,3 +1,4 @@
+use crate::state_def::WorkflowOperationNotice;
 
 use crate::i18n::t;
 use crate::sql_editor::SqlEditor;
@@ -229,7 +230,7 @@ impl AppState {
         let workflows = match self.host_workflows() {
             Ok(workflows) => workflows,
             Err(error) => {
-                self.workflow.workflow_operation_error = Some(error);
+                self.workflow.workflow_operation_notice = Some(WorkflowOperationNotice::Operation(error));
                 return;
             }
         };
@@ -392,11 +393,11 @@ impl AppState {
                     document.mode = mode;
                     self.reset_workflow_form_caches();
                 } else {
-                    self.workflow.workflow_operation_error = Some(t("workflows.editor.parseError").replace(
+                    self.workflow.workflow_operation_notice = Some(WorkflowOperationNotice::Operation(t("workflows.editor.parseError").replace(
                         "{error}",
                         "the document is not the lite yaml writer's shape (T646's \
                          parseWorkflowYaml lands the full grammar)",
-                    ));
+                    )));
                 }
             }
         }

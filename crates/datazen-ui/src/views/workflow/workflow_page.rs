@@ -147,7 +147,7 @@ fn store_error_pane(state: &AppState, k: &Kit) -> El {
         .center()
         .px(16.0)
         .child(
-            typography::error_caption(k, state.workflow.workflow_store_error.clone().unwrap_or_default())
+            typography::error_caption(k, state.workflow.workflow_store_error.as_deref().unwrap_or_default())
                 .key("workflow-store-error-text")
                 .selectable(true)
                 .wrap_anywhere(),
