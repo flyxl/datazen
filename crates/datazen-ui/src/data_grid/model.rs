@@ -136,9 +136,6 @@ pub struct DataGrid {
     table_scroll_y: rune::Live<f32>,
     table_viewport_width: rune::Live<f32>,
     origin_col: u32,
-    find_needle: String,
-    find_hits: Vec<(u32, u32)>,
-    find_index: Option<usize>,
 }
 
 impl std::fmt::Debug for DataGrid {
@@ -230,9 +227,6 @@ impl DataGrid {
             table_scroll_y: rune::Live::new(0.0),
             table_viewport_width: rune::Live::new(0.0),
             origin_col: 0,
-            find_needle: String::new(),
-            find_hits: Vec::new(),
-            find_index: None,
         }
     }
 

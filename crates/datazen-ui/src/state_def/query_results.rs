@@ -64,8 +64,6 @@ impl QueryResultSession {
         if let Some(grid) = &mut self.grid {
             if grid.result_row_filter().is_some() {
                 grid.set_result_row_filter(&self.find.query);
-            } else if !grid.find_needle().is_empty() {
-                grid.set_find_needle("");
             }
         }
     }

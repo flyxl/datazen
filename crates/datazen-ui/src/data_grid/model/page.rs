@@ -191,7 +191,6 @@ impl DataGrid {
         self.origin_col = 0;
         self.scroll_x.set(0.0);
         self.table_scroll_y.set(0.0);
-        self.clear_find();
         filter
     }
 }

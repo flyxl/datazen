@@ -321,8 +321,6 @@ fn cell(
     let selected = grid.covers(row_index, col_index);
     let active = selected && !grid.is_row_selection() && grid.focus == (row_index, col_index);
     let frozen = paint.is_pinned(display);
-    let current_hit = grid.is_current_find_hit(row_index, col_index);
-    let any_hit = grid.is_find_hit(row_index, col_index);
     let gp = palette::grid_palette(dark);
     use crate::data_grid::result_edit;
     let pending_text = (slot == GridSlot::Result)
@@ -331,10 +329,6 @@ fn cell(
     let fill = if pending_text.is_some() {
         let k = crate::ui::kit::kit(dark);
         k.alpha(k.c.warning.bg, 0.3)
-    } else if current_hit {
-        gp.find_current
-    } else if any_hit {
-        gp.find_hit
     } else if paint.catalog_view && selected {
         let k = crate::ui::kit::kit(dark);
         paint

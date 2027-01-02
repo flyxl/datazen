@@ -1,5 +1,5 @@
 use super::view::status_line;
-use super::{DataGrid, COL_W, COL_WINDOW};
+use super::{DataGrid, FindQuery, COL_W, COL_WINDOW};
 use rune::TextEdit;
 
 #[test]
@@ -74,9 +74,14 @@ fn an_incomplete_loaded_snapshot_has_no_fabricated_or_writable_cells() {
     grid.select(0, 0);
     grid.click_cell(1, 1, true);
     assert_eq!(grid.copy_tsv(), "1\tactual\n2\t");
-    grid.set_find_needle("r1c1");
-    assert_eq!(grid.find_hit_count(), 0);
-    grid.clear_find();
+    grid.set_result_row_filter(&FindQuery {
+        needle: "r1c1".into(),
+        ..Default::default()
+    });
+    assert_eq!(grid.rows, 0);
+    assert!(grid.result_row_filter().is_some_and(|rows| rows.is_empty()));
+    grid.set_result_row_filter(&FindQuery::default());
+    assert_eq!(grid.rows, 2);
     grid.select(1, 1);
     grid.begin_edit();
     grid.paste_tsv("pretend");
@@ -269,33 +274,40 @@ fn sample_result_grid() -> DataGrid {
 }
 
 #[test]
-fn find_sets_hits_in_row_major_order_and_selects_first_hit() {
+fn result_find_keeps_matching_rows_in_original_order() {
     let mut grid = sample_result_grid();
-    grid.set_find_needle("alice");
-    assert_eq!(grid.find_needle(), "alice");
-    assert_eq!(grid.find_hit_count(), 2);
-    assert_eq!(grid.find_current_index(), 1);
-    assert_eq!(grid.current_find_hit(), Some((0, 1)));
-    assert_eq!(grid.focus(), (0, 1), "focus moves to the current hit");
-    assert!(grid.is_find_hit(0, 1));
-    assert!(grid.is_find_hit(1, 2));
-    assert!(grid.is_current_find_hit(0, 1));
-    assert!(!grid.is_current_find_hit(1, 2));
+    grid.select(2, 1);
+    grid.set_result_row_filter(&FindQuery {
+        needle: "alice".into(),
+        ..Default::default()
+    });
+    assert_eq!(grid.result_row_filter(), Some(&[0, 1][..]));
+    assert_eq!(grid.rows, 2);
+    assert_eq!(grid.cell(0, 1), "alice");
+    assert_eq!(grid.cell(1, 2), "ALICE again");
+    assert_eq!(grid.focus(), (0, 0));
+    assert!(!grid.has_selection());
 }
 
 #[test]
-fn find_next_and_prev_navigate_hits_and_wrap() {
+fn result_find_replaces_previous_query_and_restores_all_rows_on_clear() {
     let mut grid = sample_result_grid();
-    grid.set_find_needle("alice");
-    assert!(grid.find_next());
-    assert_eq!(grid.current_find_hit(), Some((1, 2)));
-    assert_eq!(grid.find_current_index(), 2);
-    assert!(grid.find_next(), "wraps to first");
-    assert_eq!(grid.current_find_hit(), Some((0, 1)));
-    assert!(grid.find_prev(), "wraps to last");
-    assert_eq!(grid.current_find_hit(), Some((1, 2)));
-    assert!(grid.find_prev());
-    assert_eq!(grid.current_find_hit(), Some((0, 1)));
+    grid.set_result_row_filter(&FindQuery {
+        needle: "alice".into(),
+        ..Default::default()
+    });
+    assert_eq!(grid.result_row_filter(), Some(&[0, 1][..]));
+    grid.set_result_row_filter(&FindQuery {
+        needle: "bob".into(),
+        ..Default::default()
+    });
+    assert_eq!(grid.result_row_filter(), Some(&[1][..]));
+    assert_eq!(grid.original_row(0), 1);
+    assert_eq!(grid.cell(0, 1), "bob");
+    grid.set_result_row_filter(&FindQuery::default());
+    assert!(grid.result_row_filter().is_none());
+    assert_eq!(grid.rows, 3);
+    assert_eq!(grid.cell(2, 1), "carol");
 }
 
 #[test]
@@ -346,37 +358,57 @@ fn native_row_selection_matches_shared_single_multi_range_and_select_all_rules()
 }
 
 #[test]
-fn find_is_case_insensitive_and_trims_empty_needle() {
+fn result_find_is_case_insensitive_and_preserves_literal_whitespace() {
     let mut grid = sample_result_grid();
-    grid.set_find_needle("ALICE");
-    assert_eq!(grid.find_hit_count(), 2);
-    grid.set_find_needle("   ");
-    assert_eq!(grid.find_hit_count(), 0);
-    assert_eq!(grid.find_current_index(), 0);
-    assert_eq!(grid.current_find_hit(), None);
+    grid.set_result_row_filter(&FindQuery {
+        needle: "ALICE".into(),
+        ..Default::default()
+    });
+    assert_eq!(grid.result_row_filter(), Some(&[0, 1][..]));
+    grid.set_result_row_filter(&FindQuery {
+        needle: " ".into(),
+        ..Default::default()
+    });
+    assert_eq!(grid.result_row_filter(), Some(&[1][..]));
+    grid.set_result_row_filter(&FindQuery {
+        needle: "   ".into(),
+        ..Default::default()
+    });
+    assert_eq!(grid.rows, 0);
+    grid.set_result_row_filter(&FindQuery::default());
+    assert_eq!(grid.rows, 3);
+    assert!(grid.result_row_filter().is_none());
 }
 
 #[test]
-fn find_with_no_matches_reports_zero_and_navigation_is_false() {
+fn result_find_with_no_matches_reports_zero_and_keeps_no_selection() {
     let mut grid = sample_result_grid();
-    grid.set_find_needle("zzz");
-    assert_eq!(grid.find_hit_count(), 0);
-    assert_eq!(grid.find_current_index(), 0);
-    assert!(!grid.find_next());
-    assert!(!grid.find_prev());
-    assert!(!grid.is_find_hit(0, 0));
+    grid.select(0, 0);
+    grid.set_result_row_filter(&FindQuery {
+        needle: "zzz".into(),
+        ..Default::default()
+    });
+    assert_eq!(grid.rows, 0);
+    assert!(grid.result_row_filter().is_some_and(|rows| rows.is_empty()));
+    assert!(!grid.has_selection());
 }
 
 #[test]
-fn clear_find_resets_hits_and_new_page_clears_find() {
+fn result_find_clear_and_new_page_restore_unfiltered_rows() {
     let mut grid = sample_result_grid();
-    grid.set_find_needle("alice");
-    assert_eq!(grid.find_hit_count(), 2);
-    grid.clear_find();
-    assert_eq!(grid.find_hit_count(), 0);
-    assert_eq!(grid.find_needle(), "");
-    grid.set_find_needle("bob");
-    assert_eq!(grid.find_hit_count(), 1);
+    grid.set_result_row_filter(&FindQuery {
+        needle: "alice".into(),
+        ..Default::default()
+    });
+    assert_eq!(grid.result_row_filter(), Some(&[0, 1][..]));
+    grid.set_result_row_filter(&FindQuery::default());
+    assert_eq!(grid.rows, 3);
+    assert!(grid.result_row_filter().is_none());
+    grid.set_result_row_filter(&FindQuery {
+        needle: "bob".into(),
+        ..Default::default()
+    });
+    assert_eq!(grid.result_row_filter(), Some(&[1][..]));
     grid.load_page(&datazen_ui_api::TablePage {
         table: "result".into(),
         columns: vec!["x".into()],
@@ -389,8 +421,9 @@ fn clear_find_resets_hits_and_new_page_clears_find() {
         primary_key: Vec::new(),
         read_only: Some("result".into()),
     });
-    assert_eq!(grid.find_hit_count(), 0, "loading a page clears find");
-    assert_eq!(grid.find_needle(), "");
+    assert!(grid.result_row_filter().is_none(), "loading a page clears find");
+    assert_eq!(grid.rows, 1);
+    assert_eq!(grid.cell(0, 0), "bob");
 }
 
 #[test]

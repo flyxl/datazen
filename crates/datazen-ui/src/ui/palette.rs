@@ -90,8 +90,6 @@ pub struct GridPalette {
     pub header_gutter_bg: Color,
     pub gutter_bg: Color,
     pub frozen_bg: Color,
-    pub find_current: Color,
-    pub find_hit: Color,
     pub active: Color,
     pub selected: Color,
     pub frozen_cell: Color,
@@ -105,18 +103,11 @@ pub fn grid_palette(dark: bool) -> GridPalette {
     let surface = colors.surface_base;
     let stripe = surface.mix(colors.surface_raised, 0.5);
     let selection = surface.mix(colors.bg_accent, if dark { 0.20 } else { 0.15 });
-    let (find_current, find_hit) = if dark {
-        (rune::oklch(0.55, 0.14, 85.0), rune::oklch(0.42, 0.10, 85.0))
-    } else {
-        (rune::oklch(0.86, 0.14, 85.0), rune::oklch(0.92, 0.10, 85.0))
-    };
     GridPalette {
         header_bg: colors.layer_02,
         header_gutter_bg: colors.layer_02,
         gutter_bg: surface,
         frozen_bg: colors.layer_02,
-        find_current,
-        find_hit,
         active: selection.mix(colors.bg_accent, 0.15),
         selected: selection,
         frozen_cell: surface,
