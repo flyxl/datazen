@@ -35,6 +35,7 @@ pub use table::{ActiveTable, TableStore};
 pub use tools::ToolsStore;
 pub use wapp::WappStore;
 pub use workflow::WorkflowStore;
+pub(crate) use workflow::WorkflowOperationNotice;
 pub use crate::query_editor_tabs::QueryEditorDraft;
 
 pub struct AppState {
