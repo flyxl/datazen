@@ -20,6 +20,7 @@ enum Fault {
     UnknownSourceClose,
     ConfirmedTargetRollback,
     ConfirmedSuccess,
+    EmptyTruncateUnknown,
 }
 
 fn jobs_at(path: &Path) -> JobHost {
@@ -73,16 +74,22 @@ fn schema(table: &str) -> TableSchema {
 
 async fn run(fault: Fault) -> (JobDetails, JobDetails, u32) {
     let first_schema = schema("a_first");
+    let empty_truncate = matches!(fault, Fault::EmptyTruncateUnknown);
+    let recovery_policy = if empty_truncate { "forbidAutoResume" } else { "resumeAfterVerify" };
     let source = MockDriver::new(
         "postgresql",
         MockDriverOptions {
             columns: first_schema.columns.clone(),
             primary_keys: first_schema.primary_keys.clone(),
             table_schema: Some(first_schema.clone()),
-            query_rows: vec![
-                vec![Some(Value::Integer(1)), Some(Value::String("one".into()))],
-                vec![Some(Value::Integer(2)), Some(Value::String("two".into()))],
-            ],
+            query_rows: if empty_truncate {
+                Vec::new()
+            } else {
+                vec![
+                    vec![Some(Value::Integer(1)), Some(Value::String("one".into()))],
+                    vec![Some(Value::Integer(2)), Some(Value::String("two".into()))],
+                ]
+            },
             empty_keyset_after_cursor: true,
             parameterized_writes: true,
             commit_error_on_call: matches!(fault, Fault::UnknownSourceClose).then_some(1),
@@ -98,7 +105,11 @@ async fn run(fault: Fault) -> (JobDetails, JobDetails, u32) {
             table_schema: Some(first_schema.clone()),
             execute_rows_affected: 2,
             parameterized_writes: true,
-            commit_error_on_call: matches!(fault, Fault::UnknownTargetCommit).then_some(2),
+            commit_error_on_call: match fault {
+                Fault::EmptyTruncateUnknown => Some(1),
+                Fault::UnknownTargetCommit => Some(2),
+                _ => None,
+            },
             commit_error_after_effect: true,
             execute_with_params_error: matches!(fault, Fault::ConfirmedTargetRollback)
                 .then(|| "controlled write refusal".into()),
@@ -115,7 +126,7 @@ async fn run(fault: Fault) -> (JobDetails, JobDetails, u32) {
         .unwrap();
     let names = if matches!(
         fault,
-        Fault::ConfirmedTargetRollback | Fault::ConfirmedSuccess
+        Fault::ConfirmedTargetRollback | Fault::ConfirmedSuccess | Fault::EmptyTruncateUnknown
     ) {
         vec!["a_first"]
     } else {
@@ -157,7 +168,7 @@ async fn run(fault: Fault) -> (JobDetails, JobDetails, u32) {
             source_column_types: HashMap::new(),
             target_column_types: HashMap::new(),
             incompatible_reason: None,
-            source_row_count: Some(2),
+            source_row_count: Some(if empty_truncate { 0 } else { 2 }),
             recordset: None,
         });
         schemas.insert((*name).into(), schema(name));
@@ -177,17 +188,17 @@ async fn run(fault: Fault) -> (JobDetails, JobDetails, u32) {
                 }),
                 sql_file_target: None,
                 mode: TransferMode::Data,
-                write_mode: WriteMode::Insert,
+                write_mode: if empty_truncate { WriteMode::TruncateInsert } else { WriteMode::Insert },
                 tables: mappings,
                 options: TransferOptions {
                     batch_size: 2,
                     stop_on_error: matches!(fault, Fault::ConfirmedTargetRollback),
-                    confirmed_destructive: false,
+                    confirmed_destructive: empty_truncate,
                     use_target_default_collation: false,
                 },
             },
             mapping_fingerprint: "fixture-mapping".into(),
-            recovery_policy: "resumeAfterVerify".into(),
+            recovery_policy: recovery_policy.into(),
             has_structure_ir: false,
             stable_key_columns: vec![vec!["id".into()]; names.len()],
             snapshot_proven: true,
@@ -242,7 +253,7 @@ async fn run(fault: Fault) -> (JobDetails, JobDetails, u32) {
                 "checkpointVersion":CHECKPOINT_VERSION,
                 "consumedPlanId":"fixture-plan",
                 "selectionRevision":1,
-                "recoveryPolicy":"resumeAfterVerify",
+                "recoveryPolicy": recovery_policy,
             }),
             created_at: jobs.now(),
         },
@@ -265,6 +276,10 @@ async fn run(fault: Fault) -> (JobDetails, JobDetails, u32) {
     persist_recovery(&jobs, &ctx, &job_id).await.unwrap();
     let details = jobs.details(&ctx, job_id.clone()).await.unwrap();
     let writes = target.execute_with_params_calls();
+    let empty_effect_calls = (target.execute_calls(), target.commit_calls());
+    if empty_truncate {
+        assert_eq!((writes, empty_effect_calls), (0, (1, 1)), "actual first truncate and commit dispatch, no row writes");
+    }
     eprintln!("actual persisted owner: state={:?}, effect={:?}, committed={}, unknown={}, writes={}, boundaries={}, domain={:?}, recovery={:?}", details.job.state,details.job.effect_outcome,details.job.progress.committed.get(),details.job.progress.unknown.get(),writes,details.commit_boundaries.len(),details.domain_results,details.recovery);
     drop(jobs);
     let reopened = jobs_at(&path);
@@ -274,6 +289,9 @@ async fn run(fault: Fault) -> (JobDetails, JobDetails, u32) {
         writes,
         "reading persisted recovery cannot dispatch or replay"
     );
+    if empty_truncate {
+        assert_eq!((target.execute_calls(), target.commit_calls()), empty_effect_calls, "reopened recovery must not replay the uncertain truncate");
+    }
     assert_eq!(details.recovery, readback.recovery);
     assert_eq!(details.commit_boundaries, readback.commit_boundaries);
     assert_eq!(details.domain_results, readback.domain_results);
@@ -361,4 +379,20 @@ async fn persisted_completed_insert_does_not_manufacture_recovery_offer() {
             .iter()
             .any(is_transfer_recovery_fenced)
     );
+}
+
+#[tokio::test]
+async fn persisted_empty_truncate_unknown_requires_manual_review_without_invented_rows() {
+    let (details, reopened, writes) = run(Fault::EmptyTruncateUnknown).await;
+    assert_eq!(writes, 0);
+    assert_eq!(details.job.state, JobState::Failed);
+    assert_eq!(details.job.effect_outcome, Some(EffectOutcome::Unknown));
+    assert_eq!(details.job.progress.attempted.get(), 0);
+    assert_eq!(details.job.progress.committed.get(), 0);
+    assert_eq!(details.job.progress.unknown.get(), 0);
+    assert!(details.commit_boundaries.is_empty());
+    assert_eq!(reopened.job.effect_outcome, Some(EffectOutcome::Unknown));
+    assert!(reopened.domain_results.iter().any(is_transfer_recovery_fenced));
+    let recovery = reopened.recovery.unwrap();
+    assert_eq!((recovery.verdict, recovery.resume_through), (JobRecoveryVerdict::RequireManualReview, None));
 }
