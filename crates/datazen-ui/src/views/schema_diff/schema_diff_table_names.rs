@@ -1,7 +1,8 @@
 
 #![allow(dead_code)]
 
-use std::collections::{HashMap, HashSet};
+use datazen_ui_api::native_transfer::TransferCatalog;
+use std::collections::HashMap;
 
 crate::state_macros::named_enum! {
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -41,11 +42,8 @@ pub struct SchemaDiffTablePickVm {
     pub target_name: Option<String>,
 }
 
-fn trimmed_schema(schema: &Option<String>) -> Option<&str> {
-    schema
-        .as_deref()
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
+fn trimmed_schema(schema: Option<&str>) -> Option<&str> {
+    schema.map(str::trim).filter(|value| !value.is_empty())
 }
 
 pub fn filter_tables_for_schema<'a>(
@@ -55,25 +53,24 @@ pub fn filter_tables_for_schema<'a>(
     tables
         .iter()
         .filter(|table| {
-            if table.table_type != TableTypeVm::Table || table.name.is_empty() {
-                return false;
-            }
-            match trimmed_schema(&table.schema) {
-                None => true,
-                Some(schema) if !active_schema.is_empty() => schema == active_schema,
-                Some(_) => true,
-            }
+            table.table_type == TableTypeVm::Table
+                && !table.name.is_empty()
+                && trimmed_schema(table.schema.as_deref())
+                    .is_none_or(|schema| active_schema.is_empty() || schema == active_schema)
         })
         .collect()
 }
 
+fn qualified_name(name: &str, schema: Option<&str>) -> String {
+    schema.map_or_else(|| name.to_owned(), |schema| format!("{schema}.{name}"))
+}
+
 pub fn qualify_schema_diff_table_name(table: &TableInfoVm, active_schema: &str) -> String {
-    if let Some(schema) = trimmed_schema(&table.schema) {
-        if active_schema.is_empty() || schema == active_schema {
-            return format!("{schema}.{}", table.name);
-        }
-    }
-    table.name.clone()
+    qualified_name(
+        &table.name,
+        trimmed_schema(table.schema.as_deref())
+            .filter(|schema| active_schema.is_empty() || *schema == active_schema),
+    )
 }
 
 pub fn merge_schema_diff_table_picks(
@@ -82,43 +79,71 @@ pub fn merge_schema_diff_table_picks(
     source_schema: &str,
     target_schema: &str,
 ) -> Vec<SchemaDiffTablePickVm> {
-    let source = filter_tables_for_schema(source_tables, source_schema);
-    let target = filter_tables_for_schema(target_tables, target_schema);
-    let mut seen: HashSet<&str> = HashSet::new();
-    let mut relations: Vec<&str> = Vec::new();
-    let mut source_by_relation: HashMap<&str, &TableInfoVm> = HashMap::new();
-    for table in &source {
-        source_by_relation.insert(table.name.as_str(), table);
-        if seen.insert(table.name.as_str()) {
-            relations.push(table.name.as_str());
-        }
+    fn names(table: &TableInfoVm) -> (&str, Option<&str>) {
+        (table.name.as_str(), trimmed_schema(table.schema.as_deref()))
     }
-    let mut target_by_relation: HashMap<&str, &TableInfoVm> = HashMap::new();
-    for table in &target {
-        target_by_relation.insert(table.name.as_str(), table);
-        if seen.insert(table.name.as_str()) {
-            relations.push(table.name.as_str());
-        }
+    merge_picks(
+        filter_tables_for_schema(source_tables, source_schema)
+            .into_iter()
+            .map(names),
+        filter_tables_for_schema(target_tables, target_schema)
+            .into_iter()
+            .map(names),
+    )
+}
+
+fn catalog_names(catalog: &TransferCatalog) -> impl Iterator<Item = (&str, Option<&str>)> {
+    let schema = trimmed_schema(
+        catalog
+            .sql_scope
+            .as_ref()
+            .and_then(|scope| scope.schema.as_deref()),
+    );
+    catalog
+        .tables
+        .iter()
+        .filter(|name| !name.is_empty())
+        .map(move |name| (name.as_str(), schema))
+}
+
+pub(crate) fn merge_catalog_table_picks(
+    source: &TransferCatalog,
+    target: &TransferCatalog,
+) -> Vec<SchemaDiffTablePickVm> {
+    merge_picks(catalog_names(source), catalog_names(target))
+}
+
+fn merge_picks<'a>(
+    source: impl Iterator<Item = (&'a str, Option<&'a str>)>,
+    target: impl Iterator<Item = (&'a str, Option<&'a str>)>,
+) -> Vec<SchemaDiffTablePickVm> {
+    let mut indices = HashMap::new();
+    let mut rows = Vec::new();
+    for (side, row) in source.map(|row| (0, row)).chain(target.map(|row| (1, row))) {
+        let index = *indices.entry(row.0).or_insert_with(|| {
+            let index = rows.len();
+            rows.push([None, None]);
+            index
+        });
+        rows[index][side] = Some(row);
     }
-    let mut picks: Vec<SchemaDiffTablePickVm> = relations
+    let mut picks: Vec<_> = rows
         .into_iter()
-        .map(|relation| {
-            let source_table = source_by_relation.get(relation).copied();
-            let target_table = target_by_relation.get(relation).copied();
-            let source_name =
-                source_table.map(|table| qualify_schema_diff_table_name(table, source_schema));
-            let target_name =
-                target_table.map(|table| qualify_schema_diff_table_name(table, target_schema));
-            let origin = match (source_table, target_table) {
+        .map(|[source, target]| {
+            let name = |(raw, schema)| qualified_name(raw, schema);
+            let source_name = source.map(name);
+            let target_name = target.map(name);
+            let origin = match (&source_name, &target_name) {
                 (Some(_), Some(_)) => TablePickOriginVm::Both,
                 (Some(_), None) => TablePickOriginVm::SourceOnly,
                 (None, _) => TablePickOriginVm::TargetOnly,
             };
             SchemaDiffTablePickVm {
                 name: source_name
-                    .clone()
-                    .or(target_name.clone())
-                    .unwrap_or_else(|| relation.to_owned()),
+                    .as_ref()
+                    .or(target_name.as_ref())
+                    .cloned()
+                    .unwrap_or_default(),
                 enabled: origin != TablePickOriginVm::TargetOnly,
                 origin,
                 source_name,
@@ -126,7 +151,7 @@ pub fn merge_schema_diff_table_picks(
             }
         })
         .collect();
-    picks.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    picks.sort_by_cached_key(|pick| pick.name.to_lowercase());
     picks
 }
 
@@ -226,6 +251,82 @@ pub mod tests {
             qualify_schema_diff_table_name(&table(Some("   "), "orders"), ""),
             "orders"
         );
+    }
+
+    #[test]
+    fn borrowed_scoped_catalog_preserves_the_legacy_qualified_projection() {
+        use datazen_ui_api::native_transfer::{NativeSqlScope, TransferChoice};
+
+        let catalog = |schema: Option<&str>, names: &[&str]| TransferCatalog {
+            scope_databases: Vec::new(),
+            scope_schemas: Vec::new(),
+            choice: TransferChoice {
+                requested_scope: None,
+                connection_id: String::new(),
+                table: None,
+            },
+            tables: names.iter().map(|name| (*name).to_owned()).collect(),
+            columns: Vec::new(),
+            column_types: Vec::new(),
+            primary_keys: Vec::new(),
+            identity: "fixture".to_owned(),
+            read_only: true,
+            sql_scope: schema.map(|schema| NativeSqlScope {
+                engine: String::new(),
+                database: "fixture".to_owned(),
+                schema: Some(schema.to_owned()),
+            }),
+        };
+        let legacy_inventory = |catalog: &TransferCatalog| {
+            catalog
+                .tables
+                .iter()
+                .map(|name| {
+                    table(
+                        catalog
+                            .sql_scope
+                            .as_ref()
+                            .and_then(|scope| scope.schema.as_deref()),
+                        name,
+                    )
+                })
+                .collect::<Vec<_>>()
+        };
+        for (source_schema, target_schema) in [
+            (Some("public"), Some("dest")),
+            (Some(" qa "), Some("dest")),
+            (Some("s"), None),
+            (None, None),
+            (Some("   "), Some("dotted.schema")),
+        ] {
+            let source = catalog(
+                source_schema,
+                &["a", "qa.a", "Z", "z", "Å", "å", "", "dup", "dup"],
+            );
+            let target = catalog(target_schema, &["a", "s.dup", "Z", "z", "target_only"]);
+            let expected = merge_schema_diff_table_picks(
+                &legacy_inventory(&source),
+                &legacy_inventory(&target),
+                "",
+                "",
+            );
+            assert_eq!(merge_catalog_table_picks(&source, &target), expected);
+        }
+
+        let source = catalog(Some("s"), &["Z", "z", "dup"]);
+        let target = catalog(None, &["s.dup", "Z", "z"]);
+        let picks = merge_catalog_table_picks(&source, &target);
+        assert_eq!(
+            picks
+                .iter()
+                .map(|pick| pick.name.as_str())
+                .collect::<Vec<_>>(),
+            ["s.dup", "s.dup", "s.Z", "s.z"]
+        );
+        assert_eq!(picks[0].origin, TablePickOriginVm::SourceOnly);
+        assert_eq!(picks[1].origin, TablePickOriginVm::TargetOnly);
+        assert!(picks[0].enabled);
+        assert!(!picks[1].enabled);
     }
 
     #[test]

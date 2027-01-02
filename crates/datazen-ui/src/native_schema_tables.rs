@@ -3,7 +3,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use datazen_ui_api::{
     native_schema_config::catalog_table,
     native_schema_deploy::SchemaEndpoints,
-    native_transfer::{NativeSchemaDiff, TransferCatalog},
+    native_transfer::NativeSchemaDiff,
     AdapterJob,
 };
 
@@ -11,8 +11,7 @@ use crate::{
     native_transfer_state::{MigrationStep, NativeTool, NativeTransferState},
     state_def::AppState,
     views::schema_diff::schema_diff_table_names::{
-        merge_schema_diff_table_picks, SchemaDiffTablePickVm, TableInfoVm, TablePickOriginVm,
-        TableTypeVm,
+        merge_catalog_table_picks, SchemaDiffTablePickVm, TablePickOriginVm,
     },
 };
 
@@ -38,23 +37,6 @@ impl SchemaTables {
     }
 }
 
-fn catalog_inventory(catalog: &TransferCatalog) -> Vec<TableInfoVm> {
-    let schema = catalog
-        .sql_scope
-        .as_ref()
-        .and_then(|scope| scope.schema.clone());
-    catalog
-        .tables
-        .iter()
-        .map(|table| TableInfoVm {
-            name: table.clone(),
-            schema: schema.clone(),
-            table_type: TableTypeVm::Table,
-            row_count: None,
-        })
-        .collect()
-}
-
 impl NativeTransferState {
     pub(crate) fn schema_table_picks(&self) -> Vec<SchemaDiffTablePickVm> {
         if self.schema_endpoints().is_none() || self.schema_config.importing() {
@@ -68,12 +50,7 @@ impl NativeTransferState {
         else {
             return Vec::new();
         };
-        let mut picks = merge_schema_diff_table_picks(
-            &catalog_inventory(source),
-            &catalog_inventory(target),
-            "",
-            "",
-        );
+        let mut picks = merge_catalog_table_picks(source, target);
         for pick in &mut picks {
             if let Some(selected) = &self.schema_tables.selected {
                 pick.enabled = selected.contains(&pick.name);
