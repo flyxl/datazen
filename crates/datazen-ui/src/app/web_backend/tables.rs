@@ -295,50 +295,49 @@ fn decode_catalog(source: DatabaseReply) -> Result<(DatabaseNode, Vec<RelationRe
         schemas,
         relations,
     } = source;
-    let mut identities = Vec::new();
-    let mut labels: BTreeMap<String, (Option<String>, usize)> = BTreeMap::new();
+    let mut labels: BTreeMap<&str, (Option<&str>, usize)> = BTreeMap::new();
     let mut nodes = Vec::new();
-    for schema in schemas {
-        if schema.is_empty() || labels.contains_key(&schema) {
+    for schema in &schemas {
+        if schema.is_empty() || labels.contains_key(schema.as_str()) {
             return Err(INVALID_CATALOG.into());
         }
-        labels.insert(schema.clone(), (Some(schema.clone()), nodes.len()));
-        nodes.push(empty_schema(schema));
+        labels.insert(schema.as_str(), (Some(schema.as_str()), nodes.len()));
+        nodes.push(empty_schema(schema.clone()));
     }
     let mut names = BTreeSet::new();
-    for RelationReply { relation, kind } in relations {
+    for RelationReply { relation, kind } in &relations {
         if relation.database != database
             || relation.name.is_empty()
             || relation.schema.as_deref() == Some("")
-            || !names.insert((relation.schema.clone(), relation.name.clone()))
+            || !names.insert((relation.schema.as_deref(), relation.name.as_str()))
         {
             return Err(INVALID_CATALOG.into());
         }
-        let label = schema_label(&relation);
-        let (schema, index) = labels.entry(label.into()).or_insert_with(|| {
+        let label = schema_label(relation);
+        let (schema, index) = labels.entry(label).or_insert_with(|| {
             let index = nodes.len();
             nodes.push(empty_schema(label.into()));
-            (relation.schema.clone(), index)
+            (relation.schema.as_deref(), index)
         });
         let node = &mut nodes[*index];
-        if *schema != relation.schema {
+        if *schema != relation.schema.as_deref() {
             if !node.tables.is_empty() || !node.views.is_empty() {
                 return Err(INVALID_CATALOG.into());
             }
-            *schema = relation.schema.clone();
+            *schema = relation.schema.as_deref();
         }
         match kind {
             TableType::Table | TableType::SystemTable => node.tables.push(relation.name.clone()),
             TableType::View | TableType::MaterializedView => node.views.push(relation.name.clone()),
         }
-        identities.push(relation);
     }
+    drop((labels, names));
     Ok((
         DatabaseNode {
             name: database,
             schemas: nodes,
         },
-        identities,
+        relations.into_iter().map(|reply| reply.relation).collect(),
     ))
 }
 
@@ -541,6 +540,52 @@ mod tests {
         )
         .expect("valid request");
         assert_eq!(request["context"]["schema"], Value::Null);
+    }
+
+    #[test]
+    fn catalog_grouping_preserves_raw_identity_order_and_refuses_ambiguous_labels() {
+        let relation = |schema: Option<&str>, name: &str, kind: &str| {
+            json!({"ref":{"database":"db","schema":schema,"name":name},"kind":kind})
+        };
+        let rows = vec![
+            relation(None, "same.name", "systemTable"),
+            relation(Some("a.b"), "same.name", "view"),
+            relation(Some("a.b"), "another", "materializedView"),
+            relation(Some(" extra "), "literal.dot", "table"),
+            relation(Some("a.b"), "first-table", "table"),
+            relation(None, "last", "view"),
+        ];
+        let raw = json!({"database":"db","schemas":["declared empty","db","a.b"],"relations":rows});
+        let decode = |raw| decode_catalog(serde_json::from_value(raw).unwrap());
+        let (catalog, identities) = decode(raw.clone()).unwrap();
+        assert_eq!(catalog, DatabaseNode {
+            name: "db".into(),
+            schemas: vec![
+                empty_schema("declared empty".into()),
+                SchemaNode {name:"db".into(), tables:vec!["same.name".into()], views:vec!["last".into()]},
+                SchemaNode {name:"a.b".into(), tables:vec!["first-table".into()], views:vec!["same.name".into(),"another".into()]},
+                SchemaNode {name:" extra ".into(), tables:vec!["literal.dot".into()], views:vec![]},
+            ],
+        });
+        assert_eq!(identities, raw["relations"].as_array().unwrap().iter()
+            .map(|row| serde_json::from_value::<RelationRef>(row["ref"].clone()).unwrap())
+            .collect::<Vec<_>>());
+        let mut wrong = raw.clone();
+        wrong["relations"][0]["ref"]["database"] = json!("another-db");
+        let mut bad_name = raw.clone();
+        bad_name["relations"][0]["ref"]["name"] = json!("");
+        let mut bad_schema = raw.clone();
+        bad_schema["relations"][0]["ref"]["schema"] = json!("");
+        for invalid in [
+            wrong, bad_name, bad_schema,
+            json!({"database":"db","schemas":["a","a"],"relations":[]}),
+            json!({"database":"db","schemas":[""],"relations":[]}),
+            json!({"database":"db","schemas":[],"relations":[relation(None,"a","view"),relation(None,"a","table")]}),
+            json!({"database":"db","schemas":["db"],"relations":[relation(None,"a","table"),relation(Some("db"),"b","view")]}),
+            json!({"database":"db","schemas":["db"],"relations":[relation(Some("db"),"b","view"),relation(None,"a","table")]}),
+        ] {
+            assert_eq!(decode(invalid).unwrap_err(), INVALID_CATALOG);
+        }
     }
 
     #[test]
