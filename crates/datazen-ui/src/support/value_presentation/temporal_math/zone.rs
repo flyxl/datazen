@@ -11,7 +11,7 @@ use chrono_tz::{Tz, TZ_VARIANTS};
 const DAY_MS: i64 = 86_400_000;
 
 /// Mathematical modulo, always non-negative: `positive_mod(-1235, 1000) == 765`.
-fn positive_mod(value: i64, modulus: i64) -> i64 {
+pub(super) fn positive_mod(value: i64, modulus: i64) -> i64 {
     ((value % modulus) + modulus) % modulus
 }
 

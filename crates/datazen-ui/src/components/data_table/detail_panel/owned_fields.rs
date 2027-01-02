@@ -1,7 +1,7 @@
 //! Proven native and retained-result field rendering and edit/Quick Look controls.
 use super::{
     owned_column_presentation, DetailPanel, BUTTON_PAD, EDITOR_MIN_H, FIELD_GAP, FIELD_ICON,
-    FIELD_LABEL_GAP, FIELD_PAD_X, FIELD_PAD_Y, INPUT_PAD_X, INPUT_PAD_Y, PRE_MAX_H,
+    FIELD_LABEL_GAP, FIELD_PAD_X, FIELD_PAD_Y, HEADER_GAP, INPUT_PAD_X, INPUT_PAD_Y, PRE_MAX_H,
 };
 use crate::icons::ICON_MAXIMIZE_2;
 use crate::support::data_type_colors::data_type_color;

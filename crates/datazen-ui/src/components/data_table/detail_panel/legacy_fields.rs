@@ -6,7 +6,7 @@ use super::super::{
 use super::{
     blob_line, commit_field_edit, displayed_text, field_facts, filtered_columns, DetailPanel,
     FieldCommit, FieldFacts, BUTTON_PAD, EDITOR_MIN_H, FIELD_GAP, FIELD_ICON, FIELD_LABEL_GAP,
-    FIELD_PAD_X, FIELD_PAD_Y, INPUT_H, INPUT_PAD_X, INPUT_PAD_Y, PRE_MAX_H,
+    FIELD_PAD_X, FIELD_PAD_Y, HEADER_GAP, INPUT_H, INPUT_PAD_X, INPUT_PAD_Y, PRE_MAX_H,
 };
 use crate::icons::ICON_MAXIMIZE_2;
 use crate::support::{data_type_colors::data_type_color, to_edit_string::to_edit_string};
