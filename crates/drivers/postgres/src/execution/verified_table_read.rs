@@ -45,7 +45,9 @@ impl PostgresDriver {
             .begin_with("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY")
             .await
             .map_err(|_| unavailable())?;
-        sqlx::query(&format!("LOCK TABLE {exact} IN ACCESS SHARE MODE"))
+        let result = async {
+            sqlx::query("SET LOCAL lock_timeout = '5s'").execute(&mut *transaction).await.map_err(|_| unavailable())?;
+        sqlx::query(&format!("LOCK TABLE {exact} IN SHARE UPDATE EXCLUSIVE MODE"))
             .execute(&mut *transaction)
             .await
             .map_err(|_| unavailable())?;
@@ -74,29 +76,18 @@ impl PostgresDriver {
             .table_schema_exact_on_connection(&mut transaction, table, Some(schema))
             .await?;
         read.require_schema(&before)?;
-        if let Err(error) = Self::stream_statement_with_null_provenance(
-            &mut transaction,
-            read.sql,
-            None,
-            0,
-            &callback,
-            true,
-            Some(read.cancelled),
-        )
-        .await
-        {
-            transaction.rollback().await.map_err(|_| unavailable())?;
-            return Err(error);
-        }
-        if read.check_cancel().is_err() {
-            transaction.rollback().await.map_err(|_| unavailable())?;
-            return Err(DriverError::QueryCancelled);
-        }
+        Self::stream_statement_with_null_provenance(
+            &mut transaction, read.sql, None, 0, &callback, true, Some(read.cancelled),
+        ).await?;
+        read.check_cancel()?;
         let after = self
             .table_schema_exact_on_connection(&mut transaction, table, Some(schema))
             .await?;
         read.require_schema(&after)?;
+            Ok::<(), DriverError>(())
+        }.await;
         transaction.rollback().await.map_err(|_| unavailable())?;
+        result?;
         callback(QueryStreamEvent::Done {
             total_time_ms: start.elapsed().as_millis() as u64,
         });

@@ -68,29 +68,27 @@ pub(super) async fn stream(
     read.check_cancel()?;
     let start = Instant::now();
     let mut transaction = connection.begin().await.map_err(|_| unavailable())?;
-    let before = table_schema_on(driver, &mut transaction, database, table).await?;
-    read.require_schema(&before)?;
-    if let Err(error) = SqliteDriver::stream_statement_on(
-        &mut transaction,
-        read.sql,
-        None,
-        0,
-        &callback,
-        true,
-        Some(read.cancelled),
-    )
-    .await
-    {
-        transaction.rollback().await.map_err(|_| unavailable())?;
-        return Err(error);
+    let result = async {
+        let before = table_schema_on(driver, &mut transaction, database, table).await?;
+        read.require_schema(&before)?;
+        SqliteDriver::stream_statement_on(
+            &mut transaction,
+            read.sql,
+            None,
+            0,
+            &callback,
+            true,
+            Some(read.cancelled),
+        )
+        .await?;
+        read.check_cancel()?;
+        let after = table_schema_on(driver, &mut transaction, database, table).await?;
+        read.require_schema(&after)?;
+        Ok::<(), DriverError>(())
     }
-    if read.check_cancel().is_err() {
-        transaction.rollback().await.map_err(|_| unavailable())?;
-        return Err(DriverError::QueryCancelled);
-    }
-    let after = table_schema_on(driver, &mut transaction, database, table).await?;
-    read.require_schema(&after)?;
+    .await;
     transaction.rollback().await.map_err(|_| unavailable())?;
+    result?;
     callback(QueryStreamEvent::Done {
         total_time_ms: start.elapsed().as_millis() as u64,
     });
