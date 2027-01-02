@@ -372,10 +372,18 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
             on_type_scope: Some(Rc::new(|state, scope| {
                 state.native_value_search.vm.type_scope = scope
             })),
-            on_toggle_target: Some(Rc::new(|state, key| {
-                let selected = &mut state.native_value_search.vm.selected_keys;
-                if !selected.remove(&key) {
-                    selected.insert(key);
+            on_toggle_target: Some(Rc::new(|state, target| {
+                if !state.navigator_value_search_is_current() {
+                    return;
+                }
+                let vm = &mut state.native_value_search.vm;
+                if !vm.tables.iter().any(|table| {
+                    table.table_type == "table" && table.name == target.table && table.schema == target.schema
+                }) {
+                    return;
+                }
+                if !vm.selected_keys.remove(&target) {
+                    vm.selected_keys.insert(target);
                 }
             })),
             on_toggle_summary: Some(Rc::new(|state, errors| {

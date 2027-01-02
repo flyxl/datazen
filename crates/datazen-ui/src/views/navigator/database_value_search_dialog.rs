@@ -102,7 +102,7 @@ pub fn database_value_search_dialog<S: 'static>(
         SearchScope::All => all_targets.clone(),
         SearchScope::Selected => all_targets
             .iter()
-            .filter(|target| vm.selected_keys.contains(&target_key(target)))
+            .filter(|target| vm.selected_keys.contains(*target))
             .cloned()
             .collect(),
     };
@@ -332,16 +332,16 @@ pub fn database_value_search_dialog<S: 'static>(
             typography::caption(k, t("valueSearch.pickerEmpty")).key("value-search-picker-empty")
         });
         for target in rows {
-            let key = target_key(target);
+            let key = value_search_model::target_widget_key(target.schema.as_deref(), &target.table);
             let mut option = Checkbox::new(
                 format!("value-search-table-option-{key}"),
-                vm.selected_keys.contains(&key),
+                vm.selected_keys.contains(target),
             )
-            .label(key.clone())
+            .label(target_key(target))
             .disabled(busy);
             if let Some(on_toggle_target) = host.on_toggle_target.clone() {
-                let toggle_key = key.clone();
-                option = option.on_toggle(move |s: &mut S| on_toggle_target(s, toggle_key.clone()));
+                let toggle_target = (*target).clone();
+                option = option.on_toggle(move |s: &mut S| on_toggle_target(s, toggle_target.clone()));
             }
             options = options.child(option.build(k));
         }
@@ -539,10 +539,7 @@ fn result_row<S: 'static>(
     host: &ValueSearchHostPort<S>,
 ) -> El {
     let k = kit(dark);
-    let key = target_key(&SearchTarget {
-        table: result.table.clone(),
-        schema: result.schema.clone(),
-    });
+    let key = value_search_model::target_widget_key(result.schema.as_deref(), &result.table);
     let variant = if likely { "top-" } else { "" };
     let row_el = layout::flexible_row(format!("value-search-{variant}result-{key}"))
         .h(36.0)

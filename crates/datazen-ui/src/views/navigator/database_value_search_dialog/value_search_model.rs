@@ -124,7 +124,7 @@ crate::state_macros::named_enum! {
     pub fn status_key;
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct SearchTarget {
     pub table: String,
     pub schema: Option<String>,
@@ -135,6 +135,34 @@ pub fn target_key(target: &SearchTarget) -> String {
         Some(schema) if !schema.is_empty() => format!("{schema}.{}", target.table),
         _ => target.table.clone(),
     }
+}
+
+pub(super) fn target_widget_key(schema: Option<&str>, table: &str) -> String {
+    fn simple(value: &str) -> bool {
+        !value.is_empty()
+            && value.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
+    }
+    if simple(table) && schema.is_none_or(simple) {
+        return schema.map_or_else(|| table.to_owned(), |schema| format!("{schema}.{table}"));
+    }
+    fn append_hex(key: &mut String, value: &str) {
+        const HEX: &[u8; 16] = b"0123456789abcdef";
+        for byte in value.bytes() {
+            key.push(HEX[(byte >> 4) as usize] as char);
+            key.push(HEX[(byte & 15) as usize] as char);
+        }
+    }
+    let mut key = match schema {
+        Some(schema) => {
+            let mut key = String::from("~s");
+            append_hex(&mut key, schema);
+            key
+        }
+        None => String::from("~n"),
+    };
+    key.push('-');
+    append_hex(&mut key, table);
+    key
 }
 
 #[derive(Clone, Debug)]
@@ -219,7 +247,7 @@ crate::state_macros::state_with_defaults! {
         pub on_mode: Option<Rc<dyn Fn(&mut S, ValueSearchMode) + 'static>>,
         pub on_scope: Option<Rc<dyn Fn(&mut S, SearchScope) + 'static>>,
         pub on_type_scope: Option<Rc<dyn Fn(&mut S, TypeScope) + 'static>>,
-        pub on_toggle_target: Option<Rc<dyn Fn(&mut S, String) + 'static>>,
+        pub on_toggle_target: Option<Rc<dyn Fn(&mut S, SearchTarget) + 'static>>,
         pub on_toggle_summary: Option<Rc<dyn Fn(&mut S, bool) + 'static>>,
         pub value_edit: Option<Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut TextEdit + 'static>>,
         pub picker_filter_edit: Option<Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut TextEdit + 'static>>,
@@ -238,7 +266,7 @@ crate::state_macros::state_with_defaults! {
         pub value: TextEdit = TextEdit::new(String::new()),
         pub mode: ValueSearchMode = ValueSearchMode::Contains,
         pub scope: SearchScope = SearchScope::All,
-        pub selected_keys: BTreeSet<String> = BTreeSet::new(),
+        pub selected_keys: BTreeSet<SearchTarget> = BTreeSet::new(),
         pub picker_filter: TextEdit = TextEdit::new(String::new()),
         pub type_scope: TypeScope = TypeScope::Text,
         pub progress: Option<SearchProgress>,
@@ -254,4 +282,25 @@ pub fn is_busy(progress: Option<&SearchProgress>) -> bool {
         progress.map(|p| p.status),
         Some(SearchStatus::Running) | Some(SearchStatus::Paused)
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn value_search_widget_identity_is_injective_for_raw_pairs() {
+        assert_eq!(target_widget_key(Some("sales"), "orders"), "sales.orders");
+        assert_eq!(target_widget_key(None, "orders"), "orders");
+        assert_eq!(target_widget_key(Some("rune.qa"), "item"), "~s72756e652e7161-6974656d");
+        assert_eq!(target_widget_key(Some("rune"), "qa.item"), "~s72756e65-71612e6974656d");
+        let names = ["", "a", "a-b", "a.b", "b.c", "~n-61", "a#dup1", "a/b", "雪", "a\"b", "a\\b"];
+        let mut keys = BTreeSet::new();
+        for schema in std::iter::once(None).chain(names.iter().copied().map(Some)) {
+            for table in names {
+                assert!(keys.insert(target_widget_key(schema, table)), "collision for {schema:?}/{table:?}");
+            }
+        }
+        assert_eq!(keys.len(), (names.len() + 1) * names.len());
+    }
 }
