@@ -8,6 +8,7 @@ use super::*;
 
 mod cells;
 mod filters;
+mod presentation_owner;
 
 fn customer_table() -> AppState {
     customer_table_with_copy_data(false)
