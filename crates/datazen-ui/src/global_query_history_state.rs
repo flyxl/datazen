@@ -2,17 +2,14 @@
 use crate::components::history::global_query_history_dialog::visible_entries;
 use datazen_ui_api::native_navigator_objects::Attachment;
 use datazen_ui_api::native_query_retention::{Nonce, Owner};
-use datazen_ui_api::{
-    AdapterJob, GlobalQueryHistoryEpoch, GlobalQueryHistoryOrder, GlobalQueryHistoryPage,
-    GlobalQueryHistoryRequest,
-};
+use datazen_ui_api::{AdapterJob, GlobalQueryHistoryEpoch, GlobalQueryHistoryPage};
 use rune::{El, TextEdit};
 
 use crate::components::history::{
     global_query_history_dialog::{
         GlobalHistoryEntry, GlobalHistoryVm, GlobalQueryHistoryDialog, HistoryPageVm,
     },
-    HistoryConnectionOption, HistoryFilterOpen, HistoryQueryState, HistoryRange, HistorySort,
+    HistoryConnectionOption, HistoryFilterOpen, HistoryQueryState,
 };
 use crate::{state_def::AppState, types::Section};
 
@@ -244,28 +241,7 @@ impl AppState {
         let history = &mut self.query.global_query_history;
         let epoch = history.invalidate();
         let query = &history.vm.query;
-        let optional = |text: &str| {
-            let text = text.trim();
-            (!text.is_empty()).then(|| text.to_owned())
-        };
-        let request = GlobalQueryHistoryRequest {
-            connection_id: (query.connection_id != "all").then(|| query.connection_id.clone()),
-            database: optional(&query.database),
-            schema: optional(&query.schema),
-            search: query.search.clone(),
-            range_days: match query.range {
-                HistoryRange::All => None,
-                HistoryRange::Today => Some(1),
-                HistoryRange::D7 => Some(7),
-                HistoryRange::D30 => Some(30),
-                HistoryRange::D90 => Some(90),
-            },
-            order: match query.sort {
-                HistorySort::Recent => GlobalQueryHistoryOrder::Recent,
-                HistorySort::Oldest => GlobalQueryHistoryOrder::Oldest,
-                HistorySort::Slowest => GlobalQueryHistoryOrder::Slowest,
-            },
-        };
+        let request = crate::components::history::history_query::build_history_request(query);
         history.vm.page = HistoryPageVm::default();
         history.vm.error = None;
         history.vm.error_key = None;

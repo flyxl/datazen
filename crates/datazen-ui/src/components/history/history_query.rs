@@ -3,47 +3,32 @@ use crate::components::history::history_entry_card::HistoryEntryVm;
 use crate::components::history::history_filter_bar::{
     HistoryQueryState, HistoryRange, HistorySort, HistoryStatus,
 };
-use crate::support::formatters::iso_from_epoch_millis;
+use datazen_ui_api::{GlobalQueryHistoryOrder, GlobalQueryHistoryRequest};
 use std::fmt::Write;
 
-fn range_days(range: HistoryRange) -> Option<i64> {
-    match range {
-        HistoryRange::All => None,
-        HistoryRange::Today => Some(1),
-        HistoryRange::D7 => Some(7),
-        HistoryRange::D30 => Some(30),
-        HistoryRange::D90 => Some(90),
+pub(crate) fn build_history_request(query: &HistoryQueryState) -> GlobalQueryHistoryRequest {
+    let optional = |text: &str| {
+        let text = text.trim();
+        (!text.is_empty()).then(|| text.to_owned())
+    };
+    GlobalQueryHistoryRequest {
+        connection_id: (query.connection_id != "all").then(|| query.connection_id.clone()),
+        database: optional(&query.database),
+        schema: optional(&query.schema),
+        search: query.search.clone(),
+        range_days: match query.range {
+            HistoryRange::All => None,
+            HistoryRange::Today => Some(1),
+            HistoryRange::D7 => Some(7),
+            HistoryRange::D30 => Some(30),
+            HistoryRange::D90 => Some(90),
+        },
+        order: match query.sort {
+            HistorySort::Recent => GlobalQueryHistoryOrder::Recent,
+            HistorySort::Oldest => GlobalQueryHistoryOrder::Oldest,
+            HistorySort::Slowest => GlobalQueryHistoryOrder::Slowest,
+        },
     }
-}
-
-pub fn range_since_iso(range: HistoryRange, now_ms: i64) -> Option<String> {
-    range_days(range).map(|days| iso_from_epoch_millis(now_ms - days * 86_400_000))
-}
-
-pub fn build_history_args(state: &HistoryQueryState, limit: i64, now_ms: i64) -> serde_json::Value {
-    let search = state.search.trim();
-    let database = state.database.trim();
-    let schema = state.schema.trim();
-    serde_json::json!({
-        "limit": limit,
-        "connectionId": if state.connection_id == "all" { None } else { Some(&state.connection_id) },
-        "database": if database.is_empty() { None } else { Some(database) },
-        "schema": if schema.is_empty() { None } else { Some(schema) },
-        "search": if search.is_empty() { None } else { Some(search) },
-        "since": range_since_iso(state.range, now_ms),
-        "order": state.sort.as_value(),
-    })
-}
-
-pub fn apply_status_filter<'a, T>(
-    entries: &'a [T],
-    status: HistoryStatus,
-    success_of: impl Fn(&T) -> bool,
-) -> Vec<&'a T> {
-    entries
-        .iter()
-        .filter(|e| status_matches(status, || success_of(e)))
-        .collect()
 }
 
 pub(crate) fn status_matches(status: HistoryStatus, success: impl FnOnce() -> bool) -> bool {
@@ -60,10 +45,6 @@ pub fn is_truncated(entries_len: usize, total: usize) -> bool {
 
 pub fn truncation_notice(entries_len: usize, total: usize) -> Option<(usize, usize)> {
     is_truncated(entries_len, total).then_some((entries_len, total))
-}
-
-pub fn build_sql_export(entries: &[HistoryEntryVm], connection_name: Option<&str>) -> String {
-    build_sql_export_from_rows(entries, connection_name).1
 }
 
 pub(crate) fn build_sql_export_from_rows<'a>(
@@ -116,6 +97,7 @@ pub fn export_file_name(count: usize) -> String {
 #[cfg(test)]
 pub mod tests {
     use super::*;
+    use crate::components::history::global_query_history_dialog::visible_rows;
 
     fn entry(sql: &str) -> HistoryEntryVm {
         HistoryEntryVm {
@@ -134,43 +116,32 @@ pub mod tests {
         }
     }
 
-    const NOW_MS: i64 = 1_781_524_800_000;
-
     #[test]
     fn range_steps_back_the_right_number_of_days() {
-        assert_eq!(range_since_iso(HistoryRange::All, NOW_MS), None);
-        assert_eq!(
-            range_since_iso(HistoryRange::Today, NOW_MS).as_deref(),
-            Some("2026-06-14T12:00:00.000Z")
-        );
-        assert_eq!(
-            range_since_iso(HistoryRange::D7, NOW_MS).as_deref(),
-            Some("2026-06-08T12:00:00.000Z")
-        );
-        assert_eq!(
-            range_since_iso(HistoryRange::D30, NOW_MS).as_deref(),
-            Some("2026-05-16T12:00:00.000Z")
-        );
-        assert_eq!(
-            range_since_iso(HistoryRange::D90, NOW_MS).as_deref(),
-            Some("2026-03-17T12:00:00.000Z")
-        );
+        for (range, expected) in [
+            (HistoryRange::All, None),
+            (HistoryRange::Today, Some(1)),
+            (HistoryRange::D7, Some(7)),
+            (HistoryRange::D30, Some(30)),
+            (HistoryRange::D90, Some(90)),
+        ] {
+            let query = HistoryQueryState { range, ..Default::default() };
+            assert_eq!(build_history_request(&query).range_days, expected);
+        }
     }
 
     #[test]
     fn args_drop_sentinels_and_blanks() {
-        let args = build_history_args(&HistoryQueryState::default(), 200, NOW_MS);
         assert_eq!(
-            args,
-            serde_json::json!({
-                "limit": 200,
-                "connectionId": null,
-                "database": null,
-                "schema": null,
-                "search": null,
-                "since": null,
-                "order": "recent",
-            })
+            build_history_request(&HistoryQueryState::default()),
+            GlobalQueryHistoryRequest {
+                connection_id: None,
+                database: None,
+                schema: None,
+                search: String::new(),
+                range_days: None,
+                order: GlobalQueryHistoryOrder::Recent,
+            },
         );
     }
 
@@ -179,28 +150,31 @@ pub mod tests {
         let state = HistoryQueryState {
             connection_id: "c9".to_owned(),
             database: "  sales ".to_owned(),
-            schema: "public".to_owned(),
+            schema: " public ".to_owned(),
             search: "  users  ".to_owned(),
             range: HistoryRange::D7,
             sort: HistorySort::Slowest,
             ..HistoryQueryState::default()
         };
-        let args = build_history_args(&state, 50, NOW_MS);
-        assert_eq!(args["connectionId"], serde_json::json!("c9"));
-        assert_eq!(args["database"], serde_json::json!("sales"));
-        assert_eq!(args["schema"], serde_json::json!("public"));
-        assert_eq!(args["search"], serde_json::json!("users"));
-        assert_eq!(args["limit"], serde_json::json!(50));
-        assert_eq!(args["order"], serde_json::json!("slowest"));
-        assert_eq!(args["since"], serde_json::json!("2026-06-08T12:00:00.000Z"));
+        let request = build_history_request(&state);
+        assert_eq!(request.connection_id.as_deref(), Some("c9"));
+        assert_eq!(request.database.as_deref(), Some("sales"));
+        assert_eq!(request.schema.as_deref(), Some("public"));
+        assert_eq!(request.search, "  users  ");
+        assert_eq!(request.order, GlobalQueryHistoryOrder::Slowest);
+        assert_eq!(request.range_days, Some(7));
         let blank = HistoryQueryState {
+            database: "   ".to_owned(),
+            schema: "  ".to_owned(),
             search: "   ".to_owned(),
+            sort: HistorySort::Oldest,
             ..HistoryQueryState::default()
         };
-        assert_eq!(
-            build_history_args(&blank, 10, NOW_MS)["search"],
-            serde_json::json!(null)
-        );
+        let request = build_history_request(&blank);
+        assert_eq!(request.database, None);
+        assert_eq!(request.schema, None);
+        assert_eq!(request.search, "   ");
+        assert_eq!(request.order, GlobalQueryHistoryOrder::Oldest);
     }
 
     #[test]
@@ -215,18 +189,16 @@ pub mod tests {
             entry("c"),
         ];
         assert_eq!(
-            apply_status_filter(&rows, HistoryStatus::All, |e| e.record.success).len(),
+            visible_rows(&rows, HistoryStatus::All).count(),
             3
         );
         let success_sql: Vec<&str> =
-            apply_status_filter(&rows, HistoryStatus::Success, |e| e.record.success)
-                .iter()
+            visible_rows(&rows, HistoryStatus::Success)
                 .map(|e| e.record.sql.as_str())
                 .collect();
         assert_eq!(success_sql, vec!["a", "c"]);
         let failed: Vec<&str> =
-            apply_status_filter(&rows, HistoryStatus::Failed, |e| e.record.success)
-                .iter()
+            visible_rows(&rows, HistoryStatus::Failed)
                 .map(|e| e.record.sql.as_str())
                 .collect();
         assert_eq!(failed, vec!["b"]);
@@ -244,7 +216,7 @@ pub mod tests {
 
     #[test]
     fn sql_export_terminates_annotates_and_preserves_order() {
-        assert_eq!(build_sql_export(&[], None), "");
+        assert_eq!(build_sql_export_from_rows(&[], None), (0, String::new()));
         let rows = vec![
             {
                 let mut row = entry("SELECT 1");
@@ -257,23 +229,24 @@ pub mod tests {
                 row
             },
         ];
-        let sql = build_sql_export(&rows, Some("local-pg"));
+        let (count, sql) = build_sql_export_from_rows(&rows, Some("local-pg"));
+        assert_eq!(count, 2);
         let lines: Vec<&str> = sql.split('\n').collect();
         assert_eq!(lines[0], "-- local-pg");
         assert!(sql.find("SELECT 1").unwrap_or(0) < sql.find("SELECT 2").unwrap_or(0));
         assert!(sql.contains("SELECT 1;"));
         assert!(sql.contains("2026-01-02"));
-        assert!(build_sql_export(&[entry("SELECT 1;")], None).contains("SELECT 1;\n"));
-        assert!(build_sql_export(&[entry("SELECT 1")], None).contains("SELECT 1;\n"));
-        assert!(!build_sql_export(&[entry("SELECT 1;   ")], None).contains("SELECT 1;;"));
-        assert!(build_sql_export(&[entry("SELECT 1 ;")], None).contains("SELECT 1 ;"));
+        assert!(build_sql_export_from_rows(&[entry("SELECT 1;")], None).1.contains("SELECT 1;\n"));
+        assert!(build_sql_export_from_rows(&[entry("SELECT 1")], None).1.contains("SELECT 1;\n"));
+        assert!(!build_sql_export_from_rows(&[entry("SELECT 1;   ")], None).1.contains("SELECT 1;;"));
+        assert!(build_sql_export_from_rows(&[entry("SELECT 1 ;")], None).1.contains("SELECT 1 ;"));
         let mut failed = entry("SELECT bad");
         failed.record.success = false;
-        assert!(build_sql_export(&[failed], None).contains("FAILED"));
+        assert!(build_sql_export_from_rows(&[failed], None).1.contains("FAILED"));
         let mut no_db = entry("SELECT 1");
         no_db.record.database = Some(String::new());
-        assert!(build_sql_export(&[no_db], None).contains("default"));
-        assert!(build_sql_export(&[entry("SELECT 1")], None).starts_with("-- 2026-01-01"));
+        assert!(build_sql_export_from_rows(&[no_db], None).1.contains("default"));
+        assert!(build_sql_export_from_rows(&[entry("SELECT 1")], None).1.starts_with("-- 2026-01-01"));
     }
 
     #[test]
