@@ -86,6 +86,7 @@ async fn create_binds_the_acl_from_the_request_context() {
         .describe(&ctx("org-a", "user-1"), artifact_id)
         .await
         .expect("describe during writing");
+    assert_eq!(meta.target_fingerprint, spec().target_fingerprint);
     assert_eq!(meta.lifecycle, ArtifactLifecycle::Writing);
     assert_eq!(meta.result_completeness, ResultCompleteness::Pending);
     assert_eq!(
@@ -141,10 +142,21 @@ async fn published_chunks_are_readable_before_finalization_and_immutable() {
         .await;
     assert!(matches!(outcome, Err(PortError::CasConflict { .. })));
 
-    artifacts
+    let second = artifacts
         .append_chunk(&mut writer, ChunkPayload::new(vec![4, 5]))
         .await
         .expect("second chunk");
+    assert_eq!(second.get(), 1);
+    let chunk = artifacts
+        .read_chunk(&context, artifact_id.clone(), second)
+        .await
+        .expect("second published chunk");
+    assert_eq!(chunk.offset.get(), 3);
+    assert_eq!(chunk.bytes, vec![4, 5]);
+    let meta = artifacts.describe(&context, artifact_id.clone()).await.unwrap();
+    assert_eq!(meta.target_fingerprint, spec().target_fingerprint);
+    assert_eq!(meta.published_chunk_count.get(), 2);
+    assert_eq!(meta.published_byte_size.get(), 5);
     let range = artifacts
         .read_range(&context, artifact_id.clone(), ByteRange::from(0))
         .await
@@ -172,6 +184,12 @@ async fn finalize_completes_and_export_flows_through_the_authorized_path_only() 
 
     let finished = artifacts.finalize(writer.clone()).await.expect("finalize");
     assert_eq!(finished, artifact_id);
+    let meta = artifacts.describe(&context, artifact_id.clone()).await.unwrap();
+    assert_eq!(meta.artifact_id, artifact_id);
+    assert_eq!(meta.target_fingerprint, spec().target_fingerprint);
+    assert_eq!(meta.lifecycle, ArtifactLifecycle::Complete);
+    assert_eq!(meta.total_chunks.unwrap().get(), 2);
+    assert_eq!(meta.published_byte_size.get(), 3);
 
     // 终结后的 writer 句柄作废。
     let outcome = artifacts

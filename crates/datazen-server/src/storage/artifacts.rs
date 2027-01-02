@@ -65,7 +65,6 @@ pub struct ServerArtifacts {
 /// 由 SQL 谓词与墓碑查询各自取用，不重复存进结构体。
 struct ArtifactRow {
     delegated_execution: bool,
-    fingerprint: String,
     expires_epoch: u64,
     metadata: ArtifactMetadata,
     sizes: Vec<u64>,
@@ -189,11 +188,10 @@ fn row_from_row(row: &Row<'_>) -> rusqlite::Result<ArtifactRow> {
 
     Ok(ArtifactRow {
         delegated_execution: delegated != 0,
-        fingerprint: fingerprint.clone(),
         expires_epoch: expires_epoch.max(0) as u64,
         metadata: ArtifactMetadata {
-            target_fingerprint: fingerprint.clone(),
-            artifact_id: ArtifactId::new(&artifact_id),
+            target_fingerprint: fingerprint,
+            artifact_id: ArtifactId::new(artifact_id),
             lifecycle,
             published_chunk_count: Counter::new(published_chunk_count.max(0) as u64),
             published_byte_size: Counter::new(published_byte_size.max(0) as u64),
@@ -262,7 +260,7 @@ impl ServerArtifacts {
                 .map_err(backend)?;
                 continue;
             }
-            let mut updated = row.metadata.clone();
+            let mut updated = row.metadata;
             if updated.lifecycle == ArtifactLifecycle::Writing {
                 updated.lifecycle = ArtifactLifecycle::Truncated;
                 updated.result_completeness = ResultCompleteness::Truncated;
@@ -519,7 +517,7 @@ impl ServerArtifacts {
         }
 
         let sizes_json = {
-            let mut sizes = row.sizes.clone();
+            let mut sizes = row.sizes;
             sizes.push(size);
             serde_json::to_string(&sizes).map_err(|_| backend("sizes serialization"))?
         };
@@ -557,10 +555,7 @@ impl ServerArtifacts {
         id: &ArtifactId,
     ) -> Result<ArtifactMetadata, PortError> {
         let conn = self.lock()?;
-        let row = Self::sync_visible(&conn, ctx, id)?;
-        let mut metadata = row.metadata.clone();
-        metadata.target_fingerprint = row.fingerprint.clone();
-        Ok(metadata)
+        Ok(Self::sync_visible(&conn, ctx, id)?.metadata)
     }
 
     fn sync_finish(
@@ -571,7 +566,7 @@ impl ServerArtifacts {
         let conn = self.lock()?;
         let tx = conn.unchecked_transaction().map_err(backend)?;
         let row = Self::sync_writer_row(&tx, &writer)?;
-        let mut metadata = row.metadata.clone();
+        let mut metadata = row.metadata;
         metadata.lifecycle = if reason.is_some() {
             ArtifactLifecycle::Truncated
         } else {
@@ -768,7 +763,7 @@ impl ServerArtifacts {
         let conn = self.lock()?;
         let tx = conn.unchecked_transaction().map_err(backend)?;
         let row = Self::sync_visible(&tx, ctx, id)?;
-        let mut metadata = row.metadata.clone();
+        let mut metadata = row.metadata;
         metadata.lifecycle = ArtifactLifecycle::Revoked;
         Self::sync_write_lifecycle(&tx, id.as_str(), &metadata, None)?;
         tx.commit().map_err(backend)?;
