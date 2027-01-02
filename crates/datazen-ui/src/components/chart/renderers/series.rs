@@ -29,6 +29,22 @@ pub fn js_string(n: f64) -> String {
     }
 }
 
+pub(super) fn slot_display(point: &ChartDataPoint, key: &str) -> String {
+    match point.get(key) {
+        Some(ChartValue::Text(s)) => s.clone(),
+        Some(ChartValue::Number(n)) => js_string(*n),
+        None | Some(ChartValue::Null) => String::new(),
+    }
+}
+
+pub(super) fn entry_line(name: &str, value: String) -> String {
+    if name.is_empty() {
+        value
+    } else {
+        format!("{name} : {value}")
+    }
+}
+
 pub fn to_number(v: &ChartValue) -> Option<f64> {
     match v {
         ChartValue::Number(n) => Some(*n),
@@ -340,3 +356,6 @@ pub(super) fn value_label(value: &ChartValue, use_log: bool, seams: &FormatSeams
         ChartValue::Null => String::new(),
     }
 }
+
+#[cfg(test)]
+mod tests;

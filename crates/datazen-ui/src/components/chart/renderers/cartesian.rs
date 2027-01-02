@@ -4,16 +4,17 @@ use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::rc::Rc;
 
-use rune::{canvas, el, Align, Color, LineCap, Shape};
+use rune::{el, Align, Color, LineCap, Shape};
 
 use super::super::chart_canvas::{ChartConfig, ChartDataPoint, ChartRenderContext, ChartValue};
 use super::super::log_scale_tooltip::{
     chart_payload, format_entry, LogScaleTooltip, LogScaleTooltipEntry,
 };
-use super::series::{js_string, to_number, FormatSeams, LogScaleHint, XTick, YTick};
+use super::primitives::{hit_target, layer, plain_tooltip_box, TOOLTIP_DX, TOOLTIP_DY};
+use super::series::{entry_line, slot_display, to_number, FormatSeams, LogScaleHint, XTick, YTick};
 
 const Y_AXIS_W: f32 = 60.0;
-const X_AXIS_H: f32 = 30.0;
+pub(super) const X_AXIS_H: f32 = 30.0;
 const LEGEND_H: f32 = 22.0;
 const LEGEND_GAP: f32 = 8.0;
 const LEGEND_ENTRY_GAP: f32 = 4.0;
@@ -21,8 +22,6 @@ const SWATCH: f32 = 8.0;
 const AXIS_LINE_W: f32 = 1.0;
 const GRID_LINE_W: f32 = 1.0;
 const GRID_OPACITY: f32 = 0.3;
-const TOOLTIP_DX: f32 = 2.0;
-const TOOLTIP_DY: f32 = 8.0;
 const Y_TICKS: usize = 5;
 const MAX_X_TICKS: usize = 8;
 
@@ -280,22 +279,54 @@ fn axes_shape(k: &Kit) -> Shape {
         )
 }
 
-fn entry_line(entry: &LogScaleTooltipEntry) -> String {
-    if entry.name.is_empty() {
-        entry.value.clone()
-    } else {
-        format!("{} : {}", entry.name, entry.value)
-    }
+pub(super) fn plot_frame(
+    plot: &'static str,
+    grid: &'static str,
+    axes: &'static str,
+    xs: &[f32],
+    ys: &[f32],
+    k: &Kit,
+    show_grid: bool,
+) -> El {
+    el().key(plot)
+        .flex_pane()
+        .child(layer(grid, grid_shape(xs, ys, k, show_grid)))
+        .child(layer(axes, axes_shape(k)))
 }
 
-fn plain_tooltip_box(key: &'static str, entries: &[LogScaleTooltipEntry], k: &Kit) -> El {
+pub(super) fn y_axis_labels<'a>(
+    key: &'static str,
+    labels: impl Iterator<Item = &'a str>,
+    k: &Kit,
+) -> El {
     col()
         .key(key)
-        .framed(k, k.radius.md, k.c.layer_01)
-        .children(entries.iter().enumerate().map(|(i, entry)| {
-            styled_text(entry_line(entry), k.ty.text_xsmall, k.c.text_strong)
-                .key(format!("{key}-item-{i}"))
+        .w(Y_AXIS_W)
+        .justify_between()
+        .children(labels.enumerate().map(|(t, label)| {
+            text(label.to_owned())
+                .key(format!("{key}-tick-{t}"))
+                .w_full()
+                .align(Align::End)
+                .font(k.ty.text_xsmall)
+                .color(k.c.text_muted)
+                .wrap()
         }))
+}
+
+pub(super) fn chart_frame(
+    root: &'static str,
+    plot_row: &'static str,
+    y_axis: El,
+    plot: El,
+    x_axis: El,
+) -> El {
+    crate::ui::layout::full_column(root)
+        .h_full()
+        .min_w(0.0)
+        .min_h(0.0)
+        .child(row().key(plot_row).flex_pane().child(y_axis).child(plot))
+        .child(row().child(el().w(Y_AXIS_W)).child(x_axis))
 }
 
 #[derive(Clone, Debug)]
@@ -321,22 +352,6 @@ pub(super) struct Frame<'a, T> {
 }
 
 impl<T> Frame<'_, T> {
-    pub fn plot(&self, k: &Kit, show_grid: bool) -> El {
-        el().key(self.keys.plot)
-            .flex_pane()
-            .child(
-                canvas(grid_shape(
-                    &self.plan.grid_xs,
-                    &self.plan.grid_ys,
-                    k,
-                    show_grid,
-                ))
-                .key(self.keys.grid)
-                .cover_parent(),
-            )
-            .child(canvas(axes_shape(k)).key(self.keys.axes).cover_parent())
-    }
-
     fn tooltip<'s>(
         &self,
         index: usize,
@@ -358,11 +373,7 @@ impl<T> Frame<'_, T> {
                 } else {
                     LogScaleTooltipEntry {
                         name: series.key.to_owned(),
-                        value: match point.get(series.key) {
-                            Some(ChartValue::Text(s)) => s.clone(),
-                            Some(ChartValue::Number(n)) => js_string(*n),
-                            _ => String::new(),
-                        },
+                        value: slot_display(point, series.key),
                     }
                 }
             })
@@ -370,7 +381,11 @@ impl<T> Frame<'_, T> {
         let body = if self.plan.log_hint.use_log {
             LogScaleTooltip::new(&entries).build(dark)
         } else {
-            plain_tooltip_box(self.keys.tooltip, &entries, k)
+            plain_tooltip_box(
+                self.keys.tooltip,
+                entries.into_iter().map(|entry| entry_line(&entry.name, entry.value)),
+                k,
+            )
         };
         body.absolute(TOOLTIP_DX, TOOLTIP_DY)
     }
@@ -384,19 +399,11 @@ impl<T> Frame<'_, T> {
         mut plot: El,
     ) -> El {
         let row_count = self.plan.chart_data.len();
-        let y_axis = col()
-            .key(self.keys.y_axis)
-            .w(Y_AXIS_W)
-            .justify_between()
-            .children(self.plan.y_ticks.iter().enumerate().map(|(t, tick)| {
-                text(tick.label.clone())
-                    .key(format!("{}-tick-{t}", self.keys.y_axis))
-                    .w_full()
-                    .align(Align::End)
-                    .font(k.ty.text_xsmall)
-                    .color(k.c.text_muted)
-                    .wrap()
-            }));
+        let y_axis = y_axis_labels(
+            self.keys.y_axis,
+            self.plan.y_ticks.iter().map(|tick| tick.label.as_str()),
+            k,
+        );
 
         let clear_state = Rc::clone(state);
         let mut zone = el().key(self.keys.hit_zone).cover_parent().on_hover_change(
@@ -421,18 +428,6 @@ impl<T> Frame<'_, T> {
         }
         plot = plot.child(zone);
 
-        let mut root = crate::ui::layout::full_column(self.keys.root)
-            .h_full()
-            .min_w(0.0)
-            .min_h(0.0)
-            .child(
-                row()
-                    .key(self.keys.plot_row)
-                    .flex_pane()
-                    .child(y_axis)
-                    .child(plot),
-            );
-
         let mut x_axis = row().key(self.keys.x_axis).h(X_AXIS_H).flex_width();
         for row in 0..row_count {
             let band = 1.0 / row_count as f32;
@@ -451,7 +446,7 @@ impl<T> Frame<'_, T> {
                 None => x_axis = x_axis.child(el().w_frac(band)),
             }
         }
-        root = root.child(row().child(el().w(Y_AXIS_W)).child(x_axis));
+        let mut root = chart_frame(self.keys.root, self.keys.plot_row, y_axis, plot, x_axis);
 
         root.push_if(self.plan.multi_series, || {
             self.legend_row::<S>(series, k, state)
@@ -465,19 +460,13 @@ impl<T> Frame<'_, T> {
         row: usize,
         state: &Rc<RefCell<EngineState>>,
     ) -> El {
-        let mut cell = el()
-            .key(format!("{}{row}", self.keys.hit_cell_prefix))
-            .a11y_hidden();
         let hover_state = Rc::clone(state);
-        cell = cell.on_hover(move |_s: &mut S| {
-            hover_state.borrow_mut().hovered = Some(row);
-        });
-        if let Some(on_click) = ctx.on_data_point_click.as_ref() {
-            let on_click = Rc::clone(on_click);
-            cell = cell.on_press(move |s: &mut S| on_click(s, row));
-        }
-
-        cell
+        hit_target(
+            ctx,
+            format!("{}{row}", self.keys.hit_cell_prefix),
+            Some(row),
+            move |_s| hover_state.borrow_mut().hovered = Some(row),
+        )
     }
 
     fn legend_row<'s, S: 'static>(

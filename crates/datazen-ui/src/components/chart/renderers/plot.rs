@@ -1,6 +1,6 @@
 
 use crate::ui::layout::Flexible;
-use rune::{canvas, Color, El, Shape};
+use rune::{Color, El, Shape};
 use rune_kit::Kit;
 use std::{cell::RefCell, collections::BTreeSet, marker::PhantomData, rc::Rc};
 
@@ -9,8 +9,8 @@ use super::super::chart_canvas::{
 };
 pub(super) use super::cartesian::ChartPlan;
 use super::cartesian::{
-    category_ticks, present_runs, x_fraction, x_tick_plan, y_fraction, y_tick_plan, EngineState,
-    Frame, FrameKeys, Series,
+    category_ticks, plot_frame, present_runs, x_fraction, x_tick_plan, y_fraction, y_tick_plan,
+    EngineState, Frame, FrameKeys, Series,
 };
 use super::series::{
     build_overlap_dash_map, dashed_segments, series_palette, FormatSeams, SeriesData,
@@ -149,7 +149,15 @@ impl<S: 'static, T: PlotSeries> ChartRenderer<S> for Renderer<T> {
             hovered,
             seams: &self.seams,
         };
-        let mut plot = frame.plot(k, ctx.config.show_grid);
+        let mut plot = plot_frame(
+            T::KEYS.plot,
+            T::KEYS.grid,
+            T::KEYS.axes,
+            &plan.grid_xs,
+            &plan.grid_ys,
+            k,
+            ctx.config.show_grid,
+        );
         for series in &plan.series {
             let entry = series.legend();
             if !entry.hidden {
@@ -162,9 +170,7 @@ impl<S: 'static, T: PlotSeries> ChartRenderer<S> for Renderer<T> {
     }
 }
 
-pub(super) fn layer(key: impl Into<String>, shape: Shape) -> El {
-    canvas(shape).key(key.into()).cover_parent()
-}
+pub(super) use super::primitives::layer;
 
 #[derive(Clone, Debug)]
 pub struct PathSeries {

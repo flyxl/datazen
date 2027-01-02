@@ -3,13 +3,16 @@ use crate::ui::prelude::*;
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use rune::{canvas, el, Shape};
+use rune::{el, Shape};
 
 use super::super::chart_canvas::{
     ChartConfig, ChartDataPoint, ChartRenderContext, ChartRenderer, ChartType, ChartValue,
     PlaceholderChartRenderer,
 };
-use super::series::{js_string, series_palette, to_number};
+use super::primitives::{
+    grid_center, hit_raster, hit_target, layer, plain_tooltip_box, TOOLTIP_DX, TOOLTIP_DY,
+};
+use super::series::{entry_line, js_string, series_palette, slot_display, to_number};
 
 
 pub const ROOT_KEY: &str = "pie-chart";
@@ -32,8 +35,6 @@ const LEGEND_ENTRY_GAP: f32 = 4.0;
 const SWATCH: f32 = 8.0;
 const LABEL_H: f32 = 18.0;
 const LABEL_GAP: f32 = 8.0;
-const TOOLTIP_DX: f32 = 2.0;
-const TOOLTIP_DY: f32 = 8.0;
 pub const HIT_GRID: usize = 16;
 const ARC_RESOLUTION: usize = 64;
 
@@ -89,11 +90,7 @@ pub fn pie_chart_plan(data: &[ChartDataPoint], config: &ChartConfig, dark: bool)
             (Some(v), Some(order)) if order.is_gt() && v > 0.0 => v / total * std::f64::consts::TAU,
             _ => 0.0,
         };
-        let name = match point.get(&name_key) {
-            Some(ChartValue::Text(s)) => s.clone(),
-            Some(ChartValue::Number(n)) => js_string(*n),
-            _ => String::new(),
-        };
+        let name = slot_display(point, &name_key);
         let label = match (config.show_values, v, total.partial_cmp(&0.0)) {
             (true, Some(v), Some(order)) if order.is_gt() && v > 0.0 => {
                 Some(format!("{}: {}%", name, round0(v / total * 100.0)))
@@ -154,27 +151,8 @@ fn tooltip_line(slice: &PieSlicePlan) -> String {
         Some(v) => js_string(v),
         None => String::new(),
     };
-    if slice.name.is_empty() {
-        value
-    } else {
-        format!("{} : {}", slice.name, value)
-    }
+    entry_line(&slice.name, value)
 }
-
-fn plain_tooltip_box(slice: &PieSlicePlan, k: &Kit) -> El {
-    col()
-        .key(TOOLTIP_KEY)
-        .framed(k, k.radius.md, k.c.layer_01)
-        .child(
-            styled_text(tooltip_line(slice), k.ty.text_xsmall, k.c.text_strong)
-                .key(format!("{TOOLTIP_KEY}-item-0")),
-        )
-}
-
-fn tooltip_el(slice: &PieSlicePlan, k: &Kit) -> El {
-    plain_tooltip_box(slice, k).absolute(TOOLTIP_DX, TOOLTIP_DY)
-}
-
 
 pub fn slice_at(plan: &PieChartPlan, x: f32, y: f32) -> Option<usize> {
     let dx = x as f64 - CENTER as f64;
@@ -204,27 +182,27 @@ fn hit_cell<S: 'static>(
     k: &Kit,
     state: &Rc<RefCell<EngineState>>,
 ) -> El {
-    let centre = [
-        (c as f32 + 0.5) / HIT_GRID as f32,
-        (r as f32 + 0.5) / HIT_GRID as f32,
-    ];
+    let centre = grid_center::<HIT_GRID>(r, c);
     let owner = slice_at(plan, centre[0], centre[1]);
-    let mut cell = el().key(format!("{HIT_CELL_PREFIX}{r}-{c}")).a11y_hidden();
     let hover_state = Rc::clone(state);
-    cell = cell.on_hover(move |_s: &mut S| {
-        let mut st = hover_state.borrow_mut();
-        st.hovered = owner;
-        st.hovered_cell = owner.map(|_| (r, c));
-    });
-    if let (Some(on_click), Some(row)) = (ctx.on_data_point_click.as_ref(), owner) {
-        let on_click = Rc::clone(on_click);
-        cell = cell.on_press(move |s: &mut S| on_click(s, row));
-    }
+    let mut cell = hit_target(
+        ctx,
+        format!("{HIT_CELL_PREFIX}{r}-{c}"),
+        owner,
+        move |_s| {
+            let mut st = hover_state.borrow_mut();
+            st.hovered = owner;
+            st.hovered_cell = owner.map(|_| (r, c));
+        },
+    );
     if let (Some(slice), Some((hr, hc))) = (
         owner.and_then(|row| plan.slices.iter().find(|slice| slice.row == row)),
         hovered_cell,
     ) {
-        cell.push_if((r, c) == (hr, hc), || tooltip_el(slice, k));
+        cell.push_if((r, c) == (hr, hc), || {
+            plain_tooltip_box(TOOLTIP_KEY, std::iter::once(tooltip_line(slice)), k)
+                .absolute(TOOLTIP_DX, TOOLTIP_DY)
+        });
     }
     cell
 }
@@ -358,9 +336,9 @@ fn build_el<S: 'static>(
         .aspect_fit(1.0)
         .min_w(0.0)
         .min_h(0.0)
-        .child(canvas(pie_shape(plan)).key(PIE_KEY).cover_parent());
+        .child(layer(PIE_KEY, pie_shape(plan)));
     let clear_state = Rc::clone(state);
-    let mut zone = col().key(HIT_ZONE_KEY).cover_parent().on_hover_change(
+    let zone = col().key(HIT_ZONE_KEY).cover_parent().on_hover_change(
         move |_s: &mut S, inside: bool, tx: &mut Tx| {
             if !inside {
                 let mut st = clear_state.borrow_mut();
@@ -370,18 +348,9 @@ fn build_el<S: 'static>(
             }
         },
     );
-    for r in 0..HIT_GRID {
-        let mut grid_row = row().key(format!("pie-chart-hit-row-{r}")).flex_height();
-        for c in 0..HIT_GRID {
-            grid_row = grid_row.child(
-                hit_cell(ctx, plan, r, c, hovered_cell, k, state)
-                    .w_frac(1.0 / HIT_GRID as f32)
-                    .h_full(),
-            );
-        }
-        zone = zone.child(grid_row);
-    }
-    plot = plot.child(zone);
+    plot = plot.child(hit_raster::<HIT_GRID>(zone, ROOT_KEY, |r, c| {
+        hit_cell(ctx, plan, r, c, hovered_cell, k, state)
+    }));
 
     let mut root = crate::ui::layout::full_column(ROOT_KEY)
         .h_full()

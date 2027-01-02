@@ -3,6 +3,7 @@ pub mod area_chart_renderer;
 pub mod bar_chart_renderer;
 mod cartesian;
 mod export;
+mod primitives;
 pub mod line_chart_renderer;
 pub mod pie_chart_renderer;
 mod plot;

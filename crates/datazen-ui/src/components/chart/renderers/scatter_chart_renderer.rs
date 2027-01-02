@@ -3,14 +3,18 @@ use crate::ui::prelude::*;
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use rune::{canvas, el, Align, LineCap, Shape};
+use rune::{el, Align, LineCap, Shape};
 
 use super::super::chart_canvas::{
     ChartConfig, ChartDataPoint, ChartRenderContext, ChartRenderer, ChartType, ChartValue,
     PlaceholderChartRenderer,
 };
 pub use super::series::FormatSeams;
-use super::series::{js_string, lean_y_domain, series_palette, to_number};
+use super::cartesian::{chart_frame, plot_frame, y_axis_labels, X_AXIS_H};
+use super::primitives::{
+    grid_center, hit_raster, hit_target, layer, plain_tooltip_box, TOOLTIP_DX, TOOLTIP_DY,
+};
+use super::series::{entry_line, lean_y_domain, series_palette, slot_display, to_number};
 
 
 pub const ROOT_KEY: &str = "scatter-chart";
@@ -29,15 +33,9 @@ pub const LEGEND_SWATCH_KEY: &str = "scatter-chart-legend-swatch";
 pub const LEGEND_NAME_KEY: &str = "scatter-chart-legend-name";
 pub const TOOLTIP_KEY: &str = "scatter-chart-tooltip";
 
-const Y_AXIS_W: f32 = 60.0;
-const X_AXIS_H: f32 = 30.0;
 const LEGEND_H: f32 = 22.0;
 const SWATCH: f32 = 8.0;
-const AXIS_LINE_W: f32 = 1.0;
 const GRID_LINE_W: f32 = 1.0;
-const GRID_OPACITY: f32 = 0.3;
-const TOOLTIP_DX: f32 = 2.0;
-const TOOLTIP_DY: f32 = 8.0;
 pub const NUM_TICKS: usize = 5;
 pub const DOT_RADIUS: f32 = 0.02;
 pub const DOT_GON_SIDES: usize = 16;
@@ -171,39 +169,6 @@ pub fn gon(center: [f32; 2], radius: f32, n: usize) -> Vec<[f32; 2]> {
         .collect()
 }
 
-fn grid_shape(plan: &ScatterChartPlan, k: &Kit, show_grid: bool) -> Shape {
-    let mut shape = Shape::new().view_box(1.0, 1.0);
-    if show_grid {
-        let c = k.alpha(k.c.border_base, GRID_OPACITY);
-        for f in &plan.grid_ys {
-            shape = shape.line([0.0, *f], [1.0, *f], GRID_LINE_W, LineCap::Butt, c);
-        }
-        for f in &plan.grid_xs {
-            shape = shape.line([*f, 0.0], [*f, 1.0], GRID_LINE_W, LineCap::Butt, c);
-        }
-    }
-    shape
-}
-
-fn axes_shape(k: &Kit) -> Shape {
-    Shape::new()
-        .view_box(1.0, 1.0)
-        .line(
-            [0.0, 0.0],
-            [0.0, 1.0],
-            AXIS_LINE_W,
-            LineCap::Butt,
-            k.c.border_base,
-        )
-        .line(
-            [0.0, 1.0],
-            [1.0, 1.0],
-            AXIS_LINE_W,
-            LineCap::Butt,
-            k.c.border_base,
-        )
-}
-
 fn dots_shape(plan: &ScatterChartPlan) -> Shape {
     let mut shape = Shape::new().view_box(1.0, 1.0);
     for point in plan.points.iter().flatten() {
@@ -232,44 +197,17 @@ fn cursor_shape(point: [f32; 2], k: &Kit) -> Shape {
 }
 
 
-fn slot_display(point: &ChartDataPoint, key: &str) -> String {
-    match point.get(key) {
-        Some(ChartValue::Text(s)) => s.clone(),
-        Some(ChartValue::Number(n)) => js_string(*n),
-        None | Some(ChartValue::Null) => String::new(),
-    }
-}
-
-fn entry_line(name: &str, value: &str) -> String {
-    if name.is_empty() {
-        value.to_string()
-    } else {
-        format!("{name} : {value}")
-    }
-}
-
 fn tooltip_lines(plan: &ScatterChartPlan, index: usize) -> Vec<String> {
     if !plan.points.get(index).and_then(|p| p.as_ref()).is_some() {
         return Vec::new();
     }
     let point = &plan.data[index];
-    let mut lines = vec![entry_line(&plan.x_key, &slot_display(point, &plan.x_key))];
+    let mut lines = vec![entry_line(&plan.x_key, slot_display(point, &plan.x_key))];
     if let Some(key) = &plan.y_key {
-        lines.push(entry_line(key, &slot_display(point, key)));
+        lines.push(entry_line(key, slot_display(point, key)));
     }
     lines
 }
-
-fn plain_tooltip_box(lines: &[String], k: &Kit) -> El {
-    col()
-        .key(TOOLTIP_KEY)
-        .framed(k, k.radius.md, k.c.layer_01)
-        .children(lines.iter().enumerate().map(|(i, line)| {
-            styled_text(line.clone(), k.ty.text_xsmall, k.c.text_strong)
-                .key(format!("{TOOLTIP_KEY}-item-{i}"))
-        }))
-}
-
 
 pub fn dot_at(plan: &ScatterChartPlan, x: f32, y: f32) -> Option<usize> {
     let r2 = HIT_RADIUS * HIT_RADIUS;
@@ -299,24 +237,22 @@ fn hit_cell<S: 'static>(
     k: &Kit,
     state: &Rc<RefCell<EngineState>>,
 ) -> El {
-    let centre = [
-        (c as f32 + 0.5) / HIT_GRID as f32,
-        (r as f32 + 0.5) / HIT_GRID as f32,
-    ];
+    let centre = grid_center::<HIT_GRID>(r, c);
     let owner = dot_at(plan, centre[0], centre[1]);
-    let mut cell = el().key(format!("{HIT_CELL_PREFIX}{r}-{c}")).a11y_hidden();
     let hover_state = Rc::clone(state);
-    cell = cell.on_hover(move |_s: &mut S| {
-        hover_state.borrow_mut().hovered = owner;
-    });
-    if let (Some(on_click), Some(row)) = (ctx.on_data_point_click.as_ref(), owner) {
-        let on_click = Rc::clone(on_click);
-        cell = cell.on_press(move |s: &mut S| on_click(s, row));
-    }
+    let mut cell = hit_target(
+        ctx,
+        format!("{HIT_CELL_PREFIX}{r}-{c}"),
+        owner,
+        move |_s| hover_state.borrow_mut().hovered = owner,
+    );
     if hovered.is_some() && owner == hovered {
         let lines = tooltip_lines(plan, hovered.unwrap_or(0));
         if !lines.is_empty() {
-            cell = cell.child(plain_tooltip_box(&lines, k).absolute(TOOLTIP_DX, TOOLTIP_DY));
+            cell = cell.child(
+                plain_tooltip_box(TOOLTIP_KEY, lines.into_iter(), k)
+                    .absolute(TOOLTIP_DX, TOOLTIP_DY),
+            );
         }
     }
     cell
@@ -389,42 +325,30 @@ fn build_el<S: 'static>(
     k: &Kit,
     state: &Rc<RefCell<EngineState>>,
 ) -> El {
-    let y_axis = col()
-        .key(Y_AXIS_KEY)
-        .w(Y_AXIS_W)
-        .justify_between()
-        .children(plan.y_ticks.iter().enumerate().map(|(t, tick)| {
-            text(tick.label.clone())
-                .key(format!("{Y_AXIS_KEY}-tick-{t}"))
-                .w_full()
-                .align(Align::End)
-                .font(k.ty.text_xsmall)
-                .color(k.c.text_muted)
-                .wrap()
-        }));
+    let y_axis = y_axis_labels(
+        Y_AXIS_KEY,
+        plan.y_ticks.iter().map(|tick| tick.label.as_str()),
+        k,
+    );
 
-    let mut plot = el()
-        .key(PLOT_KEY)
-        .flex_pane()
-        .child(
-            canvas(grid_shape(plan, k, ctx.config.show_grid))
-                .key(GRID_KEY)
-                .cover_parent(),
-        )
-        .child(canvas(axes_shape(k)).key(AXES_KEY).cover_parent())
-        .child(canvas(dots_shape(plan)).key(DOTS_KEY).cover_parent());
+    let mut plot = plot_frame(
+        PLOT_KEY,
+        GRID_KEY,
+        AXES_KEY,
+        &plan.grid_xs,
+        &plan.grid_ys,
+        k,
+        ctx.config.show_grid,
+    )
+    .child(layer(DOTS_KEY, dots_shape(plan)));
     if let Some(row) = hovered {
         if let Some(Some(point)) = plan.points.get(row) {
-            plot = plot.child(
-                canvas(cursor_shape(*point, k))
-                    .key(CURSOR_KEY)
-                    .cover_parent(),
-            );
+            plot = plot.child(layer(CURSOR_KEY, cursor_shape(*point, k)));
         }
     }
 
     let clear_state = Rc::clone(state);
-    let mut zone = el().key(HIT_ZONE_KEY).cover_parent().on_hover_change(
+    let zone = el().key(HIT_ZONE_KEY).cover_parent().on_hover_change(
         move |_s: &mut S, inside: bool, tx: &mut Tx| {
             if !inside {
                 clear_state.borrow_mut().hovered = None;
@@ -432,32 +356,9 @@ fn build_el<S: 'static>(
             }
         },
     );
-    for r in 0..HIT_GRID {
-        let mut grid_row = row()
-            .key(format!("scatter-chart-hit-row-{r}"))
-            .flex_height();
-        for c in 0..HIT_GRID {
-            grid_row = grid_row.child(
-                hit_cell(ctx, plan, r, c, hovered, k, state)
-                    .w_frac(1.0 / HIT_GRID as f32)
-                    .h_full(),
-            );
-        }
-        zone = zone.child(grid_row);
-    }
-    plot = plot.child(zone);
-
-    let mut root = crate::ui::layout::full_column(ROOT_KEY)
-        .h_full()
-        .min_w(0.0)
-        .min_h(0.0)
-        .child(
-            row()
-                .key(PLOT_ROW_KEY)
-                .flex_pane()
-                .child(y_axis)
-                .child(plot),
-        );
+    plot = plot.child(hit_raster::<HIT_GRID>(zone, ROOT_KEY, |r, c| {
+        hit_cell(ctx, plan, r, c, hovered, k, state)
+    }));
 
     let mut x_axis = row().key(X_AXIS_KEY).h(X_AXIS_H).flex_width();
     let boundaries: Vec<f32> = (0..=NUM_TICKS)
@@ -477,7 +378,7 @@ fn build_el<S: 'static>(
                 .wrap(),
         );
     }
-    root = root.child(row().child(el().w(Y_AXIS_W)).child(x_axis));
+    let mut root = chart_frame(ROOT_KEY, PLOT_ROW_KEY, y_axis, plot, x_axis);
 
     if ctx.config.show_legend {
         root = root.child(
