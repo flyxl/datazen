@@ -150,6 +150,8 @@ class ConnectedIndexesLight(run.NativeJourneys):
                               until=12.3, size="960x640", theme=THEME)
         self.expect_rendered(created, text=name, within="connected-index-name-0")
         self.assertFalse(visible(created, key=f"idx-delete-index-{name}"))
+        self.assertFalse(visible(created, key="connected-index-header-actions"),
+                         "safe mode removes only the destructive action column")
         with closing(sqlite3.connect(self.db)) as oracle:
             self.assertEqual([row[2] for row in oracle.execute(f"PRAGMA index_info({name})")],
                              ["customer_name", "id"])
@@ -326,6 +328,21 @@ class ConnectedIndexesLight(run.NativeJourneys):
                             self.assertLessEqual(cell[0] + cell[2], width + .5)
                     self.assertFalse(visible(tree, key="index-row-3"))
                     self.assertEqual(visible(tree, key="idx-new-index"), not read_only)
+                    self.assertEqual(visible(tree, key="connected-index-header-actions"), not read_only)
+                    if not read_only:
+                        self.expect_rendered(tree, text="Actions", within="connected-index-header-actions")
+                        action_head = self._settled_rect(tree, "connected-index-header-actions")
+                        primary_head = self._settled_rect(tree, "connected-index-header-primary")
+                        self.assertAlmostEqual(action_head[0], primary_head[0] + primary_head[2], delta=.5)
+                        self.assertLessEqual(action_head[0] + action_head[2], width + .5)
+                        for name, _, _, origin in expected:
+                            delete_key = f"idx-delete-index-{name}"
+                            if origin == "pk":
+                                self.assertFalse(visible(tree, key=delete_key))
+                            else:
+                                delete = self._settled_rect(tree, delete_key)
+                                self.assertGreaterEqual(delete[0] + .5, action_head[0])
+                                self.assertLessEqual(delete[0] + delete[2], action_head[0] + action_head[2] + .5)
                     empty_shot = (
                         run.ARTIFACTS / f"indexes-{width}x{height}-empty.png"
                         if run.ARTIFACTS and not read_only
