@@ -110,8 +110,8 @@ fn two_real_saved_profiles_borrow_one_catalog_without_opening_their_databases() 
         "same physical catalog for both profiles"
     );
     assert!(definitions(&state, "missing/retired").is_empty());
-    assert_eq!(state.workflow_form_commands.len(), 2);
-    let first = &state.workflow_form_commands["a"];
+    assert_eq!(state.workflow.workflow_form_commands.len(), 2);
+    let first = &state.workflow.workflow_form_commands["a"];
     assert_eq!(
         std::rc::Rc::strong_count(first),
         2,
