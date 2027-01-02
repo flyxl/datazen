@@ -575,7 +575,7 @@ fn schema_objects_mounted_reveals_the_lower_target_and_keeps_the_footer() {
         "empty selection error outside scroll clip: error={:?}, viewport={viewport:?}",
         error.rect
     );
-    assert_eq!(rt.state.tools.native_transfer.step, Objects);
+    assert!(rt.state.tools.native_transfer.step == Objects);
     assert_eq!(node(&rt, "schema-diff-wizard-nav").rect, nav);
     assert_eq!(node(&rt, "schema-diff-status-bar").rect, footer);
     assert!(requests.borrow().is_empty());
@@ -610,7 +610,7 @@ fn schema_objects_mounted_short_selection_error_keeps_the_bottom_margin() {
         assert_eq!(node(&rt, "vertical-scrollbar").rect[3], 0.0);
         assert_eq!(node(&rt, "schema-diff-wizard-nav").rect, nav);
         assert_eq!(node(&rt, "schema-diff-status-bar").rect, footer);
-        assert_eq!(rt.state.tools.native_transfer.step, Objects);
+        assert!(rt.state.tools.native_transfer.step == Objects);
         assert!(requests.borrow().is_empty());
     }
 }
