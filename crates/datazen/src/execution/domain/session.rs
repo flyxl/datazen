@@ -43,13 +43,7 @@ pub enum TransactionState {
 
 /// 上下文可信度。驱动无法观察批次内准确上下文时返回 `Partial`/`Unknown` 且 readOnly，
 /// **不猜测** relation，也不提供可写映射（§4.1 末段）。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum ContextConfidence {
-    Confirmed,
-    Partial,
-    Unknown,
-}
+pub use datazen_driver_api::session::ObservationConfidence as ContextConfidence;
 
 /// 后端观察到的会话上下文。`confidence=Confirmed` 是「可用该 session 已确认默认值」的**唯一**依据。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

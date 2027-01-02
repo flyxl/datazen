@@ -91,13 +91,7 @@ impl TransactionState {
 }
 
 /// 上下文观测置信度。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum ContextConfidence {
-    Confirmed,
-    Partial,
-    Unknown,
-}
+pub use crate::execution::domain::session::ContextConfidence;
 
 /// 会话上下文投影。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

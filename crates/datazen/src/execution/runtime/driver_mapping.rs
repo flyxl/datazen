@@ -56,11 +56,7 @@ pub fn context(context: &ds::SessionContext) -> rc::SessionContext {
             ds::TransactionState::Unsupported => rc::session::TransactionState::Unsupported,
         },
         autocommit: context.autocommit.unwrap_or(false),
-        confidence: match context.confidence {
-            ds::ObservationConfidence::Confirmed => rc::ContextConfidence::Confirmed,
-            ds::ObservationConfidence::Partial => rc::ContextConfidence::Partial,
-            ds::ObservationConfidence::Unknown => rc::ContextConfidence::Unknown,
-        },
+        confidence: context.confidence,
     }
 }
 /// Project a driver-observed namespace into the platform-api shape.
@@ -107,11 +103,7 @@ pub fn platform_context(context: &ds::SessionContext) -> crate::execution::Sessi
             ds::TransactionState::Unsupported => crate::execution::TransactionState::Unsupported,
         },
         autocommit: context.autocommit,
-        confidence: match context.confidence {
-            ds::ObservationConfidence::Confirmed => crate::execution::ContextConfidence::Confirmed,
-            ds::ObservationConfidence::Partial => crate::execution::ContextConfidence::Partial,
-            ds::ObservationConfidence::Unknown => crate::execution::ContextConfidence::Unknown,
-        },
+        confidence: context.confidence,
     }
 }
 pub fn effect(effect: ds::EffectOutcome) -> rc::EffectOutcome {
@@ -343,3 +335,7 @@ mod tests {
         assert_eq!(platform.search_path, Some(Vec::new()));
     }
 }
+
+#[cfg(test)]
+#[path = "driver_mapping/confidence_tests.rs"]
+mod confidence_tests;

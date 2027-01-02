@@ -79,11 +79,7 @@ pub(super) fn context(value: &rt::SessionContext) -> pa::SessionContext {
             rt::TransactionState::Unsupported => pa::TransactionState::Unsupported,
         },
         autocommit: Some(value.autocommit),
-        confidence: match value.confidence {
-            rt::ContextConfidence::Confirmed => pa::ContextConfidence::Confirmed,
-            rt::ContextConfidence::Partial => pa::ContextConfidence::Partial,
-            rt::ContextConfidence::Unknown => pa::ContextConfidence::Unknown,
-        },
+        confidence: value.confidence,
     }
 }
 pub(super) fn owner(
@@ -249,3 +245,7 @@ mod tests {
         assert_eq!(mapped.message, "连接会话不存在或已失效，请重新连接后重试");
     }
 }
+
+#[cfg(test)]
+#[path = "convert/confidence_tests.rs"]
+mod confidence_tests;
