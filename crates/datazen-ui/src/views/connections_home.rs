@@ -40,18 +40,11 @@ fn import_control(el: El) -> El {
 /// landing. The connection form and import dialogs ride the root modal layer
 /// (`views/modals.rs`).
 pub fn connections_home(state: &AppState, theme: tok::Theme, dark: bool) -> El {
-    // React state 3b: a driver-claimed connection home takes the whole surface.
-    // The host only sets the slot for a live session (React's "no context → no
-    // takeover" case), so its presence is the context gate.
-    let body = if state.home_slot.is_some() {
-        kv_connection_home(state, theme, dark)
+    let connections = state.visible_connections();
+    let body = if connections.is_empty() && state.tabs.tabs().is_empty() {
+        empty_page(state, theme, dark)
     } else {
-        let connections = state.visible_connections();
-        if connections.is_empty() && state.tabs.tabs().is_empty() {
-            empty_page(state, theme, dark)
-        } else {
-            landing(state, theme, dark, connections)
-        }
+        landing(state, theme, dark, connections)
     };
 
     super::connection_open_view::compose_home(state, dark, body)

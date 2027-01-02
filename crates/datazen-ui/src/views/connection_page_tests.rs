@@ -616,3 +616,187 @@ fn connected_home_returns_to_and_reopens_a_retained_recent_query_panel() {
     assert!(!has_key(&rt, "connected-home-recent-panels"));
     assert!(has_key(&rt, "connected-home-button"));
 }
+
+#[test]
+fn mounted_kv_home_uses_the_accepted_connection_owner_and_returns_to_real_landing() {
+    use datazen_ui_api::{
+        native_kv::{KvOverview, KvPage, KvReadKind, KvReply, KvTool},
+        AdapterDelivery, AdapterJob, Catalog, ConnectionProfile, DesktopAdapter,
+    };
+
+    struct KvHomeAdapter {
+        profile: ConnectionProfile,
+        jobs: Rc<RefCell<Vec<AdapterJob>>>,
+    }
+    datazen_ui_api::default_desktop_ports!(KvHomeAdapter, except KeyValuePort, SqlWorkspacePort);
+    impl datazen_ui_api::ports::ConnectionPort for KvHomeAdapter {
+        fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
+            Ok(vec![self.profile.clone()])
+        }
+    }
+    impl datazen_ui_api::ports::TablePort for KvHomeAdapter {}
+    impl datazen_ui_api::ports::SqlWorkspacePort for KvHomeAdapter {
+        fn supports_global_query_history(&self) -> bool {
+            true
+        }
+    }
+    impl datazen_ui_api::ports::KeyValuePort for KvHomeAdapter {
+        fn native_kv_lease_generation(&self, id: &str, generation: u32) -> Option<u32> {
+            (id == self.profile.id && generation == 1).then_some(17)
+        }
+        fn native_kv_foreground_generation(&self, id: &str) -> Option<u32> {
+            (id == self.profile.id).then_some(17)
+        }
+    }
+    impl DesktopAdapter for KvHomeAdapter {
+        fn begin_job(&mut self, job: AdapterJob) -> bool {
+            let accepted = match &job {
+                AdapterJob::OpenConnection { id, .. } => id == &self.profile.id,
+                AdapterJob::ReadKv(request) => {
+                    request.connection_id == self.profile.id && request.session_generation == 17
+                }
+                _ => false,
+            };
+            self.jobs.borrow_mut().push(job);
+            accepted
+        }
+    }
+
+    for dark in [false, true] {
+        for size in [(960.0, 640.0), (1440.0, 816.0)] {
+            let profile = ConnectionProfile {
+                id: "redis-profile".into(),
+                name: "Redis home fixture".into(),
+                engine: "redis".into(),
+                host: None,
+            };
+            let jobs = Rc::new(RefCell::new(Vec::new()));
+            let mut state = AppState::without_demo_data();
+            state.desktop = Box::new(KvHomeAdapter {
+                profile: profile.clone(),
+                jobs: jobs.clone(),
+            });
+            state.desktop_connections = Some(vec![profile]);
+            state.active = Section::Connections;
+            let mut rt = Runtime::new(state, connection_page, size, Env::new(dark, 1.0));
+            rt.frame(0.0);
+            assert!(has_key(&rt, "conn-open-redis-profile"));
+            assert!(has_key(&rt, "connections-home-hero"));
+            assert!(!has_key(&rt, "native-kv-overview-page"));
+
+            click(&mut rt, "conn-open-redis-profile");
+            let generation = rt
+                .state
+                .connect_loading
+                .expect("accepted real open request");
+            assert_eq!(generation, 1);
+            assert!(jobs.borrow().iter().any(|job| {
+                matches!(job, AdapterJob::OpenConnection { id, .. } if id == "redis-profile")
+            }));
+            // A late/foreign generation is not an admitted owner.
+            rt.state
+                .deliver_host_job(AdapterDelivery::ConnectionOpened {
+                    generation: generation + 1,
+                    id: "redis-profile".into(),
+                    catalog: Ok(Catalog { databases: vec![] }),
+                });
+            assert!(rt.state.native_kv.is_none());
+            assert_eq!(rt.state.connect_loading, Some(generation));
+
+            // The original, accepted worker receipt binds the actual KV port.
+            rt.state
+                .deliver_host_job(AdapterDelivery::ConnectionOpened {
+                    generation,
+                    id: "redis-profile".into(),
+                    catalog: Ok(Catalog { databases: vec![] }),
+                });
+            let lookup = |overview: bool| {
+                jobs.borrow()
+                    .iter()
+                    .find_map(|job| match job {
+                        AdapterJob::ReadKv(request)
+                            if matches!(&request.kind, KvReadKind::Tool(KvTool::Overview))
+                                == overview =>
+                        {
+                            Some(request.clone())
+                        }
+                        _ => None,
+                    })
+                    .expect("real key-value read for accepted owner")
+            };
+            let scan = lookup(false);
+            assert!(matches!(&scan.kind, KvReadKind::Scan { .. }));
+            assert_eq!(
+                (&*scan.connection_id, scan.session_generation),
+                ("redis-profile", 17)
+            );
+            rt.state.deliver_host_job(AdapterDelivery::KvRead {
+                request: scan,
+                result: Ok(KvReply::Page(KvPage {
+                    cursor: 0,
+                    keys: vec![],
+                    truncated: false,
+                    writable: false,
+                    create_typed_keys: false,
+                    db_index: 0,
+                    databases: vec![0, 2],
+                    cluster: false,
+                })),
+            });
+            let overview = lookup(true);
+            assert_eq!(
+                (&*overview.connection_id, overview.session_generation),
+                ("redis-profile", 17)
+            );
+            rt.state.deliver_host_job(AdapterDelivery::KvRead {
+                request: overview,
+                result: Ok(KvReply::Overview(KvOverview {
+                    summary: "Actual owner overview fixture".into(),
+                    ..Default::default()
+                })),
+            });
+            rt.invalidate();
+            for _ in 0..12 {
+                rt.frame(1.0 / 60.0);
+            }
+            assert_eq!(rt.state.active, Section::Workspace);
+            assert_eq!(
+                rt.state.desktop_connection.as_deref(),
+                Some("redis-profile")
+            );
+            assert_eq!(rt.state.kv_lease_generation(), Some(17));
+            assert!(!rt.state.has_query_shortcut_context());
+            assert!(rt.state.connected_global_history_owner().is_none());
+            assert!(has_key(&rt, "native-kv-overview-page"));
+            assert!(rt.elements().iter().any(|node| {
+                node.key.as_deref() == Some("native-kv-overview-summary")
+                    && node.text.as_deref() == Some("Actual owner overview fixture")
+                    && !node.exiting
+            }));
+            assert!(!has_key(&rt, "connections-home-hero"));
+            assert!(!has_key(&rt, "home-quick-new-query"));
+            assert!(!has_key(&rt, "home-kv-connection-home"));
+            let [x, y, w, h] = rect(&rt, "native-kv-overview-page");
+            assert!(x >= -0.5 && y >= -0.5 && w > 0.0 && h > 0.0);
+            assert!(x + w <= size.0 + 0.5 && y < size.1);
+
+            // Navigation uses the real landing without painting a second driver
+            // surface or losing the independently retained connection owner.
+            rt.state.select(Section::Connections);
+            rt.invalidate();
+            for _ in 0..12 {
+                rt.frame(1.0 / 60.0);
+            }
+            assert_eq!(rt.state.active, Section::Connections);
+            assert_eq!(
+                rt.state.desktop_connection.as_deref(),
+                Some("redis-profile")
+            );
+            assert_eq!(rt.state.kv_lease_generation(), Some(17));
+            assert!(has_key(&rt, "connections-home-hero"));
+            assert!(has_key(&rt, "conn-open-redis-profile"));
+            assert!(!has_key(&rt, "native-kv-overview-page"));
+            assert!(!has_key(&rt, "fixture-connection-home"));
+        }
+    }
+}

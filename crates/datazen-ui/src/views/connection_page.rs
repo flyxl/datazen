@@ -186,7 +186,6 @@ pub(super) fn plain_connections_home(
     vm: &crate::views::content_view::ContentViewVm,
 ) -> bool {
     state.active == Section::Connections
-        && state.home_slot.is_none()
         && state.desktop_connections.is_some()
         && !state.visible_profiles().is_empty()
         && (state.connect_loading.is_none()

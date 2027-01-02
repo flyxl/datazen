@@ -8,7 +8,6 @@ use crate::views::workflow_page::{
     WorkflowConfirmRequest, WorkflowContextMenuRequest, WorkflowListItem,
     WorkflowPanel, WorkflowSideTab, WorkflowStepOrder,
 };
-use crate::views::ConnectionHomeSlotVm;
 use crate::views::HistoryListItem;
 use crate::views::{
     InstallWappStep, RunningExecutionCloseRequest, WappFilter, WappRemoveRequest,
@@ -284,9 +283,6 @@ crate::state_macros::state_with_defaults! {
         /// (seconds). Cleared by `home_copy_tick` in the app poll; not a boolean.
         pub home_copied_id: Option<String>,
         pub home_copied_until: Option<f64>,
-        /// T144: a driver-contributed connection home (React `KvConnectionHomeBinding`).
-        /// The host sets it only for a live session; removal stage: real driver slot.
-        pub home_slot: Option<ConnectionHomeSlotVm>,
         /// The connection form dialog is open over the home.
         pub connection_dialog_open: bool,
         pub(crate) connection_edit: Option<crate::connections_io_state::ConnectionEdit>,

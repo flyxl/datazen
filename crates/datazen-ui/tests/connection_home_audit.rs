@@ -8,7 +8,7 @@
 #[path = "common/connection_home.rs"]
 mod home;
 
-use datazen_ui::views::{ConnectionHomeSlotVm, HOME_COPY_FEEDBACK_MS};
+use datazen_ui::views::HOME_COPY_FEEDBACK_MS;
 use home::*;
 use rune::Tx;
 
@@ -150,40 +150,22 @@ fn copy_marker_holds_before_deadline_and_retargets() {
     assert!(rt.state.home_copied_id.is_none());
 }
 
-/// React state 3b's takeover carries the slot props; the root test id survives
-/// while the host banner is removed wholesale, then restored on removal.
+/// A saved Redis connection has the same real open control as other saved
+/// profiles. The KV workspace owns its separate, admitted connection route.
 #[test]
-fn kv_slot_props_and_root_testid_survive_takeover() {
-    let mut rt = runtime(true, (960.0, 640.0), fixtures());
+fn redis_card_and_landing_root_are_present_without_a_live_driver_home() {
+    let rt = runtime(true, (960.0, 640.0), fixtures());
+    assert!(has(&rt, "connection-workspace-home"));
+    assert!(has(&rt, "connections-home-hero"));
+    assert!(has(&rt, "home-conn-card-conn-3"));
+    assert!(has(&rt, "conn-open-conn-3"));
+    assert!(texts(&rt).iter().any(|value| value == "Redis-Cache"));
     assert!(!has(&rt, "home-kv-connection-home"));
-    rt.state.home_slot = Some(ConnectionHomeSlotVm {
-        connection_id: "cfg-1".to_owned(),
-        db_session_id: "conn-1".to_owned(),
-        connection_name: "Redis local".to_owned(),
-        database_type: "redis".to_owned(),
-        initial_database: "db3".to_owned(),
-    });
-    refresh(&mut rt);
-    assert!(
-        has(&rt, "connection-workspace-home"),
-        "root test id survives"
-    );
-    assert_eq!(
-        element(&rt, "home-kv-connection-home").label.as_deref(),
-        Some("kv-connection-home")
-    );
-    let rendered = texts(&rt);
-    for value in ["cfg-1", "conn-1", "Redis local", "Redis", "db3"] {
-        assert!(
-            rendered.iter().any(|x| x == value),
-            "slot prop {value:?} is shown"
-        );
-    }
-    assert!(!has(&rt, "connections-home-hero"));
+    assert!(!has(&rt, "native-kv-overview-page"));
 }
 
 /// Rect-based containment, independent of the view's own reported values,
-/// for all three home states at both required windows in dark mode.
+/// for both disconnected home states at the required windows in dark mode.
 #[test]
 fn audit_rects_stay_inside_both_windows() {
     for (w, h) in [(960.0, 640.0), (1440.0, 816.0)] {
@@ -192,17 +174,6 @@ fn audit_rects_stay_inside_both_windows() {
 
         let landing = runtime(true, (w, h), fixtures());
         assert_rects_inside(&landing, w, h, "landing");
-
-        let mut kv = runtime(true, (w, h), fixtures());
-        kv.state.home_slot = Some(ConnectionHomeSlotVm {
-            connection_id: "cfg-1".to_owned(),
-            db_session_id: "conn-1".to_owned(),
-            connection_name: "Redis local".to_owned(),
-            database_type: "redis".to_owned(),
-            initial_database: "db3".to_owned(),
-        });
-        refresh(&mut kv);
-        assert_rects_inside(&kv, w, h, "kv");
     }
 }
 

@@ -72,7 +72,6 @@ impl AppState {
         self.session_open()
             && self.native_kv.is_none()
             && self.connect_loading.is_none()
-            && self.home_slot.is_none()
             && self.sql_close_request.is_none()
     }
 

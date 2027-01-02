@@ -1,6 +1,6 @@
 //! T144: `windows/connection/ConnectionWorkspaceHome.tsx` — hero counts, card
 //! keys/actions, filter, recent queries, MCP copy feedback with a pinned real
-//! wake deadline, KV-slot takeover and two-window/two-theme geometry.
+//! wake deadline, actual saved Redis card and two-window/two-theme geometry.
 //!
 //! Observation is through `Runtime::elements()` (key/text/rect/label) and real
 //! pointer/key events. Zero-size React `data-testid` markers are checked by key
@@ -9,7 +9,7 @@
 #[path = "common/connection_home.rs"]
 mod home;
 
-use datazen_ui::views::{ConnectionHomeSlotVm, HOME_COPY_FEEDBACK_MS};
+use datazen_ui::views::HOME_COPY_FEEDBACK_MS;
 use home::*;
 use rune::Tx;
 
@@ -331,52 +331,18 @@ fn mcp_copy_schedules_a_real_2000ms_wake_and_reverts_at_the_deadline() {
     );
 }
 
-// ---- KV-slot takeover (React state 3b) -----------------------------------------------------------
+// ---- A saved KV profile is still a normal disconnected connection ------------------------------
 
 #[test]
-fn driver_home_slot_takes_over_only_when_present() {
-    let mut rt = runtime(true, (1440.0, 816.0), fixtures());
-    assert!(
-        !has(&rt, "home-kv-connection-home"),
-        "no slot: host banner page"
-    );
+fn saved_redis_card_does_not_mount_a_driver_workspace_before_connection() {
+    let rt = runtime(true, (1440.0, 816.0), fixtures());
     assert!(has(&rt, "connections-home-hero"));
-
-    rt.state.home_slot = Some(ConnectionHomeSlotVm {
-        connection_id: "cfg-1".to_owned(),
-        db_session_id: "conn-1".to_owned(),
-        connection_name: "Redis local".to_owned(),
-        database_type: "redis".to_owned(),
-        initial_database: "db3".to_owned(),
-    });
-    refresh(&mut rt);
-
-    assert!(has(&rt, "home-kv-connection-home"), "slot takes over");
-    assert_eq!(
-        element(&rt, "home-kv-connection-home").label.as_deref(),
-        Some("kv-connection-home")
-    );
-    assert!(has(&rt, "fixture-connection-home"), "driver surface marker");
-    assert!(
-        !has(&rt, "connections-home-hero"),
-        "host banner is gone wholesale"
-    );
-    assert!(
-        has(&rt, "connection-workspace-home"),
-        "root test id survives the takeover"
-    );
-    let rendered = texts(&rt);
-    for value in ["cfg-1", "conn-1", "Redis local", "Redis", "db3"] {
-        assert!(
-            rendered.iter().any(|x| x == value),
-            "slot prop {value:?} is shown"
-        );
-    }
-
-    rt.state.home_slot = None;
-    refresh(&mut rt);
+    assert!(has(&rt, "connection-workspace-home"));
+    assert!(has(&rt, "conn-open-conn-3"));
+    assert!(texts(&rt).iter().any(|value| value == "Redis-Cache"));
+    assert!(!has(&rt, "native-kv-overview-page"));
     assert!(!has(&rt, "home-kv-connection-home"));
-    assert!(has(&rt, "connections-home-hero"), "host banner returns");
+    assert!(!has(&rt, "fixture-connection-home"));
 }
 
 // ---- Geometry ------------------------------------------------------------------------------------
@@ -390,17 +356,6 @@ fn every_home_state_fits_both_windows_in_dark_and_light() {
 
             let landing = runtime(dark, (w, h), fixtures());
             assert_rects_inside(&landing, w, h, &format!("landing dark={dark} {w}x{h}"));
-
-            let mut with_slot = runtime(dark, (w, h), fixtures());
-            with_slot.state.home_slot = Some(ConnectionHomeSlotVm {
-                connection_id: "cfg-1".to_owned(),
-                db_session_id: "conn-1".to_owned(),
-                connection_name: "Redis local".to_owned(),
-                database_type: "redis".to_owned(),
-                initial_database: "db3".to_owned(),
-            });
-            refresh(&mut with_slot);
-            assert_rects_inside(&with_slot, w, h, &format!("kv dark={dark} {w}x{h}"));
         }
     }
 }

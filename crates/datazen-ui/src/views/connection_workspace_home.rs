@@ -1,16 +1,7 @@
-//! T144 support for `windows/connection/ConnectionWorkspaceHome.tsx`.
+//! Connected SQL Home and shared Connections/DDL copy feedback.
 //!
-//! * `copy_home_row` copies through `Tx` and schedules a wake after 2000 ms.
-//!   [`home_copy_tick`] clears the feedback for MCP and DDL rows.
-//! * [`kv_connection_home`] — the driver-claimed connection home (React state
-//!   3b / 屏 A). The host sets [`ConnectionHomeSlotVm`] only for a live session,
-//!   and the whole landing surface yields to it while the root test id survives.
-//! * [`react_key`] — a zero-size marker carrying a React `data-testid` that has
-//!   no Rune counterpart yet. Markers are inert: they never change hit-testing.
-//!
-//! Removal stage: the AI chat panel / driver-slot host work that consumes these
-//! bindings is not landed; delete this module when the host wires the real
-//! `KvConnectionHomeBinding` and the shared copy-feedback component.
+//! The real KV workbench owns its own Workspace route after a successful
+//! capability-bound connection, not a second surface on the Connections page.
 
 use crate::ui::prelude::*;
 use std::time::Duration;
@@ -24,18 +15,6 @@ use super::engine_label;
 
 /// React `COPIED_FEEDBACK_MS` (both the home row and the MCP bar use 2000 ms).
 pub const HOME_COPY_FEEDBACK_MS: u64 = 2000;
-
-/// Minimal Rust projection of `KvConnectionHomeBinding`'s props. The real
-/// driver binding is a later task; removal stage: when it lands, carry that
-/// type in `AppState` and delete this stand-in.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct ConnectionHomeSlotVm {
-    pub connection_id: String,
-    pub db_session_id: String,
-    pub connection_name: String,
-    pub database_type: String,
-    pub initial_database: String,
-}
 
 /// A zero-size, inert keyed marker for a React `data-testid` that has no Rune
 /// element of its own. Keeps React's observable keys without disturbing the
@@ -70,64 +49,9 @@ pub(super) fn copy_home_row(state: &mut AppState, tx: &mut Tx, row_id: &str, tex
     state.home_copied_id = Some(row_id.to_owned());
 }
 
-/// React state 3b: a driver-contributed connection home takes over the whole
-/// landing surface. The host only sets `home_slot` for a live session, which is
-/// what React's "no context → no takeover" case reduces to here.
-pub fn kv_connection_home(state: &AppState, theme: rune::tok::Theme, _dark: bool) -> El {
-    let Some(slot) = state.home_slot.as_ref() else {
-        return el().key("home-kv-connection-home-missing").a11y_hidden();
-    };
-    layout::pane("connection-workspace-home").child(
-        col()
-            .key("home-kv-connection-home")
-            .label("kv-connection-home")
-            .flex_height()
-            .w_full()
-            .gap(6.0)
-            .px(16.0)
-            .py(12.0)
-            .child(react_key("fixture-connection-home"))
-            .child(kv_field(
-                "home-kv-connection-id",
-                &slot.connection_id,
-                theme,
-            ))
-            .child(kv_field(
-                "home-kv-db-session-id",
-                &slot.db_session_id,
-                theme,
-            ))
-            .child(kv_field(
-                "home-kv-connection-name",
-                &slot.connection_name,
-                theme,
-            ))
-            .child(kv_field(
-                "home-kv-database-type",
-                &engine_label(&slot.database_type),
-                theme,
-            ))
-            .child(kv_field(
-                "home-kv-initial-database",
-                &slot.initial_database,
-                theme,
-            )),
-    )
-}
-
-fn kv_field(key: &str, value: &str, theme: rune::tok::Theme) -> El {
-    layout::aligned_row(key, 8.0)
-        .child(typography::secondary_label(
-            theme,
-            key.trim_start_matches("home-kv-"),
-        ))
-        .child(typography::label(theme, value))
-}
-
 pub(super) fn connected_sql_home_available(state: &AppState) -> bool {
     state.has_query_shortcut_context()
         && state.connect_loading.is_none()
-        && state.home_slot.is_none()
         && !state.ai_chat_open
         && state.desktop_catalog.is_some()
         && state.current_desktop_profile().is_some()

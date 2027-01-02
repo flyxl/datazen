@@ -322,7 +322,6 @@ impl AppState {
         if self.active != Section::Workspace
             || self.tabs.selected().is_some()
             || self.visible_er_schema().is_some()
-            || self.home_slot.is_some()
             || self.native_kv.is_some()
             || self.ai_chat_open
             || self.connect_loading.is_some()
@@ -338,10 +337,7 @@ impl AppState {
     fn global_history_origin_current(&self, owner: Option<&Attachment>) -> bool {
         match owner {
             Some(owner) => self.connected_global_history_owner().as_ref() == Some(owner),
-            None => {
-                self.sql_search_open()
-                    || (self.active == Section::Connections && self.home_slot.is_none())
-            }
+            None => self.sql_search_open() || self.active == Section::Connections,
         }
     }
 
