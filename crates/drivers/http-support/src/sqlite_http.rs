@@ -2,21 +2,21 @@ use crate::{base_url, build_http_client, explain_result_from_query};
 use async_trait::async_trait;
 use datazen_driver_api::sqlite_structure as sqlite_struct;
 use datazen_driver_api::*;
-use std::{collections::HashMap, marker::PhantomData, time::Instant};
+use std::{collections::HashMap, future::Future, marker::PhantomData, time::Instant};
 use tokio::sync::RwLock;
 
 pub trait SqliteHttpProtocol: Send + Sync + 'static {
     const DRIVER_ID: &'static str;
-    async fn query_json(
+    fn query_json(
         client: &reqwest::Client,
         base: &str,
         sql: &str,
-    ) -> Result<serde_json::Value, DriverError>;
-    async fn execute_statement(
+    ) -> impl Future<Output = Result<serde_json::Value, DriverError>> + Send;
+    fn execute_statement(
         client: &reqwest::Client,
         base: &str,
         sql: &str,
-    ) -> Result<u64, DriverError>;
+    ) -> impl Future<Output = Result<u64, DriverError>> + Send;
     fn server_version(response: &serde_json::Value) -> String;
     fn result_from_json(response: &serde_json::Value) -> QueryResult;
     fn list_tables_from_json(response: &serde_json::Value) -> Vec<TableInfo>;

@@ -1,6 +1,5 @@
 //! Turso / libSQL driver — sqld HTTP `/v2/pipeline` interface.
 
-use async_trait::async_trait;
 use datazen_driver_api::*;
 use datazen_driver_http_support::{
     http_error,
@@ -70,7 +69,6 @@ fn turso_int(v: &serde_json::Value) -> Option<i64> {
     }
 }
 
-#[async_trait]
 impl SqliteHttpProtocol for TursoProtocol {
     const DRIVER_ID: &'static str = "turso";
 

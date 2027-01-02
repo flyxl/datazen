@@ -1,6 +1,5 @@
 //! RQLite driver — distributed SQLite via HTTP JSON API.
 
-use async_trait::async_trait;
 use datazen_driver_api::*;
 use datazen_driver_http_support::{
     http_error, json_to_value,
@@ -11,7 +10,6 @@ use datazen_driver_http_support::{
 pub struct RqliteProtocol;
 pub type RqliteDriver = SqliteHttpDriver<RqliteProtocol>;
 
-#[async_trait]
 impl SqliteHttpProtocol for RqliteProtocol {
     const DRIVER_ID: &'static str = "rqlite";
 
